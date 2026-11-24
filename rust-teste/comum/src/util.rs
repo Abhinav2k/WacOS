@@ -211,3 +211,52 @@ pub fn shell_open(arquivo: &str, params: Option<&str>) -> bool {
     let r = unsafe { ShellExecuteW(None, pc(&op), pc(&f), p.as_ref().map(|v| pc(v)).unwrap_or(PCWSTR::null()), PCWSTR::null(), SW_SHOWNORMAL) };
     r.0 as isize > 32
 }
+
+/// Texto na área de transferência (CF_UNICODETEXT)
+pub fn clipboard_set_text(owner: HWND, s: &str) -> bool {
+    use windows::Win32::System::DataExchange::*;
+    use windows::Win32::System::Memory::*;
+    let v = wz(s);
+    unsafe {
+        if OpenClipboard(owner).is_err() {
+            return false;
+        }
+        let _ = EmptyClipboard();
+        let mut ok = false;
+        if let Ok(g) = GlobalAlloc(GMEM_MOVEABLE, v.len() * 2) {
+            let p = GlobalLock(g) as *mut u16;
+            if !p.is_null() {
+                std::ptr::copy_nonoverlapping(v.as_ptr(), p, v.len());
+                let _ = GlobalUnlock(g);
+                ok = SetClipboardData(13 /* CF_UNICODETEXT */, HANDLE(g.0)).is_ok();
+            }
+        }
+        let _ = CloseClipboard();
+        ok
+    }
+}
+
+/// Texto da área de transferência
+pub fn clipboard_get_text(owner: HWND) -> Option<String> {
+    use windows::Win32::System::DataExchange::*;
+    use windows::Win32::System::Memory::*;
+    unsafe {
+        OpenClipboard(owner).ok()?;
+        let r = (|| {
+            let h = GetClipboardData(13).ok()?;
+            let p = GlobalLock(HGLOBAL(h.0)) as *const u16;
+            if p.is_null() {
+                return None;
+            }
+            let mut n = 0;
+            while *p.add(n) != 0 {
+                n += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+            let _ = GlobalUnlock(HGLOBAL(h.0));
+            Some(s)
+        })();
+        let _ = CloseClipboard();
+        r
+    }
+}
