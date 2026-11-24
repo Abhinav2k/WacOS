@@ -1,0 +1,448 @@
+//! paginas.cpp (2ª parte): Transparência e Efeitos, Apple Intelligence e Siri, Central de Controle e Ilha Dinâmica.
+#![allow(dead_code)]
+
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use comum::windows::Win32::Foundation::*;
+use comum::windows::Win32::Graphics::Direct2D::*;
+use comum::windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use comum::windows::Win32::System::Power::*;
+use comum::windows::Win32::System::SystemInformation::*;
+use comum::windows::Win32::UI::WindowsAndMessaging::*;
+use comum::*;
+
+use crate::modelo::*;
+use crate::paginas::*;
+use crate::{na_interface, rebuild, set_setting, setting, text};
+
+fn flag_set(k: &'static str) -> impl Fn(bool) {
+    move |v| set_setting(k, if v { "1" } else { "0" })
+}
+fn flag_set_rb(k: &'static str) -> impl Fn(bool) {
+    move |v| {
+        set_setting(k, if v { "1" } else { "0" });
+        rebuild();
+    }
+}
+fn is1(k: &'static str, d: &'static str) -> impl Fn() -> bool {
+    move || setting(k, d) == "1"
+}
+fn not0(k: &'static str, d: &'static str) -> impl Fn() -> bool {
+    move || setting(k, d) != "0"
+}
+fn num(k: &str, d: &str) -> f32 {
+    setting(k, d).trim().parse().unwrap_or(0.0)
+}
+pub fn set_num2(k: &'static str) -> impl Fn(f32) {
+    move |v| set_setting(k, &format!("{v:.2}"))
+}
+
+// ================= Aparência > Transparência e Efeitos
+// O vidro do Shell (Dock, barra de menus, menus, Central de Controle, Spotlight e painéis): o do Sequoia, ou o Liquid
+// Glass do macOS Tahoe em "Nítido" ou "Tingido". Tudo vai para ajustes.txt e o Shell reaplica na hora.
+pub fn transparencia_efeitos() -> Page {
+    let mut p = Page::default();
+    let liquid = setting("liquid_glass", "0") == "1";
+    let reduce = setting("reduzir_transparencia", "0") == "1";
+    // modo leve ligado (a mesma conta do src/shell/leve.cpp): o vidro fica fosco mesmo com o botão ligado (issue #31)
+    let leve_on = {
+        let m = setting("modo_leve", "auto");
+        if m == "1" {
+            true
+        } else if m == "0" {
+            false
+        } else {
+            unsafe {
+                let mut ms = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+                let _ = GlobalMemoryStatusEx(&mut ms);
+                let mut si = SYSTEM_INFO::default();
+                GetNativeSystemInfo(&mut si);
+                let mut ps = SYSTEM_POWER_STATUS::default();
+                let bat = GetSystemPowerStatus(&mut ps).is_ok() && ps.ACLineStatus == 0;
+                bat || ms.ullTotalPhys as f64 / (1024.0 * 1024.0 * 1024.0) <= 10.0 || si.dwNumberOfProcessors <= 4
+            }
+        }
+    };
+    // material: três miniaturas (papel de parede com um Dock de vidro em cima)
+    let current = || {
+        if setting("liquid_glass", "0") != "1" {
+            0
+        } else if setting("liquid_estilo", "nitido") == "tingido" {
+            2
+        } else {
+            1
+        }
+    };
+    let mat = custom(112.0, move |c, rr| unsafe {
+        text(c, "Material", rf(rr.left + 10.0, rr.top, rr.left + 160.0, rr.top + 38.0), &c.body, c.text);
+        let names = ["Sequoia", "Nítido", "Tingido"];
+        let cur = current();
+        let (w_, h, gap) = (92.0, 58.0, 16.0);
+        let mut x = rr.right - 10.0 - 3.0 * w_ - 2.0 * gap;
+        for k in 0..3 {
+            let t = rf(x, rr.top + 12.0, x + w_, rr.top + 12.0 + h);
+            // papel de parede: degradê com duas manchas de cor
+            let st = if c.dark { [(0.0, col(0.1, 0.16, 0.38, 1.0)), (0.55, col(0.3, 0.12, 0.4, 1.0)), (1.0, col(0.55, 0.2, 0.25, 1.0))] } else { [(0.0, col(0.38, 0.62, 0.98, 1.0)), (0.55, col(0.78, 0.52, 0.95, 1.0)), (1.0, col(1.0, 0.62, 0.45, 1.0))] };
+            if let Some(lg) = gradient(c, &st, pt(t.left, t.top), pt(t.right, t.bottom)) {
+                c.rt.FillRoundedRectangle(&comum::rr(t, 6.0, 6.0), &lg);
+            }
+            fill_ellipse(c, pt(t.left + 30.0, t.bottom - 14.0), 10.0, col(1.0, 0.85, 0.35, 0.85));
+            fill_ellipse(c, pt(t.right - 24.0, t.bottom - 20.0), 8.0, col(0.2, 0.85, 0.75, 0.8));
+            // "Dock" de vidro
+            let d = rf(t.left + 12.0, t.bottom - 22.0, t.right - 12.0, t.bottom - 7.0);
+            let rad = if k == 0 { 3.5 } else { 7.5 };
+            let a = [0.42, 0.16, 0.62][k];
+            fill_rr(c, d, rad, if c.dark { col(0.13, 0.14, 0.15, a + 0.1) } else { col(1.0, 1.0, 1.0, a) });
+            if k == 0 {
+                stroke_rr(c, d, rad, col(1.0, 1.0, 1.0, 0.5), 0.6);
+            } else {
+                // contorno especular (claro em cima à esquerda e embaixo à direita)
+                if let Some(lg) = gradient(c, &[(0.0, col(1.0, 1.0, 1.0, 0.95)), (0.5, col(1.0, 1.0, 1.0, 0.15)), (1.0, col(1.0, 1.0, 1.0, 0.7))], pt(d.left, d.top), pt(d.right, d.bottom)) {
+                    c.rt.DrawRoundedRectangle(&comum::rr(inflate(d, -0.5), rad - 0.5, rad - 0.5), &lg, 1.0, None);
+                }
+                fill_rr(c, rf(d.left + 3.0, d.top + 1.5, d.right - 3.0, d.top + 4.5), 1.5, col(1.0, 1.0, 1.0, 0.22));
+            }
+            for (i, cl) in [0x0A84FFu32, 0x34C759, 0xFF9500, 0xFF2D55].iter().enumerate() {
+                let ix = d.left + 7.0 + i as f32 * ((d.right - d.left - 14.0 - 9.0) / 3.0);
+                fill_rr(c, rf(ix, d.top + 3.0, ix + 9.0, d.top + 12.0), 2.2, gg_rgb(*cl));
+            }
+            if k == cur {
+                stroke_rr(c, inflate(t, 3.0), 8.0, c.accent, 2.5);
+            }
+            text(c, names[k], rf(t.left - 10.0, t.bottom + 6.0, t.right + 10.0, t.bottom + 24.0), &c.note_center, if k == cur { c.text } else { c.text2 });
+            x += w_ + gap;
+        }
+    });
+    let mat = on_click_at(mat, |p, rr| {
+        let (w_, gap) = (92.0, 16.0);
+        let mut x = rr.right - 10.0 - 3.0 * w_ - 2.0 * gap;
+        for k in 0..3 {
+            if p.x >= x - 6.0 && p.x <= x + w_ + 6.0 {
+                if k == 0 {
+                    // Sequoia: sai do Golden Gate e do Leopard também
+                    set_setting("liquid_glass", "0");
+                    set_setting("golden_gate", "0");
+                    set_setting("leopard", "0");
+                } else {
+                    set_setting("liquid_estilo", if k == 1 { "nitido" } else { "tingido" });
+                    set_setting("liquid_glass", "1");
+                }
+                rebuild();
+            }
+            x += w_ + gap;
+        }
+    });
+    let mut lg = toggle("Liquid Glass", is1("liquid_glass", "0"), |v| {
+        set_setting("liquid_glass", if v { "1" } else { "0" });
+        if !v {
+            set_setting("golden_gate", "0");
+        } else {
+            set_setting("leopard", "0");
+        }
+        rebuild();
+    }, "O vidro do macOS Tahoe: pouco fosco e mais vivo, com brilho nas bordas e cantos mais redondos.");
+    lg.enabled = !reduce;
+    // vidro real: a tela por baixo, com refração de verdade na borda (como o Tahoe); desligado, o vidro fosco
+    let mut real = toggle("Vidro real (refração)", is1("vidro_real", "1"), flag_set_rb("vidro_real"), "O fundo aparece através do vidro e dobra nas bordas, com o brilho da luz na borda, como no Tahoe. Desligado, o vidro fica fosco.");
+    real.enabled = liquid && !reduce && !leve_on;
+    let mut refr = slider("Refração nas bordas", 0.0, 1.0, || num("liquid_refracao", "0.6"), set_num2("liquid_refracao"), "Nenhum", "Forte");
+    refr.enabled = liquid && !reduce;
+    refr.has_def = true;
+    refr.def = 0.6;
+    let mut redo = button("Se o vidro ficar fosco, preto ou parado, refaz o Liquid Glass sem reiniciar o Shell.", "Reiniciar o Liquid Glass", || {
+        let msg = reg_msg("ShellReiniciarVidro");
+        if let Some(sh) = shell_msg_window() {
+            unsafe {
+                let _ = PostMessageW(sh, msg, WPARAM(0), LPARAM(0));
+            }
+        }
+    }, "");
+    redo.enabled = liquid && !reduce;
+    let sub = "Vale para o Dock, a barra de menus, os menus, a Central de Controle, o Spotlight e os painéis do Shell.";
+    if liquid && !reduce && leve_on {
+        p.groups.push(g(vec![mat, lg, real, note("O Modo leve está ligado e deixa o vidro fosco. Para usar o vidro real, mude o Modo leve para Desligado, em Desempenho, mais abaixo."), refr, redo], "Vidro", sub));
+    } else {
+        p.groups.push(g(vec![mat, lg, real, refr, redo], "Vidro", sub));
+    }
+    let red = toggle("Reduzir transparência", is1("reduzir_transparencia", "0"), flag_set_rb("reduzir_transparencia"), "Deixa o vidro quase opaco (e desliga o Liquid Glass).");
+    let mut tint = slider("Transparência do vidro", 0.0, 1.0, || num("vidro_tinta", "0.5"), set_num2("vidro_tinta"), "Transparente", "Opaco");
+    tint.enabled = !reduce;
+    tint.has_def = true;
+    tint.def = 0.5;
+    let mut bar = toggle("Mostrar fundo da barra de menus", not0("barra_fundo", "1"), flag_set("barra_fundo"), "Desligado, a barra fica sem fundo, só com o papel de parede atrás (como no Tahoe).");
+    bar.enabled = !reduce && !liquid; // no Tahoe a barra nunca tem fundo, como no macOS 26
+    let mut bar_glass = toggle("Barra de menus de vidro (Liquid Glass)", is1("barra_vidro", "0"), flag_set("barra_vidro"), "O vidro do Dock atrás da barra de menus: as letras ficam legíveis em qualquer papel de parede.");
+    bar_glass.enabled = !reduce && liquid;
+    let mut menu_glass = toggle("Menus de vidro (Liquid Glass)", is1("menu_vidro", "0"), flag_set("menu_vidro"), "Os menus (clique direito, barra de menus e Dock) ficam com o vidro claro do Dock, com refração na borda.");
+    menu_glass.enabled = !reduce && liquid;
+    // macOS 26: "Permitir tingir janelas com o papel de parede"
+    let wtint = toggle("Permitir tingir janelas com o papel de parede", not0("tingir_janelas", "1"), flag_set("tingir_janelas"), "A barra lateral dos apps (Lembretes, Calendário, Contatos, Fotos, Música) ganha um pouco da cor do papel de parede. Vale ao abrir o app de novo.");
+    p.groups.push(g(vec![red, tint, bar, bar_glass, menu_glass, wtint], "Transparência", ""));
+    let genie = toggle("Efeito gênio ao minimizar", is1("genio", "1"), flag_set("genio"), "");
+    let anim = toggle("Animar aplicativos ao abrir", is1("animar_abertura", "1"), flag_set("animar_abertura"), "");
+    p.groups.push(g(vec![genie, anim], "Efeitos", ""));
+    // Modo leve (src/shell/leve.cpp): PC fraco ou notebook na bateria
+    let leve = popup("Modo leve", &["Automático", "Ligado", "Desligado"], || match setting("modo_leve", "auto").as_str() {
+        "1" => 1,
+        "0" => 2,
+        _ => 0,
+    }, |i| {
+        set_setting("modo_leve", match i {
+            1 => "1",
+            2 => "0",
+            _ => "auto",
+        });
+        rebuild();
+    });
+    p.groups.push(g(vec![leve, note("Menos vidro e animações a 60 quadros por segundo, para PCs com vídeo integrado ou pouca memória. No Automático, liga na bateria e em PCs com até 8 GB de memória ou 4 núcleos.")], "Desempenho", ""));
+    p
+}
+pub fn shell_msg_window() -> Option<HWND> {
+    unsafe { FindWindowExW(HWND_MESSAGE, None, comum::windows::core::w!("ShellMensagens"), comum::windows::core::PCWSTR::null()).ok().or_else(|| find_window("ShellMensagens")) }
+}
+
+// ================= Apple Intelligence e Siri → Copilot e Fala
+// Siri com a chave do próprio usuário (issue #39). A chave e um modelo fora da lista entram pela área de transferência.
+fn texto_copiado() -> String {
+    clipboard_get_text(HWND::default()).unwrap_or_default().trim().to_string()
+}
+static SIRI_BUSCANDO: AtomicUsize = AtomicUsize::new(0);
+static SIRI_ERRO: Global<String> = Global::new(String::new());
+fn siri_busca_modelos(prov: usize) {
+    if SIRI_BUSCANDO.swap(prov, Ordering::SeqCst) != 0 {
+        return;
+    }
+    rebuild();
+    std::thread::spawn(move || {
+        let mut erro = String::new();
+        let l = siri::lista_modelos(prov, &mut erro);
+        // o resultado vale na thread da interface (Setting/SetSetting não são para duas threads)
+        na_interface(Box::new(move || {
+            if !l.is_empty() {
+                set_setting(&format!("siri_modelos_{prov}"), &l.join("|"));
+                let atual = setting("siri_modelo", "");
+                if setting("siri_provedor", "0").trim().parse::<usize>().unwrap_or(0) == prov && !l.contains(&atual) {
+                    set_setting("siri_modelo", &l[0]);
+                }
+                SIRI_ERRO.get().clear();
+            } else {
+                *SIRI_ERRO.get() = erro.clone();
+            }
+            SIRI_BUSCANDO.store(0, Ordering::SeqCst);
+            rebuild();
+        }));
+    });
+}
+pub fn inteligencia() -> Page {
+    let mut p = Page::default();
+    p.groups.push(plain(hero(0xE720, C_PURPLE, "Siri", "Pergunte pelo Spotlight: digite a pergunta e escolha \"Perguntar à Siri\". A Siri usa um serviço de IA com a sua própria chave, um modelo no próprio PC ou um app de IA que já está instalado.")));
+    let provs = &siri::PROVEDORES;
+    let prov = setting("siri_provedor", "0").trim().parse::<usize>().unwrap_or(0).min(provs.len() - 1);
+    let nomes: Vec<String> = provs.iter().map(|pv| pv.nome.to_string()).collect();
+    let rp = popup_v("Serviço", nomes, move || prov as i32, |i| {
+        set_setting("siri_provedor", &i.to_string());
+        let v = &siri::PROVEDORES;
+        if i <= 0 || i as usize >= v.len() {
+            rebuild();
+            return;
+        }
+        let i = i as usize;
+        // o modelo: o primeiro da última lista que o serviço deu, ou a sugestão
+        let lista = setting(&format!("siri_modelos_{i}"), "");
+        let primeiro = lista.split('|').next().unwrap_or("").to_string();
+        set_setting("siri_modelo", &if !primeiro.is_empty() { primeiro } else { v[i].modelos.first().map(|s| s.to_string()).unwrap_or_default() });
+        // sem chave a pedir (local) ou com a chave já colada: busca a lista atual
+        if !v[i].caminho_modelos.is_empty() && (!v[i].precisa_chave || !siri::le_chave(i).is_empty()) {
+            siri_busca_modelos(i);
+        }
+        rebuild();
+    });
+    let mut rows = vec![rp];
+    let mut nota = String::new();
+    if prov > 0 {
+        let pv = &provs[prov];
+        if pv.fmt == siri::Formato::Cli {
+            nota = format!("{} {}", tr("Usa o app instalado neste PC, com a conta que já está entrada nele (sem chave aqui). As respostas demoram um pouco mais."), pv.site);
+        } else {
+            // a lista do serviço (a última que veio) ou as sugestões
+            let lista = setting(&format!("siri_modelos_{prov}"), "");
+            let mut ms: Vec<String> = lista.split('|').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect();
+            if ms.is_empty() {
+                ms = pv.modelos.iter().map(|s| s.to_string()).collect();
+            }
+            ms.truncate(60); // o OpenRouter tem centenas: os 60 primeiros (o preferido vem antes)
+            let atual = setting("siri_modelo", ms.first().map(|s| s.as_str()).unwrap_or(""));
+            if !atual.is_empty() && !ms.contains(&atual) {
+                ms.insert(0, atual.clone());
+            }
+            if !ms.is_empty() {
+                let sel = ms.iter().position(|m| *m == atual).unwrap_or(0) as i32;
+                let ms2 = ms.clone();
+                rows.push(popup_v("Modelo", ms, move || sel, move |i| {
+                    if let Some(m) = ms2.get(i as usize) {
+                        set_setting("siri_modelo", m);
+                    }
+                    rebuild();
+                }));
+            }
+            let det = if SIRI_BUSCANDO.load(Ordering::SeqCst) != 0 {
+                tr("Buscando os modelos…")
+            } else if !SIRI_ERRO.get().is_empty() {
+                format!("{} {}", tr("Não deu para buscar:"), SIRI_ERRO.get())
+            } else {
+                tr("Busca no serviço os modelos que a sua conta pode usar agora.")
+            };
+            rows.push(button("Lista de modelos", "Atualizar", move || siri_busca_modelos(prov), &det));
+            if pv.fmt == siri::Formato::Gemini {
+                // issue #42: respostas com a pesquisa do Google
+                rows.push(toggle("Pesquisar na web", not0("siri_web", "1"), flag_set("siri_web"), "Para notícias, clima e o que aconteceu hoje, o Gemini pesquisa no Google antes de responder."));
+            }
+            rows.push(button("Usar outro modelo", "Colar nome", || {
+                let t = texto_copiado();
+                if !t.is_empty() && t.chars().count() < 120 && !t.contains([' ', '\r', '\n', '\t', '"']) {
+                    set_setting("siri_modelo", &t);
+                }
+                rebuild();
+            }, "Copie o nome do modelo no site do serviço e cole aqui."));
+            if pv.precisa_chave {
+                let k = siri::le_chave(prov);
+                rows.push(button("Chave da API", "Colar chave", move || {
+                    let t = texto_copiado();
+                    if !t.is_empty() && t.len() < 400 && !t.contains([' ', '\r', '\n', '\t']) && siri::grava_chave(prov, &t) {
+                        siri_busca_modelos(prov);
+                    }
+                    rebuild();
+                }, &if k.is_empty() { tr("Nenhuma chave. Copie a chave e clique em Colar chave.") } else { siri::chave_mascarada(&k) }));
+                if !k.is_empty() {
+                    rows.push(button("Apagar a chave deste PC", "Apagar", move || {
+                        siri::grava_chave(prov, "");
+                        rebuild();
+                    }, ""));
+                }
+                nota = format!("{} {}", tr("Pegue a chave no site do serviço e use \"Colar chave\". A chave fica cifrada nesta conta do Windows, e as perguntas vão direto do PC para o serviço."), pv.site);
+            } else {
+                nota = format!("{} {}", tr("Roda no próprio PC: as perguntas não saem dele. Abra o app antes de perguntar."), pv.site);
+            }
+        }
+    }
+    p.groups.push(g(rows, "Siri", &nota));
+    {
+        // issue #38: instruções personalizadas (o que a Siri sabe sobre você e como responder), num .txt editável
+        let ins = siri::instrucoes();
+        let det = if ins.is_empty() {
+            tr("Nenhuma. Escreva o que a Siri deve saber sobre você e como ela deve responder.")
+        } else if ins.chars().count() > 90 {
+            format!("{}…", ins.chars().take(90).collect::<String>())
+        } else {
+            ins
+        }
+        .replace(['\r', '\n'], " ");
+        p.groups.push(g(vec![button("Instruções personalizadas", "Editar…", || {
+            let f = siri::arquivo_instrucoes();
+            if !f.exists() {
+                let _ = std::fs::write(&f, format!("{}\n{}\n\n", tr("# Instruções personalizadas da Siri: escreva abaixo o que ela deve saber sobre você e como deve responder."), tr("# Linhas que começam com # são ignoradas. Salve o arquivo; vale já na próxima pergunta.")));
+            }
+            shell_open(&f.to_string_lossy(), None);
+        }, &det)], "", &tr("Vão junto com cada pergunta, em qualquer serviço (inclusive os modelos no PC).")));
+    }
+    p.groups.push(plain(hero(0xE720, C_PURPLE, "Assistente e Fala", "No Windows, o assistente é o Copilot e o reconhecimento de fala fica nos ajustes de Fala.")));
+    p.groups.push(g0(vec![uri("Copilot", "ms-copilot:", 0xE99A, C_PURPLE), uri("Fala", "ms-settings:speech", 0xE720, C_GRAY)]));
+    p
+}
+
+// ================= Central de Controle (a nossa barra de menus)
+fn show_hide(label: &str, key: &'static str, def: &'static str, icon: u16, color: u32) -> Row {
+    let mut r = popup(label, &["Mostrar na Barra de Menus", "Não Mostrar na Barra de Menus"], move || if setting(key, def) == "1" { 0 } else { 1 }, move |i| set_setting(key, if i == 0 { "1" } else { "0" }));
+    r.icon = icon;
+    r.icon_color = color;
+    r
+}
+fn with_icon(mut r: Row, icon: u16, color: u32) -> Row {
+    r.icon = icon;
+    r.icon_color = color;
+    r
+}
+pub fn central_controle() -> Page {
+    let mut p = Page::default();
+    // som e Bluetooth: fora da barra por padrão, como no Mac; a Siri no canto da barra
+    p.groups.push(g(vec![
+        show_hide("Wi\u{2011}Fi", "barra_wifi", "1", 0xE701, C_BLUE),
+        show_hide("Bluetooth", "barra_bluetooth", "0", 0xE702, C_BLUE),
+        show_hide("Som", "barra_som", "0", 0xE767, C_PURPLE),
+        show_hide("Spotlight", "barra_spotlight", "1", 0xE721, C_GRAY),
+        show_hide("Siri", "barra_siri", "1", 0xE720, C_PURPLE),
+    ], "Módulos da Central de Controle", "Estes módulos ficam na Central de Controle. Você pode escolher quando eles também aparecem na barra de menus."));
+    // ícones da bandeja: guardados, na setinha » ou todos na barra
+    let tray = with_icon(popup("Ícones dos aplicativos", &["Guardados (botão direito na Central de Controle)", "Agrupados no menu »", "Sempre na barra de menus"], || {
+        if setting("barra_icones_todos", "0") == "1" {
+            2
+        } else if setting("barra_seta", "0") == "1" {
+            1
+        } else {
+            0
+        }
+    }, |i| {
+        set_setting("barra_icones_todos", if i == 2 { "1" } else { "0" });
+        set_setting("barra_seta", if i == 1 { "1" } else { "0" });
+    }), 0xE71D, C_GRAY);
+    let mut bar_glass = with_icon(toggle("Barra de menus de vidro (Liquid Glass)", is1("barra_vidro", "0"), flag_set("barra_vidro"), "O vidro do Dock atrás da barra de menus: as letras ficam legíveis em qualquer papel de parede."), 0xE790, C_BLUE);
+    bar_glass.enabled = setting("liquid_glass", "0") == "1" && setting("reduzir_transparencia", "0") != "1" && setting("leopard", "0") != "1";
+    p.groups.push(g(vec![tray, bar_glass], "Barra de Menus", "Ícones que os aplicativos põem na área de notificação do Windows."));
+    // issue #44: uso do sistema na barra (como o Stats e o iStat Menus no Mac)
+    let uso = |rotulo: &str, chave: &'static str, icone: u16| with_icon(toggle(rotulo, is1(chave, "0"), flag_set(chave), ""), icone, C_GRAY);
+    p.groups.push(g(vec![uso("CPU", "barra_cpu", 0xE950), uso("GPU", "barra_gpu", 0xE7F4), uso("Memória", "barra_memoria", 0xE964), uso("Disco", "barra_disco", 0xEDA2)], "Uso do Sistema", "Mostra o uso em porcentagem na barra de menus, atualizado a cada segundo. O disco é o espaço ocupado no disco do Windows. Clique para abrir o Monitor de Atividade."));
+    let clock = with_icon(popup("Relógio", &["Dia, data e hora", "Só a hora"], || (setting("relogio_curto", "0") == "1") as i32, |i| set_setting("relogio_curto", if i == 1 { "1" } else { "0" })), 0xE787, C_GRAY);
+    // issue #43: 24 horas ou 12 horas (AM/PM); Automático segue o formato de hora do Windows
+    let formato = with_icon(popup("Formato da hora", &["Automático", "24 horas", "12 horas (AM/PM)"], || match setting("relogio_formato", "auto").as_str() {
+        "24" => 1,
+        "12" => 2,
+        _ => 0,
+    }, |i| set_setting("relogio_formato", match i {
+        1 => "24",
+        2 => "12",
+        _ => "auto",
+    })), 0xE916, C_GRAY);
+    let segundos = with_icon(toggle("Mostrar os segundos", is1("relogio_segundos", "0"), flag_set("relogio_segundos"), ""), 0xE916, C_GRAY);
+    let todos = with_icon(toggle("Mostrar a barra de menus em todos os monitores", not0("barra_todos_monitores", "1"), flag_set("barra_todos_monitores"), "Desligado, a barra de menus fica só no monitor principal e os outros usam a tela inteira."), 0xE7F4, C_GRAY);
+    let priv_ = with_icon(toggle("Mostrar o uso do microfone e da câmera", not0("barra_privacidade", "1"), flag_set("barra_privacidade"), "Uma bolinha laranja (microfone) ou verde (câmera) aparece ao lado da data enquanto um app usa um deles."), 0xE720, C_ORANGE);
+    let baixo = with_icon(toggle("Barra de menus embaixo, junto do Dock", is1("barra_embaixo", "0"), flag_set("barra_embaixo"), "Os menus ficam à esquerda do Dock e os ícones e o relógio à direita. Precisa do Dock embaixo, no monitor principal; não vale no tema Leopard."), 0xE90E, C_GRAY);
+    let ocultar = with_icon(toggle("Ocultar e mostrar a barra de menus automaticamente", is1("barra_ocultar", "0"), flag_set("barra_ocultar"), "As janelas usam a tela inteira. Leve o ponteiro até o topo da tela para a barra aparecer."), 0xE8A7, C_GRAY);
+    let tela_cheia = with_icon(toggle("Mostrar a barra de menus em tela cheia", is1("barra_tela_cheia", "1"), flag_set("barra_tela_cheia"), "Com um app em tela cheia, leve o ponteiro até o topo da tela para a barra aparecer. Nunca em jogos."), 0xE740, C_GRAY);
+    p.groups.push(g0(vec![clock, formato, segundos, ocultar, tela_cheia, baixo, todos, priv_]));
+    p
+}
+
+// ================= Ilha Dinâmica (issue #8: página própria)
+pub fn ilha_dinamica() -> Page {
+    let mut p = Page::default();
+    let mut ilha = vec![toggle("Ilha Dinâmica", is1("ilha", "0"), flag_set_rb("ilha"), "Mostra no topo da tela a música tocando, timers, notificações, downloads, o volume e uma estante de arquivos. Passe o ponteiro sobre ela para abrir.")];
+    let on = setting("ilha", "0") == "1";
+    if on {
+        // estilo: notch (entalhe grudado no topo), ilha (pílula sempre na barra) ou só quando acontece algo
+        ilha.push(popup("Estilo", &["Notch", "Ilha", "Só quando houver algo"], || match setting("ilha_estilo", "notch").as_str() {
+            "ilha" => 1,
+            "notificacao" => 2,
+            _ => 0,
+        }, |i| set_setting("ilha_estilo", match i {
+            1 => "ilha",
+            2 => "notificacao",
+            _ => "notch",
+        })));
+        ilha.push(toggle("Abrir ao passar o ponteiro", is1("ilha_passar", "1"), flag_set_rb("ilha_passar"), ""));
+        ilha.push(toggle("Mostrar notificações na ilha", is1("ilha_notificacoes", "1"), flag_set_rb("ilha_notificacoes"), ""));
+        ilha.push(toggle("Mostrar o volume na ilha", is1("ilha_volume", "1"), flag_set_rb("ilha_volume"), ""));
+        ilha.push(toggle("Avisar “Copiado” ao copiar", is1("ilha_copiado", "1"), flag_set_rb("ilha_copiado"), "Um aviso rápido na ilha quando você copia um texto, uma imagem ou arquivos."));
+    }
+    // issue #40: com a ilha desligada (ou "Só quando houver algo"), aparece na Estante ao arrastar um arquivo até o topo
+    if !on || setting("ilha_estilo", "notch") == "notificacao" {
+        ilha.push(toggle("Mostrar ao arrastar arquivos", is1("ilha_arrastar", "1"), flag_set_rb("ilha_arrastar"), "Arraste um arquivo até o topo da tela e a ilha aparece aberta na Estante, mesmo quando ela não fica à mostra."));
+    }
+    p.groups.push(g(ilha, "Ilha Dinâmica", ""));
+    if on {
+        p.groups.push(g0(vec![note("Na ilha também ficam a bolinha laranja (microfone) ou verde (câmera) em uso, o timer (aba Timer: pausar, parar, ±1 minuto) e o histórico do que você copiou (aba Transferência).")]));
+    }
+    p
+}
+#[allow(unused)]
+fn _uso(_: &ID2D1RenderTarget, _: Rc<()>) {}
