@@ -215,11 +215,23 @@ uma crate em `apps/<pasta>/` com o **mesmo nome de executável** do C++ (`WacOSC
 | TextEdit | 611 | 984 | 1 470 KB | 1 742 KB | sim (RichEdit) |
 | QuickTime Player | 538 + 250 | 806 | 1 448 KB | 1 662 KB | só a barra (`--foto-barra`); o vídeo pede uma janela |
 | Fotos | 846 | 1 340 | 1 583 KB | 1 768 KB | sim (biblioteca real com miniaturas) |
+| Calculadora | 2 142 | 3 584 | 1 604 KB | 1 860 KB | sim (Básica, Científica, Programador; `--foto-teclas` digita a conta) |
+| Pré-Visualização | 1 132 | 1 884 | 1 532 KB | 1 719 KB | sim (PDF de 23 páginas pela Windows.Data.Pdf; imagem com Marcar) |
+| Terminal | 984 | 1 853 | 1 492 KB | 1 679 KB | sim (PowerShell de verdade no ConPTY, cores VT) |
+| Monitor de Atividade | 1 687 | 2 429 | 1 611 KB | 1 865 KB | sim (361 processos, GPU pelo PDH) |
+| Captura de Tela | 1 838 | 2 667 | 1 555 KB | 1 726 KB | barra e sombra sobre tela sintética (não fotografa a tela real) |
+| Instalador (Setup) | 1 496 | 2 529 | 448 KB | 423 KB | as 10 telas, claro e escuro (não instala nada) |
 
 - A crate comum tem ~2 500 linhas e substitui ~3 600 de `src/comum` + o que os apps usam do `app2d.h`.
 - Os `.exe` em Rust saem **~10 % menores**; quase todo o tamanho é dos dicionários das 12 línguas (como no C++).
 - Linhas: ~1,6× as do C++, porque o formatador do Rust quebra as linhas longas do estilo do projeto; em
   conteúdo é praticamente um para um.
+- Monitor de Atividade: o C++ desenha sobre DirectComposition (as peças `gfx`/`tahoe`/`shadow` do Finder, com o
+  canto de 26 pt e a sombra própria do Tahoe); o porte usa uma `HwndRenderTarget` comum com canto arredondado do DWM.
+  As cores e o layout do Tahoe ficam; o vidro e a sombra própria vêm junto com o porte do Finder.
+- Terminal: num processo com a saída redirecionada (aberto por um script), o filho do ConPTY herdava os canais do pai
+  e escrevia fora do pseudoconsole; o porte passa `STARTF_USESTDHANDLES` vazio. O C++ tem o mesmo risco (só não
+  aparece porque é aberto pelo Shell).
 - O menu de contexto desenhado no estilo macOS (`src/menu`, 1 765 linhas) ainda é o menu do Windows no porte
   (`comum/src/ctxmenu.rs`, mesma interface): os apps não mudam quando ele for portado.
 
