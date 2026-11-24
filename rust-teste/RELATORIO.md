@@ -193,3 +193,46 @@ Durante todo o porte, as builds publicadas continuariam saindo do C++.
 3. Portar um app pequeno inteiro (Relógio ou Time Machine) como teste de verdade dos padrões de janela, DPI,
    tema e menu.
 4. Decidir entre o porte completo ou só os apps novos em Rust.
+
+## 8. Porte dos apps (em andamento)
+
+Pedido do usuário: portar **todos os apps**, não só um. Continua sendo teste: nada entra no `build.cmd`. Cada app é
+uma crate em `apps/<pasta>/` com o **mesmo nome de executável** do C++ (`WacOSCalendar.exe`...), e todos usam a crate
+`comum/` (o `app2d.h`, idioma, semáforo, símbolos SF, fonte CJK, ampliação, Leopard, barra de vídeo, rede).
+
+### Situação
+
+| App | C++ (linhas) | Rust (linhas) | `.exe` Rust | `.exe` C++ | Testado com `--foto` |
+|---|---:|---:|---:|---:|---|
+| Time Machine | 268 | 448 | 1 440 KB | 1 610 KB | sim (Histórico de Arquivos real) |
+| Contatos | 464 | 787 | 1 515 KB | 1 726 KB | sim (dados de teste) |
+| Relógio | 713 | 1 150 | 1 546 KB | 1 706 KB | sim (mundial e alarmes) |
+| Calendário | 886 | 1 430 | 1 589 KB | 1 738 KB | sim (mês, feriados do cache) |
+| Lembretes | 754 | 1 222 | 1 533 KB | 1 706 KB | sim (dados de teste) |
+| Clima | 702 | 1 035 | 1 553 KB | 1 713 KB | sim (Open-Meteo de verdade) |
+| Música | 678 | 1 032 | 1 545 KB | 1 715 KB | sim (pasta Música real; MediaPlayer WinRT) |
+| Forçar Encerrar | 451 | 665 | 1 455 KB | 1 654 KB | sim (apps abertos, modo memória) |
+| TextEdit | 611 | 984 | 1 470 KB | 1 742 KB | sim (RichEdit) |
+| QuickTime Player | 538 + 250 | 806 | 1 448 KB | 1 662 KB | só a barra (`--foto-barra`); o vídeo pede uma janela |
+| Fotos | 846 | 1 340 | 1 583 KB | 1 768 KB | sim (biblioteca real com miniaturas) |
+
+- A crate comum tem ~2 500 linhas e substitui ~3 600 de `src/comum` + o que os apps usam do `app2d.h`.
+- Os `.exe` em Rust saem **~10 % menores**; quase todo o tamanho é dos dicionários das 12 línguas (como no C++).
+- Linhas: ~1,6× as do C++, porque o formatador do Rust quebra as linhas longas do estilo do projeto; em
+  conteúdo é praticamente um para um.
+- O menu de contexto desenhado no estilo macOS (`src/menu`, 1 765 linhas) ainda é o menu do Windows no porte
+  (`comum/src/ctxmenu.rs`, mesma interface): os apps não mudam quando ele for portado.
+
+### O que apareceu no caminho (vale para o porte inteiro)
+
+- **Constante esquecida vira curinga**: no `match` do Rust, um nome que não foi importado (`WM_MOUSELEAVE`, que no
+  crate `windows` fica em `UI::Controls`) vira uma variável que casa com tudo; o resto da janela parou de receber
+  mensagens. O compilador só avisa ("unreachable pattern"). Regra: compilar sem avisos.
+- **`#[implement]` (callbacks COM, como o `IMFPMediaPlayerCallback` do QuickTime)** exige a crate `windows-core`
+  declarada no próprio app; não basta o `windows` reexportado pela comum.
+- **Estado global**: cada app guarda o estado num `Global<App>` (uma célula sem trava, a tradução direta dos `g_*`).
+  Com `RefCell` o porte quebraria, porque o Win32 reentra no WndProc (`SendMessage`, `DestroyWindow`, menus).
+- **Threads**: em vez de compartilhar `g_all` com mutex como o C++, a thread devolve o resultado inteiro pela
+  mensagem (`Box` no `LPARAM`); o compilador recusa passar objetos COM entre threads, e isso força esse desenho.
+- **`--foto`**: no Rust a janela fica **escondida** (nada pisca no PC); por isso a base desenha uma vez antes da foto
+  e `invalidate()` também desenha no bitmap, para miniaturas e dados que chegam depois aparecerem.
