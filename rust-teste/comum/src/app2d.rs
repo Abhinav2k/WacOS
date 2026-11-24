@@ -1203,3 +1203,12 @@ pub fn icon_to_bitmap(ic: HICON) -> Option<ID2D1Bitmap> {
         rt().CreateBitmapFromWicBitmap(&cv, None).ok()
     }
 }
+
+/// Para apps com laço de mensagens próprio: no modo --foto, marca a foto (como o run() faz)
+pub fn foto_timer(ms: u32) {
+    if modo_foto() && !wnd().0.is_null() {
+        unsafe {
+            SetTimer(None, 0, ms, Some(foto_tick));
+        }
+    }
+}
