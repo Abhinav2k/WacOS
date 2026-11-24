@@ -1,0 +1,213 @@
+//! Pequenas ajudas que o C++ tinha de graça: D2D1::RectF, D2D1::ColorF, GET_X_LPARAM, wstring <-> String...
+
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
+
+pub type RectF = D2D_RECT_F;
+pub type Cor = D2D1_COLOR_F;
+pub type Ponto = D2D_POINT_2F;
+
+#[inline]
+pub const fn rf(l: f32, t: f32, r: f32, b: f32) -> RectF {
+    D2D_RECT_F { left: l, top: t, right: r, bottom: b }
+}
+#[inline]
+pub const fn col(r: f32, g: f32, b: f32, a: f32) -> Cor {
+    D2D1_COLOR_F { r, g, b, a }
+}
+/// app2d::Rgb(r, g, b, a)
+#[inline]
+pub fn rgb(r: i32, g: i32, b: i32, a: f32) -> Cor {
+    col(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a)
+}
+#[inline]
+pub const fn pt(x: f32, y: f32) -> Ponto {
+    D2D_POINT_2F { x, y }
+}
+#[inline]
+pub fn in_rect(r: &RectF, x: f32, y: f32) -> bool {
+    x >= r.left && x < r.right && y >= r.top && y < r.bottom
+}
+#[inline]
+pub fn rr(r: RectF, rx: f32, ry: f32) -> D2D1_ROUNDED_RECT {
+    D2D1_ROUNDED_RECT { rect: r, radiusX: rx, radiusY: ry }
+}
+#[inline]
+pub fn ell(c: Ponto, rx: f32, ry: f32) -> D2D1_ELLIPSE {
+    D2D1_ELLIPSE { point: c, radiusX: rx, radiusY: ry }
+}
+pub fn inflate(r: RectF, d: f32) -> RectF {
+    rf(r.left - d, r.top - d, r.right + d, r.bottom + d)
+}
+
+/// texto para UTF-16 sem o zero do fim (DrawText, CreateTextLayout)
+pub fn w(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+/// texto para UTF-16 com o zero do fim (PCWSTR)
+pub fn wz(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+/// UTF-16 (até o primeiro zero) para String
+pub fn from_w(v: &[u16]) -> String {
+    let n = v.iter().position(|&c| c == 0).unwrap_or(v.len());
+    String::from_utf16_lossy(&v[..n])
+}
+pub unsafe fn from_pcwstr(p: PCWSTR) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    String::from_utf16_lossy(p.as_wide())
+}
+
+/// Um PCWSTR que vive enquanto o Vec viver: `let t = wz("x"); f(pc(&t))`
+#[inline]
+pub fn pc(v: &[u16]) -> PCWSTR {
+    PCWSTR(v.as_ptr())
+}
+
+#[inline]
+pub fn get_x_lparam(l: LPARAM) -> i32 {
+    (l.0 & 0xFFFF) as i16 as i32
+}
+#[inline]
+pub fn get_y_lparam(l: LPARAM) -> i32 {
+    ((l.0 >> 16) & 0xFFFF) as i16 as i32
+}
+#[inline]
+pub fn loword(v: usize) -> u32 {
+    (v & 0xFFFF) as u32
+}
+#[inline]
+pub fn hiword(v: usize) -> u32 {
+    ((v >> 16) & 0xFFFF) as u32
+}
+#[inline]
+pub fn makelparam(lo: i32, hi: i32) -> LPARAM {
+    LPARAM(((lo as u16 as u32) | ((hi as u16 as u32) << 16)) as i32 as isize)
+}
+
+/// pasta do executável (bin\)
+pub fn exe_dir() -> std::path::PathBuf {
+    let mut b = [0u16; 1024];
+    let n = unsafe { GetModuleFileNameW(None, &mut b) } as usize;
+    let p = std::path::PathBuf::from(String::from_utf16_lossy(&b[..n]));
+    p.parent().map(|p| p.to_path_buf()).unwrap_or_default()
+}
+/// pasta da instalação (a de cima do bin\): onde ficam icones\, docs\...
+/// No teste em Rust (target\release) não existe icones\: cai na instalação do WacOS, se houver.
+pub fn install_dir() -> std::path::PathBuf {
+    let d = exe_dir();
+    if let Some(p) = d.parent() {
+        if p.join("icones").exists() {
+            return p.to_path_buf();
+        }
+    }
+    if let Some(la) = std::env::var_os("LOCALAPPDATA") {
+        let p = std::path::PathBuf::from(la).join("Programs").join("WacOS");
+        if p.join("icones").exists() {
+            return p;
+        }
+    }
+    d.parent().map(|p| p.to_path_buf()).unwrap_or(d)
+}
+
+/// %APPDATA%\Shell\<nome> (cria a pasta)
+pub fn data_path(nome: &str) -> std::path::PathBuf {
+    let ad = std::env::var_os("APPDATA").unwrap_or_default();
+    let d = std::path::PathBuf::from(ad).join("Shell");
+    let _ = std::fs::create_dir_all(&d);
+    d.join(nome)
+}
+
+/// Pincel sólido temporário (o C++ fazia CreateSolidColorBrush + Release)
+pub unsafe fn brush(rt: &ID2D1RenderTarget, c: Cor) -> Option<ID2D1SolidColorBrush> {
+    rt.CreateSolidColorBrush(&c, None).ok()
+}
+
+pub unsafe fn linear(rt: &ID2D1RenderTarget, stops: &[(f32, Cor)], a: Ponto, b: Ponto) -> Option<ID2D1LinearGradientBrush> {
+    let st: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|(p, c)| D2D1_GRADIENT_STOP { position: *p, color: *c }).collect();
+    let gs = rt.CreateGradientStopCollection(&st, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+    let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: a, endPoint: b };
+    rt.CreateLinearGradientBrush(&props, None, &gs).ok()
+}
+
+pub unsafe fn radial(rt: &ID2D1RenderTarget, stops: &[(f32, Cor)], centro: Ponto, ofs: Ponto, rx: f32, ry: f32) -> Option<ID2D1RadialGradientBrush> {
+    let st: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|(p, c)| D2D1_GRADIENT_STOP { position: *p, color: *c }).collect();
+    let gs = rt.CreateGradientStopCollection(&st, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+    let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: centro, gradientOriginOffset: ofs, radiusX: rx, radiusY: ry };
+    rt.CreateRadialGradientBrush(&props, None, &gs).ok()
+}
+
+/// Matrix3x2 (D2D1::Matrix3x2F)
+pub mod mat {
+    use windows::Foundation::Numerics::Matrix3x2;
+    pub fn ident() -> Matrix3x2 {
+        Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 }
+    }
+    pub fn trans(x: f32, y: f32) -> Matrix3x2 {
+        Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: x, M32: y }
+    }
+    pub fn scale(sx: f32, sy: f32, cx: f32, cy: f32) -> Matrix3x2 {
+        Matrix3x2 { M11: sx, M12: 0.0, M21: 0.0, M22: sy, M31: cx - sx * cx, M32: cy - sy * cy }
+    }
+    pub fn rot(graus: f32, cx: f32, cy: f32) -> Matrix3x2 {
+        let a = graus.to_radians();
+        let (s, c) = a.sin_cos();
+        Matrix3x2 { M11: c, M12: s, M21: -s, M22: c, M31: cx - c * cx + s * cy, M32: cy - s * cx - c * cy }
+    }
+    /// a * b (primeiro a, depois b), como D2D1::Matrix3x2F
+    pub fn mul(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
+        Matrix3x2 {
+            M11: a.M11 * b.M11 + a.M12 * b.M21,
+            M12: a.M11 * b.M12 + a.M12 * b.M22,
+            M21: a.M21 * b.M11 + a.M22 * b.M21,
+            M22: a.M21 * b.M12 + a.M22 * b.M22,
+            M31: a.M31 * b.M11 + a.M32 * b.M21 + b.M31,
+            M32: a.M31 * b.M12 + a.M32 * b.M22 + b.M32,
+        }
+    }
+}
+
+/// RegisterWindowMessageW com cache por nome
+pub fn reg_msg(nome: &str) -> u32 {
+    use std::collections::HashMap;
+    static CACHE: crate::Global<Option<HashMap<String, u32>>> = crate::Global::new(None);
+    let m = CACHE.get().get_or_insert_with(HashMap::new);
+    if let Some(v) = m.get(nome) {
+        return *v;
+    }
+    let t = wz(nome);
+    let v = unsafe { windows::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(pc(&t)) };
+    m.insert(nome.to_string(), v);
+    v
+}
+
+/// FindWindowW(classe, NULL)
+pub fn find_window(classe: &str) -> Option<HWND> {
+    let t = wz(classe);
+    unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(pc(&t), PCWSTR::null()).ok().filter(|h| !h.0.is_null()) }
+}
+
+/// Valor do argumento `--nome valor` na linha de comando
+pub fn arg_valor(nome: &str) -> Option<String> {
+    let a: Vec<String> = std::env::args().collect();
+    a.iter().position(|x| x == nome).and_then(|i| a.get(i + 1).cloned())
+}
+pub fn tem_arg(nome: &str) -> bool {
+    std::env::args().any(|x| x == nome)
+}
+
+/// ShellExecuteW(nullptr, "open", arquivo, params, nullptr, SW_SHOWNORMAL)
+pub fn shell_open(arquivo: &str, params: Option<&str>) -> bool {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let f = wz(arquivo);
+    let p = params.map(wz);
+    let op = wz("open");
+    let r = unsafe { ShellExecuteW(None, pc(&op), pc(&f), p.as_ref().map(|v| pc(v)).unwrap_or(PCWSTR::null()), PCWSTR::null(), SW_SHOWNORMAL) };
+    r.0 as isize > 32
+}

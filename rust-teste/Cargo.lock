@@ -45,10 +45,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-comum"
+version = "0.1.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "wacos-gancho-teste"
 version = "0.1.0"
 dependencies = [
  "windows-sys",
+]
+
+[[package]]
+name = "wacos-timemachine"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
 ]
 
 [[package]]
