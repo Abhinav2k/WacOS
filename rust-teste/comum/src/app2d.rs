@@ -24,6 +24,7 @@ use windows::Win32::System::Time::*;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
 
 use crate::*;
 
@@ -1176,4 +1177,29 @@ pub fn screen_to_client(h: HWND, l: LPARAM) -> POINT {
         let _ = ScreenToClient(h, &mut p);
     }
     p
+}
+
+/// O ícone do arquivo (SHGetFileInfo, grande ou pequeno) como bitmap do Direct2D no rt atual
+pub fn icon_bitmap(path: &str, grande: bool) -> Option<ID2D1Bitmap> {
+    unsafe {
+        let p = wz(path);
+        let mut fi = SHFILEINFOW::default();
+        let fl = SHGFI_ICON | if grande { SHGFI_LARGEICON } else { SHGFI_SMALLICON };
+        if SHGetFileInfoW(pc(&p), FILE_FLAGS_AND_ATTRIBUTES(0), Some(&mut fi), std::mem::size_of::<SHFILEINFOW>() as u32, fl) == 0 || fi.hIcon.0.is_null() {
+            return None;
+        }
+        let r = icon_to_bitmap(fi.hIcon);
+        let _ = DestroyIcon(fi.hIcon);
+        r
+    }
+}
+/// HICON -> bitmap do Direct2D (pelo WIC, com o alfa certo)
+pub fn icon_to_bitmap(ic: HICON) -> Option<ID2D1Bitmap> {
+    unsafe {
+        let w_ = wic()?;
+        let wb = w_.CreateBitmapFromHICON(ic).ok()?;
+        let cv = w_.CreateFormatConverter().ok()?;
+        cv.Initialize(&wb, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
+        rt().CreateBitmapFromWicBitmap(&cv, None).ok()
+    }
 }
