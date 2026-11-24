@@ -5,8 +5,10 @@
 //! ESTE TESTE NÃO É INSTALADO NEM REGISTRADO COMO GANCHO. Ele só mostra que a carregadora sem CRT cabe em Rust:
 //! - `#![no_std]`, sem alocação, só kernel32/user32 (windows-sys);
 //! - `panic = "abort"` no perfil e nenhum caminho de pânico no código (sem índices com checagem);
-//! - memcpy/memset próprios, porque com /NODEFAULTLIB não há CRT para fornecê-los e o LLVM pode gerar chamadas
-//!   a eles sozinho (cópias e zeragens de arrays).
+//! - sem memcpy/memset: com /NODEFAULTLIB não há CRT para fornecê-los. Este código não gera chamadas a eles; se
+//!   um dia gerar, a ligação falha com "unresolved external memcpy" (erro de compilação, não de execução). Definir
+//!   os dois aqui funciona, mas o Rust os exporta da DLL (todo #[no_mangle] vira exportação numa cdylib).
+//! - o mesmo vale para a DllMain: fica exportada (aviso LNK4216 do ligador). Inofensivo; a de C++ não exporta.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -131,32 +133,11 @@ pub unsafe extern "system" fn GetMsgProc(code: i32, w: WPARAM, l: LPARAM) -> LRE
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn DllMain(h: HINSTANCE, motivo: u32, _r: *mut c_void) -> BOOL {
+unsafe extern "system" fn DllMain(h: HINSTANCE, motivo: u32, _r: *mut c_void) -> BOOL {
     if motivo == DLL_PROCESS_ATTACH {
         DisableThreadLibraryCalls(h);
     }
     TRUE
-}
-
-// ---- o que a CRT daria (com /NODEFAULTLIB não existe): laços voláteis para o LLVM não transformá-los de volta
-// numa chamada a memcpy/memset (o que viraria recursão infinita).
-#[no_mangle]
-pub unsafe extern "C" fn memcpy(d: *mut u8, s: *const u8, n: usize) -> *mut u8 {
-    let mut i = 0;
-    while i < n {
-        write_volatile(d.add(i), read_volatile(s.add(i)));
-        i += 1;
-    }
-    d
-}
-#[no_mangle]
-pub unsafe extern "C" fn memset(d: *mut u8, c: i32, n: usize) -> *mut u8 {
-    let mut i = 0;
-    while i < n {
-        write_volatile(d.add(i), c as u8);
-        i += 1;
-    }
-    d
 }
 
 #[panic_handler]

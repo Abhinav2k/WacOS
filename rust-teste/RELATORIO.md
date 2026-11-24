@@ -80,29 +80,52 @@ rt.FillRoundedRectangle(&rr, br);
 
 ### `gancho/` — a carregadora `WacOSGancho.dll` sem CRT
 Porte de `src/janelas/gancho.cpp` em `#![no_std]` com `windows-sys`: mesmo mapa (`Local\WacOSGanchoMapa1`), mesma
-troca pelo `gen`, mesmos parâmetros de ligação (`/NODEFAULTLIB /ENTRY:DllMain /Brepro`, no `build.rs`). Precisou
-de `memcpy`/`memset` próprios (sem CRT o LLVM não tem de onde tirá-los) e de um código sem nenhum caminho de pânico.
+troca pelo `gen`, mesmos parâmetros de ligação (`/NODEFAULTLIB /ENTRY:DllMain /Brepro`, no `build.rs`), código sem
+nenhum caminho de pânico. Não precisou de `memcpy`/`memset` (se um dia precisar, a ligação falha com
+"unresolved external", ou seja, o erro aparece na compilação, não dentro do app dos outros).
 **Ela não é instalada nem registrada**: serve só para mostrar que dá.
 
 > Mas atenção: a carregadora real **não deve ser trocada nunca** — cada binário diferente ocupa outro lugar na
 > tabela de ~32 DLLs de gancho do Windows (ver o comentário no `gancho.cpp`). Num porte de verdade ela **fica em
 > C++** do jeito que está; a `WacOSWindow.dll` nova (Rust) seria carregada por ela com `LoadLibrary`, sem custo.
 
-### Situação da compilação
-**Ainda não compilado.** O Rust não está instalado neste PC (nem `rustup`, nem `cargo`), e instalar envolve baixar o
-`rustup-init.exe` de `static.rust-lang.org` — isso fica para o usuário autorizar. O código foi escrito contra o
-`windows` 0.58 e o `windows-sys` 0.59; é provável que a primeira compilação peça pequenos ajustes de assinatura.
-Para compilar e testar sem mexer em nada do WacOS:
+### Resultado da compilação (24/11/2026, Rust 1.100.0, alvo MSVC)
+
+Rust instalado com o `rustup` (perfil mínimo, em `%USERPROFILE%\.cargo` e `.rustup`, **sem** mexer no PATH; SHA-256
+do `rustup-init.exe` conferido com o publicado). O Build Tools 2022 que o `build.cmd` já usa serviu de ligador.
+
+| Medida | Rust | C++ hoje |
+|---|---|---|
+| Primeira compilação da barra (do zero, com o crate `windows`) | 16 s | — |
+| Recompilação depois de mudar um arquivo | ~5 s | `build.cmd` recompila tudo |
+| `barra-teste.exe` (release, LTO, strip) | **220 KB** | apps de 1,5–2,7 MB (CRT estática + ~1,3 MB de traduções) |
+| Carregadora de 64 bits | **4 096 bytes** | 4 608 bytes (com informação de versão) |
+| Carregadora de 32 bits | **3 072 bytes** | 4 096 bytes |
+| Importações da carregadora | só kernel32 (9 funções) e user32 (`CallNextHookEx`) | as mesmas |
+| Determinismo (`/Brepro`) | mesmo SHA-256 em duas compilações | idem |
+| Início do processo até D2D + DWrite + ajustes prontos | ~1 ms | — |
+| Desenho da barra 3024×156 px (escala 2, WIC) | 4–18 ms (o primeiro inclui carregar a fonte) | — |
+
+- A primeira compilação só falhou por uma *feature* esquecida do crate (`Foundation_Numerics`, de que os pincéis
+  do D2D dependem): sem ela os métodos `CreateSolidColorBrush` etc. simplesmente não aparecem. Corrigido isso,
+  tudo compilou; os **3 testes** do leitor de ajustes passam.
+- Fotos em `fotos/` (reduzidas para 1x). `--foto` com o ajustes.txt real leu as 40 chaves (`liquid_glass=1`, `golden_gate=1`), escolheu o SF Pro Text e
+  desenhou a barra do Liquid Glass; com `leopard=1` (num ajustes.txt temporário) desenhou a barra clara do Leopard
+  em Lucida Sans Unicode. O ajustes.txt de verdade **não foi gravado**.
+- **32 bits**: o Rust exporta `GetMsgProc` sem decoração (`GetMsgProc = _GetMsgProc@12`), o mesmo nome que o
+  `/EXPORT` do `build.cmd` produz — não precisa de truque nenhum.
+- Diferença em relação à de C++: o Rust exporta também a `DllMain` (todo `#[no_mangle]` vira exportação numa
+  `cdylib`; o ligador avisa com LNK4216). Inofensivo, mas é um nome a mais visível para antivírus.
+
+Para repetir (com `%USERPROFILE%\.cargo\bin` no PATH da sessão):
 
 ```powershell
 cd rust-teste
 cargo test -p wacos-barra-teste
 cargo run --release -p wacos-barra-teste -- --foto barra.bmp --largura 1512 --escala 2
 cargo build --release -p wacos-gancho-teste
+cargo build --release -p wacos-gancho-teste --target i686-pc-windows-msvc
 ```
-
-O Build Tools 2022 que o `build.cmd` já usa basta como ligador (`link.exe`); o Rust precisa do alvo
-`x86_64-pc-windows-msvc` (e `i686-pc-windows-msvc` para as DLLs de 32 bits).
 
 ## 3. O que portaria bem
 
@@ -123,10 +146,11 @@ O Build Tools 2022 que o `build.cmd` já usa basta como ligador (`link.exe`); o 
 |---|---|---|
 | **DLL injetada em outros processos** (`WacOSWindow.dll`, 64 e 32 bits) | Roda dentro do Chrome, Explorer, Office... Em Rust, qualquer `unwrap`, índice fora do limite ou estouro vira pânico; com `panic=abort` (obrigatório: desde o Rust 1.81 um pânico que atravessa `extern "system"` aborta) o **app do usuário fecha**. Os ganchos de IAT e de vtable do Chrome são `unsafe` puro, sem ganho nenhum. | Portar por último (ou nunca). Se portar: `catch_unwind` em toda entrada, proibir `unwrap`/índices (clippy `indexing_slicing`, `unwrap_used`), testar na VM. |
 | **A carregadora `WacOSGancho.dll`** | Trocar o binário gasta lugar na tabela de ganchos (erro 126 de novo). | **Não portar.** Fica em C++, idêntica. |
-| **Exportações de 32 bits** | O C++ precisa de `/EXPORT:GetMsgProc=_GetMsgProc@12`; em `i686` o Rust pode exportar o nome decorado. | Passar o mesmo `/EXPORT` como `link-arg` e conferir com `dumpbin /exports`. |
+| ~~Exportações de 32 bits~~ | **Verificado: não é problema.** O Rust em `i686` já exporta `GetMsgProc` sem decoração. | — |
 | **Antivírus** | Já houve falso positivo com a carregadora em C++ (24/11/2026). Binários Rust são menos comuns e têm histórico próprio de falsos positivos no Defender, ainda mais numa DLL pequena que entra por `SetWindowsHookEx`. | Informação de versão em todo binário (crate `winresource` ou `embed-resource`, usa o `rc.exe` do Build Tools), assinar o código, enviar para análise da Microsoft a cada versão. |
-| **Tamanho do binário** | Hoje cada app tem ~1,7 MB (CRT estática + ~1,3 MB de traduções embutidas) e o Shell 5,2 MB. Em Rust, com `lto`, `codegen-units=1`, `strip` e `panic=abort`, um app D2D fica na faixa de 300–700 KB + as traduções. **Parecido ou menor**; o pacote (~143 MB) é dominado por outras coisas. | Manter o perfil `release` deste teste. |
-| **Tempo de compilação** | O crate `windows` é enorme; cada *feature* ligada aumenta o tempo. Primeira compilação do workspace inteiro: alguns minutos; depois, incremental, segundos por app. Hoje o `build.cmd` recompila tudo sempre. | Uma crate `wacos-comum` com as *features* fixas e um workspace só (as dependências compilam uma vez). |
+| **Tamanho do binário** | **Medido: não é problema.** A barra de teste (D2D + DWrite + WIC + std) deu 220 KB; as carregadoras, 3–4 KB. Hoje cada app tem ~1,7 MB (CRT estática + ~1,3 MB de traduções embutidas) e o Shell 5,2 MB. | Manter o perfil `release` deste teste; traduções como dado comprimido ou arquivo à parte. |
+| **Tempo de compilação** | **Medido:** 16 s do zero para a barra com o crate `windows` (11 *features*), ~5 s depois. O workspace inteiro, com mais *features*, deve ficar em poucos minutos do zero. | Uma crate `wacos-comum` com as *features* fixas e um workspace só (as dependências compilam uma vez). |
+| ***Features* do crate `windows`** | Esquecer uma *feature* faz métodos sumirem sem explicação clara (aconteceu aqui com `Foundation_Numerics`). | Lista de *features* centralizada na crate comum. |
 | **Threads + COM** | 130 `std::thread` no C++, muitas passando ponteiros COM. Em Rust, interfaces não ágeis não são `Send`: o compilador recusa. | Passar dados (não objetos COM) entre threads, ou `AgileReference`. É onde o porte mais exige reescrever, não só traduzir. |
 | **Estado global** | Centenas de `g_*` acessados de callbacks do Win32. Em Rust, `static mut` é desencorajado (vira erro de referência na edição 2024). | `thread_local!` + `RefCell` para o estado da thread da interface (como no `--janela` do teste). |
 | **APIs não documentadas** | `SetWindowCompositionAttribute`, `IPolicyConfig`, `NtQuerySystemInformation`, offsets do Chrome. | Mesmo risco do C++; só muda a sintaxe. |
@@ -164,7 +188,8 @@ Durante todo o porte, as builds publicadas continuariam saindo do C++.
 
 ## 7. Próximo passo, se for continuar
 
-1. Instalar o Rust (rustup, alvo MSVC) e compilar este teste: `cargo test`, a foto `--foto` e a DLL do `gancho/`
-   (conferir com `dumpbin /exports` e o tamanho — a de C++ tem 4,6 KB).
-2. Comparar a foto da barra em Rust com a do Shell (`--foto` do C++).
-3. Decidir entre o porte completo ou só os apps novos em Rust.
+1. ~~Instalar o Rust e compilar este teste~~ — feito (ver "Resultado da compilação").
+2. Comparar a foto da barra em Rust com a do Shell, pixel a pixel, no mesmo papel de parede.
+3. Portar um app pequeno inteiro (Relógio ou Time Machine) como teste de verdade dos padrões de janela, DPI,
+   tema e menu.
+4. Decidir entre o porte completo ou só os apps novos em Rust.

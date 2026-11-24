@@ -43,6 +43,7 @@ pub fn ler(caminho: &Path) -> io::Result<BTreeMap<String, String>> {
 }
 
 /// O texto que o ajarq::Gravar escreveria (BOM + `chave=valor\n`, em ordem de chave como o std::map).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn serializar(m: &BTreeMap<String, String>) -> String {
     let mut s = String::with_capacity(m.len() * 24 + 3);
     s.push(BOM);
@@ -57,6 +58,7 @@ pub fn serializar(m: &BTreeMap<String, String>) -> String {
 
 /// Gravação atômica (porte do ajarq::Gravar / GravarTexto). Só usada nos testes deste teste: a barra NÃO grava
 /// no ajustes.txt de verdade.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn gravar(caminho: &Path, m: &BTreeMap<String, String>) -> io::Result<()> {
     let mut tmp = caminho.as_os_str().to_owned();
     tmp.push(".tmp");
