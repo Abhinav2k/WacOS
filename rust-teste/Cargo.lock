@@ -59,6 +59,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-captura"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+]
+
+[[package]]
 name = "wacos-clima"
 version = "0.1.0"
 dependencies = [
