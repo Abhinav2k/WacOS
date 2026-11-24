@@ -286,7 +286,7 @@ pub fn set_bar_wanted(v: f32) {
 pub fn bar_button(r: RectF) {
     s().bar_buttons.push(r);
 }
-extern "system" fn unified_sub(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+pub extern "system" fn unified_sub(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
     unsafe {
         if m == WM_NCCALCSIZE && w.0 != 0 {
             let p = &mut *(l.0 as *mut NCCALCSIZE_PARAMS);

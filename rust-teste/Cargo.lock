@@ -101,6 +101,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-quicktime"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+ "windows-core",
+]
+
+[[package]]
 name = "wacos-relogio"
 version = "0.1.0"
 dependencies = [

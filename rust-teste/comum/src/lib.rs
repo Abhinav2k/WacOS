@@ -10,6 +10,7 @@ pub use windows;
 
 pub mod ajustes;
 pub mod ampliacao;
+pub mod barravideo;
 pub mod app2d;
 pub mod barramac;
 pub mod cfmt;
