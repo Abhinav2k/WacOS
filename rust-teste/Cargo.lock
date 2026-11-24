@@ -151,6 +151,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-setup"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+]
+
+[[package]]
 name = "wacos-terminal"
 version = "0.1.0"
 dependencies = [

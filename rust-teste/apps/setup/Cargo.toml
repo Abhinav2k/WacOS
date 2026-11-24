@@ -1,0 +1,13 @@
+[package]
+name = "wacos-setup"
+version = "0.1.0"
+edition = "2021"
+description = "Instalador (porte em Rust de src/setup)"
+publish = false
+
+[[bin]]
+name = "WacOSSetup"
+path = "src/main.rs"
+
+[dependencies]
+comum = { package = "wacos-comum", path = "../../comum" }
