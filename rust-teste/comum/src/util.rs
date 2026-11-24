@@ -260,3 +260,57 @@ pub fn clipboard_get_text(owner: HWND) -> Option<String> {
         r
     }
 }
+
+/// Miniatura do Shell (IShellItemImageFactory) em BGRA (alfa 255): a capa de um .mp3, a foto, o ícone
+pub fn shell_thumbnail(path: &str, size: i32, flags: windows::Win32::UI::Shell::SIIGBF) -> Option<(u32, u32, Vec<u8>)> {
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::UI::Shell::*;
+    unsafe {
+        let p = wz(path);
+        let f: IShellItemImageFactory = SHCreateItemFromParsingName(pc(&p), None).ok()?;
+        let hb = f.GetImage(SIZE { cx: size, cy: size }, flags).ok()?;
+        let mut bm = BITMAP::default();
+        GetObjectW(hb, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _));
+        let (w_, h_) = (bm.bmWidth as u32, bm.bmHeight.unsigned_abs());
+        let mut bi = BITMAPINFO::default();
+        bi.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w_ as i32, biHeight: -(h_ as i32), biPlanes: 1, biBitCount: 32, ..Default::default() };
+        let mut px = vec![0u8; (w_ * h_ * 4) as usize];
+        let dc = GetDC(None);
+        GetDIBits(dc, hb, 0, h_, Some(px.as_mut_ptr() as *mut _), &mut bi, DIB_RGB_COLORS);
+        ReleaseDC(None, dc);
+        let _ = DeleteObject(hb);
+        Some((w_, h_, px))
+    }
+}
+
+/// Bitmap do Direct2D a partir de BGRA pré-multiplicado
+pub unsafe fn bitmap_bgra(rt: &ID2D1RenderTarget, w_: u32, h_: u32, px: &[u8]) -> Option<ID2D1Bitmap> {
+    use windows::Win32::Graphics::Direct2D::Common::*;
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+    let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 0.0, dpiY: 0.0 };
+    rt.CreateBitmap(D2D_SIZE_U { width: w_, height: h_ }, Some(px.as_ptr() as *const _), w_ * 4, &bp).ok()
+}
+
+/// Uma propriedade de texto do Shell (PKEY_Title...) de um arquivo
+pub fn prop_text(ps: &windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore, k: &windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY) -> String {
+    unsafe {
+        let Ok(v) = ps.GetValue(k) else { return String::new() };
+        match windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc(&v) {
+            Ok(p) => {
+                let s = from_pcwstr(PCWSTR(p.0));
+                windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+                s.split("; ").next().unwrap_or("").to_string()
+            }
+            Err(_) => String::new(),
+        }
+    }
+}
+pub fn prop_u64(ps: &windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore, k: &windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY) -> u64 {
+    unsafe { ps.GetValue(k).ok().and_then(|v| windows::Win32::System::Com::StructuredStorage::PropVariantToUInt64(&v).ok()).unwrap_or(0) }
+}
+pub fn property_store(path: &str) -> Option<windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore> {
+    use windows::Win32::UI::Shell::PropertiesSystem::*;
+    let p = wz(path);
+    unsafe { SHGetPropertyStoreFromParsingName(pc(&p), None, GPS_DEFAULT).ok() }
+}

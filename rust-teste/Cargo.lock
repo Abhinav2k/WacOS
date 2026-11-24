@@ -87,6 +87,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-musica"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+]
+
+[[package]]
 name = "wacos-relogio"
 version = "0.1.0"
 dependencies = [

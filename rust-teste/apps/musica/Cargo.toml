@@ -1,0 +1,13 @@
+[package]
+name = "wacos-musica"
+version = "0.1.0"
+edition = "2021"
+description = "Música (porte em Rust de src/musica)"
+publish = false
+
+[[bin]]
+name = "WacOSMusic"
+path = "src/main.rs"
+
+[dependencies]
+comum = { package = "wacos-comum", path = "../../comum" }
