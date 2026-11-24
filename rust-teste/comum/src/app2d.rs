@@ -538,6 +538,13 @@ pub fn salvar_png(bmp: &IWICBitmap, caminho: &str) -> windows::core::Result<()> 
     }
 }
 
+extern "system" fn foto_pre(_: HWND, _: u32, id: usize, _: u32) {
+    unsafe {
+        let _ = KillTimer(None, id);
+        SendMessageW(wnd(), WM_PAINT, WPARAM(0), LPARAM(0));
+    }
+}
+
 extern "system" fn foto_tick(_: HWND, _: u32, id: usize, _: u32) {
     unsafe {
         let _ = KillTimer(None, id);
@@ -1048,7 +1055,10 @@ pub fn set_app_setting(key: &str, v: &str) {
 pub fn run() -> i32 {
     unsafe {
         if modo_foto() && !wnd().0.is_null() {
-            SetTimer(None, 0, 1800, Some(foto_tick));
+            let espera = arg_valor("--foto-espera").and_then(|v| v.parse().ok()).unwrap_or(1800);
+            SetTimer(None, 0, espera, Some(foto_tick));
+            // um desenho antes da foto: o app pede o que for carregar (miniaturas, capas) e elas chegam a tempo
+            SetTimer(None, 0, 300, Some(foto_pre));
         }
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
@@ -1085,6 +1095,10 @@ pub fn wm_paint(h: HWND, paint: impl FnOnce()) -> LRESULT {
 pub fn invalidate() {
     unsafe {
         let _ = InvalidateRect(wnd(), None, FALSE);
+        // --foto: a janela está escondida e não recebe WM_PAINT sozinha; o desenho vai para o bitmap mesmo assim
+        if modo_foto() && !wnd().0.is_null() {
+            let _ = PostMessageW(wnd(), WM_PAINT, WPARAM(0), LPARAM(0));
+        }
     }
 }
 

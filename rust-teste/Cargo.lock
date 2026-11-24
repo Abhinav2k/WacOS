@@ -80,6 +80,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-fotos"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+]
+
+[[package]]
 name = "wacos-gancho-teste"
 version = "0.1.0"
 dependencies = [
