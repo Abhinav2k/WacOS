@@ -11,6 +11,7 @@ pub use windows;
 pub mod ajustes;
 pub mod ampliacao;
 pub mod barravideo;
+pub mod campo;
 pub mod app2d;
 pub mod barramac;
 pub mod cfmt;
@@ -23,6 +24,7 @@ pub mod pressao;
 pub mod rede;
 pub mod semaforo;
 pub mod simbolo;
+pub mod siri;
 pub mod util;
 
 pub use cfmt::Arg;
