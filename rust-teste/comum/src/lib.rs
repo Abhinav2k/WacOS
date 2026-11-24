@@ -19,6 +19,7 @@ pub mod idioma;
 pub mod leopard;
 pub mod nomes;
 pub mod pressao;
+pub mod rede;
 pub mod semaforo;
 pub mod simbolo;
 pub mod util;

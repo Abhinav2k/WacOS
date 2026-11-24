@@ -52,10 +52,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-contatos"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+]
+
+[[package]]
 name = "wacos-gancho-teste"
 version = "0.1.0"
 dependencies = [
  "windows-sys",
+]
+
+[[package]]
+name = "wacos-relogio"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
 ]
 
 [[package]]

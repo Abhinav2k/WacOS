@@ -938,6 +938,10 @@ pub fn create_main(cls: &str, titulo: &str, proc_: Proc, w_: i32, h: i32) -> Opt
             let _ = SetWindowSubclass(hw, Some(unified_sub), 0x55A1, 0);
             let _ = SetWindowPos(hw, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
+        // --foto: a janela fica escondida e sem a DLL; com o Golden Gate, a barra unificada vale igual (como a foto do C++)
+        if modo_foto() && semaforo::aqua() && s().bar_wanted > 0.0 {
+            s().bar = s().bar_wanted;
+        }
         // no modo foto o tamanho é o de fábrica (não lê nem grava janela-*.txt)
         if !modo_foto() {
             lembrar(hw);
@@ -1081,4 +1085,95 @@ pub fn invalidate() {
     unsafe {
         let _ = InvalidateRect(wnd(), None, FALSE);
     }
+}
+
+/// IFileOpenDialog / IFileSaveDialog com um filtro. None = cancelou.
+pub fn pick_file(save: bool, filtros: &[(&str, &str)], ext: Option<&str>, nome: Option<&str>) -> Option<String> {
+    unsafe {
+        let d: IFileDialog = if save {
+            CoCreateInstance::<_, IFileSaveDialog>(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?.cast().ok()?
+        } else {
+            CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?.cast().ok()?
+        };
+        let textos: Vec<(Vec<u16>, Vec<u16>)> = filtros.iter().map(|(a, b)| (wz(a), wz(b))).collect();
+        let specs: Vec<windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC> = textos.iter().map(|(a, b)| windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC { pszName: pc(a), pszSpec: pc(b) }).collect();
+        if !specs.is_empty() {
+            let _ = d.SetFileTypes(&specs);
+        }
+        if let Some(e) = ext {
+            let e = wz(e);
+            let _ = d.SetDefaultExtension(pc(&e));
+        }
+        if let Some(n) = nome {
+            let n = wz(n);
+            let _ = d.SetFileName(pc(&n));
+        }
+        d.Show(wnd()).ok()?;
+        let it = d.GetResult().ok()?;
+        let p = it.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let s_ = from_pcwstr(PCWSTR(p.0));
+        CoTaskMemFree(Some(p.0 as *const c_void));
+        Some(s_)
+    }
+}
+
+/// MessageBoxW; devolve o botão (IDOK, IDCANCEL...)
+pub fn message_box(texto: &str, titulo: &str, estilo: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+    let t = wz(texto);
+    let c = wz(titulo);
+    unsafe { MessageBoxW(wnd(), pc(&t), pc(&c), estilo) }
+}
+
+/// AppendMenuW com texto
+pub fn append_menu(m: HMENU, flags: MENU_ITEM_FLAGS, id: usize, texto: &str) {
+    let t = wz(texto);
+    unsafe {
+        let _ = AppendMenuW(m, flags, id, pc(&t));
+    }
+}
+/// tecla apertada agora (GetKeyState < 0)
+pub fn key_down(vk: u16) -> bool {
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(vk as i32) < 0 }
+}
+/// ponto do cliente para a tela
+pub fn to_screen(h: HWND, x: i32, y: i32) -> POINT {
+    let mut p = POINT { x, y };
+    unsafe {
+        let _ = ClientToScreen(h, &mut p);
+    }
+    p
+}
+pub fn push_clip(r: RectF) {
+    unsafe { rt().PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_ALIASED) }
+}
+pub fn pop_clip() {
+    unsafe { rt().PopAxisAlignedClip() }
+}
+/// DrawText com opções próprias (sem o CLIP padrão, ou num formato com quebra de linha)
+pub fn text_opt(t: &str, f: &IDWriteTextFormat, r: RectF, c: Cor, op: D2D1_DRAW_TEXT_OPTIONS) {
+    if t.is_empty() {
+        return;
+    }
+    unsafe {
+        br().SetColor(&c);
+        rt().DrawText(&w(t), f, &r, br(), op, DWRITE_MEASURING_MODE_NATURAL);
+    }
+}
+pub fn clear(c: Cor) {
+    unsafe { rt().Clear(Some(&c)) }
+}
+pub fn post(h: HWND, m: u32, w_: usize, l: isize) {
+    unsafe {
+        let _ = PostMessageW(h, m, WPARAM(w_), LPARAM(l));
+    }
+}
+pub fn wheel_delta(w_: WPARAM) -> f32 {
+    ((w_.0 >> 16) & 0xFFFF) as u16 as i16 as f32
+}
+pub fn screen_to_client(h: HWND, l: LPARAM) -> POINT {
+    let mut p = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
+    unsafe {
+        let _ = ScreenToClient(h, &mut p);
+    }
+    p
 }
