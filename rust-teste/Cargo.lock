@@ -45,6 +45,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-calculadora"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+]
+
+[[package]]
 name = "wacos-calendario"
 version = "0.1.0"
 dependencies = [
@@ -102,6 +109,13 @@ dependencies = [
 
 [[package]]
 name = "wacos-musica"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+]
+
+[[package]]
+name = "wacos-preview"
 version = "0.1.0"
 dependencies = [
  "wacos-comum",
