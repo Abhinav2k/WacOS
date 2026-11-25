@@ -31,6 +31,7 @@ use comum::*;
 
 use crate::apps::{self, App};
 use crate::pendente::*;
+use crate::mesa;
 use crate::launchpad;
 use crate::{anim, backdrop, liquid, log, menubar, notificacoes, shell, ui};
 

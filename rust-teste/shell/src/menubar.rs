@@ -989,7 +989,7 @@ fn wallpaper_top_dark(fallback: bool) -> bool {
     let baixo = embaixo();
     let prim = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
     let faixa = if baixo { reserved_bottom(prim) } else { height() };
-    let Some((r, g, b)) = crate::pendente::mesa::top_color(faixa, baixo) else { return wallpaper_top_dark_file(fallback) };
+    let Some((r, g, b)) = crate::mesa::top_color(faixa, baixo) else { return wallpaper_top_dark_file(fallback) };
     s().top = (r, g, b);
     let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     static ADAPT: AtomicI32 = AtomicI32::new(-1);
@@ -2783,7 +2783,7 @@ pub fn update() {
                 fg = root;
             }
             let cls = shell::class_name(fg);
-            let desktop = crate::pendente::mesa::is_desk_class(&cls) || cls == "Shell_TrayWnd";
+            let desktop = crate::mesa::is_desk_class(&cls) || cls == "Shell_TrayWnd";
             if desktop {
                 s().finder_active = true;
                 s().fg = HWND::default();

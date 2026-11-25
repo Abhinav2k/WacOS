@@ -41,6 +41,7 @@ use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
 use crate::pendente::*;
+use crate::mesa;
 use crate::{anim, apps, central, liquid, log, menubar, shell, tray, ui};
 
 const WM_IL_FRAME: u32 = WM_APP + 1;

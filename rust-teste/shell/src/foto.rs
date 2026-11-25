@@ -75,6 +75,10 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             }
         }
     }
+    // --mesa: os ícones da Área de Trabalho (lê a pasta e o mesa.txt, nunca grava)
+    if args.iter().any(|a| a == "--mesa") {
+        crate::mesa::foto((w * sc).round() as i32, (h * sc).round() as i32, sc);
+    }
     apps::load(&format!("{}\\{}", shell::dir(), nomes::EXE_FINDER));
     let tela = RECT { left: 0, top: 0, right: (w * sc) as i32, bottom: (h * sc) as i32 };
     let mouse = val(args, "--mouse=").and_then(|v| v.parse().ok());

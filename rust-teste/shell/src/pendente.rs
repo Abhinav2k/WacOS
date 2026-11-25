@@ -2,25 +2,6 @@
 //! porte dele entra (ver PORTE.md).
 #![allow(dead_code, unused_variables)]
 
-pub mod mesa {
-    use comum::windows::Win32::Foundation::HWND;
-    /// a cor média da faixa de cima (ou de baixo) do papel de parede que a mesa desenhou
-    pub fn top_color(faixa: i32, baixo: bool) -> Option<(f32, f32, f32)> {
-        None
-    }
-    pub fn is_desk_class(cls: &str) -> bool {
-        cls == "Progman" || cls == "WorkerW" || cls == "ShellMesa"
-    }
-    pub fn standalone() -> bool {
-        false
-    }
-    pub fn need_explorer(aumid: &str) {}
-    pub fn hwnd() -> HWND {
-        HWND::default()
-    }
-    /// Win+tecla pelo Shell (Win+D: mostrar a mesa)
-    pub fn win_key(k: u16) {}
-}
 pub mod palco {
     /// Organizador Visual ligado
     pub fn on() -> bool {
@@ -165,6 +146,10 @@ pub mod widgets {
     pub fn edit_menu(p: POINT) {}
 }
 pub mod jogo {
+    /// um jogo em tela cheia aberto agora
+    pub fn ativo() -> bool {
+        false
+    }
     use comum::windows::Win32::UI::Accessibility::WINEVENTPROC;
     /// gancho de EVENT_OBJECT_LOCATIONCHANGE que sai durante o modo jogo
     pub fn gancho_posicao(f: unsafe extern "system" fn(comum::windows::Win32::UI::Accessibility::HWINEVENTHOOK, u32, comum::windows::Win32::Foundation::HWND, i32, i32, u32, u32), flags: u32) {

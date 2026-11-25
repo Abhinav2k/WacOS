@@ -10,6 +10,7 @@ mod ilha;
 mod jogos;
 mod launchpad;
 mod menubar;
+mod mesa;
 mod notificacoes;
 mod pendente;
 mod tray;
