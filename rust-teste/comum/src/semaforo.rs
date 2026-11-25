@@ -49,8 +49,16 @@ fn reler(c: &mut Cache) {
     c.st = Estado { grafite: v("destaque").starts_with("grafite"), aqua: liquid && golden, liquid, leopard: leo && !liquid };
 }
 
+static FORCADO: Global<Option<Estado>> = Global::new(None);
+/// Modo foto (--foto --tema=...): o tema fica fixo na memória, sem olhar o ajustes.txt da pessoa
+pub fn forcar(e: Estado) {
+    *FORCADO.get() = Some(e);
+}
 /// Ler(force): relê no máximo a cada 500 ms (ou já, com force)
 pub fn ler(force: bool) -> Estado {
+    if let Some(e) = *FORCADO.get() {
+        return e;
+    }
     let c = C.get();
     let agora = unsafe { GetTickCount() };
     if c.ultimo_check != 0 && agora.wrapping_sub(c.ultimo_check) < 500 && !force {

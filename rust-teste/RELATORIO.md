@@ -194,7 +194,7 @@ Durante todo o porte, as builds publicadas continuariam saindo do C++.
    tema e menu.
 4. Decidir entre o porte completo ou só os apps novos em Rust.
 
-## 8. Porte dos apps (em andamento)
+## 8. Porte dos apps
 
 Pedido do usuário: portar **todos os apps**, não só um. Continua sendo teste: nada entra no `build.cmd`. Cada app é
 uma crate em `apps/<pasta>/` com o **mesmo nome de executável** do C++ (`WacOSCalendar.exe`...), e todos usam a crate
@@ -221,6 +221,9 @@ uma crate em `apps/<pasta>/` com o **mesmo nome de executável** do C++ (`WacOSC
 | Monitor de Atividade | 1 687 | 2 429 | 1 611 KB | 1 865 KB | sim (361 processos, GPU pelo PDH) |
 | Captura de Tela | 1 838 | 2 667 | 1 555 KB | 1 726 KB | barra e sombra sobre tela sintética (não fotografa a tela real) |
 | Instalador (Setup) | 1 496 | 2 529 | 448 KB | 423 KB | as 10 telas, claro e escuro (não instala nada) |
+| Notas | 4 778 | 6 984 | 1 917 KB | 2 187 KB | lista, galeria, editor rico, tabelas, desenho, Notas Matemáticas (dados de teste) |
+| Ajustes do Sistema | 6 222 | 7 591 | 2 183 KB | 2 716 KB | as 32 páginas nos 4 temas, claro e escuro (troca só na memória) |
+| Finder | 11 230 | 13 484 | 2 232 KB | 2 557 KB | ícones, lista, colunas, galeria/Cover Flow, Quick Look, Obter Informações, Ir para a Pasta, 4 temas |
 
 - A crate comum tem ~2 500 linhas e substitui ~3 600 de `src/comum` + o que os apps usam do `app2d.h`.
 - Os `.exe` em Rust saem **~10 % menores**; quase todo o tamanho é dos dicionários das 12 línguas (como no C++).
@@ -234,6 +237,18 @@ uma crate em `apps/<pasta>/` com o **mesmo nome de executável** do C++ (`WacOSC
   aparece porque é aberto pelo Shell).
 - O menu de contexto desenhado no estilo macOS (`src/menu`, 1 765 linhas) ainda é o menu do Windows no porte
   (`comum/src/ctxmenu.rs`, mesma interface): os apps não mudam quando ele for portado.
+
+- **Finder** (o maior: `main.cpp` de 7 885 linhas + `info`, `thumbs`, `search`, `tags`, `pastacor`, `padrao`,
+  `media`, `drop` e as peças `gfx`/`tahoe`/`shadow`/`textfield`): 23 módulos em `apps/finder/src`. Fica de fora do
+  teste: o vidro, o desfoque e a sombra própria do Tahoe (sem DirectComposition, a barra lateral é pintada com a cor
+  do vidro e o conteúdo some sob a barra por um degradê), a **reserva escondida** e os modos **nativo**
+  (`MacFinder.dll`) e **embutido** (`MacDialogo.dll`), e a busca pelo índice do Windows (ADO), trocada pelo índice
+  do Spotlight do projeto + varredura. Vídeo do Quick Look: o Media Engine entrega o quadro num bitmap WIC em vez da
+  textura D3D11 compartilhada. O `--foto` do Finder desenha sem criar janela, gera as miniaturas na hora e não grava
+  `opcoes.txt`, `favoritos.txt`, `escolher.txt` nem o `ajustes.txt` (conferido pelo md5 antes e depois); o tema da
+  foto (`--tema=`) é forçado na memória (`semaforo::forcar`).
+- **Linhas do Finder** contam todo `src/finder` (inclui `gfx`, `tahoe`, `shadow` e `textfield`, que no Rust são
+  a `HwndRenderTarget` e o `comum::campo`).
 
 ### O que apareceu no caminho (vale para o porte inteiro)
 

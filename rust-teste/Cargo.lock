@@ -95,6 +95,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-finder"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+ "windows-core",
+]
+
+[[package]]
 name = "wacos-forcar"
 version = "0.1.0"
 dependencies = [
