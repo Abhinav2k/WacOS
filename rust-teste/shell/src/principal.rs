@@ -26,6 +26,7 @@ use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
 use crate::pendente::*;
+use crate::seletor;
 use crate::pendente::siri;
 use crate::{anim, apps, backdrop, central, dock, ilha, launchpad, leve, liquid, log, menubar, mesa, notificacoes, sentinela, shell, spotlight, tray, ui};
 

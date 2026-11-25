@@ -21,6 +21,7 @@ mod central;
 mod composicao;
 mod leve;
 mod liquid;
+mod seletor;
 mod sentinela;
 mod shell;
 mod spotlight;

@@ -97,6 +97,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::notificacoes::foto(w, h, nome == "banner");
         } else if nome == "central" {
             crate::central::foto(w, if extra.is_empty() || extra == "editar" { None } else { Some(extra) }, extra == "editar");
+        } else if nome == "seletor" {
+            crate::seletor::foto(w, h);
         } else if nome == "spotlight" {
             // --painel=spotlight[:apps|arquivos|acoes|circulos|<texto buscado>]
             let modo = match extra {

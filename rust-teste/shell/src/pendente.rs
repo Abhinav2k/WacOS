@@ -131,18 +131,6 @@ pub mod atalhos {
     }
     pub fn media_command(exe: &str, aumid: &str, cmd: i32) {}
 }
-pub mod seletor {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn create(hi: HINSTANCE) -> bool {
-        true
-    }
-    pub fn step(dir: i32) {}
-    pub fn key(vk: u32) {}
-    pub fn release() {}
-
-    pub fn icons_changed() {}
-}
 pub mod voz {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
