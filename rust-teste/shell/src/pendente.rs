@@ -55,6 +55,8 @@ pub mod genio {
     }
 }
 pub mod revelar {
+    /// modo jogo: sem ler o mouse
+    pub fn pausar(p: bool) {}
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
     pub fn start() {}
@@ -232,23 +234,6 @@ pub mod widgets {
     /// "Editar Widgets…" da mesa
     pub fn edit_menu(p: POINT) {}
 }
-pub mod jogo {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-    pub fn reload() {}
-    pub fn foreground(h: HWND) {}
-
-    /// um jogo em tela cheia aberto agora
-    pub fn ativo() -> bool {
-        false
-    }
-    use comum::windows::Win32::UI::Accessibility::WINEVENTPROC;
-    /// gancho de EVENT_OBJECT_LOCATIONCHANGE que sai durante o modo jogo
-    pub fn gancho_posicao(f: unsafe extern "system" fn(comum::windows::Win32::UI::Accessibility::HWINEVENTHOOK, u32, comum::windows::Win32::Foundation::HWND, i32, i32, u32, u32), flags: u32) {
-        let _: WINEVENTPROC = Some(f);
-    }
-}
 pub mod menus {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
@@ -294,6 +279,8 @@ pub mod sombras {
     pub fn stop() {}
 }
 pub mod ponteiro {
+    /// modo jogo: sem ler o mouse
+    pub fn pausar(p: bool) {}
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
     pub fn start() {}
@@ -355,13 +342,4 @@ pub mod boot {
     pub fn show(hi: HINSTANCE) {}
     pub fn progress(f: f32) {}
     pub fn done() {}
-}
-pub mod migrar {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    /// nome velho (SequoiaShell.exe): o WacOSShell.exe ao lado assume
-    pub fn trocar_pelo_novo() -> bool {
-        false
-    }
-    pub fn registro() {}
 }
