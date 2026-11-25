@@ -1,0 +1,81 @@
+//! Modo foto do porte: desenha a tela do Shell (papel de parede, barra de menus, Dock e painéis) num PNG, sem criar
+//! janela, sem ganchos, sem esconder a barra do Windows e sem gravar nada (ajustes.txt, dock.txt, log).
+//!
+//! WacOSShell --foto=<png> [--tema=sequoia|tahoe|golden|leopard] [--escuro|--claro] [--tamanho=LxA] [--escala=N]
+//!            [--painel=<nome>]
+use comum::windows::core::*;
+use comum::windows::Win32::Foundation::*;
+use comum::windows::Win32::Graphics::Direct2D::Common::*;
+use comum::windows::Win32::Graphics::Direct2D::*;
+use comum::windows::Win32::System::Com::*;
+use comum::windows::Win32::UI::HiDpi::*;
+use comum::*;
+
+use crate::{apps, backdrop, menubar, shell, ui};
+
+fn val<'a>(args: &'a [String], k: &str) -> Option<&'a str> {
+    args.iter().find_map(|a| a.strip_prefix(k))
+}
+pub fn rodar(out: &str, args: &[String]) -> Result<()> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    shell::set_foto();
+    // o tema da foto fica na memória (nada do ajustes.txt é gravado)
+    let mut trocas: Vec<(&str, &str)> = Vec::new();
+    if let Some(t) = val(args, "--tema=") {
+        let (lg, gg, leo) = match t {
+            "golden" => ("1", "1", "0"),
+            "tahoe" => ("1", "0", "0"),
+            "leopard" => ("0", "0", "1"),
+            _ => ("0", "0", "0"),
+        };
+        trocas.extend([("liquid_glass", lg), ("golden_gate", gg), ("leopard", leo)]);
+    }
+    if args.iter().any(|a| a == "--escuro") {
+        trocas.push(("tema", "escuro"));
+    }
+    if args.iter().any(|a| a == "--claro") {
+        trocas.push(("tema", "claro"));
+    }
+    shell::settings_foto(&trocas);
+    let st = backdrop::current();
+    semaforo::forcar(semaforo::Estado { grafite: shell::setting("destaque", "azul").starts_with("grafite"), aqua: st.golden, liquid: st.liquid, leopard: st.leopard });
+    if !ui::init() {
+        return Err(E_FAIL.into());
+    }
+    let (w, h) = val(args, "--tamanho=").and_then(|t| t.split_once('x')).and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?))).unwrap_or((1440.0, 900.0));
+    let sc: f32 = val(args, "--escala=").and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    ui::foto_begin((w * sc) as u32, (h * sc) as u32, sc)?;
+    let dc = ui::foto().unwrap().dc.clone();
+    // o papel de parede (cobrindo a tela, como o "Preencher" do Windows)
+    unsafe {
+        dc.SetTransform(&mat::ident());
+        dc.Clear(Some(&col(0.12, 0.14, 0.2, 1.0)));
+        if let Some(img) = ui::load_photo(&menubar::papel_de_parede(), 3840) {
+            if let Some(bmp) = ui::bitmap(&dc.cast()?, img.w, img.h, &img.px) {
+                let (pw, ph) = (w * sc, h * sc);
+                let k = (pw / img.w as f32).max(ph / img.h as f32);
+                let (dw, dh) = (img.w as f32 * k, img.h as f32 * k);
+                let dst = rf((pw - dw) / 2.0, (ph - dh) / 2.0, (pw + dw) / 2.0, (ph + dh) / 2.0);
+                // o papel desenhado em tela inteira vira a fonte do vidro (o backdrop desfoca a mesma imagem)
+                if let Ok(full) = dc.CreateBitmap(D2D_SIZE_U { width: pw as u32, height: ph as u32 }, None, 0, &D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: comum::windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET, ..Default::default() }) {
+                    let old = dc.GetTarget().ok();
+                    dc.SetTarget(&full);
+                    dc.DrawBitmap(&bmp, Some(&dst), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
+                    if let Some(o) = old {
+                        dc.SetTarget(&o);
+                    }
+                    dc.DrawBitmap(&full, None, 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
+                    backdrop::foto_fundo(&dc, &full.cast()?);
+                } else {
+                    dc.DrawBitmap(&bmp, Some(&dst), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
+                }
+            }
+        }
+    }
+    apps::load(&format!("{}\\{}", shell::dir(), nomes::EXE_FINDER));
+    menubar::foto(w);
+    ui::foto_end(out)
+}

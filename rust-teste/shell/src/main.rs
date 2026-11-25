@@ -1,0 +1,44 @@
+//! WacOSShell (porte em Rust de src\shell): barra de menus, Dock e painéis no estilo do macOS. Em construção: ver PORTE.md.
+#![windows_subsystem = "windows"]
+#![allow(dead_code)]
+
+mod ajudante;
+mod apps;
+mod dock;
+mod foto;
+mod jogos;
+mod menubar;
+mod pendente;
+mod tray;
+mod anim;
+mod backdrop;
+mod leve;
+mod liquid;
+mod sentinela;
+mod shell;
+mod ui;
+mod vidro;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(r) = ajudante::rodar(&args) {
+        std::process::exit(r);
+    }
+    if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--foto=")) {
+        std::process::exit(match foto::rodar(out, &args) {
+            Ok(()) => 0,
+            Err(e) => {
+                let _ = std::fs::write(format!("{out}.erro.txt"), format!("{e:?}"));
+                1
+            }
+        });
+    }
+    // o Shell de verdade (barras, ganchos, janelas) ainda não está ligado neste porte: ver PORTE.md
+}
+
+/// sai do Shell (devolve a barra do Windows)
+pub fn quit(motivo: &str) {
+    log!("saindo: {motivo}");
+}
+/// reaplica a área de trabalho (o que a barra e o Dock reservam)
+pub fn apply_work_area() {}
