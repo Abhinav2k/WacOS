@@ -43,6 +43,7 @@ use comum::*;
 use crate::apps::{self, App};
 use crate::pendente::*;
 use crate::pendente::siri;
+use crate::spotlight;
 use crate::central;
 use crate::notificacoes;
 use comum::windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;

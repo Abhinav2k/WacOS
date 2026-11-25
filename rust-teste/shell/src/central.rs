@@ -42,6 +42,7 @@ use comum::windows::UI::Composition::*;
 use comum::*;
 
 use crate::pendente::*;
+use crate::spotlight;
 use crate::{anim, apps, backdrop, liquid, log, menubar, shell, ui, vidro};
 
 const PW: f32 = 320.0;

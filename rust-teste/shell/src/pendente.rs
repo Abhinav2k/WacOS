@@ -116,6 +116,30 @@ pub mod launchpad {
         false
     }
     pub fn toggle() {}
+    /// categoria do app (0 = nenhuma)
+    pub fn category(name: &str) -> i32 {
+        0
+    }
+    pub fn category_count() -> i32 {
+        1
+    }
+    pub fn category_name(i: i32) -> String {
+        String::new()
+    }
+    /// tirado do painel pelo usuário
+    pub fn escondido(name: &str, parsing: &str) -> bool {
+        crate::shell::setting("launchpad_ocultos", "").split('|').any(|n| n == name)
+    }
+}
+pub mod voz {
+    pub fn ouvindo() -> bool {
+        false
+    }
+    pub fn ouvir(h: comum::windows::Win32::Foundation::HWND) {}
+    pub fn parar() {}
+}
+pub mod quicklook {
+    pub fn toggle(path: &str) {}
 }
 pub mod som {
     use comum::windows::Win32::Foundation::RECT;
@@ -127,12 +151,6 @@ pub mod som {
     }
     pub fn toggle(icone: RECT) {}
 }
-pub mod spotlight {
-    pub fn is_open() -> bool {
-        false
-    }
-    pub fn toggle() {}
-}
 pub mod siri {
     pub fn aberta() -> bool {
         false
@@ -142,6 +160,7 @@ pub mod siri {
         !crate::shell::setting("siri_servico", "").is_empty()
     }
     pub fn abrir(voz: bool) {}
+    pub fn perguntar(q: &str) {}
 }
 pub mod ilha {
     /// microfone (1) / câmera (2) em uso

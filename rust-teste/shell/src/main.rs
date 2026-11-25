@@ -14,10 +14,12 @@ mod tray;
 mod anim;
 mod backdrop;
 mod central;
+mod composicao;
 mod leve;
 mod liquid;
 mod sentinela;
 mod shell;
+mod spotlight;
 mod ui;
 mod vidro;
 
