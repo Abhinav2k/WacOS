@@ -16,6 +16,7 @@ version = "0.58"
 features = [
     "implement",
     "Data_Pdf",
+    "Data_Xml_Dom",
     "Devices_Radios",
     "Win32_Devices_Bluetooth",
     "Win32_Devices_Display",

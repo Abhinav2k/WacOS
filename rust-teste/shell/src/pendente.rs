@@ -253,14 +253,6 @@ pub mod janelas {
     pub fn stop() {}
     pub fn manter_ao_reiniciar() {}
 }
-pub mod encaixe {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-    pub fn stop() {}
-    /// Win+←/→: metade da tela
-    pub fn half(h: HWND, direita: bool) {}
-}
 pub mod memoria {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
@@ -278,15 +270,6 @@ pub mod sombras {
     pub fn start() {}
     pub fn stop() {}
 }
-pub mod ponteiro {
-    /// modo jogo: sem ler o mouse
-    pub fn pausar(p: bool) {}
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-    pub fn stop() {}
-    pub fn tema_leopard(on: bool) {}
-}
 pub mod dashboard {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
@@ -301,14 +284,6 @@ pub mod tempo {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
     pub fn enter() {}
-}
-pub mod atualizacao {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start(msg: HWND) {}
-    pub fn handle(m: u32) -> bool {
-        false
-    }
 }
 pub mod indice {
     #[allow(unused_imports)]
@@ -327,14 +302,6 @@ pub mod pastas {
     use comum::windows::Win32::Foundation::*;
     pub fn start() {}
     pub fn stop() {}
-}
-pub mod limites {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-    pub fn stop() {}
-    /// maximizada por cima da barra/do Dock (issue #24)
-    pub fn maximizada(h: HWND) {}
 }
 pub mod boot {
     #[allow(unused_imports)]

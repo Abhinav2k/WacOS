@@ -4,7 +4,9 @@
 
 mod ajudante;
 mod apps;
+mod atualizacao;
 mod dock;
+mod encaixe;
 mod foto;
 mod ilha;
 mod instalados;
@@ -16,6 +18,7 @@ mod mesa;
 mod migrar;
 mod notificacoes;
 mod pendente;
+mod ponteiro;
 mod principal;
 mod tray;
 mod anim;
@@ -25,6 +28,7 @@ mod cantos;
 mod central;
 mod composicao;
 mod leve;
+mod limites;
 mod liquid;
 mod seletor;
 mod sentinela;
