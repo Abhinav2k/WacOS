@@ -11,7 +11,7 @@ use comum::windows::Win32::System::Com::*;
 use comum::windows::Win32::UI::HiDpi::*;
 use comum::*;
 
-use crate::{apps, backdrop, menubar, shell, ui};
+use crate::{apps, backdrop, dock, menubar, shell, ui};
 
 fn val<'a>(args: &'a [String], k: &str) -> Option<&'a str> {
     args.iter().find_map(|a| a.strip_prefix(k))
@@ -76,6 +76,9 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         }
     }
     apps::load(&format!("{}\\{}", shell::dir(), nomes::EXE_FINDER));
+    let tela = RECT { left: 0, top: 0, right: (w * sc) as i32, bottom: (h * sc) as i32 };
+    let mouse = val(args, "--mouse=").and_then(|v| v.parse().ok());
+    dock::foto(tela, sc, mouse);
     menubar::foto(w);
     ui::foto_end(out)
 }

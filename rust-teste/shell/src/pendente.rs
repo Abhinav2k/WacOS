@@ -30,6 +30,72 @@ pub mod genio {
     pub fn restore(h: HWND, de: RECT) -> bool {
         false
     }
+    pub fn busy(h: HWND) -> bool {
+        false
+    }
+    /// 0 parado, 1 minimizando, 2 restaurando
+    pub fn phase(h: HWND) -> i32 {
+        0
+    }
+}
+pub mod revelar {
+    use comum::windows::Win32::Foundation::HWND;
+    pub fn owns(h: HWND) -> bool {
+        false
+    }
+}
+pub mod missioncontrol {
+    pub fn toggle_app(id: &str, nome: &str) {}
+    pub fn is_open() -> bool {
+        false
+    }
+}
+pub mod pilhas {
+    use comum::windows::Win32::Foundation::POINT;
+    /// os primeiros arquivos de Downloads na ordem escolhida (a pilha no Dock)
+    pub fn recentes(max: usize) -> Vec<String> {
+        crate::dock::latest_downloads(max)
+    }
+    pub fn show(p: POINT) {}
+    pub fn show_apps(p: POINT) {}
+    pub fn menu(p: POINT) {}
+    pub fn is_open() -> bool {
+        false
+    }
+}
+pub mod atalhos {
+    use comum::windows::Win32::Foundation::HWND;
+    #[derive(Clone, Default)]
+    pub struct Item {
+        pub title: String,
+        pub path: String,
+        pub args: String,
+        pub dir: String,
+        pub recent: bool,
+    }
+    #[derive(Clone, Default)]
+    pub struct Media {
+        pub has: bool,
+        pub playing: bool,
+        pub can_next: bool,
+        pub can_prev: bool,
+        pub title: String,
+        pub artist: String,
+    }
+    pub fn tasks(exe: &str) -> Vec<Item> {
+        Vec::new()
+    }
+    pub fn recent(aumid: &str, exe: &str, max: usize) -> Vec<Item> {
+        Vec::new()
+    }
+    pub fn aumid_of(h: HWND) -> String {
+        String::new()
+    }
+    pub fn run(it: &Item) {}
+    pub fn media_of(exe: &str, aumid: &str) -> Media {
+        Media::default()
+    }
+    pub fn media_command(exe: &str, aumid: &str, cmd: i32) {}
 }
 pub mod seletor {
     pub fn icons_changed() {}
@@ -42,6 +108,16 @@ pub mod launchpad {
     pub fn toggle() {}
 }
 pub mod notificacoes {
+    /// notificação do Windows (só o necessário para o badge do Dock)
+    #[derive(Clone, Default)]
+    pub struct Brief {
+        pub aumid: String,
+        pub app: String,
+        pub time: i64,
+    }
+    pub fn recentes() -> Vec<Brief> {
+        Vec::new()
+    }
     pub fn icons_changed() {}
     pub fn is_open() -> bool {
         false
