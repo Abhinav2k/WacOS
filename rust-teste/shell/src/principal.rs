@@ -28,6 +28,7 @@ use comum::*;
 use crate::pendente::*;
 use crate::seletor;
 use crate::pendente::siri;
+use crate::{brilho, cantos, instalados};
 use crate::{anim, apps, backdrop, central, dock, ilha, launchpad, leve, liquid, log, menubar, mesa, notificacoes, sentinela, shell, spotlight, tray, ui};
 
 const KEY_MARK: usize = 0x5348_4C4C; // teclas que nós mesmos injetamos

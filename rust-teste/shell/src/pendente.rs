@@ -323,22 +323,7 @@ pub mod atualizacao {
         false
     }
 }
-pub mod instalados {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-}
 pub mod indice {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-}
-pub mod cantos {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-}
-pub mod brilho {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
     pub fn start() {}
