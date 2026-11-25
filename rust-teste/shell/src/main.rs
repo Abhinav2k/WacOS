@@ -12,6 +12,7 @@ mod pendente;
 mod tray;
 mod anim;
 mod backdrop;
+mod central;
 mod leve;
 mod liquid;
 mod sentinela;

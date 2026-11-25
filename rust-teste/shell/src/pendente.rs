@@ -18,6 +18,15 @@ pub mod mesa {
     pub fn hwnd() -> HWND {
         HWND::default()
     }
+    /// Win+tecla pelo Shell (Win+D: mostrar a mesa)
+    pub fn win_key(k: u16) {}
+}
+pub mod palco {
+    /// Organizador Visual ligado
+    pub fn on() -> bool {
+        crate::shell::setting("organizador", "0") == "1"
+    }
+    pub fn toggle() {}
 }
 pub mod progresso {
     use comum::windows::Win32::Foundation::HWND;
@@ -45,6 +54,7 @@ pub mod revelar {
     }
 }
 pub mod missioncontrol {
+    pub fn toggle() {}
     pub fn toggle_app(id: &str, nome: &str) {}
     pub fn is_open() -> bool {
         false
@@ -137,12 +147,6 @@ pub mod som {
     }
     pub fn toggle(icone: RECT) {}
 }
-pub mod central {
-    pub fn is_open() -> bool {
-        false
-    }
-    pub fn toggle() {}
-}
 pub mod spotlight {
     pub fn is_open() -> bool {
         false
@@ -165,6 +169,8 @@ pub mod ilha {
         crate::tray::privacy_bits()
     }
     pub fn privacidade_mudou() {}
+    /// aviso de brilho (0..100) na Ilha
+    pub fn brilho(pct: i32) {}
 }
 pub mod sobre {
     pub fn show() {}

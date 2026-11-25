@@ -779,3 +779,11 @@ unsafe fn fill_tint(dc: &ID2D1DeviceContext, r: RectF, radius: f32, tint: Cor) {
         dc.FillRoundedRectangle(&comum::rr(r, radius, radius), &b);
     }
 }
+/// o compositor do vidro (o mesmo das peças da Central e das notificações); None antes do primeiro attach
+pub fn compositor() -> Option<Compositor> {
+    st().comp.clone()
+}
+/// um pincel novo com o fosco do Shell (desfoque + vibrância sobre o que está atrás)
+pub fn frost() -> Option<CompositionBrush> {
+    make_frost().ok()
+}

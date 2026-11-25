@@ -79,6 +79,14 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
     let tela = RECT { left: 0, top: 0, right: (w * sc) as i32, bottom: (h * sc) as i32 };
     let mouse = val(args, "--mouse=").and_then(|v| v.parse().ok());
     dock::foto(tela, sc, mouse);
+    // um painel aberto por cima: --painel=central[:wifi|bluetooth|foco|tela|som|editar]
+    if let Some(p) = val(args, "--painel=") {
+        let (nome, extra) = p.split_once(':').unwrap_or((p, ""));
+        if nome == "central" {
+            crate::central::foto(w, if extra.is_empty() || extra == "editar" { None } else { Some(extra) }, extra == "editar");
+        }
+    }
+    // a barra por último: o item do painel aberto fica aceso
     menubar::foto(w);
     ui::foto_end(out)
 }

@@ -1,14 +1,34 @@
 # Porte do Shell (src/shell → rust-teste/shell)
 
-Um módulo Rust por arquivo C++ (mesmo nome). Estado de cada um:
+Um módulo Rust por arquivo C++ (mesmo nome). O que ainda não foi portado fica em `src/pendente.rs`: só a interface que
+os portados chamam, sem efeito; cada módulo sai de lá quando o porte dele entra.
 
 | C++ | linhas | Rust | estado |
 |---|---:|---|---|
-| main.cpp | 1609 | main.rs | pendente |
-| anim.cpp | 131 | anim.rs | pendente |
-| ui.cpp | 1029 | ui.rs | pendente |
-| liquid.cpp | 37 | liquid.rs | pendente |
-| (comum) vidro.h, squircle.h, gpu.h, docicone.h | | vidro.rs, squircle.rs, gpu.rs, docicone.rs | pendente |
+| anim.cpp | 131 | anim.rs | portado |
+| ui.cpp | 1029 | ui.rs | portado (+ modo foto) |
+| liquid.cpp | 37 | liquid.rs | portado |
+| backdrop.cpp | 1925 | backdrop.rs | portado, menos o vidro real (refração pela captura de tela) |
+| leve.cpp | 75 | leve.rs | portado |
+| sentinela.cpp | 124 | sentinela.rs | portado |
+| ajudante.cpp | 66 | ajudante.rs | portado |
+| main.cpp (shell::*) | | shell.rs | ajustes, log, abrir, na_interface |
+| (comum) vidro.h, squircle.h | | vidro.rs | portado |
+| (comum) jogos.h | 148 | jogos.rs | portado |
+| menubar.cpp | 2027 | menubar.rs | portado |
+| tray.cpp | 237 | tray.rs | portado (sem o modo nativo) |
+| apps.cpp | 1315 | apps.rs | portado |
+| dock.cpp | 2139 | dock.rs | portado |
+| central.cpp | 2347 | central.rs | portado (Sequoia, Tahoe com módulos expandidos e Editar Controles, Leopard) |
+| main.cpp | 1609 | main.rs | pendente (laço de mensagens, ganchos, área de trabalho) |
+| os outros 47 | ~29000 | pendente.rs | pendentes |
 
-Regras do teste: nunca rodar o Shell de verdade no PC; só `--foto` (desenha num PNG, sem janelas, sem ganchos,
-sem esconder a barra do Windows, sem gravar o ajustes.txt).
+## Teste
+
+Nunca rodar o Shell de verdade no PC. Só o modo foto, que desenha a tela num PNG sem criar janela, sem ganchos, sem
+esconder a barra do Windows e sem gravar nada (ajustes.txt, dock.txt, log, registro):
+
+```
+WacOSShell --foto=<png> [--tema=sequoia|tahoe|golden|leopard] [--escuro|--claro] [--tamanho=LxA] [--escala=N]
+           [--mouse=<n do app no Dock>] [--painel=central[:wifi|bluetooth|foco|tela|som|editar]]
+```
