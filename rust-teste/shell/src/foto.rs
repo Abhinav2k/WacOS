@@ -109,5 +109,12 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
     if !launchpad {
         menubar::foto(w);
     }
+    // a Ilha Dinâmica fica acima da barra: --painel=ilha[:notch|ilha|aviso[:parada|musica|aberta|timer|volume|aviso|ola|sistema]]
+    if painel == "ilha" || painel.starts_with("ilha:") {
+        let mut partes = painel.split(':').skip(1);
+        let estilo = partes.next().unwrap_or("notch");
+        let modo = partes.next().unwrap_or("musica");
+        crate::ilha::foto(w, estilo, modo);
+    }
     ui::foto_end(out)
 }

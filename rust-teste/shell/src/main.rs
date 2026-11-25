@@ -6,6 +6,7 @@ mod ajudante;
 mod apps;
 mod dock;
 mod foto;
+mod ilha;
 mod jogos;
 mod launchpad;
 mod menubar;

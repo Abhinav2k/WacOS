@@ -42,6 +42,7 @@ use comum::windows::UI::Composition::*;
 use comum::*;
 
 use crate::pendente::*;
+use crate::ilha;
 use crate::launchpad;
 use crate::spotlight;
 use crate::{anim, apps, backdrop, liquid, log, menubar, shell, ui, vidro};
@@ -975,7 +976,7 @@ fn set_radio(k: usize, on: bool) {
     });
 }
 /// a capa do que está tocando (WIC a partir do stream do WinRT), BGRA pré-multiplicado
-fn decode_thumb(stream: &comum::windows::Storage::Streams::IRandomAccessStreamWithContentType) -> Option<(u32, u32, Vec<u8>)> {
+pub(crate) fn decode_thumb(stream: &comum::windows::Storage::Streams::IRandomAccessStreamWithContentType) -> Option<(u32, u32, Vec<u8>)> {
     unsafe {
         let is: IStream = CreateStreamOverRandomAccessStream(stream).ok()?;
         let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;

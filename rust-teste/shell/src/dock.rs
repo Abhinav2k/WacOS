@@ -2327,7 +2327,7 @@ fn left_click(i: usize) {
 struct DockDrop {
     programs: std::cell::Cell<bool>,
 }
-fn files_of(dobj: Option<&IDataObject>) -> Vec<String> {
+pub(crate) fn files_of(dobj: Option<&IDataObject>) -> Vec<String> {
     let mut files = Vec::new();
     let Some(dobj) = dobj else { return files };
     unsafe {

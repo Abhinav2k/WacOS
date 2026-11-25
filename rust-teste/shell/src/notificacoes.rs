@@ -38,6 +38,7 @@ use comum::windows::UI::Composition::*;
 use comum::*;
 
 use crate::pendente::*;
+use crate::ilha;
 use crate::{anim, apps, backdrop, dock, liquid, log, menubar, shell, ui};
 
 // ---- medidas (pt), das capturas do Sequoia (cartão de 344, 55 de altura mínima, linhas de 16, pilha de 7)

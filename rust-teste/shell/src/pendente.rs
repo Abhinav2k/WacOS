@@ -141,19 +141,6 @@ pub mod siri {
     pub fn abrir(voz: bool) {}
     pub fn perguntar(q: &str) {}
 }
-pub mod ilha {
-    /// microfone (1) / câmera (2) em uso
-    pub fn privacidade() -> i32 {
-        crate::tray::privacy_bits()
-    }
-    pub fn privacidade_mudou() {}
-    /// aviso de brilho (0..100) na Ilha
-    pub fn brilho(pct: i32) {}
-    /// a notificação na Ilha (no lugar do banner do canto); false = a Ilha está desligada
-    pub fn notificacao(app: &str, titulo: &str, texto: &str) -> bool {
-        false
-    }
-}
 pub mod sobre {
     pub fn show() {}
 }

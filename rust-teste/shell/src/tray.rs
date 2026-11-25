@@ -169,7 +169,7 @@ fn on_notify(msg: u32, n: &NotifyIconData32) -> bool {
     if let Some(f) = &s().changed {
         f();
     }
-    crate::pendente::ilha::privacidade_mudou();
+    crate::ilha::privacidade_mudou();
     true
 }
 /// repassa à barra do Windows (escondida), com limite de tempo: um Explorador travado não segura o Shell

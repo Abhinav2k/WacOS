@@ -22,6 +22,7 @@ os portados chamam, sem efeito; cada módulo sai de lá quando o porte dele entr
 | central.cpp | 2347 | central.rs | portado (Sequoia, Tahoe com módulos expandidos e Editar Controles, Leopard) |
 | spotlight.cpp | 3116 | spotlight.rs | portado (busca de arquivos por nome nas pastas do usuário até o índice ser portado; menu do shell do Windows no botão direito não) |
 | launchpad.cpp | 1117 | launchpad.rs | portado (Sequoia/Leopard quadro a quadro, sem o caminho pelo compositor; menu do shell do Windows não) |
+| ilha.cpp | 2328 | ilha.rs | portado (notch/ilha/aviso nos 4 temas, mídia, microfone/câmera, downloads, Transferência com DPAPI, Estante, Sistema, tela cheia) |
 | (comum) composicao.h | | composicao.rs | portado |
 | main.cpp | 1609 | main.rs | pendente (laço de mensagens, ganchos, área de trabalho) |
 | os outros 47 | ~29000 | pendente.rs | pendentes |
@@ -34,5 +35,6 @@ esconder a barra do Windows e sem gravar nada (ajustes.txt, dock.txt, log, regis
 ```
 WacOSShell --foto=<png> [--tema=sequoia|tahoe|golden|leopard] [--escuro|--claro] [--tamanho=LxA] [--escala=N]
            [--mouse=<n do app no Dock>] [--painel=central[:wifi|bluetooth|foco|tela|som|editar] | notificacoes | banner
-            | spotlight[:apps|arquivos|acoes|circulos|<texto>] | launchpad[:tremendo|<texto>]]
+            | spotlight[:apps|arquivos|acoes|circulos|<texto>] | launchpad[:tremendo|<texto>]
+            | ilha[:notch|ilha|aviso[:parada|musica|aberta|timer|volume|aviso|ola|sistema]]]
 ```
