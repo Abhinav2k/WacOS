@@ -13,6 +13,7 @@ mod menubar;
 mod mesa;
 mod notificacoes;
 mod pendente;
+mod principal;
 mod tray;
 mod anim;
 mod backdrop;
@@ -40,12 +41,15 @@ fn main() {
             }
         });
     }
-    // o Shell de verdade (barras, ganchos, janelas) ainda não está ligado neste porte: ver PORTE.md
+    // o Shell de verdade (barras, ganchos, janelas); os módulos que faltam portar estão em pendente.rs (sem efeito)
+    std::process::exit(principal::rodar(&args));
 }
 
 /// sai do Shell (devolve a barra do Windows)
 pub fn quit(motivo: &str) {
-    log!("saindo: {motivo}");
+    principal::quit(motivo);
 }
 /// reaplica a área de trabalho (o que a barra e o Dock reservam)
-pub fn apply_work_area() {}
+pub fn apply_work_area() {
+    principal::apply_work_area();
+}

@@ -25,7 +25,7 @@ os portados chamam, sem efeito; cada módulo sai de lá quando o porte dele entr
 | ilha.cpp | 2328 | ilha.rs | portado (notch/ilha/aviso nos 4 temas, mídia, microfone/câmera, downloads, Transferência com DPAPI, Estante, Sistema, tela cheia) |
 | mesa.cpp | 2281 | mesa.rs | portado (ícones, Pilhas, posição livre/grade, arrastar/soltar, renomear, papel de parede animado, Explorador no fundo/0/1, vigia com pulso, apps de inicialização; menu do shell do Windows no ícone não: menu próprio) |
 | (comum) composicao.h | | composicao.rs | portado |
-| main.cpp | 1609 | main.rs | pendente (laço de mensagens, ganchos, área de trabalho) |
+| main.cpp | 1609 | principal.rs + main.rs | portado (gancho do teclado, barra do Windows escondida, área de trabalho, ShellMensagens, tela cheia, saída/queda); modo nativo não. **Nunca testado rodando de verdade** (só o modo foto) |
 | os outros 47 | ~29000 | pendente.rs | pendentes |
 
 ## Teste
