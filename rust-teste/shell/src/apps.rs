@@ -24,7 +24,7 @@ use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
 use crate::pendente::*;
-use crate::{jogos, liquid, log, shell, ui};
+use crate::{jogos, liquid, log, notificacoes, shell, ui};
 
 #[derive(Clone, Default)]
 pub struct AppWin {

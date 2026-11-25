@@ -44,6 +44,7 @@ use crate::apps::{self, App};
 use crate::pendente::*;
 use crate::pendente::siri;
 use crate::central;
+use crate::notificacoes;
 use comum::windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use crate::tray::{self, TrayIcon};
 use crate::{backdrop, liquid, log, shell, ui};

@@ -82,7 +82,9 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
     // um painel aberto por cima: --painel=central[:wifi|bluetooth|foco|tela|som|editar]
     if let Some(p) = val(args, "--painel=") {
         let (nome, extra) = p.split_once(':').unwrap_or((p, ""));
-        if nome == "central" {
+        if nome == "notificacoes" || nome == "banner" {
+            crate::notificacoes::foto(w, h, nome == "banner");
+        } else if nome == "central" {
             crate::central::foto(w, if extra.is_empty() || extra == "editar" { None } else { Some(extra) }, extra == "editar");
         }
     }

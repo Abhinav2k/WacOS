@@ -8,6 +8,7 @@ mod dock;
 mod foto;
 mod jogos;
 mod menubar;
+mod notificacoes;
 mod pendente;
 mod tray;
 mod anim;

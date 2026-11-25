@@ -779,9 +779,18 @@ unsafe fn fill_tint(dc: &ID2D1DeviceContext, r: RectF, radius: f32, tint: Cor) {
         dc.FillRoundedRectangle(&comum::rr(r, radius, radius), &b);
     }
 }
-/// o compositor do vidro (o mesmo das peças da Central e das notificações); None antes do primeiro attach
+/// o compositor do vidro (o mesmo das peças da Central e das notificações), criado na primeira vez (nunca na foto)
 pub fn compositor() -> Option<Compositor> {
-    st().comp.clone()
+    if ui::em_foto() {
+        return None;
+    }
+    let s = st();
+    if s.comp.is_none() {
+        let o = DispatcherQueueOptions { dwSize: std::mem::size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_NONE };
+        s.dq = unsafe { CreateDispatcherQueueController(o).ok() };
+        s.comp = Compositor::new().ok();
+    }
+    s.comp.clone()
 }
 /// um pincel novo com o fosco do Shell (desfoque + vibrância sobre o que está atrás)
 pub fn frost() -> Option<CompositionBrush> {

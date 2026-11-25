@@ -117,26 +117,6 @@ pub mod launchpad {
     }
     pub fn toggle() {}
 }
-pub mod notificacoes {
-    /// notificação do Windows (só o necessário para o badge do Dock)
-    #[derive(Clone, Default)]
-    pub struct Brief {
-        pub aumid: String,
-        pub app: String,
-        pub time: i64,
-    }
-    pub fn recentes() -> Vec<Brief> {
-        Vec::new()
-    }
-    pub fn icons_changed() {}
-    pub fn is_open() -> bool {
-        false
-    }
-    pub fn banner_visible() -> bool {
-        false
-    }
-    pub fn toggle() {}
-}
 pub mod som {
     use comum::windows::Win32::Foundation::RECT;
     pub fn is_open() -> bool {
@@ -171,6 +151,10 @@ pub mod ilha {
     pub fn privacidade_mudou() {}
     /// aviso de brilho (0..100) na Ilha
     pub fn brilho(pct: i32) {}
+    /// a notificação na Ilha (no lugar do banner do canto); false = a Ilha está desligada
+    pub fn notificacao(app: &str, titulo: &str, texto: &str) -> bool {
+        false
+    }
 }
 pub mod sobre {
     pub fn show() {}
@@ -182,5 +166,23 @@ pub mod bloqueio {
     pub fn lock() {}
     pub fn active() -> bool {
         false
+    }
+}
+pub mod tela_cheia {
+    /// app em tela cheia no monitor principal ou Windows em "não incomodar" (main.cpp NaoIncomodar)
+    pub fn nao_incomodar() -> bool {
+        false
+    }
+}
+pub mod widgets {
+    use comum::windows::Win32::Foundation::POINT;
+    /// "Editar Widgets…" da mesa
+    pub fn edit_menu(p: POINT) {}
+}
+pub mod jogo {
+    use comum::windows::Win32::UI::Accessibility::WINEVENTPROC;
+    /// gancho de EVENT_OBJECT_LOCATIONCHANGE que sai durante o modo jogo
+    pub fn gancho_posicao(f: unsafe extern "system" fn(comum::windows::Win32::UI::Accessibility::HWINEVENTHOOK, u32, comum::windows::Win32::Foundation::HWND, i32, i32, u32, u32), flags: u32) {
+        let _: WINEVENTPROC = Some(f);
     }
 }

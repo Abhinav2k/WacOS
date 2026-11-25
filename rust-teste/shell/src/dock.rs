@@ -31,7 +31,7 @@ use comum::*;
 
 use crate::apps::{self, App};
 use crate::pendente::*;
-use crate::{anim, backdrop, liquid, log, menubar, shell, ui};
+use crate::{anim, backdrop, liquid, log, menubar, notificacoes, shell, ui};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
