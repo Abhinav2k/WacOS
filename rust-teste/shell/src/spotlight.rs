@@ -38,6 +38,7 @@ use comum::*;
 
 use crate::composicao::Composicao;
 use crate::pendente::*;
+use crate::launchpad;
 use crate::pendente::siri;
 use crate::{anim, apps, backdrop, dock, liquid, log, menubar, shell, ui, vidro};
 

@@ -110,27 +110,6 @@ pub mod atalhos {
 pub mod seletor {
     pub fn icons_changed() {}
 }
-pub mod launchpad {
-    pub fn icons_changed() {}
-    pub fn is_open() -> bool {
-        false
-    }
-    pub fn toggle() {}
-    /// categoria do app (0 = nenhuma)
-    pub fn category(name: &str) -> i32 {
-        0
-    }
-    pub fn category_count() -> i32 {
-        1
-    }
-    pub fn category_name(i: i32) -> String {
-        String::new()
-    }
-    /// tirado do painel pelo usuário
-    pub fn escondido(name: &str, parsing: &str) -> bool {
-        crate::shell::setting("launchpad_ocultos", "").split('|').any(|n| n == name)
-    }
-}
 pub mod voz {
     pub fn ouvindo() -> bool {
         false

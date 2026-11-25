@@ -42,6 +42,7 @@ use comum::windows::UI::Composition::*;
 use comum::*;
 
 use crate::pendente::*;
+use crate::launchpad;
 use crate::spotlight;
 use crate::{anim, apps, backdrop, liquid, log, menubar, shell, ui, vidro};
 

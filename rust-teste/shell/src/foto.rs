@@ -78,6 +78,13 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
     apps::load(&format!("{}\\{}", shell::dir(), nomes::EXE_FINDER));
     let tela = RECT { left: 0, top: 0, right: (w * sc) as i32, bottom: (h * sc) as i32 };
     let mouse = val(args, "--mouse=").and_then(|v| v.parse().ok());
+    // o Launchpad cobre a tela inteira (a barra some) e o Dock fica por cima: --painel=launchpad[:tremendo|<texto>]
+    let painel = val(args, "--painel=").unwrap_or("");
+    let launchpad = painel == "launchpad" || painel.starts_with("launchpad:");
+    if launchpad {
+        let extra = painel.split_once(':').map(|x| x.1).unwrap_or("");
+        crate::launchpad::foto(w, h, if extra == "tremendo" { "" } else { extra }, extra == "tremendo");
+    }
     dock::foto(tela, sc, mouse);
     // um painel aberto por cima: --painel=central[:wifi|bluetooth|foco|tela|som|editar]
     if let Some(p) = val(args, "--painel=") {
@@ -99,6 +106,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         }
     }
     // a barra por último: o item do painel aberto fica aceso
-    menubar::foto(w);
+    if !launchpad {
+        menubar::foto(w);
+    }
     ui::foto_end(out)
 }

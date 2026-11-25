@@ -7,6 +7,7 @@ mod apps;
 mod dock;
 mod foto;
 mod jogos;
+mod launchpad;
 mod menubar;
 mod notificacoes;
 mod pendente;
