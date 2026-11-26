@@ -2,22 +2,6 @@
 //! porte dele entra (ver PORTE.md).
 #![allow(dead_code, unused_variables)]
 
-pub mod palco {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn stop() {}
-    pub fn recupera() {}
-    pub fn sync() {}
-    pub fn estacionada(h: HWND) -> bool {
-        false
-    }
-
-    /// Organizador Visual ligado
-    pub fn on() -> bool {
-        crate::shell::setting("organizador", "0") == "1"
-    }
-    pub fn toggle() {}
-}
 pub mod progresso {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;

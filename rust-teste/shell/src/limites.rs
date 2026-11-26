@@ -16,7 +16,7 @@ use comum::windows::Win32::UI::HiDpi::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
-use crate::pendente::*;
+use crate::palco;
 use crate::{anim, apps, dock, log, principal, shell};
 
 static SLIDING: Mutex<Vec<isize>> = Mutex::new(Vec::new());

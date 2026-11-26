@@ -42,6 +42,7 @@ use comum::windows::UI::Composition::*;
 use comum::*;
 
 use crate::pendente::*;
+use crate::palco;
 use crate::mesa;
 use crate::ilha;
 use crate::launchpad;

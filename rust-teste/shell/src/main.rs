@@ -26,6 +26,7 @@ mod memoria;
 mod migrar;
 mod notarapida;
 mod notificacoes;
+mod palco;
 mod pastas;
 mod pendente;
 mod pilhas;
