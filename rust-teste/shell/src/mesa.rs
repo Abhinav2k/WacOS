@@ -39,9 +39,9 @@ use comum::windows::Win32::UI::Shell::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
-use crate::pendente::*;
 use crate::widgets;
 use crate::jogo;
+use crate::quicklook;
 use crate::{apps, dock, liquid, log, menubar, shell, ui};
 
 const DESK_CLASS: PCWSTR = w!("SequoiaMesa");

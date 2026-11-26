@@ -37,7 +37,6 @@ use comum::windows::UI::Composition::Desktop::DesktopWindowTarget;
 use comum::windows::UI::Composition::*;
 use comum::*;
 
-use crate::pendente::*;
 use crate::widgets;
 use crate::jogo;
 use crate::ilha;
@@ -2431,7 +2430,7 @@ fn local_tm(secs: i64) -> SYSTEMTIME {
 fn banner_show_note(nt: Note) {
     let st = n();
     // jogo ou vídeo em tela cheia: sem banner (a notificação fica na Central)
-    if tela_cheia::nao_incomodar() {
+    if crate::principal::nao_incomodar(Default::default()) {
         log!("notificação: banner calado (app em tela cheia)");
         return;
     }

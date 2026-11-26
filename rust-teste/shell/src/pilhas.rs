@@ -23,7 +23,7 @@ use comum::windows::Win32::UI::Shell::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
-use crate::pendente::*;
+use crate::quicklook;
 use crate::{anim, apps, backdrop, dock, liquid, log, menubar, shell, ui};
 
 const WM_PL_ICON: u32 = WM_APP + 81;

@@ -105,6 +105,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::boot::foto(w, h, extra.parse::<f32>().unwrap_or(0.4));
         } else if nome == "sobre" {
             crate::sobre::foto(w, h);
+        } else if nome == "quicklook" {
+            crate::quicklook::foto(w, h, extra);
         } else if nome == "missioncontrol" {
             crate::missioncontrol::foto(w, h, extra == "aberta");
         } else if nome == "bloqueio" {

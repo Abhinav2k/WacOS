@@ -37,11 +37,11 @@ use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
 use crate::composicao::Composicao;
-use crate::pendente::*;
 use crate::siri;
 use crate::indice;
 use crate::voz;
 use crate::launchpad;
+use crate::quicklook;
 use crate::{anim, apps, backdrop, dock, liquid, log, menubar, shell, ui, vidro};
 
 // ---- medidas (pt): Sequoia 720 × 60; Tahoe 640 × 56 (seções 39 e 56); Golden Gate barra de 520 × 85 e painel separado
