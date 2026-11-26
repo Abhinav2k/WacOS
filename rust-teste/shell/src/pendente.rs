@@ -135,24 +135,6 @@ pub mod quicklook {
 
     pub fn toggle(path: &str) {}
 }
-pub mod som {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn create(hi: HINSTANCE) -> bool {
-        true
-    }
-    /// tecla de volume/mudo (fino: Shift+Alt, quartos de passo)
-    pub fn key(vk: u32, fino: bool) {}
-
-    use comum::windows::Win32::Foundation::RECT;
-    pub fn is_open() -> bool {
-        false
-    }
-    pub fn hud_lit() -> bool {
-        false
-    }
-    pub fn toggle(icone: RECT) {}
-}
 pub mod siri {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;

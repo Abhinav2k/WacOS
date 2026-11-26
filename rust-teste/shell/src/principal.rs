@@ -32,7 +32,7 @@ use crate::ponteiro;
 use crate::jogo;
 use crate::seletor;
 use crate::pendente::siri;
-use crate::{abrir, atualizacao, boot, brilho, cantos, encaixe, instalados, limites, migrar, notarapida, pastas};
+use crate::{abrir, atualizacao, boot, brilho, cantos, encaixe, instalados, limites, migrar, notarapida, pastas, som};
 use crate::{anim, apps, backdrop, central, dock, ilha, launchpad, leve, liquid, log, menubar, mesa, notificacoes, sentinela, shell, spotlight, tray, ui};
 
 const KEY_MARK: usize = 0x5348_4C4C; // teclas que nós mesmos injetamos

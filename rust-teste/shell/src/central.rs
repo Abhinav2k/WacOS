@@ -724,7 +724,7 @@ pub unsafe trait IPolicyConfig: IUnknown {
     }
     
 }
-use policy::set_default_output;
+pub(crate) use policy::set_default_output;
 const CLSID_POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 fn outputs() -> Vec<Out> {
     let mut r = Vec::new();

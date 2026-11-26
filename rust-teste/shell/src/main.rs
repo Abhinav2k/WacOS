@@ -40,6 +40,7 @@ mod seletor;
 mod sentinela;
 mod shell;
 mod sobre;
+mod som;
 mod spotlight;
 mod ui;
 mod vidro;
