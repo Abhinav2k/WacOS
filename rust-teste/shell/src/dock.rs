@@ -31,6 +31,7 @@ use comum::*;
 
 use crate::apps::{self, App};
 use crate::pendente::*;
+use crate::alertas;
 use crate::genio;
 use crate::pilhas;
 use crate::atalhos;

@@ -101,6 +101,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::boot::foto(w, h, extra.parse::<f32>().unwrap_or(0.4));
         } else if nome == "sobre" {
             crate::sobre::foto(w, h);
+        } else if nome == "alerta" {
+            crate::alertas::foto(w, h, extra == "tres");
         } else if nome == "menu" {
             crate::menus::foto(w, h);
         } else if nome == "progresso" {

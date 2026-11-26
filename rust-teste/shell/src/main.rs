@@ -4,6 +4,7 @@
 
 mod abrir;
 mod ajudante;
+mod alertas;
 mod apps;
 mod atalhos;
 mod atualizacao;

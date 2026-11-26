@@ -23,16 +23,6 @@ pub mod quicklook {
 
     pub fn toggle(path: &str) {}
 }
-pub mod alertas {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn create(hi: HINSTANCE) -> bool {
-        true
-    }
-    pub fn stop() {}
-
-    pub fn confirm(titulo: &str, texto: &str, botao: &str, ok: Box<dyn FnOnce()>, icone: &str) {}
-}
 pub mod bloqueio {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
