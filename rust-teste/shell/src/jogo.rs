@@ -15,7 +15,7 @@ use comum::windows::Win32::UI::Shell::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
-use crate::pendente::*;
+use crate::revelar;
 use crate::ponteiro;
 use crate::{apps, backdrop, cantos, log, menubar, mesa, shell};
 

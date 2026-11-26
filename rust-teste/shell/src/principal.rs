@@ -26,6 +26,7 @@ use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
 use crate::pendente::*;
+use crate::revelar;
 use crate::ponteiro;
 use crate::jogo;
 use crate::seletor;

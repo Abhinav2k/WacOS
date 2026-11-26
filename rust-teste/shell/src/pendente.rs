@@ -54,20 +54,6 @@ pub mod genio {
         0
     }
 }
-pub mod revelar {
-    /// modo jogo: sem ler o mouse
-    pub fn pausar(p: bool) {}
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-    pub fn stop() {}
-    pub fn foreground(h: HWND) {}
-
-    use comum::windows::Win32::Foundation::HWND;
-    pub fn owns(h: HWND) -> bool {
-        false
-    }
-}
 pub mod missioncontrol {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;

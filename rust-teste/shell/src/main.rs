@@ -35,6 +35,7 @@ mod composicao;
 mod leve;
 mod limites;
 mod liquid;
+mod revelar;
 mod seletor;
 mod sentinela;
 mod shell;
