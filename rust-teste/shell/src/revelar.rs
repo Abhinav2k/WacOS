@@ -20,7 +20,7 @@ use comum::windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopMan
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
-use crate::pendente::*;
+use crate::missioncontrol;
 use crate::{anim, apps, dock, ilha, log, menubar, mesa, notificacoes, shell, spotlight, ui};
 
 const WM_RV_CLICK: u32 = WM_APP + 80;

@@ -2,20 +2,6 @@
 //! porte dele entra (ver PORTE.md).
 #![allow(dead_code, unused_variables)]
 
-pub mod missioncontrol {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn create(hi: HINSTANCE) -> bool {
-        true
-    }
-    pub fn warm() {}
-
-    pub fn toggle() {}
-    pub fn toggle_app(id: &str, nome: &str) {}
-    pub fn is_open() -> bool {
-        false
-    }
-}
 pub mod quicklook {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;

@@ -41,7 +41,7 @@ use comum::windows::UI::Composition::Desktop::DesktopWindowTarget;
 use comum::windows::UI::Composition::*;
 use comum::*;
 
-use crate::pendente::*;
+use crate::missioncontrol;
 use crate::bloqueio;
 use crate::palco;
 use crate::mesa;

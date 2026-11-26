@@ -101,6 +101,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::boot::foto(w, h, extra.parse::<f32>().unwrap_or(0.4));
         } else if nome == "sobre" {
             crate::sobre::foto(w, h);
+        } else if nome == "missioncontrol" {
+            crate::missioncontrol::foto(w, h, extra == "aberta");
         } else if nome == "bloqueio" {
             crate::bloqueio::foto(w, h, extra);
         } else if nome == "alerta" {
@@ -138,7 +140,7 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         }
     }
     // a barra por último: o item do painel aberto fica aceso
-    if !launchpad && !painel.starts_with("boot") && painel != "espacos" && painel != "tempo" && !painel.starts_with("bloqueio") {
+    if !launchpad && !painel.starts_with("boot") && painel != "espacos" && painel != "tempo" && !painel.starts_with("bloqueio") && !painel.starts_with("missioncontrol") {
         menubar::foto(w);
     }
     // a Ilha Dinâmica fica acima da barra: --painel=ilha[:notch|ilha|aviso[:parada|musica|aberta|timer|volume|aviso|ola|sistema]]

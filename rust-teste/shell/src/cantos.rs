@@ -11,7 +11,7 @@ use comum::windows::Win32::System::SystemInformation::GetTickCount;
 use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::pendente::*;
+use crate::missioncontrol;
 use crate::bloqueio;
 use crate::{apps, central, launchpad, log, mesa, notificacoes, shell, spotlight};
 
