@@ -387,6 +387,12 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 }
                 hide_corners(i);
             } else {
+                // Issue #143: restaurada do Dock, a janela nativa aparecia com cantos quadrados e sem o semáforo por ~0,5 s
+                // (o recorte e a barra só voltavam num WM_SIZE/timer depois). Refaz o recorte e a barra já ao mostrar.
+                if !i.custom && !iconic(h) {
+                    apply_region(i);
+                    paint(i);
+                }
                 place_overlay(i);
                 update_shadow(i);
             }

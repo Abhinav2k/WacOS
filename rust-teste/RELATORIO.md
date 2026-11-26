@@ -348,3 +348,12 @@ Sem equivalente no Rust: a parte do #140 que limpa `rg::capFailed`/`rg::appRecus
 real por captura não foi portado; o Rust sempre usa o fosco) e a mudança no `tools/atualizar-github.ps1` (fora do
 `rust-teste`, e o script é o mesmo para os dois). O modo foto do Shell ganhou `--ajuste=chave=valor` (só na memória)
 para fotografar essas opções.
+
+Depois, do commit cfc7f66 do main (os PRs #146 #147 #148 #151 aplicados à mão):
+
+| Item | O que | Onde no Rust |
+|---|---|---|
+| #141 | A faixa do Organizador só é reposicionada quando o retângulo, a visibilidade ou a ordem mudaram | `shell/src/palco.rs` |
+| #142 | Restaurar do Dock força o quadro e o conteúdo antes de a camada sair (`SWP_ASYNCWINDOWPOS`, sem `RDW_UPDATENOW`); 320 e 260 ms | `shell/src/genio.rs` |
+| #143 | `WM_SHOWWINDOW` refaz o recorte e a barra (cantos e semáforo) já ao mostrar | `janelas/src/mj5.rs` |
+| #138 | O banner tem o vidro dele (`has_banner_glass`); `host_glass()`/`card_glass()` não pintam o fundo sólido com vidro real | `shell/src/notificacoes.rs` |

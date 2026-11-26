@@ -1006,6 +1006,16 @@ fn place_strip() {
         if after == st.strip {
             after = HWND::default();
         }
+        // Issue #141 (a faixa piscava com o Organizador ligado): a atualização roda a cada 1,5 s e a cada evento de janela,
+        // e cada chamada reposicionava e reordenava a faixa mesmo parada no lugar certo: o DWM recompunha a pilha e a faixa
+        // (e as miniaturas) piscavam. Só mexe quando o retângulo, a visibilidade ou a ordem de fato mudaram.
+        let mut cur = RECT::default();
+        let _ = GetWindowRect(st.strip, &mut cur);
+        let mesmo_ret = cur.left == wa.left && cur.top == wa.top && cur.right - cur.left == w_ && cur.bottom - cur.top == wa.bottom - wa.top;
+        let ordem_ok = after.0.is_null() || GetWindow(st.strip, GW_HWNDPREV).unwrap_or_default() == after;
+        if mesmo_ret && ordem_ok && IsWindowVisible(st.strip).as_bool() {
+            return;
+        }
         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW | if after.0.is_null() { SWP_NOZORDER } else { SET_WINDOW_POS_FLAGS(0) };
         let _ = SetWindowPos(st.strip, if after.0.is_null() { HWND_BOTTOM } else { after }, wa.left, wa.top, w_, wa.bottom - wa.top, flags);
     }

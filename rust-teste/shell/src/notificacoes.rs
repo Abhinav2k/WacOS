@@ -453,6 +453,8 @@ struct N {
     host_banner: GlassHost,
     banner_host: bool,
     has_glass: bool,
+    /// o banner tem o vidro dele: antes dependia do vidro do painel e, com o vidro real, ficava sem (issue #138)
+    has_banner_glass: bool,
     real: bool,
     pecas: Vec<backdrop::Piece>,
     peca_tinta: Cor,
@@ -515,6 +517,7 @@ fn n() -> &'static mut N {
         host_banner: GlassHost::default(),
         banner_host: false,
         has_glass: false,
+        has_banner_glass: false,
         real: false,
         pecas: Vec::new(),
         peca_tinta: col(0.13, 0.13, 0.14, 0.5),
@@ -578,6 +581,19 @@ fn remove_ids(ids: &[u32]) {
     rebuild();
 }
 // ---- vidro
+/// vidro do host atual (fosco do Composition)
+fn host_glass() -> bool {
+    let st = n();
+    if st.banner_host {
+        st.has_banner_glass
+    } else {
+        st.has_glass
+    }
+}
+/// o cartão já tem vidro de algum tipo (inclui o vidro real do painel)
+fn card_glass() -> bool {
+    host_glass() || (n().real && !n().banner_host)
+}
 fn glass_init(h: HWND, banner: bool) -> bool {
     let Some(comp) = backdrop::compositor() else { return false };
     let r = (|| -> Result<GlassHost> {
@@ -654,7 +670,7 @@ unsafe fn glass_rect(dc: &ID2D1DeviceContext, r: RectF, radius: f32, tint: Cor, 
         }
         return;
     }
-    if !st.has_glass {
+    if !host_glass() {
         return;
     }
     let h = host();
@@ -715,7 +731,7 @@ fn glass_end() {
         st.pecas.clear();
         return;
     }
-    if !st.has_glass {
+    if !host_glass() {
         return;
     }
     let h = host();
@@ -1520,7 +1536,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, _k: f32, vh: f32) {
             dc.PushAxisAlignedClip(&rf(-1000.0, cut, 10000.0, 10000.0), D2D1_ANTIALIAS_MODE_ALIASED);
         }
         let g = if e.group >= 0 { st.groups.get(e.group as usize).cloned() } else { None };
-        let no_glass = !st.has_glass && st.foto.is_none() && !st.real;
+        let no_glass = !card_glass() && st.foto.is_none();
         let fill_solid = |r: RectF, rad: f32, c1: Cor, c2: Cor| {
             br.SetColor(&if dark { c1 } else { c2 });
             dc.FillRoundedRectangle(&comum::rr(r, rad, rad), &br);
@@ -2220,7 +2236,7 @@ fn banner_paint() {
                 }
                 if !liquid::leopard() {
                     glass_rect(&dc, r, card_r(), p.tint, 1.0, -1e9);
-                    if !st.has_glass && st.foto.is_none() {
+                    if !card_glass() && st.foto.is_none() {
                         br.SetColor(&if dark { col(0.17, 0.17, 0.18, 0.97) } else { col(0.95, 0.95, 0.96, 0.97) });
                         dc.FillRoundedRectangle(&comum::rr(r, card_r(), card_r()), &br);
                     }
@@ -2712,9 +2728,7 @@ pub fn create(hi: HINSTANCE) -> bool {
         st.bwnd = CreateWindowExW(ex | WS_EX_NOACTIVATE, w!("ShellBanner"), w!("Notificação"), WS_POPUP, 0, 0, 10, 10, None, None, hi, None).unwrap_or_default();
         st.bback = CreateWindowExW(ex | WS_EX_NOACTIVATE, w!("ShellNotificacoesFundo"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, hi, None).unwrap_or_default();
         if !st.bwnd.0.is_null() && !st.bback.0.is_null() {
-            if st.has_glass {
-                glass_init(st.bback, true);
-            }
+            st.has_banner_glass = glass_init(st.bback, true);
             let _ = DwmSetWindowAttribute(st.bback, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const c_void, 4);
             let _ = DwmSetWindowAttribute(st.bback, DWMWINDOWATTRIBUTE(34), &none as *const _ as *const c_void, 4);
             apps::ours().push(st.bwnd);

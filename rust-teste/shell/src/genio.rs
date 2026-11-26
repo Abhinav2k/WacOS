@@ -140,6 +140,12 @@ fn real_back() {
     shell::libera_frente();
     unsafe {
         let _ = SetForegroundWindow(st.a.target);
+        // Issues #142 e #143: o app só refazia o quadro (cantos arredondados, botões do semáforo, barra de rolagem do
+        // Chromium) depois que a camada saía, e isso aparecia como um estalo. Força o quadro e o conteúdo a se refazerem
+        // já, ainda escondidos (de outro processo: sem esperar a resposta, senão um app travado travava o Shell junto; ele
+        // refaz no tempo dele, ainda dentro dos 320 ms em que a camada fica por cima)
+        let _ = SetWindowPos(st.a.target, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_ASYNCWINDOWPOS);
+        let _ = comum::windows::Win32::Graphics::Gdi::RedrawWindow(st.a.target, None, None, comum::windows::Win32::Graphics::Gdi::RDW_INVALIDATE | comum::windows::Win32::Graphics::Gdi::RDW_FRAME | comum::windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN);
         let _ = SetWindowPos(st.ov, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // a camada continua por cima
     }
     dock::raise();
@@ -785,7 +791,7 @@ unsafe extern "system" fn comp_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
                     // o último quadro fica enquanto a janela redesenha
                     real_back();
                     let _ = SetWindowPos(cm.wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                    SetTimer(h, T_SETTLE, 220, None);
+                    SetTimer(h, T_SETTLE, 320, None);
                 } else {
                     finish_comp();
                 }
@@ -839,7 +845,7 @@ unsafe extern "system" fn comp_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
 fn frame() {
     let st = s();
     if st.a.settle_at > 0.0 {
-        if anim::now() - st.a.settle_at > 140.0 {
+        if anim::now() - st.a.settle_at > 260.0 {
             finish(); // a janela já redesenhou atrás
         }
         return;
