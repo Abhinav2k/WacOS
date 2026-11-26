@@ -1049,7 +1049,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_SETCURSOR if loword(l.0 as usize) == HTCLIENT => {
             let d = cursor_dip();
             let txt = (hit_tool(d) == TB_SEARCH as i32 && search_expanded()) || (s().rename_idx >= 0 && inr(&rename_rect(), d));
-            let edge = s().side_resize || (over_side_edge(d) && !s().ql);
+            let edge = s().side_resize || COL_DRAG.get().0 || (over_side_edge(d) && !s().ql) || (!s().ql && na_divisoria_coluna(d));
             let _ = SetCursor(LoadCursorW(None, if edge { IDC_SIZEWE } else if txt { IDC_IBEAM } else { IDC_ARROW }).unwrap_or_default());
             return LRESULT(1);
         }
@@ -1179,6 +1179,11 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             on_timer(h, w.0);
             return LRESULT(0);
         }
+        quicklook::WM_APP_QLTEXT => {
+            // texto do Quick Look lido pela thread (load_ql_text, issue #117)
+            quicklook::ql_text_chegou(l);
+            return LRESULT(0);
+        }
         WM_APP_THUMB => {
             let r = Box::from_raw(l.0 as *mut thumbs::Resultado);
             if let Some(rt) = ensure_target() {
@@ -1270,10 +1275,21 @@ fn apply_tags(r: &[(String, u32)]) {
     }
     invalidate();
 }
+/// arrastando a divisória das colunas (issue #60): (arrastando, x de onde começou, largura de quando começou)
+static COL_DRAG: Global<(bool, f32, f32)> = Global::new((false, 0.0, 0.0));
 unsafe fn on_mouse_move(h: HWND, w: WPARAM, l: LPARAM) {
     let p = to_dip(l);
     if s().scroll_drag {
         rodape::scroll_to_thumb_y(p.y - s().scroll_drag_off);
+        return;
+    }
+    let cd = *COL_DRAG.get();
+    if cd.0 {
+        let nw = (cd.2 + (p.x - cd.1)).clamp(col_lay::COL_MIN, col_lay::COL_MAX).round();
+        if nw != col_lay::col_w() {
+            col_lay::set_col_w(nw);
+            invalidate();
+        }
         return;
     }
     if s().side_resize {
@@ -1357,6 +1373,12 @@ unsafe fn on_mouse_move(h: HWND, w: WPARAM, l: LPARAM) {
 unsafe fn on_lbutton_down(h: HWND, w: WPARAM, l: LPARAM) {
     let p = to_dip(l);
     if painel::go_click(p) || quicklook::ql_click(p) || cover::cover_flow_click(p) || opcoes::view_opts_click(p) || escolher::picker_click(p) {
+        return;
+    }
+    if !s().ql && na_divisoria_coluna(p) {
+        // largura das colunas
+        *COL_DRAG.get() = (true, p.x, col_lay::col_w());
+        SetCapture(h);
         return;
     }
     if s().rename_idx >= 0 {
@@ -1474,7 +1496,7 @@ unsafe fn on_lbutton_down(h: HWND, w: WPARAM, l: LPARAM) {
         let c = content_rect();
         for k in 0..s().col_trail.len() {
             let x = col_x(k);
-            if p.x < x || p.x >= x + col_lay::COL_W {
+            if p.x < x || p.x >= x + col_lay::col_w() {
                 continue;
             }
             let cl = s().col_trail[k].clone();
@@ -1484,8 +1506,8 @@ unsafe fn on_lbutton_down(h: HWND, w: WPARAM, l: LPARAM) {
             return;
         }
         let si = single_selected();
-        let rx = active_col_x() + col_lay::COL_W;
-        if si >= 0 && s().items[si as usize].dir && p.x >= rx && p.x < rx + col_lay::COL_W {
+        let rx = active_col_x() + col_lay::col_w();
+        if si >= 0 && s().items[si as usize].dir && p.x >= rx && p.x < rx + col_lay::col_w() {
             // coluna da direita (pasta aberta)
             let j = ((p.y - c.top - 4.0) / col_lay::ROW_H) as i32;
             let kids = vistas::child_items(&s().items[si as usize].path.clone());
@@ -1559,6 +1581,13 @@ unsafe fn on_lbutton_up(h: HWND, w: WPARAM, l: LPARAM) {
                 _ => toggle_max(h),
             }
         }
+        return;
+    }
+    if COL_DRAG.get().0 {
+        COL_DRAG.get().0 = false;
+        let _ = ReleaseCapture();
+        opcoes::save_options();
+        invalidate();
         return;
     }
     if s().slider_drag {
@@ -1669,7 +1698,7 @@ unsafe fn on_wheel(h: HWND, w: WPARAM, l: LPARAM) {
     if s().view == View::Columns {
         // colunas da esquerda rolam sozinhas
         for k in 0..s().col_trail.len() {
-            if p.x < col_x(k) || p.x >= col_x(k) + col_lay::COL_W {
+            if p.x < col_x(k) || p.x >= col_x(k) + col_lay::col_w() {
                 continue;
             }
             let c = content_rect();

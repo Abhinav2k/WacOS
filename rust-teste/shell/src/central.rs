@@ -1131,11 +1131,20 @@ unsafe fn sym(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, name: &str, fb
     if simbolo::draw(&rt, name, r, &br.cast().unwrap()) {
         return;
     }
-    let s = (r.right - r.left).max(r.bottom - r.top) + 6.0;
+    // sem o SVG: o glifo da Segoe Fluent no tamanho do quadro. Antes era um formato fixo de 14 pt: os controles sem SVG
+    // (Alarme, Cronômetro, Terminal...) ficavam miúdos perto dos vizinhos com SVG (issue #99). Um formato por tamanho,
+    // em cache (a Central redesenha bastante).
+    let s = (r.right - r.left).max(r.bottom - r.top);
+    static FMTS: Global<Option<std::collections::HashMap<i32, IDWriteTextFormat>>> = Global::new(None);
+    let tf = FMTS.get().get_or_insert_with(Default::default).entry((s * 2.0).round() as i32).or_insert_with(|| {
+        // meio ponto de resolução basta
+        let tf = ui::format(s, DWRITE_FONT_WEIGHT_NORMAL, true, DWRITE_TEXT_ALIGNMENT_CENTER);
+        let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        tf
+    });
     let (cx, cy) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
-    if let Some(tf) = &c().tf_glyph {
-        dc.DrawText(&[fb], tf, &rf(cx - s / 2.0, cy - s / 2.0, cx + s / 2.0, cy + s / 2.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
-    }
+    dc.DrawText(&[fb], &*tf, &rf(cx - s / 2.0, cy - s / 2.0, cx + s / 2.0, cy + s / 2.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
 fn rt_of(dc: &ID2D1DeviceContext) -> ID2D1RenderTarget {
     dc.cast().unwrap()
@@ -1235,14 +1244,14 @@ unsafe fn circle(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, cc
     } else if liquid::on() {
         br.SetColor(&col(1.0, 1.0, 1.0, 0.97));
         dc.FillEllipse(&ell(cc, r, r), br);
-        let s = r * 0.62;
+        let s = r * 0.45; // o glifo ocupa ~45% do raio, como no Mac (era 0,62: grande demais, issue #99)
         sym(dc, br, sy, fb, rf(cc.x - s, cc.y - s, cc.x + s, cc.y + s), on_color);
         return;
     } else {
         br.SetColor(&if on { on_color } else { p.off });
         dc.FillEllipse(&ell(cc, r, r), br);
     }
-    let s = r * 0.62;
+    let s = r * 0.45; // idem (Sequoia e os círculos apagados do Tahoe)
     sym(dc, br, sy, fb, rf(cc.x - s, cc.y - s, cc.x + s, cc.y + s), if on { col(1.0, 1.0, 1.0, 1.0) } else { p.off_glyph });
 }
 /// controle deslizante grosso do Sequoia: trilho translúcido, parte cheia branca e botão redondo na ponta
@@ -2666,7 +2675,15 @@ fn run_extra(id: &str) {
         "spotlight" => spotlight::toggle(),
         "lupa" => open("magnify.exe"),
         "teclado" => open("osk.exe"),
-        "alarme" | "cronometro" | "temporizador" => open("ms-clock:"),
+        "alarme" | "cronometro" | "temporizador" => {
+            // o Relógio do WacOS, na aba do controle (issue #99)
+            let exe = format!("{dir}\\{}", nomes::EXE_CLOCK);
+            if std::path::Path::new(&exe).exists() {
+                shell::abrir(Some("open"), &exe, id, "", SW_SHOWNORMAL);
+            } else {
+                open("ms-clock:"); // instalação antiga, sem o Relógio
+            }
+        }
         "luznoturna" => open("ms-settings:nightlight"),
         "bateria" => open("ms-settings:batterysaver"),
         _ => {}

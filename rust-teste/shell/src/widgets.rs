@@ -221,6 +221,37 @@ fn cidade_padrao() -> (String, String, String) {
 fn city() -> String {
     shell::setting("tempoCidade", &cidade_padrao().0)
 }
+/// Para a Siri (issue #38: ela não sabia nada do PC): o tempo de agora em uma frase, em inglês (o modelo responde no
+/// idioma da pergunta), pela condição do código WMO do Open-Meteo; "" se ainda não chegou
+pub fn resumo_tempo() -> String {
+    let w = wx();
+    if !w.ok {
+        return String::new();
+    }
+    let c = w.code;
+    let cond = if c == 0 {
+        "clear sky"
+    } else if c <= 2 {
+        "partly cloudy"
+    } else if c == 3 {
+        "overcast"
+    } else if c <= 48 {
+        "fog"
+    } else if c <= 57 {
+        "drizzle"
+    } else if c <= 67 {
+        "rain"
+    } else if c <= 77 {
+        "snow"
+    } else if c <= 82 {
+        "rain showers"
+    } else if c <= 86 {
+        "snow showers"
+    } else {
+        "thunderstorm"
+    };
+    format!("Weather now in {}: {:.0}°C, {cond}; today's high {:.0}°C, low {:.0}°C.", city(), w.temp, w.hi, w.lo)
+}
 fn section(j: &str, key: &str) -> String {
     let Some(p) = j.find(&format!("\"{key}\":{{")) else { return String::new() };
     let Some(p) = j[p..].find('{').map(|x| x + p) else { return String::new() };

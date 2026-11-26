@@ -1193,6 +1193,10 @@ pub fn byte_size(n: u64) -> String {
 }
 /// issue #60: o espaço dos discos ("120 GB disponíveis de 476 GB"). Só discos locais.
 pub fn drive_info(path: &str) -> String {
+    drive_info_k(path, false)
+}
+/// curto: só o livre (embaixo do ícone)
+pub fn drive_info_k(path: &str, curto: bool) -> String {
     if !is_drive_root(path) || !path.ends_with('\\') {
         return String::new();
     }
@@ -1206,7 +1210,11 @@ pub fn drive_info(path: &str) -> String {
         if comum::windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(pc(&pw), Some(&mut fr), Some(&mut total), None).is_err() || total == 0 {
             return String::new();
         }
-        cf!(tr("%ls disponíveis de %ls"), byte_size(fr), byte_size(total))
+        if curto {
+            cf!(tr("%ls disponíveis"), byte_size(fr))
+        } else {
+            cf!(tr("%ls disponíveis de %ls"), byte_size(fr), byte_size(total))
+        }
     }
 }
 pub fn size_text(e: &Entry) -> String {

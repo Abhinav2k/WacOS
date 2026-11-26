@@ -948,8 +948,18 @@ fn sw_toggle() {
     }
 }
 
+/// outra instância pedindo uma aba (a Central de Controle abre o Relógio na aba do controle, issue #99)
+static MSG_ABA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
+        let ma = MSG_ABA.load(std::sync::atomic::Ordering::Relaxed);
+        if ma != 0 && m == ma {
+            if w_.0 <= 3 {
+                a().tab = w_.0 as i32;
+                let _ = comum::windows::Win32::Graphics::Gdi::InvalidateRect(h, None, false);
+            }
+            return LRESULT(0);
+        }
         match m {
             WM_PAINT => return wm_paint(h, paint),
             WM_ERASEBKGND => return LRESULT(1),
@@ -1111,6 +1121,38 @@ fn main() {
     }
     if let Some(t) = arg_valor("--aba") {
         a().tab = t.parse().unwrap_or(0);
+    }
+    // a aba pode vir na linha de comando, por nome: alarme, cronometro ou temporizador (issue #99)
+    let cmd: String = std::env::args().skip(1).collect::<Vec<_>>().join(" ").to_lowercase();
+    let aba = if cmd.contains("alarme") {
+        1
+    } else if cmd.contains("cronometro") || cmd.contains("cronômetro") {
+        2
+    } else if cmd.contains("temporizador") || cmd.contains("timer") {
+        3
+    } else {
+        -1
+    };
+    if aba >= 0 {
+        a().tab = aba;
+    }
+    MSG_ABA.store(reg_msg("WacOSRelogioAba"), std::sync::atomic::Ordering::Relaxed);
+    if !tem_arg("--foto") {
+        // uma janela só, como no Mac (e na Calculadora): já aberto, troca para a aba pedida e traz para a frente
+        unsafe {
+            let _one = comum::windows::Win32::System::Threading::CreateMutexW(None, true, w!("WacOSRelogioUmaJanela"));
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                if let Ok(w) = FindWindowW(w!("RelogioJanela"), PCWSTR::null()) {
+                    let _ = PostMessageW(w, reg_msg("WacOSRelogioAba"), WPARAM(aba.max(0) as usize), LPARAM(0));
+                    if IsIconic(w).as_bool() {
+                        let _ = ShowWindow(w, SW_RESTORE);
+                    }
+                    let _ = SetForegroundWindow(w);
+                }
+                std::process::exit(0);
+            }
+            std::mem::forget(_one);
+        }
     }
     load();
     let disp = if has_font("SF Pro Display") { "SF Pro Display".to_string() } else { family() };

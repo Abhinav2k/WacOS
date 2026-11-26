@@ -160,8 +160,43 @@ pub fn transparencia_efeitos() -> Page {
     }, "");
     redo.enabled = liquid && !reduce;
     let sub = "Vale para o Dock, a barra de menus, os menus, a Central de Controle, o Spotlight e os painéis do Shell.";
+    // issues #138 e #140: "Efeitos de transparência" do Windows desligado deixa o desfoque do Windows sólido, e com ele o
+    // vidro fosco do WacOS (Dock, barra, notificações, segundo monitor). Diz isso aqui e liga com um clique.
+    {
+        use comum::windows::Win32::System::Registry::*;
+        let (mut v, mut n) = (1u32, 4u32);
+        let sem_transp = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, comum::windows::core::w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), comum::windows::core::w!("EnableTransparency"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut n)).is_ok() && v == 0
+        };
+        if sem_transp && !reduce {
+            let liga = button(
+                "\"Efeitos de transparência\" está desligado nas Configurações do Windows (Personalização > Cores). Com ele desligado, o vidro fosco fica sólido.",
+                "Ligar",
+                || unsafe {
+                    let um = 1u32;
+                    let _ = RegSetKeyValueW(HKEY_CURRENT_USER, comum::windows::core::w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), comum::windows::core::w!("EnableTransparency"), REG_DWORD.0, Some(&um as *const _ as *const _), 4);
+                    let mut r = 0usize;
+                    let _ = comum::windows::Win32::UI::WindowsAndMessaging::SendMessageTimeoutW(
+                        comum::windows::Win32::UI::WindowsAndMessaging::HWND_BROADCAST,
+                        comum::windows::Win32::UI::WindowsAndMessaging::WM_SETTINGCHANGE,
+                        comum::windows::Win32::Foundation::WPARAM(0),
+                        comum::windows::Win32::Foundation::LPARAM(comum::windows::core::w!("ImmersiveColorSet").as_ptr() as isize),
+                        comum::windows::Win32::UI::WindowsAndMessaging::SMTO_ABORTIFHUNG,
+                        500,
+                        Some(&mut r),
+                    );
+                    rebuild();
+                },
+                "",
+            );
+            p.groups.push(g(vec![liga], "Transparência do Windows", ""));
+        }
+    }
     if liquid && !reduce && leve_on {
         p.groups.push(g(vec![mat, lg, real, note("O Modo leve está ligado e deixa o vidro fosco. Para usar o vidro real, mude o Modo leve para Desligado, em Desempenho, mais abaixo."), refr, redo], "Vidro", sub));
+    } else if reduce {
+        // issue #140: as opções de vidro ficam cinza; aqui diz por quê
+        p.groups.push(g(vec![mat, lg, note("\"Reduzir transparência\" está ligado, mais abaixo: ele deixa o vidro quase opaco e trava o Liquid Glass e o vidro real. Desligue para mudar estas opções."), real, refr, redo], "Vidro", sub));
     } else {
         p.groups.push(g(vec![mat, lg, real, refr, redo], "Vidro", sub));
     }
@@ -409,7 +444,33 @@ pub fn central_controle() -> Page {
     let baixo = with_icon(toggle("Barra de menus embaixo, junto do Dock", is1("barra_embaixo", "0"), flag_set("barra_embaixo"), "Os menus ficam à esquerda do Dock e os ícones e o relógio à direita. Precisa do Dock embaixo, no monitor principal; não vale no tema Leopard."), 0xE90E, C_GRAY);
     let ocultar = with_icon(toggle("Ocultar e mostrar a barra de menus automaticamente", is1("barra_ocultar", "0"), flag_set("barra_ocultar"), "As janelas usam a tela inteira. Leve o ponteiro até o topo da tela para a barra aparecer."), 0xE8A7, C_GRAY);
     let tela_cheia = with_icon(toggle("Mostrar a barra de menus em tela cheia", is1("barra_tela_cheia", "1"), flag_set("barra_tela_cheia"), "Com um app em tela cheia, leve o ponteiro até o topo da tela para a barra aparecer. Nunca em jogos."), 0xE740, C_GRAY);
-    p.groups.push(g0(vec![clock, formato, segundos, ocultar, tela_cheia, baixo, todos, priv_]));
+    // issue #68: a altura da barra (a do tema, menos 3 ou mais 6 pt)
+    let altura = with_icon(
+        popup(
+            "Altura da barra de menus",
+            &["Menor", "Padrão", "Maior"],
+            || {
+                let a = setting("barra_altura", "padrao");
+                if a == "menor" {
+                    0
+                } else if a == "maior" {
+                    2
+                } else {
+                    1
+                }
+            },
+            |i| set_setting("barra_altura", if i == 0 { "menor" } else if i == 2 { "maior" } else { "padrao" }),
+        ),
+        0xE8A7,
+        C_GRAY,
+    );
+    // issue #150: o logo do Windows no lugar da maçã, no canto da barra
+    let logo = with_icon(
+        popup("Logo da barra de menus", &["Maçã", "Windows"], || (setting("logo_barra", "apple") == "windows") as i32, |i| set_setting("logo_barra", if i == 1 { "windows" } else { "apple" })),
+        0xE782,
+        C_GRAY,
+    );
+    p.groups.push(g0(vec![clock, formato, segundos, ocultar, tela_cheia, altura, logo, baixo, todos, priv_]));
     p
 }
 

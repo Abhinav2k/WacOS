@@ -356,6 +356,52 @@ fn current_folder(dlg: HWND, por_nome: Option<&mut bool>) -> String {
     }
     found
 }
+/// Entra na pasta pela barra de endereço da janela original (a caixa de texto do "Address Band Root", que existe mesmo
+/// escondida atrás do caminho em migalhas): texto + Enter, sem o OK. Issue #35 (Illustrator e outros da Adobe): com a
+/// pasta no campo do nome + OK, o diálogo deles fechava e salvava "Sem título-1" na pasta de antes. true = a original
+/// está na pasta; false = não deu (sem a barra, ou não entrou em 4 s): segue o jeito antigo.
+fn entra_pela_barra(dlg: HWND, dir: &str) -> bool {
+    unsafe extern "system" fn achar(w_: HWND, p: LPARAM) -> BOOL {
+        if shell::class_name(w_) != "ComboBoxEx32" {
+            return TRUE;
+        }
+        let mut a = GetParent(w_).unwrap_or_default();
+        while !a.0.is_null() {
+            if shell::class_name(a) == "Address Band Root" {
+                *(p.0 as *mut HWND) = w_;
+                return FALSE;
+            }
+            a = GetParent(a).unwrap_or_default();
+        }
+        TRUE
+    }
+    const CBEM_GETEDITCONTROL: u32 = 0x0400 + 7;
+    unsafe {
+        let mut combo = HWND::default();
+        let _ = EnumChildWindows(dlg, Some(achar), LPARAM(&mut combo as *mut HWND as isize));
+        if combo.0.is_null() {
+            return false;
+        }
+        let mut r = 0usize;
+        if SendMessageTimeoutW(combo, CBEM_GETEDITCONTROL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 3000, Some(&mut r)).0 == 0 || r == 0 {
+            return false;
+        }
+        let edit = HWND(r as *mut _);
+        let t = wz(dir);
+        let _ = SendMessageTimeoutW(edit, WM_SETTEXT, WPARAM(0), LPARAM(t.as_ptr() as isize), SMTO_ABORTIFHUNG, 3000, None);
+        let _ = SendMessageTimeoutW(edit, WM_KEYDOWN, WPARAM(0x0D), LPARAM(0x001C0001), SMTO_ABORTIFHUNG, 3000, None);
+        let _ = SendMessageTimeoutW(edit, WM_CHAR, WPARAM('\r' as usize), LPARAM(0x001C0001), SMTO_ABORTIFHUNG, 3000, None);
+        let _ = SendMessageTimeoutW(edit, WM_KEYUP, WPARAM(0x0D), LPARAM(0xC01C0001u32 as isize), SMTO_ABORTIFHUNG, 3000, None);
+        let ate = GetTickCount64() + 4000;
+        while IsWindow(dlg).as_bool() && GetTickCount64() < ate {
+            std::thread::sleep(Duration::from_millis(40));
+            if same_folder(&current_folder(dlg, None), dir) {
+                return true;
+            }
+        }
+    }
+    false
+}
 fn same_folder(a: &str, b: &str) -> bool {
     if a.is_empty() || b.is_empty() {
         return false;
@@ -496,10 +542,15 @@ fn finish(r: &Request, paths: &[String], ty: i32) {
         let dir = dir_of(&paths[0]);
         let mut por_nome = false;
         let atual = current_folder(dlg, Some(&mut por_nome));
-        let ja_nela = !por_nome && same_folder(&atual, &dir);
+        let mut ja_nela = !por_nome && same_folder(&atual, &dir);
         log!("  original em '{atual}'{}; escolhida '{dir}'", if por_nome { " (pelo nome)" } else { "" });
         if ja_nela {
             value = file_name(&paths[0]).to_string();
+        }
+        if !dir.is_empty() && !ja_nela && entra_pela_barra(dlg, &dir) {
+            log!("  original na pasta escolhida pela barra de endereço");
+            value = file_name(&paths[0]).to_string();
+            ja_nela = true;
         }
         if !dir.is_empty() && !ja_nela {
             poe_texto(dlg, edit, &dir);

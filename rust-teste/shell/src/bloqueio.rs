@@ -993,8 +993,17 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                 st.msg = tr("O Windows travou a conta por tentativas. Use Ctrl\u{2060}+\u{2060}Alt\u{2060}+\u{2060}Del → Bloquear e o PIN.");
                 return LRESULT(0);
             }
-            log!("bloqueio: LogonUserW falhou com {err} (não é senha errada): aceito para não travar");
-            unlock("erro do LogonUserW aceito");
+            // issue #78 (segurança): qualquer outro erro do LogonUserW (sem servidor de logon, conta desativada, tipo de
+            // logon não permitido...) destravava "para não travar": a tela abria sem o Windows confirmar a senha. Agora fica
+            // travada (falha fechada): o campo treme e mostra o erro; o Windows Hello continua valendo, e Ctrl+Alt+Del →
+            // Bloquear é a saída do Windows. Não conta para a espera das senhas erradas.
+            log!("bloqueio: LogonUserW falhou com {err} (não é senha errada): continua travado");
+            st.shake_at = anim::now();
+            st.msg = comum::cf!(tr("O Windows não confirmou a senha (erro %lu). Tente de novo ou use Ctrl\u{2060}+\u{2060}Alt\u{2060}+\u{2060}Del → Bloquear."), err);
+            if HELLO_OK.load(Ordering::SeqCst) && !HELLO_BUSY.load(Ordering::SeqCst) {
+                start_hello(h);
+            }
+            paint_all();
             LRESULT(0)
         }
         WM_BQ_HELLO => {

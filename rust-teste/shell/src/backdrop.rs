@@ -351,7 +351,13 @@ fn apply(e: &mut Entry) -> Result<()> {
     let liq = s.liquid && !s.reduce;
     pecas_sem_real(e, false)?;
     if !liq {
-        return set_liquid_visible(e, false);
+        set_liquid_visible(e, false)?;
+        // issue #71: no fosco (Sequoia, Leopard, "Reduzir transparência") as peças também ganham o fosco e a tinta só
+        // nelas; antes o fosco cobria a janela inteira (a folga do brilho da Siri virava um retângulo)
+        if !e.pieces.is_empty() && !e.pieces.iter().any(|p| p.goo) {
+            pecas_sem_real(e, true)?;
+        }
+        return Ok(());
     }
     build_liquid(e)?;
     set_liquid_visible(e, true)?;
@@ -431,6 +437,14 @@ fn apply(e: &mut Entry) -> Result<()> {
     }
     Ok(())
 }
+/// HKCU\...\Themes\Personalize\EnableTransparency = 0
+pub fn sem_transparencia_windows() -> bool {
+    use comum::windows::Win32::System::Registry::*;
+    let (mut v, mut n) = (1u32, 4u32);
+    unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("EnableTransparency"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut n)).is_ok() && v == 0
+    }
+}
 pub fn restart() {
     reload();
 }
@@ -445,6 +459,15 @@ pub fn reload() {
     s.reduce = set("reduzir_transparencia", "0") == "1";
     s.tint_k = set("vidro_tinta", "0.5").parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0);
     s.real = false; // vidro real: não portado (o fosco, como no C++ quando a captura não está disponível)
+    {
+        // issues #138 e #140: com "Efeitos de transparência" do Windows desligado, o desfoque do DWM (HostBackdropBrush)
+        // vira uma cor sólida: o fosco do Dock, da barra, das notificações e dos painéis fica sólido, e parecia defeito
+        let sem = sem_transparencia_windows();
+        static ULTIMO_T: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+        if ULTIMO_T.swap(sem as i32, std::sync::atomic::Ordering::Relaxed) != sem as i32 && sem {
+            log!("vidro: \"Efeitos de transparência\" do Windows está desligado: o fosco fica sólido");
+        }
+    }
     crate::leve::atualizar();
     let leve_mudou = st().leve_fosco != crate::leve::ativo();
     st().leve_fosco = crate::leve::ativo();
@@ -467,6 +490,12 @@ pub fn reload() {
 }
 /// opacidade da tinta conforme os ajustes
 pub fn adjust_alpha(mut a: f32) -> f32 {
+    // Sem tinta pedida (a janela das peças, a folga do brilho da Siri): continua sem tinta. Com a tinta no máximo ou
+    // "Reduzir transparência", o 0 virava 70-97 % e a janela inteira ficava um retângulo preto (issue #71, Sequoia,
+    // reduzir=1, tinta 1.00).
+    if a <= 0.001 {
+        return 0.0;
+    }
     let s = current();
     // tinta do vidro: 0 = totalmente transparente, 0,5 = a de cada janela, 1 = bem mais opaco
     if s.tint_k < 0.5 {

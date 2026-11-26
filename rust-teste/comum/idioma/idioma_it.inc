@@ -1,0 +1,13 @@
+﻿// Traduções que entraram no main depois do ponto do porte (4d4a898..88055ba), lidas pelo build.rs junto com src/comum
+{ L"Altura da barra de menus", L"Altezza della barra dei menu" },
+{ L"Menor", L"Più bassa" },
+{ L"Maior", L"Più alta" },
+{ L"%ls disponíveis", L"%ls disponibili" },
+{ L"O Windows não confirmou a senha (erro %lu). Tente de novo ou use Ctrl⁠+⁠Alt⁠+⁠Del → Bloquear.", L"Windows non ha confermato la password (errore %lu). Riprova o usa Ctrl⁠+⁠Alt⁠+⁠Canc → Blocca." },
+{ L"Alt+Tab: seletor de apps do Mac", L"Alt+Tab: selettore app del Mac" },
+{ L"\"Reduzir transparência\" está ligado, mais abaixo: ele deixa o vidro quase opaco e trava o Liquid Glass e o vidro real. Desligue para mudar estas opções.", L"\"Riduci trasparenza\" è attivo, più in basso: rende il vetro quasi opaco e blocca Liquid Glass e il vetro reale. Disattivalo per cambiare queste opzioni." },
+{ L"Ligar", L"Attiva" },
+{ L"Transparência do Windows", L"Trasparenza di Windows" },
+{ L"\"Efeitos de transparência\" está desligado nas Configurações do Windows (Personalização > Cores). Com ele desligado, o vidro fosco fica sólido.", L"\"Effetti trasparenza\" è disattivato nelle Impostazioni di Windows (Personalizzazione > Colori). Così il vetro smerigliato diventa pieno." },
+{ L"Logo da barra de menus", L"Logo della barra dei menu" },
+{ L"Maçã", L"Mela" },

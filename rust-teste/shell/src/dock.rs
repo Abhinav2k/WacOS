@@ -49,6 +49,8 @@ enum Kind {
     Launchpad,
     MinWin,
     Ghost,
+    /// pasta do usuário (issue #108)
+    Folder,
 }
 #[derive(Clone, Copy)]
 struct It {
@@ -62,10 +64,92 @@ struct It {
     leaving: bool,
     /// app saindo (índice em ghosts)
     ghost: i32,
+    /// índice em FOLDERS (Folder)
+    folder: i32,
 }
 impl It {
     fn new(kind: Kind, app: i32) -> It {
-        It { kind, app, cx: 0.0, size: 0.0, win: HWND::default(), leaving: false, ghost: -1 }
+        It { kind, app, cx: 0.0, size: 0.0, win: HWND::default(), leaving: false, ghost: -1, folder: -1 }
+    }
+}
+
+// ---- pastas do usuário no lado direito do Dock (issue #108): uma por linha em %APPDATA%\Shell\dock-pastas.txt
+// (variáveis de ambiente valem; linhas vazias ou com # no começo são ignoradas, assim como caminhos que não são
+// pasta). Entre o Downloads e as janelas minimizadas, como no Mac. Botão direito > "Remover do Dock" tira a pasta;
+// arrastar arquivos para cima do ícone os move para ela.
+static FOLDERS: Global<Vec<String>> = Global::new(Vec::new());
+fn folders() -> &'static mut Vec<String> {
+    FOLDERS.get()
+}
+fn folder_at(it: &It) -> Option<String> {
+    if it.kind != Kind::Folder || it.folder < 0 {
+        return None;
+    }
+    folders().get(it.folder as usize).cloned()
+}
+fn folders_file() -> String {
+    let d = format!("{}\\Shell", menubar::known_folder(&FOLDERID_RoamingAppData));
+    let _ = std::fs::create_dir_all(&d);
+    format!("{d}\\dock-pastas.txt")
+}
+fn load_folders() {
+    let f = folders();
+    f.clear();
+    let Ok(t) = std::fs::read_to_string(folders_file()) else { return };
+    for line in t.trim_start_matches('\u{feff}').lines() {
+        let s = line.trim();
+        if s.is_empty() || s.starts_with('#') {
+            continue;
+        }
+        let mut exp = [0u16; 520];
+        let n = unsafe { comum::windows::Win32::System::Environment::ExpandEnvironmentStringsW(pc(&wz(s)), Some(&mut exp)) } as usize;
+        let s = if n > 0 && n <= exp.len() { from_w(&exp[..n - 1]) } else { s.to_string() };
+        if std::path::Path::new(&s).is_dir() {
+            f.push(s);
+        }
+    }
+}
+fn save_folders() {
+    if shell::foto() {
+        return;
+    }
+    let s: String = folders().iter().map(|p| format!("{p}\n")).collect();
+    let arq = folders_file();
+    let tmp = format!("{arq}.tmp");
+    if std::fs::write(&tmp, format!("\u{feff}{s}")).is_ok() && std::fs::rename(&tmp, &arq).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+fn folder_name(p: &str) -> String {
+    let n = p.rsplit(['\\', '/']).next().unwrap_or("");
+    if n.is_empty() {
+        p.to_string()
+    } else {
+        n.to_string()
+    }
+}
+/// o desenho do pacote para a pasta: as conhecidas têm glifo próprio (como no Mac); as demais, a pasta azul comum
+fn folder_icon(path: &str) -> &'static str {
+    let a = path.trim_end_matches('\\').to_lowercase();
+    let eq = |id: &GUID| {
+        let k = menubar::known_folder(id);
+        let k = k.trim_end_matches('\\');
+        !k.is_empty() && k.to_lowercase() == a
+    };
+    if eq(&FOLDERID_Desktop) {
+        "folder desktop"
+    } else if eq(&FOLDERID_Documents) {
+        "folder docs"
+    } else if eq(&FOLDERID_Downloads) {
+        "folder downloads"
+    } else if eq(&FOLDERID_Music) {
+        "folder music"
+    } else if eq(&FOLDERID_Pictures) {
+        "folder pictures"
+    } else if eq(&FOLDERID_Videos) {
+        "folder videos"
+    } else {
+        "folder default"
     }
 }
 #[derive(Clone, Default)]
@@ -588,6 +672,12 @@ fn build_items() {
     if shell::setting("dock_downloads", "1") != "0" {
         st.items.push(It::new(Kind::Downloads, -1));
     }
+    // as pastas do usuário (dock-pastas.txt), entre o Downloads e as minimizadas (issue #108)
+    for k in 0..folders().len() {
+        let mut fi = It::new(Kind::Folder, -1);
+        fi.folder = k as i32;
+        st.items.push(fi);
+    }
     // minimizadas: as que continuam ficam na ordem; as novas entram no fim
     let mut mins: Vec<(HWND, i32)> = Vec::new();
     for (i, a) in l.iter().enumerate() {
@@ -689,13 +779,32 @@ fn layout() {
     // arrastando um app fixo: os outros abrem espaço ao vivo onde ele cairia
     let mut order: Vec<usize> = (0..st.items.len()).collect();
     let l = apps::list();
-    let drag = if st.dragging && st.press >= 0 && (st.press as usize) < st.items.len() && st.items[st.press as usize].kind == Kind::App && l[st.items[st.press as usize].app as usize].pinned { st.press } else { -1 };
+    // App aberto ou recente (depois da divisória) também: levado para cima dos fixos, abre o espaço e, solto ali, fica
+    // fixo nesse lugar (como no Mac). Longe dos fixos ele fica onde está.
+    let drag = if st.dragging && st.press >= 0 && (st.press as usize) < st.items.len() && st.items[st.press as usize].kind == Kind::App && !l[st.items[st.press as usize].app as usize].finder { st.press } else { -1 };
+    let drag_fixo = drag >= 0 && l[st.items[drag as usize].app as usize].pinned;
     st.drag_to = -1;
     if drag >= 0 {
         let du = drag as usize;
         order.retain(|&x| x != du);
         total -= wv[du];
-        if !st.drag_out {
+        let mut longe = false; // não fixo e o ponteiro fora da área dos fixos: sem espaço aberto
+        if !drag_fixo && !st.drag_out {
+            let mut xx = (w - total - wv[du]) / 2.0 + pad_x();
+            let mut fim_fixos = -1.0f32;
+            for &oi in &order {
+                let it = &st.items[oi];
+                xx += wv[oi];
+                if it.kind == Kind::App && (l[it.app as usize].pinned || l[it.app as usize].finder) {
+                    fim_fixos = xx;
+                }
+            }
+            longe = fim_fixos < 0.0 || st.mouse_x > fim_fixos + wv[du] * 0.5;
+        }
+        if longe || (st.drag_out && !drag_fixo) {
+            order.insert(du.min(order.len()), du);
+            total += wv[du];
+        } else if !st.drag_out {
             let mut xx = (w - total - wv[du]) / 2.0 + pad_x();
             let (mut p, mut first_pinned, mut last_pinned) = (-1i32, -1i32, -1i32);
             for (k, &oi) in order.iter().enumerate() {
@@ -1222,6 +1331,7 @@ fn label(it: &It) -> String {
             }
         }
         Kind::Downloads => "Downloads".into(),
+        Kind::Folder => folder_at(&it).map(|p| folder_name(&p)).unwrap_or_default(),
         Kind::Launchpad => {
             if leo() {
                 tr("Aplicativos")
@@ -1764,6 +1874,7 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
             let n = match it.kind {
                 Kind::Launchpad => "Launchpad",
                 Kind::Downloads => "folder downloads",
+                Kind::Folder if folder_at(&it).is_some() => folder_icon(&folder_at(&it).unwrap_or_default()),
                 _ if st.trash_full => "trashfull@2x",
                 _ => "trashempty@2x",
             };
@@ -1791,6 +1902,8 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
                 }
             } else if it.kind == Kind::Downloads {
                 ui::draw_folder(rt, iw, 0xE896);
+            } else if it.kind == Kind::Folder {
+                ui::draw_folder(rt, iw, 0xE8B7);
             } else if it.kind == Kind::Trash {
                 ui::draw_trash(rt, iw, st.trash_full);
             }
@@ -2033,6 +2146,21 @@ fn context_menu(i: usize) {
             }
             return;
         }
+        Kind::Folder => {
+            // pasta do usuário: abrir, tirar do Dock (issue #108)
+            let Some(p) = folder_at(&it) else { return };
+            match show_menu(i, &[mi(&tr("Abrir no Finder"), 1), MItem::sep(), mi(&tr("Remover do Dock"), 2)]) {
+                1 => open_finder(&p),
+                2 => {
+                    folders().remove(it.folder as usize);
+                    save_folders();
+                    build_items();
+                    paint();
+                }
+                _ => {}
+            }
+            return;
+        }
         Kind::Trash => {
             let id = show_menu(i, &[mi(&tr("Abrir"), 1), MItem::sep(), mi(&tr("Esvaziar Lixeira…"), 2).disabled(!d().trash_full)]);
             if id == 1 {
@@ -2259,6 +2387,13 @@ fn refresh_all() {
 }
 fn left_click(i: usize) {
     let it = d().items[i];
+    if it.kind == Kind::Folder {
+        // a pasta no Finder
+        if let Some(p) = folder_at(&it) {
+            open_finder(&p);
+        }
+        return;
+    }
     unsafe {
         match it.kind {
             Kind::MinWin => {
@@ -2368,7 +2503,7 @@ impl DockDrop {
             return DROPEFFECT_NONE;
         }
         match d().items[i as usize].kind {
-            Kind::Trash => DROPEFFECT_MOVE,
+            Kind::Trash | Kind::Folder => DROPEFFECT_MOVE, // pasta: move para dentro (issue #108)
             Kind::App => DROPEFFECT_COPY,
             _ => DROPEFFECT_NONE,
         }
@@ -2422,16 +2557,53 @@ impl IDropTarget_Impl for DockDrop_Impl {
         }
         self.programs.set(false);
         let files = if ef.0 != 0 { files_of(d_) } else { Vec::new() };
-        if !files.is_empty() && i >= 0 && d().items[i as usize].kind == Kind::Trash {
+        if !files.is_empty() && i >= 0 && d().items[i as usize].kind == Kind::Folder {
+            // pasta do usuário no Dock (issue #108, PR #110): move para ela
+            if let Some(dest) = folder_at(&d().items[i as usize]) {
+                let mut from: Vec<u16> = Vec::new();
+                let mut n = 0;
+                for f in &files {
+                    // issue #100: pasta especial ou raiz de disco não é movida (nem por engano)
+                    if shell::pasta_protegida(f) {
+                        log!("dock: '{f}' é uma pasta do sistema: não é movida");
+                        continue;
+                    }
+                    from.extend(f.encode_utf16());
+                    from.push(0);
+                    n += 1;
+                }
+                from.push(0);
+                let mut to: Vec<u16> = dest.encode_utf16().collect();
+                to.extend([0, 0]);
+                if n > 0 {
+                    // com desfazer, como na Lixeira
+                    let mut op = SHFILEOPSTRUCTW { hwnd: d().icons, wFunc: FO_MOVE, pFrom: PCWSTR(from.as_ptr()), pTo: PCWSTR(to.as_ptr()), fFlags: FOF_ALLOWUNDO.0 as u16, ..Default::default() };
+                    unsafe {
+                        SHFileOperationW(&mut op);
+                    }
+                }
+            }
+        } else if !files.is_empty() && i >= 0 && d().items[i as usize].kind == Kind::Trash {
+            // issue #100: pastas especiais (Downloads, Documentos, Mesa...) e raízes de disco nunca vão para a Lixeira por
+            // aqui; o resto vai e fica no shell.log
             let mut from: Vec<u16> = Vec::new();
+            let mut n = 0;
             for f in &files {
+                if shell::pasta_protegida(f) {
+                    log!("dock: '{f}' é uma pasta do sistema: não vai para a Lixeira");
+                    continue;
+                }
+                log!("dock: para a Lixeira (soltado na Lixeira do Dock): {f}");
                 from.extend(f.encode_utf16());
                 from.push(0);
+                n += 1;
             }
             from.push(0);
-            let mut op = SHFILEOPSTRUCTW { hwnd: d().icons, wFunc: FO_DELETE, pFrom: PCWSTR(from.as_ptr()), fFlags: FOF_ALLOWUNDO.0 as u16, ..Default::default() };
-            unsafe {
-                SHFileOperationW(&mut op);
+            if n > 0 {
+                let mut op = SHFILEOPSTRUCTW { hwnd: d().icons, wFunc: FO_DELETE, pFrom: PCWSTR(from.as_ptr()), fFlags: FOF_ALLOWUNDO.0 as u16, ..Default::default() };
+                unsafe {
+                    SHFileOperationW(&mut op);
+                }
             }
             build_items();
         } else if !files.is_empty() && i >= 0 && d().items[i as usize].kind == Kind::App {
@@ -2584,6 +2756,16 @@ unsafe extern "system" fn icons_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
                         }
                     } else if a.pinned && st.drag_to >= 0 && st.drag_to != ai {
                         apps::move_app(ai as usize, st.drag_to.clamp(1, apps::list().len() as i32 - 1) as usize);
+                    } else if !a.pinned && st.drag_to >= 0 {
+                        // app aberto/recente solto entre os fixos: fica fixo ali
+                        let id = a.id.clone();
+                        let to = st.drag_to;
+                        apps::set_pinned(&id, true); // vai para o fim dos fixos
+                        let idx = apps::list().iter().position(|x| x.id == id).map(|k| k as i32).unwrap_or(-1);
+                        if idx > 0 && to != idx {
+                            apps::move_app(idx as usize, to.clamp(1, idx) as usize);
+                        }
+                        log!("dock: {id} fixado no Dock pelo arraste (lugar {to})");
                     }
                 }
                 st.drag_out = false;
@@ -2754,6 +2936,7 @@ pub fn reserved_height() -> i32 {
     ((d().tile + pad_top() + pad_bottom() + margin() + d().folga_pt) * sc()).round() as i32
 }
 fn read_settings() {
+    load_folders(); // o dock-pastas.txt pode ter mudado (issue #108)
     let st = d();
     let num = |k: &str, def: f32| {
         let v = shell::setting(k, "");

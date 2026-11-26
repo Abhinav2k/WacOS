@@ -100,6 +100,9 @@ pub fn save_options() {
     if s.side_width_set {
         l.push(format!("larguraLateral={}", s.lay.sidebar_w));
     }
+    if col_lay::col_w() != col_lay::COL_W_PADRAO {
+        l.push(format!("larguraColuna={}", col_lay::col_w()));
+    }
     l.push(format!("ocultos={}", b(s.show_hidden)));
     l.push(format!("lateralNuvem={}\nlateralLocais={}\nlateralEtiquetas={}", b(s.side_cloud), b(s.side_drives), b(s.side_tags)));
     if s.group_dl >= 0 {
@@ -175,6 +178,7 @@ pub fn load_options() {
                 s.path_bar = v != 0.0;
                 s.lay.footer_h = s.lay.status_h + if s.path_bar { lay::PATH_H } else { 0.0 }
             }
+            "larguraColuna" => col_lay::set_col_w(v as f32),
             "larguraLateral" => {
                 s.lay.sidebar_w = (v as f32).clamp(lay::SIDEBAR_MIN, lay::SIDEBAR_MAX);
                 s.side_width_set = true

@@ -104,7 +104,15 @@ fn main() {
         println!("cargo:rerun-if-changed={}", p.display());
         let t = std::fs::read_to_string(&p).unwrap();
         let t = t.trim_start_matches('\u{feff}');
-        let v = pares(t);
+        let mut v = pares(t);
+        // complemento: traduções que entraram no main do C++ depois do ponto do porte (rust-teste/comum/idioma)
+        let extra = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("idioma").join(format!("idioma_{l}.inc"));
+        println!("cargo:rerun-if-changed={}", extra.display());
+        if let Ok(x) = std::fs::read_to_string(&extra) {
+            let novos = pares(x.trim_start_matches('\u{feff}'));
+            v.retain(|(a, _)| !novos.iter().any(|(n, _)| n == a));
+            v.extend(novos);
+        }
         writeln!(gen, "pub static T_{}: &[(&str, &str)] = &[", l.to_uppercase()).unwrap();
         for (a, b) in v {
             writeln!(gen, "    ({a:?}, {b:?}),").unwrap();

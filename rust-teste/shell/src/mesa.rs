@@ -1558,7 +1558,22 @@ fn delete_selection(permanent: bool) {
     if sel.is_empty() {
         return;
     }
-    let paths: Vec<String> = sel.iter().map(|&i| s().items[i].path.clone()).collect();
+    // issue #100: pasta especial ou raiz de disco (atalhos na mesa apontam para o próprio atalho, que pode ir) não vai
+    let paths: Vec<String> = sel
+        .iter()
+        .map(|&i| s().items[i].path.clone())
+        .filter(|p| {
+            if shell::pasta_protegida(p) {
+                log!("mesa: '{p}' é uma pasta do sistema: não vai para a Lixeira");
+                return false;
+            }
+            log!("mesa: para a Lixeira: {p}");
+            true
+        })
+        .collect();
+    if paths.is_empty() {
+        return;
+    }
     let r = file_op(|op| unsafe {
         op.SetOperationFlags(if permanent { FOF_WANTNUKEWARNING } else { FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOFX_RECYCLEONDELETE.0 | FOF_NOCONFIRMATION.0) })?;
         for p in &paths {

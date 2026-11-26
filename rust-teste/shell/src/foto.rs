@@ -39,6 +39,12 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
     if args.iter().any(|a| a == "--claro") {
         trocas.push(("tema", "claro"));
     }
+    // --ajuste=chave=valor (pode repetir): troca um ajuste só na memória, para fotografar uma opção (logo_barra, barra_altura...)
+    for a in args {
+        if let Some((k, v)) = a.strip_prefix("--ajuste=").and_then(|x| x.split_once('=')) {
+            trocas.push((k, v));
+        }
+    }
     shell::settings_foto(&trocas);
     let st = backdrop::current();
     semaforo::forcar(semaforo::Estado { grafite: shell::setting("destaque", "azul").starts_with("grafite"), aqua: st.golden, liquid: st.liquid, leopard: st.leopard });

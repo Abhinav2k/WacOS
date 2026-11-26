@@ -423,6 +423,39 @@ pub fn open_force_quit(memory: bool) {
     }
     abrir_simples(&exe, if memory { "--memoria" } else { "" });
 }
+/// issue #100 (pastas "Downloads" foram parar na Lixeira): pasta que o Shell nunca manda para a Lixeira: raiz de disco,
+/// a pasta do usuário e as pastas especiais (Mesa, Documentos, Downloads, Imagens, Músicas, Vídeos, OneDrive, Público...)
+pub fn pasta_protegida(path0: &str) -> bool {
+    let p = path0.trim_end_matches(['\\', '/']);
+    if p.chars().count() <= 3 {
+        return true; // "C:\", "C:" ou vazio
+    }
+    let ids = [
+        FOLDERID_Profile,
+        FOLDERID_Desktop,
+        FOLDERID_Documents,
+        FOLDERID_Downloads,
+        FOLDERID_Pictures,
+        FOLDERID_Music,
+        FOLDERID_Videos,
+        FOLDERID_SkyDrive,
+        FOLDERID_Public,
+        FOLDERID_PublicDesktop,
+        FOLDERID_PublicDocuments,
+        FOLDERID_PublicDownloads,
+        FOLDERID_RoamingAppData,
+        FOLDERID_LocalAppData,
+        FOLDERID_Windows,
+        FOLDERID_ProgramFiles,
+        FOLDERID_ProgramFilesX86,
+        FOLDERID_UserProfiles,
+    ];
+    let pl = p.to_lowercase();
+    ids.iter().any(|id| {
+        let k = crate::menubar::known_folder(id);
+        !k.is_empty() && k.to_lowercase() == pl
+    })
+}
 /// toca sons\mac\<name>.wav, sem esperar
 pub fn sound(name: &str) {
     if foto() {

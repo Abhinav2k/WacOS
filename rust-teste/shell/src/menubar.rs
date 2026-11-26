@@ -55,15 +55,34 @@ use crate::tray::{self, TrayIcon};
 use crate::{backdrop, liquid, log, shell, ui};
 
 const BAR_PT_SEQUOIA: f32 = 26.0;
-/// altura da barra: Tahoe 30 pt (medido no macOS 26), Leopard 22 pt, Sequoia 26
+/// issue #68: Ajustes > Central de Controle > "Altura da barra de menus" (barra_altura = menor | padrao | maior): -3 ou
+/// +6 pt sobre a do tema. Lida no máximo uma vez por segundo (a altura é usada a cada desenho).
+fn bar_extra() -> f32 {
+    static V: Global<(f32, u64)> = Global::new((0.0, 0));
+    let v = V.get();
+    let agora = unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount64() };
+    if v.1 == 0 || agora - v.1 > 1000 {
+        v.1 = agora;
+        let a = shell::setting("barra_altura", "padrao");
+        v.0 = if a == "maior" {
+            6.0
+        } else if a == "menor" {
+            -3.0
+        } else {
+            0.0
+        };
+    }
+    v.0
+}
+/// altura da barra: Tahoe 30 pt (medido no macOS 26), Leopard 22 pt, Sequoia 26 (mais a escolha do issue #68)
 pub fn bar_pt() -> f32 {
-    if liquid::on() {
+    (if liquid::on() {
         30.0
     } else if liquid::leopard() {
         22.0
     } else {
         BAR_PT_SEQUOIA
-    }
+    }) + bar_extra()
 }
 /// espaço de cada lado de um ícone de status (Mac: ~10 pt; Tahoe ~8)
 fn pad() -> f32 {
@@ -391,11 +410,18 @@ fn sep() -> Item {
     Item::sep()
 }
 /// menu Win32 real do app → itens do nosso menu
-fn from_hmenu(m: HMENU, depth: i32) -> Vec<Item> {
+// issue #115: esta leitura faz SendMessageTimeoutW e laços de espera para o app dono do menu; na thread da barra (que é a
+// do Dock também) um app lento ou travado congelava a barra por segundos a cada clique. Ela roda numa thread auxiliar
+// com prazo (3 s): estourado o prazo, o que já foi lido é devolvido.
+fn from_hmenu(m: HMENU, depth: i32, fg: HWND, prazo: u32) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
+    let estourou = || (unsafe { GetTickCount() }.wrapping_sub(prazo) as i32) >= 0;
     unsafe {
         let n = GetMenuItemCount(m);
         for k in 0..n.max(0) {
+            if estourou() {
+                break; // prazo estourado: fica o que já foi lido
+            }
             let mut buf = [0u16; 256];
             let mut mi = MENUITEMINFOW { cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_STRING | MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU, dwTypeData: PWSTR(buf.as_mut_ptr()), cch: 255, ..Default::default() };
             if GetMenuItemInfoW(m, k as u32, true, &mut mi).is_err() {
@@ -415,13 +441,15 @@ fn from_hmenu(m: HMENU, depth: i32) -> Vec<Item> {
             item.disabled = mi.fState.0 & (MFS_DISABLED.0 | MFS_GRAYED.0) != 0;
             item.checked = mi.fState.0 & MFS_CHECKED.0 != 0;
             if !mi.hSubMenu.0.is_null() {
-                let fg = s().fg;
                 if !fg.0.is_null() {
                     // alguns apps só preenchem o submenu quando o item dele é destacado (o Ableton deixa "*" nos recentes)
                     let mut r = 0usize;
                     SendMessageTimeoutW(fg, WM_MENUSELECT, WPARAM(((MF_POPUP.0 | MF_HILITE.0) as usize) << 16 | k as usize), LPARAM(m.0 as isize), SMTO_ABORTIFHUNG, 200, Some(&mut r));
                     SendMessageTimeoutW(fg, WM_INITMENUPOPUP, WPARAM(mi.hSubMenu.0 as usize), LPARAM(k as isize), SMTO_ABORTIFHUNG, 200, Some(&mut r));
                     for _ in 0..12 {
+                        if estourou() {
+                            break;
+                        }
                         let mut first = [0u16; 8];
                         GetMenuStringW(mi.hSubMenu, 0, Some(&mut first), MF_BYPOSITION);
                         if from_w(&first) != "*" {
@@ -432,11 +460,11 @@ fn from_hmenu(m: HMENU, depth: i32) -> Vec<Item> {
                     }
                 }
                 if depth == 0 {
-                    item.sub = from_hmenu(mi.hSubMenu, 1);
+                    item.sub = from_hmenu(mi.hSubMenu, 1, fg, prazo);
                 } else {
                     // nosso menu tem um nível de submenu: os mais fundos entram achatados
                     out.push(sep());
-                    out.extend(from_hmenu(mi.hSubMenu, 2));
+                    out.extend(from_hmenu(mi.hSubMenu, 2, fg, prazo));
                     out.push(sep());
                     continue;
                 }
@@ -1271,7 +1299,15 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     add(rf(x, 0.0, x + 34.0, hh), Kind::Logo, 0);
     br.SetColor(&fg_or_lit());
     let maca = rf(x + 10.0, hh / 2.0 - 7.5, x + 24.0, hh / 2.0 + 6.5);
-    if leo && !lit_now.get() {
+    if shell::setting("logo_barra", "apple") == "windows" {
+        // issue #150: logo do Windows no lugar da maçã: quatro quadrados retos
+        let (cx, cy, sq, gp) = (x + 17.0, hh / 2.0, 6.2f32, 1.2f32);
+        for i in 0..4 {
+            let qx = cx - sq - gp / 2.0 + (i % 2) as f32 * (sq + gp);
+            let qy = cy - sq - gp / 2.0 + (i / 2) as f32 * (sq + gp);
+            rt.FillRectangle(&rf(qx, qy, qx + sq, qy + sq), &br);
+        }
+    } else if leo && !lit_now.get() {
         // Leopard: a maçã grafite brilhante do 10.5
         let ok = gradient(rt, &[(0.0, col(0.62, 0.62, 0.63, 1.0)), (0.45, col(0.36, 0.36, 0.37, 1.0)), (1.0, col(0.16, 0.16, 0.17, 1.0))], pt(0.0, hh / 2.0 - 7.5), pt(0.0, hh / 2.0 + 6.5)).map(|lb| simbolo::draw(rt, "apple.logo", maca, &lb.cast().unwrap())).unwrap_or(false);
         if !ok {
@@ -1977,14 +2013,23 @@ fn click(p: Ponto, right: bool) {
                 if sub.0.is_null() {
                     return;
                 }
-                let fg = s().fg;
-                let mut r = 0usize;
-                SendMessageTimeoutW(fg, WM_INITMENU, WPARAM(hm.0 as usize), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut r));
-                SendMessageTimeoutW(fg, WM_INITMENUPOPUP, WPARAM(sub.0 as usize), LPARAM(h.index as isize), SMTO_ABORTIFHUNG, 200, Some(&mut r));
-                let id = show_at(hit, &from_hmenu(sub, 0));
-                if id != 0 {
-                    let _ = PostMessageW(fg, WM_COMMAND, WPARAM(id as u16 as usize), LPARAM(0));
+                // a leitura vai para uma thread (issue #115); o resultado volta pela WM_BARMENU
+                if LENDO_MENU.swap(true, Ordering::SeqCst) {
+                    return; // já lendo outro menu
                 }
+                let (target, bar, top, sub_, idx) = (s().fg.0 as isize, cur().0 as isize, hm.0 as isize, sub.0 as isize, h.index);
+                std::thread::spawn(move || {
+                    let (target, sub) = (HWND(target as *mut _), HMENU(sub_ as *mut _));
+                    let mut r = 0usize;
+                    SendMessageTimeoutW(target, WM_INITMENU, WPARAM(top as usize), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut r));
+                    SendMessageTimeoutW(target, WM_INITMENUPOPUP, WPARAM(sub_ as usize), LPARAM(idx as isize), SMTO_ABORTIFHUNG, 200, Some(&mut r));
+                    let items = if IsMenu(sub).as_bool() { from_hmenu(sub, 0, target, GetTickCount().wrapping_add(3000)) } else { Vec::new() };
+                    let lido = Box::into_raw(Box::new(MenuLido { items, hit, target: target.0 as isize }));
+                    if PostMessageW(HWND(bar as *mut _), WM_BARMENU, WPARAM(0), LPARAM(lido as isize)).is_err() {
+                        drop(Box::from_raw(lido)); // a barra já morreu
+                        LENDO_MENU.store(false, Ordering::SeqCst);
+                    }
+                });
             } else {
                 let t = s().titles.get(h.index as usize).cloned().unwrap_or_default();
                 let items = generic_menu(&t, active_app().as_deref());
@@ -2154,6 +2199,15 @@ fn render_if_changed() {
     render_all();
 }
 const WM_BARDISPLAYS: u32 = WM_APP + 41;
+/// estado da leitura assíncrona do menu do app (issue #115): um clique por vez; o resultado volta pela WM_BARMENU.
+/// Enquanto uma leitura está no ar, outro clique em título de menu é ignorado (a barra e o Dock seguem respondendo).
+const WM_BARMENU: u32 = WM_APP + 46; // lParam: Box<MenuLido>
+struct MenuLido {
+    items: Vec<Item>,
+    hit: i32,
+    target: isize,
+}
+static LENDO_MENU: AtomicBool = AtomicBool::new(false);
 /// a barra principal no lugar dela: o topo do monitor, ou (barra_embaixo, issue #29) o meio da linha do Dock, com um
 /// buraco na janela onde o Dock está
 fn assenta() {
@@ -2357,6 +2411,23 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         }
         WM_BARDISPLAYS => {
             displays();
+            return LRESULT(0);
+        }
+        WM_BARMENU => {
+            // menu do app lido pela thread auxiliar (issue #115)
+            let r = Box::from_raw(l.0 as *mut MenuLido);
+            LENDO_MENU.store(false, Ordering::SeqCst);
+            let target = HWND(r.target as *mut _);
+            if r.items.is_empty() || !IsWindow(target).as_bool() {
+                return LRESULT(0);
+            }
+            if r.hit < 0 || r.hit as usize >= bs().hits.len() || bs().hits[r.hit as usize].kind != Kind::Menu {
+                return LRESULT(0); // a barra mudou durante a leitura
+            }
+            let id = show_at(r.hit, &r.items);
+            if id != 0 {
+                let _ = PostMessageW(target, WM_COMMAND, WPARAM(id as u16 as usize), LPARAM(0));
+            }
             return LRESULT(0);
         }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),

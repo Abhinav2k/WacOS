@@ -188,6 +188,38 @@ fn s() -> &'static mut S {
 }
 
 const FORA: [&str; 9] = ["Shell_TrayWnd", "ArquivosJanela", "AjustesJanela", "MonitorAtividadeJanela", "TerminalMacJanela", "CalculadoraJanela", "NotasJanela", "NotasRapidaJanela", "MacJanelaBarra"];
+// issue #136: jogos que mexem na própria janela (Rhythm Doctor, Windowkill) deixavam a sombra para trás: no Modo Jogo o
+// gancho de posição sai, e ela parava de seguir. Janela de jogo não ganha a sombra do Shell (as mesmas regras da DLL das
+// barras: classe de motor de jogo ou programa de jogo). O programa é conferido uma vez por processo.
+fn de_jogo(h: HWND, cls: &str) -> bool {
+    if crate::jogos::classe_de_jogo(cls) {
+        return true;
+    }
+    static CACHE: Global<Option<HashMap<u32, bool>>> = Global::new(None);
+    let cache = CACHE.get().get_or_insert_with(HashMap::new);
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    if let Some(&j) = cache.get(&pid) {
+        return j;
+    }
+    let mut jogo = false;
+    unsafe {
+        use comum::windows::Win32::System::Threading::*;
+        if let Ok(ph) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut p = [0u16; 260];
+            let mut n = p.len() as u32;
+            if QueryFullProcessImageNameW(ph, PROCESS_NAME_WIN32, PWSTR(p.as_mut_ptr()), &mut n).is_ok() {
+                jogo = crate::jogos::programa_de_jogo(&String::from_utf16_lossy(&p[..n as usize]));
+            }
+            let _ = CloseHandle(ph);
+        }
+    }
+    if cache.len() > 500 {
+        cache.clear();
+    }
+    cache.insert(pid, jogo);
+    jogo
+}
 fn eligible(h: HWND) -> bool {
     unsafe {
         if !IsWindow(h).as_bool() || GetAncestor(h, GA_ROOT) != h || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || IsZoomed(h).as_bool() {
@@ -212,7 +244,7 @@ fn eligible(h: HWND) -> bool {
         let mut cls = [0u16; 64];
         let n = GetClassNameW(h, &mut cls);
         let cls = String::from_utf16_lossy(&cls[..n.max(0) as usize]);
-        if mesa::is_desk_class(&cls) || FORA.contains(&cls.as_str()) {
+        if mesa::is_desk_class(&cls) || FORA.contains(&cls.as_str()) || de_jogo(h, &cls) {
             return false;
         }
         let mut r = RECT::default();

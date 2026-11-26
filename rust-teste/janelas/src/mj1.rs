@@ -1447,9 +1447,9 @@ pub fn fullscreen(h: HWND) -> bool {
         if zoomed(h) {
             return cobre && mi.rcWork != mi.rcMonitor;
         }
-        if get_style(h) as u32 & WS_CAPTION.0 == WS_CAPTION.0 {
-            return false; // com barra de título não é tela cheia (só grande demais)
-        }
+        // Players e jogos entram em tela cheia sem tirar o estilo da barra de título (WS_CAPTION), então o estilo não
+        // exclui mais (issue #101): o que manda é cobrir o monitor inteiro. Uma janela com barra de verdade não chega a
+        // isso pelo caminho comum (a área de trabalho limita); quem se dimensiona assim quer a tela toda.
         cobre
     }
 }

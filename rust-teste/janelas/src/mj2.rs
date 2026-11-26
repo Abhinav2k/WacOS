@@ -26,6 +26,14 @@ pub fn apply_region(i: &mut Info) {
                 let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &round as *const _ as *const _, 4);
                 apply_colors(i); // borda fina de volta
             }
+            if fullscreen(h) {
+                // tela cheia (vídeo, jogo): nem o arredondamento nem a borda colorida ficam por cima (issue #101). Quem
+                // ia do maximizado para a tela cheia (F11) herdava os dois do estado maximizado, porque o recorte já
+                // tinha saído e o bloco de cima não rodava de novo.
+                let square = 1u32; // DWMWCP_DONOTROUND
+                let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &square as *const _ as *const _, 4);
+                apply_colors(i); // com fullscreen() verdadeiro, ele grava a borda DWMWA_COLOR_NONE
+            }
             return;
         }
         let wr = win_rect(h);

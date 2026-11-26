@@ -28,8 +28,8 @@ fn root() -> String {
 }
 /// uma conferência (≈ 2 a 10 s, rede): atual= e novo= do script
 fn checar() {
-    if shell::setting("avisar_atualizacao", "1") == "0" {
-        return; // aviso desligado: nem confere
+    if shell::setting("avisar_atualizacao", "1") == "0" && shell::setting("atualizacao_automatica", "0") == "0" {
+        return; // aviso e instalação automática desligados: nem confere
     }
     let script = format!("{}\\tools\\atualizar-github.ps1", root());
     if !std::path::Path::new(&script).exists() {
@@ -146,7 +146,48 @@ pub fn handle(m: u32) -> bool {
         return false;
     }
     let (atual, novo, n) = ACHADO.lock().unwrap().clone();
-    if novo.is_empty() || shell::setting("avisar_atualizacao", "1") == "0" || shell::setting("atualizacao_avisada", "") == novo {
+    if novo.is_empty() {
+        return true;
+    }
+    if shell::setting("atualizacao_automatica", "0") != "0" {
+        // baixar e instalar sozinho (issue #102), com um aviso antes de começar; uma tentativa por versão
+        if shell::setting("atualizacao_avisada", "") == novo {
+            return true;
+        }
+        shell::set_setting("atualizacao_avisada", &novo);
+        log!("atualização automática: instalando {novo} (instalada {atual})");
+        registrar();
+        let corpo = format!("WacOS {novo} {}", tr("está sendo instalada automaticamente. O WacOS fecha e abre de novo para aplicar."));
+        let _ = toast("atualizacao", &tr("Atualizações Disponíveis"), &corpo);
+        std::thread::spawn(|| {
+            // o mesmo script do "Atualizar Agora", sem janela: baixa o pacote do GitHub, confere o SHA-256 e roda
+            // instalar.ps1 -Atualizar -Silencioso (só troca os programas; os ajustes ficam como estavam). O WacOS fecha
+            // e abre de novo no fim; se a rede falhar, a página do Ajustes continua instalando na mão.
+            let script = format!("{}\\tools\\atualizar-github.ps1", root());
+            if !std::path::Path::new(&script).exists() {
+                return;
+            }
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+            if let Ok(mut c) = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &script])
+                .creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS)
+                .spawn()
+            {
+                // download grande em rede lenta: até 20 min
+                let ate = std::time::Instant::now() + std::time::Duration::from_secs(20 * 60);
+                while std::time::Instant::now() < ate {
+                    if !matches!(c.try_wait(), Ok(None)) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                }
+            }
+        });
+        return true;
+    }
+    if shell::setting("avisar_atualizacao", "1") == "0" || shell::setting("atualizacao_avisada", "") == novo {
         return true; // uma vez por versão
     }
     shell::set_setting("atualizacao_avisada", &novo);

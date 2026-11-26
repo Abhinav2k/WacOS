@@ -70,7 +70,19 @@ pub mod lay {
     pub const SLIDER_W: f32 = 70.0;
 }
 pub mod col_lay {
-    pub const COL_W: f32 = 230.0;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    /// largura das colunas: arrastando a divisória entre colunas (issue #60: não dava para mudar a largura); todas
+    /// juntas, como o Option+arrastar do Mac. Guardada em opcoes.txt (larguraColuna).
+    static COL_W_BITS: AtomicU32 = AtomicU32::new(0x4366_0000); // 230.0
+    pub const COL_W_PADRAO: f32 = 230.0;
+    pub const COL_MIN: f32 = 140.0;
+    pub const COL_MAX: f32 = 600.0;
+    pub fn col_w() -> f32 {
+        f32::from_bits(COL_W_BITS.load(Ordering::Relaxed))
+    }
+    pub fn set_col_w(v: f32) {
+        COL_W_BITS.store(v.clamp(COL_MIN, COL_MAX).to_bits(), Ordering::Relaxed);
+    }
     pub const ROW_H: f32 = 24.0;
     pub const ICON: f32 = 16.0;
     pub const PREVIEW_W: f32 = 280.0;
@@ -613,8 +625,8 @@ pub fn col_right_pane() -> RightPane {
 pub fn col_scroll_x() -> f32 {
     let c = content_rect();
     let rp = col_right_pane();
-    let total = (s().col_trail.len() + 1) as f32 * col_lay::COL_W + match rp {
-        RightPane::Child => col_lay::COL_W,
+    let total = (s().col_trail.len() + 1) as f32 * col_lay::col_w() + match rp {
+        RightPane::Child => col_lay::col_w(),
         RightPane::Preview => col_lay::PREVIEW_W,
         RightPane::None => 0.0,
     };
@@ -622,10 +634,17 @@ pub fn col_scroll_x() -> f32 {
 }
 /// borda esquerda da coluna k
 pub fn col_x(k: usize) -> f32 {
-    s().lay.sidebar_w + k as f32 * col_lay::COL_W - col_scroll_x()
+    s().lay.sidebar_w + k as f32 * col_lay::col_w() - col_scroll_x()
 }
 pub fn active_col_x() -> f32 {
     col_x(s().col_trail.len())
+}
+/// o ponteiro em cima da divisória à direita de alguma coluna (a ativa inclusive)
+pub fn na_divisoria_coluna(p: Ponto) -> bool {
+    if s().view != View::Columns || !inr(&content_rect(), p) {
+        return false;
+    }
+    (0..=s().col_trail.len()).any(|k| (p.x - (col_x(k) + col_lay::col_w())).abs() <= 4.0)
 }
 /// Galeria: área da prévia grande e faixa de miniaturas embaixo (coordenadas de documento).
 pub fn strip_top_doc() -> f32 {
@@ -682,7 +701,7 @@ pub fn cell_doc(i: usize) -> RectF {
         }
         View::Columns => {
             let x = active_col_x();
-            rf(x, i as f32 * col_lay::ROW_H + 4.0, x + col_lay::COL_W, (i + 1) as f32 * col_lay::ROW_H + 4.0)
+            rf(x, i as f32 * col_lay::ROW_H + 4.0, x + col_lay::col_w(), (i + 1) as f32 * col_lay::ROW_H + 4.0)
         }
         View::Gallery => {
             let c = content_rect();
@@ -774,7 +793,7 @@ pub fn hit_item(p: Ponto) -> i32 {
         View::Columns => {
             // só a coluna ativa (as outras são tratadas no clique)
             let x = active_col_x();
-            if p.x < x || p.x >= x + col_lay::COL_W || d.y < 4.0 {
+            if p.x < x || p.x >= x + col_lay::col_w() || d.y < 4.0 {
                 return -1;
             }
             let i = ((d.y - 4.0) / col_lay::ROW_H) as usize;

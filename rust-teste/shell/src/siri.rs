@@ -81,8 +81,40 @@ fn reserva(lista: &[String], atual: &str, gemini: bool) -> String {
     }
     alt
 }
+/// O que a Siri precisa saber do PC (issue #38: perguntou a hora e ela inventou 14:37 às 23:56): a data e a hora daqui,
+/// com o fuso, e o tempo da cidade do widget (o mesmo que a mesa mostra). Vai junto com cada pergunta.
+fn contexto() -> String {
+    use comum::windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, ENUM_DATE_FORMATS_FLAGS, TIME_FORMAT_FLAGS};
+    use comum::windows::Win32::System::SystemInformation::GetLocalTime;
+    use comum::windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    unsafe {
+        let st = GetLocalTime();
+        let (mut data, mut hora) = ([0u16; 120], [0u16; 40]);
+        let loc = wz("en-US");
+        let nd = GetDateFormatEx(pc(&loc), ENUM_DATE_FORMATS_FLAGS(0), Some(&st), pc(&wz("dddd, MMMM d, yyyy")), Some(&mut data), None);
+        let nh = GetTimeFormatEx(pc(&loc), TIME_FORMAT_FLAGS(0), Some(&st), pc(&wz("HH:mm")), Some(&mut hora));
+        let txt = |b: &[u16], n: i32| if n > 0 { from_w(&b[..n as usize - 1]) } else { String::new() };
+        let mut tz = TIME_ZONE_INFORMATION::default();
+        let z = GetTimeZoneInformation(&mut tz);
+        let bias = -(tz.Bias + if z == 2 { tz.DaylightBias } else { 0 }) as i64; // 2 = TIME_ZONE_ID_DAYLIGHT
+        let mut s = format!(
+            "Current local date and time on the user's PC: {}, {} (UTC{}{:02}:{:02}).",
+            txt(&data, nd),
+            txt(&hora, nh),
+            if bias < 0 { '-' } else { '+' },
+            bias.abs() / 60,
+            bias.abs() % 60
+        );
+        let t = crate::widgets::resumo_tempo();
+        if !t.is_empty() {
+            s.push(' ');
+            s.push_str(&t);
+        }
+        s
+    }
+}
 fn pergunta_cli(pv: &sr::Provedor, q: &str, num: i32) -> (String, bool) {
-    let instr = sr::com_instrucoes("Answer briefly and clearly, in the same language as the question, in plain text without Markdown. Do not run commands or edit files.") + "\n\nQuestion: ";
+    let instr = sr::com_instrucoes(&format!("Answer briefly and clearly, in the same language as the question, in plain text without Markdown. Do not run commands or edit files. {}", contexto())) + "\n\nQuestion: ";
     let ultima = std::env::temp_dir().join("WacOS-Siri").join("ultima.txt");
     let _ = std::fs::remove_file(&ultima);
     // outra pergunta feita ou o painel fechado: o CLI é encerrado na hora
@@ -137,7 +169,7 @@ fn pergunta(q: &str, num: i32) -> (String, bool) {
             modelo = m;
         }
     }
-    let sistema = sr::com_instrucoes("You are Siri inside WacOS, a macOS-style desktop for Windows. Answer briefly and clearly, in the same language as the question. Use plain text, without Markdown.");
+    let sistema = sr::com_instrucoes(&format!("You are Siri inside WacOS, a macOS-style desktop for Windows. Answer briefly and clearly, in the same language as the question. Use plain text, without Markdown. {}", contexto()));
     let cab = sr::cabecalhos(pv, &chave);
     drop(chave);
     let mut web = shell::setting("siri_web", "1") != "0";

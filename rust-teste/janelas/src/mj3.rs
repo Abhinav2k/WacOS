@@ -336,7 +336,8 @@ pub fn apply_colors(i: &mut Info) {
     }
     unsafe {
         let _ = DwmSetWindowAttribute(i.owner, DWMWINDOWATTRIBUTE(35), &cap as *const _ as *const _, 4); // DWMWA_CAPTION_COLOR
-        let border = if i.rgn.cx != 0 { 0xFFFF_FFFE } else { rgb(get_r(cap) * 8 / 10, get_g(cap) * 8 / 10, get_b(cap) * 8 / 10) };
+        // tela cheia (vídeo, jogo): sem a borda fina colorida, cuja cor (lida do topo da janela) mudava com o vídeo (issue #101)
+        let border = if i.rgn.cx != 0 || fullscreen(i.owner) { 0xFFFF_FFFE } else { rgb(get_r(cap) * 8 / 10, get_g(cap) * 8 / 10, get_b(cap) * 8 / 10) };
         let _ = DwmSetWindowAttribute(i.owner, DWMWINDOWATTRIBUTE(34), &border as *const _ as *const _, 4);
     }
     paint_nc(i);

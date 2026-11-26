@@ -50,6 +50,11 @@ struct S {
     started_at: u32,
     ticks: u32,
     mm: Option<IMMDeviceEnumerator>,
+    /// issue #116: os gerentes de sessão de áudio por id de dispositivo (a lista é refeita a cada 60 s)
+    audio_man: HashMap<String, IAudioSessionManager2>,
+    audio_devs_at: u32,
+    /// issue #116: o exe de cada PID com som (TTL de 2 min)
+    exe_cache: HashMap<u32, (String, u32)>,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
@@ -85,19 +90,64 @@ fn excluded(exe: &str) -> bool {
     })
 }
 /// quem está tocando ou gravando som agora (sessões de áudio ativas em qualquer saída ou entrada)
-fn audio_pids() -> HashSet<u32> {
-    let mut r = HashSet::new();
+// issue #116: o OpenProcess + QueryFullProcessImageName de cada PID com som se repetia a cada tique de 4 s. O nome do
+// exe não muda enquanto o processo vive, então ele é guardado por PID (TTL de 2 min cobre o reuso de PID; um processo
+// que morreu é apagado na próxima consulta, porque o OpenProcess falha).
+const EXE_CACHE_MS: u32 = 120_000;
+fn exe_of_cached(pid: u32, now: u32) -> String {
+    let c = &mut s().exe_cache;
+    if let Some((e, t)) = c.get(&pid) {
+        if now.wrapping_sub(*t) < EXE_CACHE_MS {
+            return e.clone();
+        }
+    }
+    let e = exe_of(pid);
+    if !e.is_empty() {
+        c.insert(pid, (e.clone(), now));
+    } else {
+        c.remove(&pid);
+    }
+    e
+}
+// issue #116: enumerar os dispositivos e ativar o IAudioSessionManager2 de cada um (a parte mais cara do tique) se
+// repetia a cada 4 s com o mesmo resultado. Os gerentes ficam guardados por id de dispositivo e a lista só é refeita a
+// cada 60 s (fone novo pode levar até 1 min para proteger o som; antes disso o app continua protegido pelos 30 s
+// escondido). As sessões continuam lidas a cada tique, então ligar/desligar o som é percebido na hora.
+const AUDIO_DEVS_MS: u32 = 60_000;
+fn audio_devices() {
     let st = s();
+    st.audio_man.clear();
     if st.mm.is_none() {
         st.mm = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok() };
     }
-    let Some(mm) = &st.mm else { return r };
+    let Some(mm) = &st.mm else { return };
     unsafe {
         for flow in [eRender, eCapture] {
             let Ok(col) = mm.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) else { continue };
             for d in 0..col.GetCount().unwrap_or(0) {
                 let Ok(dev) = col.Item(d) else { continue };
-                let Ok(man) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+                let Ok(idp) = dev.GetId() else { continue };
+                let id = from_w(idp.as_wide());
+                CoTaskMemFree(Some(idp.0 as *const _));
+                if !st.audio_man.contains_key(&id) {
+                    if let Ok(man) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) {
+                        st.audio_man.insert(id, man);
+                    }
+                }
+            }
+        }
+    }
+}
+fn audio_pids(now: u32) -> HashSet<u32> {
+    let mut r = HashSet::new();
+    let st = s();
+    if st.mm.is_none() || st.audio_devs_at == 0 || now.wrapping_sub(st.audio_devs_at) > AUDIO_DEVS_MS {
+        audio_devices();
+        st.audio_devs_at = now.max(1);
+    }
+    unsafe {
+        {
+            for man in st.audio_man.values() {
                 let Ok(en) = man.GetSessionEnumerator() else { continue };
                 for i in 0..en.GetCount().unwrap_or(0) {
                     let Ok(c) = en.GetSession(i) else { continue };
@@ -237,7 +287,7 @@ fn nap_tick(now: u32) {
     }
     let mut fg_pid = 0u32;
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut fg_pid)) };
-    let audio = audio_pids();
+    let audio = audio_pids(now);
 
     // processos que sumiram (ou ficaram sem janela: Discord e Spotify fechados para a bandeja continuam rodando); em
     // soneca, acordam antes de sair da lista (sem isso o modo de eficiência ficava ligado para sempre)
@@ -252,7 +302,7 @@ fn nap_tick(now: u32) {
     });
     // por programa, não por processo: o Chrome toca o som num processo à parte; se qualquer processo do mesmo exe toca
     // som ou está à vista, o programa inteiro fica acordado
-    let sound_exe: HashSet<String> = audio.iter().map(|&a| exe_of(a)).filter(|e| !e.is_empty()).collect();
+    let sound_exe: HashSet<String> = audio.iter().map(|&a| exe_of_cached(a, now)).filter(|e| !e.is_empty()).collect();
     let mut shown_exe = HashSet::new();
     for &pid in &sc.any {
         let n = st.procs.entry(pid).or_insert_with(|| Nap { exe: exe_of(pid), ..Default::default() });
@@ -383,6 +433,9 @@ pub fn stop() {
         }
     }
     st.procs.clear();
+    st.audio_man.clear();
+    st.audio_devs_at = 0;
+    st.exe_cache.clear();
     st.mm = None;
     if n > 0 {
         log!("memoria: {n} apps acordados ao sair");

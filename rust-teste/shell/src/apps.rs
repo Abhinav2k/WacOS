@@ -960,6 +960,11 @@ fn pack_icon_for(a: &App) -> String {
     if exe_base.len() > 4 {
         exe_base.truncate(exe_base.len() - 4);
     }
+    // issue #84: navegadores feitos sobre o Chromium (Helium, Chromium, Ungoogled...) também se chamam chrome.exe e
+    // ganhavam o ícone do Google Chrome. O chrome.exe só vale como Chrome dentro de uma pasta do Google.
+    if norm(&exe_base) == "chrome" && !lower(&a.exe).contains("\\google\\") {
+        exe_base.clear();
+    }
     for k in [norm(&a.name), norm(&exe_base)] {
         if k.is_empty() {
             continue;

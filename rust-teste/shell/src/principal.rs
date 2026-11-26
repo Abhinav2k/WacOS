@@ -64,6 +64,8 @@ static ALT_TAB: AtomicBool = AtomicBool::new(false);
 static KB_HOOK: AtomicIsize = AtomicIsize::new(0);
 static MAC_KEYS: AtomicBool = AtomicBool::new(true);
 static WIN_H_VOZ: AtomicBool = AtomicBool::new(false);
+/// issue #91: Ajustes > Teclado > "Alt+Tab: seletor de apps do Mac" (seletor_mac=0 deixa o Alt+Tab para o Windows)
+static SELETOR_MAC: AtomicBool = AtomicBool::new(true);
 static SPOT_ATALHO: AtomicI32 = AtomicI32::new(0);
 static FULL_HOOK: AtomicBool = AtomicBool::new(true);
 static VOLUME_KEYS: AtomicBool = AtomicBool::new(true);
@@ -233,7 +235,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         st.win_combo = true;
         st.win_eaten = true;
     };
-    if is(VK_TAB) && down && !st.win_down && alt && !ctrl {
+    if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && alt && !ctrl {
         // Alt+Tab: o seletor de apps do Mac. A tecla muda evita que o app da frente veja um Alt sozinho ao soltar
         if !ALT_TAB.load(Ordering::Relaxed) {
             inject(0xE8, false);
@@ -901,6 +903,8 @@ struct Ultimos {
     all: String,
     baixo: String,
     ocultar: String,
+    altura: String,
+    logo: String,
     lang: i32,
 }
 static ULT: Global<Option<Ultimos>> = Global::new(None);
@@ -908,8 +912,9 @@ static ULT: Global<Option<Ultimos>> = Global::new(None);
 fn ajustes_mudaram() {
     MAC_KEYS.store(!shell::so_dock() && shell::setting("atalhos_mac", "1") == "1", Ordering::Relaxed);
     WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
+    SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
     SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
-    let u = ULT.get().get_or_insert_with(|| Ultimos { liquid: theme_now(), theme: theme_now(), all: "?".into(), baixo: "?".into(), ocultar: "?".into(), lang: idioma::current() as i32 });
+    let u = ULT.get().get_or_insert_with(|| Ultimos { liquid: theme_now(), theme: theme_now(), all: "?".into(), baixo: "?".into(), ocultar: "?".into(), altura: "?".into(), logo: "?".into(), lang: idioma::current() as i32 });
     shell::load_settings();
     backdrop::reload();
     anim::REDUCE_MOTION.store(shell::setting("reduzir_movimento", "0") == "1", Ordering::Relaxed);
@@ -923,6 +928,20 @@ fn ajustes_mudaram() {
         dock::reload_settings();
     }
     (u.all, u.baixo, u.ocultar) = (all, baixo, ocultar);
+    // altura da barra de menus (issue #68): a área de trabalho muda junto
+    let altura = shell::setting("barra_altura", "padrao");
+    if u.altura != "?" && altura != u.altura {
+        menubar::displays();
+        dock::reload_settings();
+        apply_work_area();
+    }
+    u.altura = altura;
+    // logo da barra (issue #150): maçã ou o do Windows
+    let logo = shell::setting("logo_barra", "apple");
+    if u.logo != "?" && logo != u.logo {
+        menubar::displays();
+    }
+    u.logo = logo;
     let lang = idioma::from_code(&shell::setting("idioma", "en")) as i32;
     if lang != u.lang {
         u.lang = lang;
@@ -1518,6 +1537,7 @@ pub fn rodar(args: &[String]) -> i32 {
         FULL_HOOK.store(!so_dock && shell::setting("tecla_windows_launchpad", "1") == "1", Ordering::Relaxed);
         MAC_KEYS.store(!so_dock && shell::setting("atalhos_mac", "1") == "1", Ordering::Relaxed);
         WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
+    SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
         SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
         CAPTURA_EXE.store(!so_dock && std::path::Path::new(&format!("{dir}\\{}", nomes::EXE_SCREENSHOT)).exists(), Ordering::Relaxed);
         if !so_dock {

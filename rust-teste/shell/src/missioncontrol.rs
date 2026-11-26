@@ -1355,6 +1355,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             if st.closing || st.comp_anim {
                 return LRESULT(0);
             }
+            L_DOWN.store(true, std::sync::atomic::Ordering::Relaxed);
             let p = px_of(l);
             st.drag = hit_window(p);
             st.dragging = false;
@@ -1440,6 +1441,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         }
         WM_LBUTTONUP => {
             if st.closing {
+                return LRESULT(0);
+            }
+            // o botão desceu em outra janela (ex.: o clique na Central de Controle que abriu o Mission Control): sem este
+            // filtro, o "subir" caía aqui e fechava na hora — só funcionava segurando o clique (issue #99)
+            if !L_DOWN.swap(false, std::sync::atomic::Ordering::Relaxed) {
                 return LRESULT(0);
             }
             let p = px_of(l);
@@ -1678,6 +1684,8 @@ pub fn toggle_app(app_id: &str, app_name: &str) {
     st.app_next = true; // esta abertura é do app; a próxima (Win+Tab) volta a ser o Mission Control
     toggle();
 }
+/// o botão esquerdo desceu nesta janela (um "subir" vindo de fora não é clique, issue #99)
+static L_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn toggle() {
     let st = s();
     if st.open {
@@ -1714,6 +1722,7 @@ pub fn toggle() {
     st.open = true;
     st.closing = false;
     st.hover = -1;
+    L_DOWN.store(false, std::sync::atomic::Ordering::Relaxed);
     st.pick = HWND::default();
     st.hover_desk = -1;
     st.hover_x = false;

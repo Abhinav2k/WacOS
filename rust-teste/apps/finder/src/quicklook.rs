@@ -42,6 +42,13 @@ pub fn is_text_file(e: &Entry) -> bool {
     EXTS.contains(&ext_of(e).as_str())
 }
 /// Primeiro 1 MB como texto (UTF-16 com BOM, UTF-8 ou a página de código do Windows).
+// issue #117: a leitura rodava dentro do desenho (caminho do WM_PAINT): 1 MB de leitura + decodificação na thread da
+// janela a cada troca de arquivo. Em disco lento, compartilhamento de rede ou arquivo sendo gravado, a pintura (e a
+// entrada) congelava. Agora a leitura vai para uma thread; a folha mostra "Carregando…" e o texto entra quando a
+// WM_APP_QLTEXT chega. No modo foto (sem janela) continua direto.
+pub const WM_APP_QLTEXT: u32 = WM_APP + 32; // lParam: Box<(caminho, linhas)>
+/// caminho com leitura em andamento (mexido só na thread da janela)
+static QL_TEXT_LOADING: Global<String> = Global::new(String::new());
 pub fn load_ql_text(path: &str) {
     if path == s().ql_text_path {
         return;
@@ -49,7 +56,44 @@ pub fn load_ql_text(path: &str) {
     s().ql_text_path = path.into();
     s().ql_lines.clear();
     s().ql_text_scroll = 0.0;
-    let Ok(mut b) = std::fs::read(path) else { return };
+    if s().foto.is_some() {
+        s().ql_lines = ler_texto(path);
+        return;
+    }
+    if *QL_TEXT_LOADING.get() == path {
+        return; // a leitura deste arquivo já está a caminho
+    }
+    *QL_TEXT_LOADING.get() = path.into();
+    let (p, hw) = (path.to_string(), s().hwnd.0 as isize);
+    std::thread::spawn(move || {
+        let linhas = ler_texto(&p);
+        let r = Box::into_raw(Box::new((p, linhas)));
+        unsafe {
+            if PostMessageW(HWND(hw as *mut _), WM_APP_QLTEXT, WPARAM(0), LPARAM(r as isize)).is_err() {
+                drop(Box::from_raw(r)); // a janela já fechou
+            }
+        }
+    });
+}
+/// o texto lido pela thread (WM_APP_QLTEXT)
+pub unsafe fn ql_text_chegou(l: LPARAM) {
+    let r = Box::from_raw(l.0 as *mut (String, Vec<String>));
+    let (p, linhas) = *r;
+    if *QL_TEXT_LOADING.get() == p {
+        QL_TEXT_LOADING.get().clear();
+    }
+    if p == s().ql_text_path {
+        s().ql_lines = linhas;
+        s().ql_text_scroll = 0.0;
+        if s().ql {
+            crate::invalidate();
+        }
+    }
+}
+/// Primeiros 1 MB como texto (UTF-16 com BOM, UTF-8 ou a página de código do Windows), em linhas
+fn ler_texto(path: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(mut b) = std::fs::read(path) else { return out };
     b.truncate(1024 * 1024);
     let text = if b.len() >= 2 && b[0] == 0xFF && b[1] == 0xFE {
         let u: Vec<u16> = b[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
@@ -63,15 +107,24 @@ pub fn load_ql_text(path: &str) {
         }
     };
     for l in text.split('\n') {
-        if s().ql_lines.len() >= 20000 {
+        if out.len() >= 20000 {
             break;
         }
-        s().ql_lines.push(l.trim_end_matches('\r').replace('\t', "    "));
+        out.push(l.trim_end_matches('\r').replace('\t', "    "));
     }
+    out
 }
 /// as linhas visíveis da folha, a partir da rolagem, e a barrinha fina à direita quando há mais texto
 unsafe fn ql_text_lines(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, page: RectF, top: f32, left: f32, dark: bool) {
     let lh = 17.0;
+    if s().ql_lines.is_empty() && !s().ql_text_path.is_empty() && *QL_TEXT_LOADING.get() == s().ql_text_path {
+        // o texto chega pela WM_APP_QLTEXT
+        s().ql_text_shown = true;
+        s().ql_text_max = 0.0;
+        let mono = s().f.mono.clone();
+        text(rt, &tr("Carregando…"), &mono, rf(page.left + left, page.top + top, page.right - 10.0, page.top + top + lh), &br(b));
+        return;
+    }
     let vis = page.bottom - page.top;
     s().ql_text_max = (s().ql_lines.len() as f32 * lh + top + 12.0 - vis).max(0.0);
     s().ql_text_scroll = s().ql_text_scroll.clamp(0.0, s().ql_text_max);
@@ -109,15 +162,25 @@ pub fn default_app_name(e: &Entry) -> String {
     if e.dir {
         return String::new();
     }
-    let ext = wz(&format!(".{}", ext_of(e)));
+    // issue #117: o WM_MOUSEMOVE sobre o botão consultava o Registro a cada pixel movido; o app padrão não muda com o
+    // Finder aberto, então o resultado é guardado por extensão
+    static CACHE: Global<Option<std::collections::HashMap<String, String>>> = Global::new(None);
+    let chave = format!(".{}", ext_of(e));
+    let c = CACHE.get().get_or_insert_with(Default::default);
+    if let Some(r) = c.get(&chave) {
+        return r.clone();
+    }
+    let ext = wz(&chave);
     let mut name = [0u16; 256];
     let mut n = 256u32;
+    let mut r = String::new();
     unsafe {
         if AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_FRIENDLYAPPNAME, pc(&ext), PCWSTR::null(), PWSTR(name.as_mut_ptr()), &mut n).is_ok() && name[0] != 0 {
-            return from_w(&name);
+            r = from_w(&name);
         }
     }
-    String::new()
+    c.insert(chave, r.clone());
+    r
 }
 /// miniatura grande, se já chegou (senão a pequena)
 pub fn ql_image(e: &Entry) -> Option<ID2D1Bitmap> {

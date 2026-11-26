@@ -212,7 +212,7 @@ pub unsafe fn draw_column(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1SolidC
         if top > c.bottom {
             break;
         }
-        let rr_ = rf(x + 6.0, top, x + COL_W - 6.0, top + ROW_H);
+        let rr_ = rf(x + 6.0, top, x + col_w() - 6.0, top + ROW_H);
         let sel = selected(j);
         let blue = sel && active && s().win_active;
         if sel {
@@ -228,18 +228,18 @@ pub unsafe fn draw_column(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1SolidC
         let dots = tag_dots_width(e.tags);
         if j as i32 != skip_label {
             b.SetColor(&if blue { col(1.0, 1.0, 1.0, 1.0) } else { pal.text });
-            text(rt, &e.label, &tf_row, rf(x + if s().col_icons { 35.0 } else { 14.0 }, top, x + COL_W - 22.0 - if dots > 0.0 { dots + 6.0 } else { 0.0 }, top + ROW_H), &bb);
+            text(rt, &e.label, &tf_row, rf(x + if s().col_icons { 35.0 } else { 14.0 }, top, x + col_w() - 22.0 - if dots > 0.0 { dots + 6.0 } else { 0.0 }, top + ROW_H), &bb);
         }
         if dots > 0.0 {
-            draw_tag_dots(rt, b, x + COL_W - 24.0 - dots, cy, e.tags, if sel { if blue { pal.accent } else { pal.inactive_sel } } else { pal.content });
+            draw_tag_dots(rt, b, x + col_w() - 24.0 - dots, cy, e.tags, if sel { if blue { pal.accent } else { pal.inactive_sel } } else { pal.content });
         }
         if e.dir {
             b.SetColor(&if blue { col(1.0, 1.0, 1.0, 0.9) } else { pal.text2 });
-            chevron(rt, &bb, x + COL_W - 15.0, cy);
+            chevron(rt, &bb, x + col_w() - 15.0, cy);
         }
     }
     b.SetColor(&pal.line); // divisória à direita
-    rt.DrawLine(pt(x + COL_W - 0.5, c.top), pt(x + COL_W - 0.5, c.bottom), b, 1.0, None);
+    rt.DrawLine(pt(x + col_w() - 0.5, c.top), pt(x + col_w() - 0.5, c.bottom), b, 1.0, None);
 }
 /// Prévia do arquivo selecionado: ícone grande, nome e informações.
 pub unsafe fn draw_preview(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1SolidColorBrush, e: &Entry, area: RectF) {
@@ -281,7 +281,7 @@ pub unsafe fn draw_columns_view(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1
     let it2 = items.clone();
     draw_column(rt, pal, b, x, &items, s().scroll, &|j| it2[j].sel, true, s().rename_idx);
     let k = single_selected();
-    let rx = x + col_lay::COL_W;
+    let rx = x + col_lay::col_w();
     if k >= 0 && items[k as usize].dir {
         let kids = child_items(&items[k as usize].path);
         draw_column(rt, pal, b, rx, &kids, 0.0, &|_| false, false, -1);
@@ -477,7 +477,8 @@ pub unsafe fn draw_gallery_view(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1
                 draw_tag_dots(rt, b, (lr.left + lr.right) / 2.0 - tw / 2.0 - dots - 6.0, lr.top + 10.0, e.tags, pal.content);
             }
         }
-        let info = format!("{} · {}", if e.dir { kind_name(&e) } else { format!("{} · {}", kind_name(&e), size_text(&e)) }, date_text(e.mtime));
+        let disco = drive_info(&e.path); // disco: o espaço (issue #60)
+        let info = if !disco.is_empty() { disco } else { format!("{} · {}", if e.dir { kind_name(&e) } else { format!("{} · {}", kind_name(&e), size_text(&e)) }, date_text(e.mtime)) };
         b.SetColor(&pal.text2);
         text(rt, &info, &pi, rf(lr.left, lr.bottom + 2.0, lr.right, lr.bottom + 20.0), &bb);
     }
@@ -533,12 +534,12 @@ pub unsafe fn draw_icon_grid(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Sol
             rt.DrawTextLayout(pt(lr.left, lr.top), &tl, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             if s().tag_view == VIEW_COMPUTER {
                 // discos: o espaço livre embaixo do nome, em azul (issue #60)
-                let info = drive_info(&e.path);
+                let info = drive_info_k(&e.path, true);
                 if !info.is_empty() && m.lineCount == 1 {
                     let _ = tf_label.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                     b.SetColor(&pal.accent);
                     let y = lr.top + m.top + m.height + 1.0;
-                    text(rt, &info, &tf_label, rf(lr.left - 20.0, y, lr.right + 20.0, y + m.height + 2.0), &br(b));
+                    text(rt, &info, &tf_label, rf(lr.left, y, lr.right, y + m.height * 2.0 + 2.0), &br(b));
                 }
             }
             let dots = tag_dots_width(e.tags);

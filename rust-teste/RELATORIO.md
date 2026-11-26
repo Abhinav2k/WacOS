@@ -316,3 +316,35 @@ Sobre a `WacOSWindow.dll` em Rust:
   a seção 4 já diz (proibir `unwrap`/índices nas entradas, `catch_unwind`).
 - Só sai em 64 bits. A de 32 bits (para o `rundll32` de 32 bits) pediria o alvo `i686-pc-windows-msvc` e um `.def`
   com os nomes decorados (`_GetMsgProc@12`, `_WacOSHostW@16`); a carregadora `WacOSGancho.dll` continua sendo a do C++.
+
+## 11. Correções do main portadas (4d4a898..88055ba, 26/11/2026)
+
+As correções que entraram no C++ depois do ponto de partida deste branch, cada uma no `.rs` equivalente. As traduções
+novas ficam num complemento (`comum/idioma/idioma_<código>.inc`, lido pelo `build.rs` junto com o `src/comum`, que não
+foi mexido).
+
+| Item | O que | Onde no Rust |
+|---|---|---|
+| #78 (segurança) | Erro do LogonUserW que não é senha errada **não destrava**: treme, mostra o código, oferece o Hello | `shell/src/bloqueio.rs` |
+| #100 (segurança) | `pasta_protegida` (raízes e pastas conhecidas) nunca vão para a Lixeira pelo Dock, pela mesa nem por pasta soltada; tudo no log | `shell/src/shell.rs`, `dock.rs`, `mesa.rs` |
+| Dock | App aberto/recente arrastado para os fixos fica fixo | `dock.rs` (layout e soltar) |
+| #108 | Pastas do usuário à direita do Dock (`dock-pastas.txt`), menu, clique, soltar para mover | `dock.rs` |
+| #35 | Salvar entra na pasta pela barra de endereço (`ComboBoxEx32`) | `dialogs.rs` |
+| #68 | `barra_altura` (menor/padrão/maior) e a área de trabalho refeita | `menubar.rs`, `principal.rs`, Ajustes |
+| #38 | Siri recebe data, hora, fuso e o tempo do widget | `siri.rs`, `widgets.rs` |
+| #71 | `adjust_alpha(0) = 0` e peças com fosco próprio fora do Liquid Glass | `backdrop.rs` |
+| #60 | Galeria mostra o espaço do disco, versão curta embaixo do ícone, colunas redimensionáveis (`larguraColuna`) | Finder (`base.rs`, `cover.rs`, `desenho.rs`, `opcoes.rs`, `main.rs`) |
+| #84 / #88 / #91 | Ícone do Chrome só em `\google\`; Spotlight acima do Dock a 125 %; `seletor_mac` | `apps.rs`, `spotlight.rs`, `principal.rs`, Ajustes |
+| #101 | Sem canto arredondado nem borda colorida em tela cheia | `janelas/` (`mj1`–`mj3`) |
+| #102 | `atualizacao_automatica`: baixa e instala sozinho pelo mesmo script | `atualizacao.rs`, Ajustes |
+| #116 | App Nap guarda os gerentes de áudio (60 s) e os nomes dos exe (2 min) | `memoria.rs` |
+| #117 | Quick Look do Finder lê o texto numa thread ("Carregando…"); app padrão em cache | Finder `quicklook.rs` |
+| #115 | Clique na barra lê o HMENU do app numa thread, com prazo de 3 s | `menubar.rs` |
+| #99 | Glifos da Central no tamanho do quadro; Mission Control abre num clique simples; Alarme/Cronômetro/Timer abrem o Relógio na aba | `central.rs`, `missioncontrol.rs`, `apps/relogio` |
+| #136 / #140 | Sem sombra do Shell em janela de jogo; nota de "Reduzir transparência" | `sombras.rs`, Ajustes |
+| #138 / #140 / #150 | Aviso e botão "Ligar" para a transparência do Windows; log no Shell; `logo_barra` (logo do Windows) | `backdrop.rs`, Ajustes, `menubar.rs` |
+
+Sem equivalente no Rust: a parte do #140 que limpa `rg::capFailed`/`rg::appRecusada` no `backdrop::Restart` (o vidro
+real por captura não foi portado; o Rust sempre usa o fosco) e a mudança no `tools/atualizar-github.ps1` (fora do
+`rust-teste`, e o script é o mesmo para os dois). O modo foto do Shell ganhou `--ajuste=chave=valor` (só na memória)
+para fotografar essas opções.
