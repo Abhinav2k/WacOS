@@ -17,6 +17,7 @@ mod launchpad;
 mod menubar;
 mod mesa;
 mod mesas;
+mod memoria;
 mod migrar;
 mod notarapida;
 mod notificacoes;
@@ -41,9 +42,11 @@ mod sentinela;
 mod shell;
 mod sobre;
 mod som;
+mod sombras;
 mod spotlight;
 mod ui;
 mod vidro;
+mod voz;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

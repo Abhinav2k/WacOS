@@ -119,15 +119,6 @@ pub mod atalhos {
     }
     pub fn media_command(exe: &str, aumid: &str, cmd: i32) {}
 }
-pub mod voz {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn ouvindo() -> bool {
-        false
-    }
-    pub fn ouvir(h: comum::windows::Win32::Foundation::HWND) {}
-    pub fn parar() {}
-}
 pub mod quicklook {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
@@ -212,21 +203,9 @@ pub mod janelas {
     pub fn stop() {}
     pub fn manter_ao_reiniciar() {}
 }
-pub mod memoria {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-    pub fn stop() {}
-}
 pub mod barras {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
-    pub fn stop() {}
-}
-pub mod sombras {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
     pub fn stop() {}
 }
 pub mod dashboard {

@@ -38,6 +38,7 @@ use comum::*;
 
 use crate::composicao::Composicao;
 use crate::pendente::*;
+use crate::voz;
 use crate::launchpad;
 use crate::pendente::siri;
 use crate::{anim, apps, backdrop, dock, liquid, log, menubar, shell, ui, vidro};
@@ -65,11 +66,13 @@ const WM_SP_APPS: u32 = WM_APP + 62;
 const WM_SP_FRAME: u32 = WM_APP + 63;
 const WM_SP_SUGG: u32 = WM_APP + 64;
 const WM_SP_FORA: u32 = WM_APP + 65;
+const WM_SP_VOZ: u32 = WM_APP + 66; // voz.rs: o texto falado (ditado pelo microfone do campo)
 const T_SEARCH: usize = 1;
 const T_CARET: usize = 2;
 const T_ICONS: usize = 3;
 const T_REGRAB: usize = 4;
 const T_HOLD: usize = 5;
+const T_VOZ: usize = 6;
 const WIN_PREFIXO: &str = "win:";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -3600,6 +3603,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                     st.caret_on = !st.caret_on;
                     paint();
                 }
+                T_VOZ => {
+                    // o microfone pulsando
+                    if !voz::ouvindo() {
+                        let _ = KillTimer(h, T_VOZ);
+                    }
+                    paint();
+                }
                 T_REGRAB => {
                     let _ = KillTimer(h, T_REGRAB);
                     if st.open {
@@ -3789,7 +3799,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                 if voz::ouvindo() {
                     voz::parar();
                 } else {
-                    voz::ouvir(h);
+                    voz::ouvir(h, WM_SP_VOZ);
+                    SetTimer(h, T_VOZ, 50, None);
                 }
                 paint();
                 return LRESULT(0);
@@ -4019,6 +4030,35 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
             let dz = ((w.0 >> 16) as u16 as i16) as f32 / 120.0;
             st.scroll = (st.scroll - dz * ROW_H * 2.0).clamp(0.0, (layout() - list_h).max(0.0));
             animate();
+            return LRESULT(0);
+        }
+        WM_SP_VOZ => {
+            // o texto enquanto fala e o final viram a busca; um aviso vira a busca também, todo selecionado
+            let t = voz::texto(l);
+            if !st.open {
+                return LRESULT(0);
+            }
+            match voz::Tipo::de(w) {
+                tp @ (voz::Tipo::Parcial | voz::Tipo::Final) => {
+                    if !t.is_empty() {
+                        st.query = t;
+                        st.sel_all = false;
+                        query_changed();
+                    }
+                    if tp == voz::Tipo::Final {
+                        let _ = KillTimer(h, T_VOZ);
+                    }
+                }
+                _ => {
+                    let _ = KillTimer(h, T_VOZ);
+                    log!("spotlight: ditado: {t}");
+                    let _ = comum::windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONWARNING);
+                    st.query = t;
+                    st.sel_all = true;
+                    query_changed();
+                }
+            }
+            paint();
             return LRESULT(0);
         }
         WM_SP_FORA => {
