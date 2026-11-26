@@ -166,15 +166,6 @@ pub mod siri {
     pub fn abrir(voz: bool) {}
     pub fn perguntar(q: &str) {}
 }
-pub mod sobre {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn create(hi: HINSTANCE) -> bool {
-        true
-    }
-
-    pub fn show() {}
-}
 pub mod alertas {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;

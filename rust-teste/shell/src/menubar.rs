@@ -42,6 +42,7 @@ use comum::*;
 
 use crate::apps::{self, App};
 use crate::pendente::*;
+use crate::sobre;
 use crate::ilha;
 use crate::pendente::siri;
 use crate::spotlight;

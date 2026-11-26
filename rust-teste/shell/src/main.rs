@@ -39,6 +39,7 @@ mod revelar;
 mod seletor;
 mod sentinela;
 mod shell;
+mod sobre;
 mod spotlight;
 mod ui;
 mod vidro;
