@@ -38,6 +38,7 @@ use comum::*;
 
 use crate::composicao::Composicao;
 use crate::pendente::*;
+use crate::indice;
 use crate::voz;
 use crate::launchpad;
 use crate::pendente::siri;
@@ -1113,11 +1114,28 @@ fn kind_of(path: &str, dir: bool) -> Kind {
         Kind::Other
     }
 }
-/// O índice próprio (indice.cpp) e o do Windows Search (ADO) ainda não foram portados: a busca anda pelas pastas do
-/// usuário (Mesa, Documentos, Downloads, Imagens, Músicas, Vídeos) até 3 níveis, pelo nome, no máximo 60
+/// Com o índice próprio pronto (indice.rs): tudo na memória, milissegundos. Sem ele (abrindo, ou no modo foto; o do
+/// Windows Search por ADO não foi portado) a busca anda pelas pastas do usuário (Mesa, Documentos, Downloads, Imagens,
+/// Músicas, Vídeos) até 3 níveis, pelo nome, no máximo 60
 fn search_files(gen: i32, q: String) {
     let fq = fold(&q);
     let mut out: Vec<Res> = Vec::new();
+    if indice::ready() {
+        let mut hits = Vec::new();
+        indice::search(&fq, 60, || gen != GEN.load(Ordering::Relaxed), &mut hits);
+        for h in hits {
+            if h.name.to_lowercase().ends_with(".lnk") {
+                continue; // atalhos: os apps já aparecem
+            }
+            let detail = h.path.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or_default();
+            out.push(Res { kind: kind_of(&h.path, h.dir), name: h.name, target: h.path, detail, score: h.score });
+        }
+        let b = Box::into_raw(Box::new(out));
+        if gen != GEN.load(Ordering::Relaxed) || !post(WM_SP_FILES, gen as usize, b as isize) {
+            unsafe { drop(Box::from_raw(b)) };
+        }
+        return;
+    }
     let dirs = [&FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_Downloads, &FOLDERID_Pictures, &FOLDERID_Music, &FOLDERID_Videos];
     let mut stack: Vec<(String, i32)> = dirs.iter().map(|id| (menubar::known_folder(id), 0)).filter(|d| !d.0.is_empty()).collect();
     let mut visitados = 0;

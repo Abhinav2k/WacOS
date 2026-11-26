@@ -13,6 +13,7 @@ mod encaixe;
 mod espacos;
 mod foto;
 mod ilha;
+mod indice;
 mod instalados;
 mod janelas;
 mod jogo;
@@ -57,6 +58,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(r) = ajudante::rodar(&args) {
         std::process::exit(r);
+    }
+    if let Some(q) = args.iter().find_map(|a| a.strip_prefix("--teste-indice=")) {
+        indice::teste(q); // só lê o indice.db salvo
+        return;
     }
     if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--foto=")) {
         std::process::exit(match foto::rodar(out, &args) {
