@@ -210,6 +210,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-titulos"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+]
+
+[[package]]
 name = "windows"
 version = "0.58.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
