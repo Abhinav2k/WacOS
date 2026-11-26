@@ -213,11 +213,6 @@ pub mod dashboard {
     use comum::windows::Win32::Foundation::*;
     pub fn toggle() {}
 }
-pub mod tempo {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn enter() {}
-}
 pub mod indice {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;

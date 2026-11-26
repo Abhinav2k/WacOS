@@ -45,6 +45,7 @@ mod sobre;
 mod som;
 mod sombras;
 mod spotlight;
+mod tempo;
 mod ui;
 mod vidro;
 mod voz;
