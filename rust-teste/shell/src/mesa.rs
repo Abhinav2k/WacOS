@@ -2904,6 +2904,7 @@ fn show_desktop_toggle() {
                 return TRUE;
             }
             s().shown.push(h);
+            crate::genio::pause(1200); // todas de uma vez, sem o gênio (várias animações juntas travavam com Win+D repetido)
             let _ = ShowWindowAsync(h, SW_MINIMIZE);
             TRUE
         }

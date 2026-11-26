@@ -24,6 +24,7 @@ use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
 use crate::pendente::*;
+use crate::genio;
 use crate::seletor;
 use crate::mesa;
 use crate::launchpad;

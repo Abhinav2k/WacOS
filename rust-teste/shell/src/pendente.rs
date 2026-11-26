@@ -15,29 +15,6 @@ pub mod progresso {
         false
     }
 }
-pub mod genio {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn create(hi: HINSTANCE) -> bool {
-        true
-    }
-    pub fn stop() {}
-    pub fn on_min_rect(h: HWND, r: &mut RECT) -> bool {
-        false
-    }
-
-    use comum::windows::Win32::Foundation::{HWND, RECT};
-    pub fn restore(h: HWND, de: RECT) -> bool {
-        false
-    }
-    pub fn busy(h: HWND) -> bool {
-        false
-    }
-    /// 0 parado, 1 minimizando, 2 restaurando
-    pub fn phase(h: HWND) -> i32 {
-        0
-    }
-}
 pub mod missioncontrol {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;

@@ -13,6 +13,7 @@ mod dock;
 mod encaixe;
 mod espacos;
 mod foto;
+mod genio;
 mod ilha;
 mod indice;
 mod instalados;
