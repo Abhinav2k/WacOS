@@ -34,6 +34,7 @@ mod pendente;
 mod pilhas;
 mod ponteiro;
 mod principal;
+mod progresso;
 mod tray;
 mod anim;
 mod backdrop;

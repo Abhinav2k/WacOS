@@ -2,19 +2,6 @@
 //! porte dele entra (ver PORTE.md).
 #![allow(dead_code, unused_variables)]
 
-pub mod progresso {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn create(hi: HINSTANCE) -> bool {
-        true
-    }
-    pub fn stop() {}
-
-    use comum::windows::Win32::Foundation::HWND;
-    pub fn owns(h: HWND) -> bool {
-        false
-    }
-}
 pub mod missioncontrol {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;

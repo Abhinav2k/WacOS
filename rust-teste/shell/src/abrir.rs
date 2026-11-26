@@ -13,7 +13,7 @@ use comum::windows::Win32::Graphics::Dwm::*;
 use comum::windows::Win32::System::SystemInformation::GetTickCount;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::pendente::*;
+use crate::progresso;
 use crate::{anim, apps, dock, liquid, log, shell};
 
 const DUR_SEQUOIA: f64 = 180.0;
