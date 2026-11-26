@@ -303,10 +303,3 @@ pub mod pastas {
     pub fn start() {}
     pub fn stop() {}
 }
-pub mod boot {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn show(hi: HINSTANCE) {}
-    pub fn progress(f: f32) {}
-    pub fn done() {}
-}

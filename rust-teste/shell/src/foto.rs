@@ -97,6 +97,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::notificacoes::foto(w, h, nome == "banner");
         } else if nome == "central" {
             crate::central::foto(w, if extra.is_empty() || extra == "editar" { None } else { Some(extra) }, extra == "editar");
+        } else if nome == "boot" {
+            crate::boot::foto(w, h, extra.parse::<f32>().unwrap_or(0.4));
         } else if nome == "seletor" {
             crate::seletor::foto(w, h);
         } else if nome == "spotlight" {
@@ -112,7 +114,7 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         }
     }
     // a barra por último: o item do painel aberto fica aceso
-    if !launchpad {
+    if !launchpad && !painel.starts_with("boot") {
         menubar::foto(w);
     }
     // a Ilha Dinâmica fica acima da barra: --painel=ilha[:notch|ilha|aviso[:parada|musica|aberta|timer|volume|aviso|ola|sistema]]

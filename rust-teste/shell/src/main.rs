@@ -23,6 +23,7 @@ mod principal;
 mod tray;
 mod anim;
 mod backdrop;
+mod boot;
 mod brilho;
 mod cantos;
 mod central;
