@@ -8,6 +8,7 @@ mod apps;
 mod atualizacao;
 mod dock;
 mod encaixe;
+mod espacos;
 mod foto;
 mod ilha;
 mod instalados;
