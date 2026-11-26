@@ -132,6 +132,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-janelas"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+ "windows-core",
+]
+
+[[package]]
 name = "wacos-lembretes"
 version = "0.1.0"
 dependencies = [

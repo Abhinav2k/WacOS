@@ -1,0 +1,58 @@
+//! WacOSWindow.dll em Rust (porte de src\janelas): a barra de título do Mac nas janelas dos outros programas.
+//! Entra nos programas pelo gancho por thread que o Shell põe (GetMsgProc), ou pelo próprio app do WacOS
+//! (WacOSPropria); nos programas de 32 bits pelo hospedeiro rundll32 (WacOSHostW).
+//!
+//! TESTE: compilada só para conferir o porte. Nunca foi injetada em programa nenhum.
+#![allow(non_snake_case, clippy::missing_safety_doc, clippy::too_many_arguments, dead_code, unused_imports, static_mut_refs)]
+
+pub mod controles;
+#[path = "../../shell/src/jogos.rs"]
+pub mod jogos;
+pub mod sombra;
+pub mod sq;
+
+mod mj {
+    pub use std::collections::HashMap;
+    pub use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+    pub use std::sync::Mutex;
+
+    pub use comum::windows::core::*;
+    pub use comum::windows::Win32::Foundation::*;
+    pub use comum::windows::Win32::Graphics::Direct2D::Common::*;
+    pub use comum::windows::Win32::Graphics::Direct2D::*;
+    pub use comum::windows::Win32::Graphics::Direct3D::*;
+    pub use comum::windows::Win32::Graphics::Direct3D11::*;
+    pub use comum::windows::Win32::Graphics::DirectComposition::*;
+    pub use comum::windows::Win32::Graphics::Dxgi::*;
+    pub use comum::windows::Win32::Graphics::DirectWrite::*;
+    pub use comum::windows::Win32::Graphics::Dwm::*;
+    pub use comum::windows::Win32::Graphics::Dxgi::Common::*;
+    pub use comum::windows::Win32::Graphics::Gdi::*;
+    pub use comum::windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
+    pub use comum::windows::Win32::System::DataExchange::COPYDATASTRUCT;
+    pub use comum::windows::Win32::System::Diagnostics::Debug::*;
+    pub use comum::windows::Win32::System::Environment::GetCommandLineW;
+    pub use comum::windows::Win32::System::LibraryLoader::*;
+    pub use comum::windows::Win32::System::Memory::*;
+    pub use comum::windows::Win32::System::ProcessStatus::*;
+    pub use comum::windows::Win32::System::Registry::*;
+    pub use comum::windows::Win32::System::SystemInformation::*;
+    pub use comum::windows::Win32::System::SystemServices::*;
+    pub use comum::windows::Win32::System::Threading::*;
+    pub use comum::windows::Win32::UI::Accessibility::*;
+    pub use comum::windows::Win32::UI::Controls::*;
+    pub use comum::windows::Win32::UI::HiDpi::*;
+    pub use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
+    pub use comum::windows::Win32::UI::Shell::*;
+    pub use comum::windows::Win32::UI::WindowsAndMessaging::*;
+    pub use comum::*;
+
+    pub use crate::{controles, jogos, sombra, sq};
+
+    include!("mj1.rs");
+    include!("mj2.rs");
+    include!("mj3.rs");
+    include!("mj4.rs");
+    include!("mj5.rs");
+    include!("mj6.rs");
+}

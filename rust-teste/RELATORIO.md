@@ -292,3 +292,27 @@ compila **sem avisos** e não mexe em `build.cmd`, `bin/`, `tools/` nem no C++.
   `BeginDraw`.
 - **Próximo passo**: rodar o Shell em Rust numa VM (a `AuthUX-Teste`/Windows Mac) por um dia de uso e comparar com o
   C++ lado a lado, antes de pensar em trocar o executável publicado.
+
+## 10. O resto do `src/` (26/11/2026)
+
+Com isto, **todo o `src/` que vira programa ou DLL tem versão em Rust** (fora o modo nativo do Shell, já citado, e as ferramentas de teste de `src/tools`).
+
+| C++ | Rust | Linhas (C++ → Rust) | Como foi conferido |
+|---|---|---|---|
+| `src/menu` (menu de contexto) | `comum/src/ctxmenu.rs` (+ `comum/src/gpu.rs`, `vidro.rs`) | 1 765 → 2 466 | Fotos `--painel=menucontexto[:desativado]` do Shell em Sequoia, Tahoe, Golden Gate e Leopard, claro e escuro |
+| `src/titulos` (`WacOSTitleBars.exe`) | `apps/titulos` | 107 → 149 (reusa `janelas.rs` e `jogos.rs` do Shell) | Só `--sair`; os ganchos não foram ligados no PC |
+| `src/dialogo` (`DialogoMac.dll`) | `dialogo/` | 399 → 652 | Exemplo `dialogoteste` (cria o objeto COM, confere `IFileDialog2`/`IFileDialogCustomize` e os tipos, **sem** `Show`) |
+| `src/janelas` (`WacOSWindow.dll`) | `janelas/` | 4 432 → 7 015 | **Só compilada.** Exporta `DllMain`, `GetMsgProc`, `WacOSPropria` e `WacOSHostW`, como a do C++ |
+
+Sobre a `WacOSWindow.dll` em Rust:
+
+- Um `.rs` por pedaço do `macjanela.cpp` (`mj1`…`mj6`, incluídos num módulo só, como o arquivo único do C++),
+  `controles.rs` (controles dos diálogos e o alerta do Mac), `sombra.rs` (`sombra.h`) e `sq.rs` (o canto contínuo).
+- O que muda por ser DLL dentro de programa dos outros: nada de `thread_local!` (o cache do canto contínuo usa um
+  `Mutex`; a varredura por thread usa `TlsAlloc`, como o C++), módulo preso com `GET_MODULE_HANDLE_EX_FLAG_PIN`, e a
+  trava de jogos no `DllMain` (recusa carregar em jogo, launcher ou anti-cheat).
+- **Não foi injetada em nenhum programa** (nem na VM). Os ganchos de IAT (Window Wobble), o de vtable das abas do Chrome
+  e a barra por DirectComposition são `unsafe` puro e só se provam rodando. Antes de usar: testar na VM, e seguir o que
+  a seção 4 já diz (proibir `unwrap`/índices nas entradas, `catch_unwind`).
+- Só sai em 64 bits. A de 32 bits (para o `rundll32` de 32 bits) pediria o alvo `i686-pc-windows-msvc` e um `.def`
+  com os nomes decorados (`_GetMsgProc@12`, `_WacOSHostW@16`); a carregadora `WacOSGancho.dll` continua sendo a do C++.
