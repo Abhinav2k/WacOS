@@ -31,8 +31,7 @@ use crate::revelar;
 use crate::ponteiro;
 use crate::jogo;
 use crate::seletor;
-use crate::pendente::siri;
-use crate::{abrir, atalhos, atualizacao, boot, brilho, cantos, dashboard, dialogs, encaixe, espacos, genio, indice, instalados, janelas, palco, limites, migrar, notarapida, pastas, som, sombras, memoria, tempo};
+use crate::{abrir, atalhos, atualizacao, boot, brilho, cantos, dashboard, dialogs, encaixe, espacos, genio, indice, instalados, janelas, palco, limites, migrar, notarapida, pastas, siri, som, sombras, memoria, tempo};
 use crate::{anim, apps, backdrop, central, dock, ilha, launchpad, leve, liquid, log, menubar, mesa, notificacoes, sentinela, shell, spotlight, tray, ui};
 
 const KEY_MARK: usize = 0x5348_4C4C; // teclas que nós mesmos injetamos
@@ -1127,7 +1126,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     }
     if m == WM_APP + 78 && l.0 != 0 {
         let q = Box::from_raw(l.0 as *mut String);
-        siri::perguntar(&q);
+        siri::perguntar_com(&q, w_.0 != 0);
         return LRESULT(0);
     }
     if m == WM_APP + 77 && l.0 != 0 {

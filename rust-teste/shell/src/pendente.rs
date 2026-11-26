@@ -36,19 +36,6 @@ pub mod quicklook {
 
     pub fn toggle(path: &str) {}
 }
-pub mod siri {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn aberta() -> bool {
-        false
-    }
-    /// um serviço de IA escolhido nos Ajustes
-    pub fn pronta() -> bool {
-        !crate::shell::setting("siri_servico", "").is_empty()
-    }
-    pub fn abrir(voz: bool) {}
-    pub fn perguntar(q: &str) {}
-}
 pub mod alertas {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;

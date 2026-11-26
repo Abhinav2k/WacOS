@@ -50,6 +50,7 @@ mod seletor;
 mod sentinela;
 mod shell;
 mod sobre;
+mod siri;
 mod som;
 mod sombras;
 mod spotlight;

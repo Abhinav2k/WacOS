@@ -42,10 +42,10 @@ use comum::*;
 
 use crate::apps::{self, App};
 use crate::pendente::*;
+use crate::siri;
 use crate::som;
 use crate::sobre;
 use crate::ilha;
-use crate::pendente::siri;
 use crate::spotlight;
 use crate::central;
 use crate::notificacoes;
