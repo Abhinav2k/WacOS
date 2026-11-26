@@ -31,7 +31,7 @@ use crate::revelar;
 use crate::ponteiro;
 use crate::jogo;
 use crate::seletor;
-use crate::{abrir, atalhos, atualizacao, boot, brilho, cantos, dashboard, dialogs, encaixe, espacos, genio, indice, instalados, janelas, palco, limites, migrar, notarapida, pastas, progresso, siri, som, sombras, memoria, tempo};
+use crate::{abrir, atalhos, atualizacao, boot, brilho, cantos, dashboard, dialogs, encaixe, espacos, genio, indice, instalados, janelas, palco, limites, menus, migrar, notarapida, pastas, progresso, siri, som, sombras, memoria, tempo};
 use crate::{anim, apps, backdrop, central, dock, ilha, launchpad, leve, liquid, log, menubar, mesa, notificacoes, sentinela, shell, spotlight, tray, ui};
 
 const KEY_MARK: usize = 0x5348_4C4C; // teclas que nós mesmos injetamos
@@ -975,6 +975,9 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     if m == shell::WM_NA_INTERFACE {
         shell::roda_na_interface(l);
         return LRESULT(0);
+    }
+    if let Some(r) = menus::vidro_msg(m, w_, l) {
+        return r; // menu de contexto de um app nosso pedindo o vidro
     }
     if m == WM_SETTINGCHANGE && w_.0 == SPI_SETWORKAREA.0 as usize && !QUITTING.load(Ordering::Relaxed) {
         // outro programa devolveu a área de trabalho para a tela inteira: reaplica a nossa NA HORA (issue #1), no

@@ -68,12 +68,6 @@ pub mod widgets {
     /// "Editar Widgets…" da mesa
     pub fn edit_menu(p: POINT) {}
 }
-pub mod menus {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-    pub fn stop() {}
-}
 pub mod barras {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
