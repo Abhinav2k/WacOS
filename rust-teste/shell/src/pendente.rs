@@ -123,12 +123,6 @@ pub mod menus {
     pub fn start() {}
     pub fn stop() {}
 }
-pub mod dialogs {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-    pub fn stop() {}
-}
 pub mod barras {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;

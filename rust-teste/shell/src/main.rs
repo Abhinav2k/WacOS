@@ -8,6 +8,7 @@ mod apps;
 mod atalhos;
 mod atualizacao;
 mod dashboard;
+mod dialogs;
 mod dock;
 mod encaixe;
 mod espacos;
