@@ -7,6 +7,7 @@ mod ajudante;
 mod apps;
 mod atalhos;
 mod atualizacao;
+mod dashboard;
 mod dock;
 mod encaixe;
 mod espacos;

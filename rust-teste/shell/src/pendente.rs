@@ -165,11 +165,6 @@ pub mod barras {
     use comum::windows::Win32::Foundation::*;
     pub fn stop() {}
 }
-pub mod dashboard {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn toggle() {}
-}
 pub mod indice {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
