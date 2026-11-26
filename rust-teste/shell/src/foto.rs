@@ -99,6 +99,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::central::foto(w, if extra.is_empty() || extra == "editar" { None } else { Some(extra) }, extra == "editar");
         } else if nome == "boot" {
             crate::boot::foto(w, h, extra.parse::<f32>().unwrap_or(0.4));
+        } else if nome == "nota" {
+            crate::notarapida::foto(w, h);
         } else if nome == "seletor" {
             crate::seletor::foto(w, h);
         } else if nome == "spotlight" {

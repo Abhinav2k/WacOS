@@ -290,16 +290,3 @@ pub mod indice {
     use comum::windows::Win32::Foundation::*;
     pub fn start() {}
 }
-pub mod notarapida {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn create(hi: HINSTANCE) -> bool {
-        true
-    }
-}
-pub mod pastas {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-    pub fn stop() {}
-}
