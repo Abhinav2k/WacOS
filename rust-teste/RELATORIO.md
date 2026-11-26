@@ -235,7 +235,7 @@ uma crate em `apps/<pasta>/` com o **mesmo nome de executável** do C++ (`WacOSC
 - Terminal: num processo com a saída redirecionada (aberto por um script), o filho do ConPTY herdava os canais do pai
   e escrevia fora do pseudoconsole; o porte passa `STARTF_USESTDHANDLES` vazio. O C++ tem o mesmo risco (só não
   aparece porque é aberto pelo Shell).
-- O menu de contexto desenhado no estilo macOS (`src/menu`, 1 765 linhas) ainda é o menu do Windows no porte
+- O menu de contexto desenhado no estilo macOS (`src/menu`, 1 765 linhas) foi portado em 26/11 (`comum/src/ctxmenu.rs`;
   (`comum/src/ctxmenu.rs`, mesma interface): os apps não mudam quando ele for portado.
 
 - **Finder** (o maior: `main.cpp` de 7 885 linhas + `info`, `thumbs`, `search`, `tags`, `pastacor`, `padrao`,

@@ -17,6 +17,7 @@ pub mod barramac;
 pub mod cfmt;
 pub mod cjk;
 pub mod ctxmenu;
+pub mod gpu;
 pub mod idioma;
 pub mod leopard;
 pub mod nomes;
@@ -26,6 +27,7 @@ pub mod semaforo;
 pub mod simbolo;
 pub mod siri;
 pub mod util;
+pub mod vidro;
 
 pub use cfmt::Arg;
 pub use idioma::{tr, tr_pick};

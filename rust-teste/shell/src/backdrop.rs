@@ -68,6 +68,23 @@ pub struct Piece {
     pub broken: u32,
 }
 static STYLE: Global<Style> = Global::new(Style { liquid: false, golden: false, leopard: false, tinted: false, refraction: 0.6, reduce: false, tint_k: 0.5, real: false });
+/// a opacidade da tinta dos menus de contexto conforme Ajustes > Transparência e Efeitos (backdrop.cpp, mg.alpha)
+fn menu_alpha(a: f32) -> f32 {
+    let st = *STYLE.get();
+    let mut a = a;
+    if st.tint_k < 0.5 {
+        a *= 0.25 + 1.5 * st.tint_k; // menus: no mínimo 25 % (texto legível)
+    } else {
+        a += (1.0 - a) * (st.tint_k - 0.5) * 1.4;
+    }
+    if st.reduce {
+        return a.max(0.97);
+    }
+    if st.liquid {
+        a = if st.tinted { a + (1.0 - a) * 0.3 } else { a * 0.72 };
+    }
+    a.clamp(0.0, 1.0)
+}
 pub fn current() -> Style {
     *STYLE.get()
 }
@@ -440,7 +457,7 @@ pub fn reload() {
     }
     *STYLE.get() = s;
     // menus (barra de menus, Dock, Central): o vidro dos menus de contexto
-    ctxmenu::set_glass(ctxmenu::Glass { liquid: s.liquid && !s.reduce, golden: s.golden, leopard: s.leopard });
+    ctxmenu::set_glass(ctxmenu::Glass { liquid: s.liquid && !s.reduce, golden: s.golden, leopard: s.leopard, alpha: Some(menu_alpha) });
     for e in st().entries.values_mut() {
         if let Err(x) = apply(e) {
             log!("vidro: erro ao reaplicar ({:08X} {})", x.code().0 as u32, x.message());

@@ -105,6 +105,29 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::boot::foto(w, h, extra.parse::<f32>().unwrap_or(0.4));
         } else if nome == "sobre" {
             crate::sobre::foto(w, h);
+        } else if nome == "menucontexto" {
+            // o menu de contexto do Mac (comum::ctxmenu, o mesmo dos apps), com itens como os da mesa
+            use comum::ctxmenu::{Dot, Item};
+            let itens = vec![
+                Item::new(tr("Nova Pasta"), 1),
+                Item::sep(),
+                Item::new(tr("Obter Informações"), 2),
+                Item::new(tr("Alterar o Papel de Parede…"), 3),
+                Item::sep(),
+                Item::new(tr("Usar Pilhas"), 4).checked(true),
+                Item::new(tr("Ordenar Por"), 5).sub(vec![Item::new(tr("Nome"), 51)]),
+                Item::new(tr("Limpar"), 6).shortcut("Ctrl+L"),
+                Item::new(tr("Mostrar Opções de Visualização"), 7).disabled(extra == "desativado"),
+                Item::sep(),
+                Item { dots: [0xFF3B30, 0xFF9500, 0xFFCC00, 0x28CD41, 0x007AFF, 0xAF52DE, 0x8E8E93].iter().enumerate().map(|(i, c)| Dot { id: 100 + i as i32, rgb: *c, on: i == 4 }).collect(), ..Default::default() },
+                Item::new(tr("Etiquetas…"), 8),
+            ];
+            let k = ui::foto_scale();
+            let mut s = ui::GpuSurface { foto_pos: (w * k * 0.30, h * k * 0.22), ..Default::default() };
+            if let Some(dc) = ui::gpu_begin(&mut s, (300.0 * k) as i32, (400.0 * k) as i32, k) {
+                unsafe { comum::ctxmenu::draw_on(&dc.cast().unwrap(), 0.0, 0.0, &itens, ui::dark(), 2, 1.0) };
+                ui::gpu_end(&mut s);
+            }
         } else if nome == "quicklook" {
             crate::quicklook::foto(w, h, extra);
         } else if nome == "missioncontrol" {
