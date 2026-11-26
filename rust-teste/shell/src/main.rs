@@ -13,6 +13,7 @@ mod espacos;
 mod foto;
 mod ilha;
 mod instalados;
+mod janelas;
 mod jogo;
 mod jogos;
 mod launchpad;

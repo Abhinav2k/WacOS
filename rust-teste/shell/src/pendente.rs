@@ -160,13 +160,6 @@ pub mod dialogs {
     pub fn start() {}
     pub fn stop() {}
 }
-pub mod janelas {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn start() {}
-    pub fn stop() {}
-    pub fn manter_ao_reiniciar() {}
-}
 pub mod barras {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
