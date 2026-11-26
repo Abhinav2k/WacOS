@@ -28,6 +28,7 @@ mod notarapida;
 mod notificacoes;
 mod pastas;
 mod pendente;
+mod pilhas;
 mod ponteiro;
 mod principal;
 mod tray;

@@ -1,0 +1,1020 @@
+//! pilhas.cpp: as Pilhas do Dock, como no Mac: clicar na pasta Downloads mostra os arquivos dela em Leque (os ícones
+//! sobem em arco a partir do ícone, com o nome numa etiqueta à esquerda: o "Automático" do Mac), em Grade (painel de
+//! vidro com as miniaturas) ou em Lista (menu). O botão direito escolhe a ordem e o jeito de ver (pilha_ordem /
+//! pilha_ver). Clicar num arquivo abre; Esc ou clique fora fecha. No Leopard há também a pilha Aplicativos (Grade).
+#![allow(dead_code)]
+
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+use comum::ctxmenu::{self, Item as MItem};
+use comum::windows::core::*;
+use comum::windows::Win32::Foundation::*;
+use comum::windows::Win32::Graphics::Direct2D::Common::*;
+use comum::windows::Win32::Graphics::Direct2D::*;
+use comum::windows::Win32::Graphics::DirectWrite::*;
+use comum::windows::Win32::Graphics::Dwm::*;
+use comum::windows::Win32::Graphics::Gdi::*;
+use comum::windows::Win32::System::Com::*;
+use comum::windows::Win32::System::Threading::{AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId};
+use comum::windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
+use comum::windows::Win32::UI::Shell::*;
+use comum::windows::Win32::UI::WindowsAndMessaging::*;
+use comum::*;
+
+use crate::pendente::*;
+use crate::{anim, apps, backdrop, dock, liquid, log, menubar, shell, ui};
+
+const WM_PL_ICON: u32 = WM_APP + 81;
+const WM_PL_FRAME: u32 = WM_APP + 82;
+const COLS: usize = 6;
+const CELL_W: f32 = 78.0;
+const CELL_H: f32 = 86.0;
+const HEAD: f32 = 30.0;
+const FOOT: f32 = 30.0;
+const ICON: f32 = 52.0;
+const ARROW: f32 = 9.0;
+const FAN_MAX: usize = 10;
+const FAN_W: f32 = 460.0;
+const FAN_ITEM: f32 = 56.0;
+const FAN_ICON: f32 = 46.0;
+const FAN_BOTTOM: f32 = 18.0;
+/// -1 = botão do rodapé / "Abrir no Finder"; -2 = nada
+const H_BTN: i32 = -1;
+const H_NONE: i32 = -2;
+
+#[derive(Default)]
+struct File {
+    path: String,
+    name: String,
+    img: Option<ui::Img>,
+    bmp: Option<ID2D1Bitmap>,
+}
+#[derive(Default)]
+struct S {
+    wnd: HWND,
+    back: HWND,
+    prev_fg: HWND,
+    s: ui::GpuSurface,
+    glass: bool,
+    open: bool,
+    open_at: f64,
+    closing: bool,
+    close_at: f64,
+    hover: i32,
+    in_glass: bool,
+    arrow_x: f32,
+    /// Dock à esquerda (1) ou à direita (2): a Grade abre ao lado, sem setinha
+    side: i32,
+    fan: bool,
+    /// Leopard: a pasta Aplicativos como Pilha em Grade (os atalhos do Menu Iniciar)
+    apps: bool,
+    maxn: usize,
+    tf: Option<[IDWriteTextFormat; 3]>,
+    foto: bool,
+}
+static FILES: Mutex<Vec<File>> = Mutex::new(Vec::new());
+static GEN: AtomicI32 = AtomicI32::new(0);
+/// quantos itens há em FILES (lido sem travar: o desenho já segura a trava)
+static COUNT: AtomicUsize = AtomicUsize::new(0);
+static SS: Global<Option<S>> = Global::new(None);
+fn s() -> &'static mut S {
+    SS.get().get_or_insert_with(|| S { hover: H_NONE, maxn: 18, ..Default::default() })
+}
+fn sc() -> f32 {
+    if s().foto {
+        ui::foto_scale()
+    } else {
+        ui::scale(s().wnd)
+    }
+}
+fn r_() -> f32 {
+    if liquid::on() {
+        20.0 // a pilha em grade é um popover: no Tahoe raio 20 e 13 de margem
+    } else {
+        12.0
+    }
+}
+fn pad() -> f32 {
+    if liquid::on() {
+        13.0
+    } else {
+        12.0
+    }
+}
+fn n_files() -> usize {
+    COUNT.load(Ordering::Relaxed)
+}
+fn rows() -> usize {
+    n_files().div_ceil(COLS).max(1)
+}
+fn pw() -> f32 {
+    pad() * 2.0 + COLS as f32 * CELL_W
+}
+fn ph() -> f32 {
+    HEAD + rows() as f32 * CELL_H + FOOT + ARROW // com a setinha embaixo (fora do vidro)
+}
+fn cell_rect(i: usize) -> RectF {
+    let (x, y) = (pad() + (i % COLS) as f32 * CELL_W, HEAD + (i / COLS) as f32 * CELL_H);
+    rf(x, y, x + CELL_W, y + CELL_H)
+}
+fn btn_rect() -> RectF {
+    let y = HEAD + rows() as f32 * CELL_H;
+    rf(pw() / 2.0 - 70.0, y + 2.0, pw() / 2.0 + 70.0, y + 26.0)
+}
+/// o ponto (px no painel) de onde o painel cresce e para onde volta: o ícone no Dock
+fn grow_x(wpx: i32, k: f32) -> f32 {
+    match s().side {
+        1 => 0.0,
+        2 => wpx as f32,
+        _ => s().arrow_x * k,
+    }
+}
+fn grow_y(hpx: i32) -> f32 {
+    if s().side != 0 {
+        hpx as f32 / 2.0
+    } else {
+        hpx as f32
+    }
+}
+fn fan_h() -> f32 {
+    FAN_BOTTOM + (n_files() + 1) as f32 * FAN_ITEM + 24.0
+}
+/// posição final do item i (0 = o de baixo, mais perto do Dock; n = "Abrir no Finder"), em DIP
+fn fan_pos(i: usize) -> Ponto {
+    let fi = i as f32;
+    pt(FAN_W - 70.0 + 0.9 * fi * fi, fan_h() - FAN_BOTTOM - (fi + 0.5) * FAN_ITEM) // o arco: sobe e vai para a direita
+}
+fn tfs() -> &'static [IDWriteTextFormat; 3] {
+    s().tf.get_or_insert_with(|| {
+        let c = DWRITE_TEXT_ALIGNMENT_CENTER;
+        let title = ui::format(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, c);
+        let name = ui::format(10.0, DWRITE_FONT_WEIGHT_NORMAL, false, c);
+        let btn = ui::format(11.5, DWRITE_FONT_WEIGHT_NORMAL, false, c);
+        unsafe {
+            let _ = title.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            let _ = name.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            let _ = name.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            let _ = name.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, None);
+        }
+        [title, name, btn]
+    })
+}
+fn hide(restore: bool) {
+    let st = s();
+    if !st.open || st.closing {
+        return;
+    }
+    unsafe {
+        if restore && !st.prev_fg.0.is_null() && IsWindow(st.prev_fg).as_bool() {
+            let _ = SetForegroundWindow(st.prev_fg);
+        }
+    }
+    st.closing = true; // some na mola de volta para o ícone; o relógio de quadros esconde no fim
+    st.close_at = anim::now();
+    ui::frame_clock(st.wnd, WM_PL_FRAME, true);
+}
+fn hide_now() {
+    let st = s();
+    st.open = false;
+    st.closing = false;
+    ui::frame_clock(st.wnd, WM_PL_FRAME, false);
+    unsafe {
+        let _ = ShowWindow(st.wnd, SW_HIDE);
+        let _ = ShowWindow(st.back, SW_HIDE);
+    }
+}
+/// a mola de abrir (crescendo a partir do ícone): só escala e opacidade, sem redesenhar
+fn motion() {
+    let st = s();
+    if st.foto {
+        return;
+    }
+    if st.fan {
+        paint_fan();
+        return;
+    }
+    let k = sc();
+    let (wpx, hpx) = ((pw() * k).round() as i32, (ph() * k).round() as i32);
+    let mo = if st.closing { anim::panel_out(anim::now() - st.close_at) } else { anim::panel_in(anim::now() - st.open_at) };
+    let (cx, cy) = (grow_x(wpx, k), grow_y(hpx));
+    if st.in_glass {
+        backdrop::fade(st.back, mo.fade, mo.scale, cx, cy); // o desenho está dentro do vidro: vão juntos
+    } else {
+        ui::gpu_motion(&st.s, mo.scale, cx, cy, mo.fade);
+        if st.glass {
+            backdrop::fade(st.back, mo.fade, mo.scale, cx, cy);
+        }
+    }
+}
+unsafe fn draw_icon(dc: &ID2D1DeviceContext, f: &mut File, cx: f32, cy: f32, size: f32, ir: RectF) {
+    let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    if f.bmp.is_none() {
+        if let Some(img) = f.img.take() {
+            f.bmp = ui::bitmap(&rt, img.w, img.h, &img.px);
+        }
+    }
+    if let Some(b) = &f.bmp {
+        let sz = b.GetSize();
+        let kk = (size / sz.width).min(size / sz.height);
+        let (w_, hh) = (sz.width * kk, sz.height * kk);
+        dc.DrawBitmap(b, Some(&rf(cx - w_ / 2.0, cy - hh / 2.0, cx + w_ / 2.0, cy + hh / 2.0)), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
+    } else {
+        ui::draw_folder(&rt, ir, 0);
+    }
+}
+unsafe fn txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: &IDWriteTextFormat, r: RectF) {
+    dc.DrawText(&w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+}
+/// o corpo e a setinha numa peça só (Leopard) ou só a setinha
+unsafe fn arrow_shape(body: f32, rr_: f32, with_body: bool) -> Option<ID2D1PathGeometry> {
+    let g = ui::d2d().CreatePathGeometry().ok()?;
+    let sk = g.Open().ok()?;
+    let ax = s().arrow_x.clamp(rr_ + ARROW, pw() - rr_ - ARROW);
+    let arc = |p: Ponto| D2D1_ARC_SEGMENT { point: p, size: D2D_SIZE_F { width: rr_, height: rr_ }, rotationAngle: 0.0, sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE, arcSize: D2D1_ARC_SIZE_SMALL };
+    if with_body {
+        let w_ = pw();
+        sk.BeginFigure(pt(rr_, 0.0), D2D1_FIGURE_BEGIN_FILLED);
+        sk.AddLine(pt(w_ - rr_, 0.0));
+        sk.AddArc(&arc(pt(w_, rr_)));
+        sk.AddLine(pt(w_, body - rr_));
+        sk.AddArc(&arc(pt(w_ - rr_, body)));
+        sk.AddLine(pt(ax + ARROW, body));
+        sk.AddLine(pt(ax, body + ARROW - 1.0));
+        sk.AddLine(pt(ax - ARROW, body));
+        sk.AddLine(pt(rr_, body));
+        sk.AddArc(&arc(pt(0.0, body - rr_)));
+        sk.AddLine(pt(0.0, rr_));
+        sk.AddArc(&arc(pt(rr_, 0.0)));
+    } else {
+        sk.BeginFigure(pt(ax - ARROW, body - 0.5), D2D1_FIGURE_BEGIN_FILLED);
+        sk.AddLine(pt(ax, body + ARROW - 1.0));
+        sk.AddLine(pt(ax + ARROW, body - 0.5));
+    }
+    sk.EndFigure(D2D1_FIGURE_END_CLOSED);
+    sk.Close().ok()?;
+    Some(g)
+}
+/// Mac OS X Leopard: a Pilha em Grade do 10.5 — painel preto translúcido (sem desfoque) de cantos redondos com o fio
+/// claro em volta, o nome da pasta em branco, ícones com o nome em branco e o botão escuro "Abrir no Finder ›"
+unsafe fn paint_leopard_on(dc: &ID2D1DeviceContext) {
+    let st = s();
+    let tf = tfs();
+    let Ok(br) = dc.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 1.0), None) else { return };
+    let body = ph() - ARROW;
+    if let Some(shape) = arrow_shape(body, 12.0, true) {
+        br.SetColor(&col(0.11, 0.11, 0.12, 0.92)); // a grade do 10.5 quase não deixava ver o fundo
+        dc.FillGeometry(&shape, &br, None);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.28));
+        dc.DrawGeometry(&shape, &br, 1.2, None);
+    }
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.95));
+    txt(dc, &br, &if st.apps { tr("Aplicativos") } else { "Downloads".into() }, &tf[0], rf(0.0, 7.0, pw(), HEAD));
+    let mut files = FILES.lock().unwrap();
+    if files.is_empty() {
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.6));
+        txt(dc, &br, &tr("Nenhum item"), &tf[1], rf(0.0, HEAD + 30.0, pw(), HEAD + 60.0));
+    }
+    for (i, f) in files.iter_mut().enumerate() {
+        let c = cell_rect(i);
+        let cx = (c.left + c.right) / 2.0;
+        let ir = rf(cx - ICON / 2.0, c.top + 8.0, cx + ICON / 2.0, c.top + 8.0 + ICON);
+        if i as i32 == st.hover {
+            // o item embaixo do ponteiro: quadro claro translúcido
+            br.SetColor(&col(1.0, 1.0, 1.0, 0.16));
+            dc.FillRoundedRectangle(&rr(rf(ir.left - 6.0, ir.top - 6.0, ir.right + 6.0, ir.bottom + 6.0), 6.0, 6.0), &br);
+        }
+        draw_icon(dc, f, cx, (ir.top + ir.bottom) / 2.0, ICON, ir);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.95));
+        txt(dc, &br, &f.name, &tf[1], rf(c.left + 4.0, ir.bottom + 4.0, c.right - 4.0, c.bottom - 2.0));
+    }
+    drop(files);
+    // "Abrir no Finder ›" numa pílula escura com fio claro
+    let b = btn_rect();
+    let btn = format!("{}  ›", tr("Abrir no Finder"));
+    let tw = ui::text_width(&tf[2], &btn) + 24.0;
+    let bc = (b.left + b.right) / 2.0;
+    let pill = rf(bc - tw / 2.0, (b.top + b.bottom) / 2.0 - 10.0, bc + tw / 2.0, (b.top + b.bottom) / 2.0 + 10.0);
+    br.SetColor(&col(1.0, 1.0, 1.0, if st.hover == H_BTN { 0.22 } else { 0.10 }));
+    dc.FillRoundedRectangle(&rr(pill, 10.0, 10.0), &br);
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.35));
+    dc.DrawRoundedRectangle(&rr(pill, 10.0, 10.0), &br, 1.0, None);
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.95));
+    let _ = tf[2].SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    txt(dc, &br, &btn, &tf[2], pill);
+}
+unsafe fn paint_grid_on(dc: &ID2D1DeviceContext) {
+    let st = s();
+    let tf = tfs();
+    let dark = ui::dark();
+    let Ok(br) = dc.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 1.0), None) else { return };
+    let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    let (body, rad) = (ph() - ARROW, r_());
+    let tint = if dark { col(0.13, 0.13, 0.14, 0.55) } else { col(0.96, 0.96, 0.97, 0.50) };
+    if st.foto {
+        backdrop::foto_vidro(dc, rf(0.0, 0.0, pw(), body), rad, tint);
+    } else if !st.glass {
+        br.SetColor(&if dark { col(0.16, 0.16, 0.17, 0.92) } else { col(0.95, 0.95, 0.96, 0.92) });
+        dc.FillRoundedRectangle(&rr(rf(0.0, 0.0, pw(), body), rad, rad), &br);
+    }
+    if liquid::on() {
+        liquid::rim0(&rt, rf(0.0, 0.0, pw(), body), rad, dark);
+    } else {
+        // contorno fino, como os painéis do Sequoia
+        br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.14) } else { col(0.0, 0.0, 0.0, 0.12) });
+        dc.DrawRoundedRectangle(&rr(rf(0.5, 0.5, pw() - 0.5, body - 0.5), rad, rad), &br, 1.0, None);
+    }
+    if st.side == 0 {
+        // setinha apontando para o ícone no Dock (na cor do vidro); com o Dock do lado não há
+        if let Some(tri) = arrow_shape(body, rad, false) {
+            br.SetColor(&if dark { col(0.20, 0.20, 0.21, 0.92) } else { col(0.90, 0.90, 0.91, 0.95) });
+            dc.FillGeometry(&tri, &br, None);
+        }
+    }
+    let text = if dark { col(1.0, 1.0, 1.0, 0.92) } else { col(0.0, 0.0, 0.0, 0.85) };
+    br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.55) } else { col(0.0, 0.0, 0.0, 0.5) }); // título pequeno, cinza, no meio
+    txt(dc, &br, "Downloads", &tf[0], rf(0.0, 7.0, pw(), HEAD));
+    let mut files = FILES.lock().unwrap();
+    if files.is_empty() {
+        br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.5) } else { col(0.0, 0.0, 0.0, 0.45) });
+        txt(dc, &br, &tr("Nenhum item"), &tf[1], rf(0.0, HEAD + 30.0, pw(), HEAD + 60.0));
+    }
+    for (i, f) in files.iter_mut().enumerate() {
+        let c = cell_rect(i);
+        if i as i32 == st.hover {
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.08) });
+            dc.FillRoundedRectangle(&rr(rf(c.left + 4.0, c.top + 2.0, c.right - 4.0, c.bottom - 2.0), 10.0, 10.0), &br);
+        }
+        let cx = (c.left + c.right) / 2.0;
+        let ir = rf(cx - ICON / 2.0, c.top + 8.0, cx + ICON / 2.0, c.top + 8.0 + ICON);
+        draw_icon(dc, f, cx, (ir.top + ir.bottom) / 2.0, ICON, ir); // miniatura no quadrado, sem esticar
+        br.SetColor(&text);
+        txt(dc, &br, &f.name, &tf[1], rf(c.left + 4.0, ir.bottom + 4.0, c.right - 4.0, c.bottom - 2.0));
+    }
+    drop(files);
+    // rodapé: "Abrir no Finder", um link discreto como no Mac (azul com o mouse em cima)
+    br.SetColor(&if st.hover == H_BTN {
+        col(0.25, 0.56, 1.0, 1.0)
+    } else if dark {
+        col(1.0, 1.0, 1.0, 0.62)
+    } else {
+        col(0.0, 0.0, 0.0, 0.55)
+    });
+    let _ = tf[2].SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    txt(dc, &br, &format!("{}  \u{203A}", tr("Abrir no Finder")), &tf[2], btn_rect());
+}
+fn paint() {
+    let st = s();
+    if !st.open {
+        return;
+    }
+    if st.fan {
+        paint_fan();
+        return;
+    }
+    let k = sc();
+    let (wpx, hpx) = ((pw() * k).round() as i32, (ph() * k).round() as i32);
+    if liquid::leopard() {
+        unsafe {
+            if !st.back.0.is_null() && IsWindowVisible(st.back).as_bool() {
+                let _ = ShowWindow(st.back, SW_HIDE);
+            }
+        }
+        st.in_glass = false;
+        let Some(dc) = ui::gpu_begin(&mut st.s, wpx, hpx, k) else { return };
+        unsafe { paint_leopard_on(&dc) };
+        ui::gpu_end(&mut st.s);
+        motion();
+        return;
+    }
+    let dark = ui::dark();
+    // o vidro primeiro, já no tamanho certo
+    let body_px = ((ph() - ARROW) * k).round();
+    if st.glass && !st.foto {
+        backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, body_px), radius: r_() * k, ..Default::default() }], if dark { col(0.13, 0.13, 0.14, 0.55) } else { col(0.96, 0.96, 0.97, 0.50) }, 24.0);
+    }
+    let gdc = if st.glass && !st.foto { backdrop::content_begin(st.back, wpx, hpx, k) } else { None };
+    st.in_glass = gdc.is_some();
+    let dc = match gdc {
+        Some(d) => d,
+        None => {
+            let Some(d) = ui::gpu_begin(&mut st.s, wpx, hpx, k) else { return };
+            d
+        }
+    };
+    unsafe { paint_grid_on(&dc) };
+    if st.in_glass {
+        backdrop::content_end(st.back);
+    } else {
+        ui::gpu_end(&mut st.s);
+    }
+    motion();
+}
+/// Leque: cada item sobe do ícone no Dock com a sua mola, um pouco depois do de baixo; fechando, voltam todos juntos
+fn fan_progress(i: usize) -> f32 {
+    let st = s();
+    if st.foto {
+        return 1.0;
+    }
+    if st.closing {
+        let u = (((anim::now() - st.close_at) / 160.0) as f32).min(1.0);
+        return 1.0 - u * u;
+    }
+    let t = ((anim::now() - st.open_at) / 1000.0) as f32 - i as f32 * 0.022;
+    if t <= 0.0 {
+        0.0
+    } else {
+        anim::spring(t, 0.34, 0.82)
+    }
+}
+fn fan_done() -> bool {
+    let st = s();
+    if st.closing {
+        anim::now() - st.close_at > 170.0
+    } else {
+        anim::now() - st.open_at > 380.0 + n_files() as f64 * 22.0
+    }
+}
+fn fan_label(t: &str, c: Ponto) -> RectF {
+    let tw = (ui::text_width(&tfs()[2], t) + 22.0).min(260.0);
+    rf(c.x - FAN_ICON / 2.0 - 10.0 - tw, c.y - 11.0, c.x - FAN_ICON / 2.0 - 10.0, c.y + 11.0)
+}
+unsafe fn paint_fan_on(dc: &ID2D1DeviceContext) {
+    let st = s();
+    let tf = tfs();
+    let Ok(br) = dc.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 1.0), None) else { return };
+    let dark = ui::dark();
+    let from = pt(st.arrow_x, fan_h() + 10.0); // o ícone no Dock, logo abaixo
+    let mut base = mat::ident();
+    dc.GetTransform(&mut base);
+    let _ = tf[2].SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    let mut files = FILES.lock().unwrap();
+    let n = files.len();
+    for i in (0..=n).rev() {
+        // de cima para baixo: o de baixo fica por cima (como no Mac)
+        let pr = fan_progress(i);
+        if pr <= 0.001 {
+            continue;
+        }
+        let to = fan_pos(i);
+        let c = pt(from.x + (to.x - from.x) * pr, from.y + (to.y - from.y) * pr);
+        let (k, a) = (0.35 + 0.65 * pr.min(1.0), (pr * 1.4).clamp(0.0, 1.0));
+        dc.SetTransform(&mat::mul(&mat::scale(k, k, c.x, c.y), &base));
+        let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(None), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: a, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
+        dc.PushLayer(&lp, None);
+        let ir = rf(c.x - FAN_ICON / 2.0, c.y - FAN_ICON / 2.0, c.x + FAN_ICON / 2.0, c.y + FAN_ICON / 2.0);
+        let hot = i as i32 == st.hover || (i == n && st.hover == H_BTN);
+        let name = if i == n {
+            // topo: "Abrir no Finder" (círculo com a seta)
+            br.SetColor(&if dark { col(0.30, 0.30, 0.32, 0.95) } else { col(0.96, 0.96, 0.97, 0.98) });
+            dc.FillEllipse(&ell(c, 17.0, 17.0), &br);
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.9) } else { col(0.0, 0.0, 0.0, 0.75) });
+            dc.DrawLine(pt(c.x - 5.0, c.y + 5.0), pt(c.x + 5.0, c.y - 5.0), &br, 2.0, None);
+            dc.DrawLine(pt(c.x - 2.0, c.y - 5.0), pt(c.x + 5.0, c.y - 5.0), &br, 2.0, None);
+            dc.DrawLine(pt(c.x + 5.0, c.y - 5.0), pt(c.x + 5.0, c.y + 2.0), &br, 2.0, None);
+            tr("Abrir no Finder")
+        } else {
+            let f = &mut files[i];
+            draw_icon(dc, f, c.x, c.y, FAN_ICON, ir);
+            f.name.clone()
+        };
+        // etiqueta com o nome, à esquerda (escura e arredondada, como no Mac; azul com o mouse em cima)
+        let lr = fan_label(&name, c);
+        br.SetColor(&if hot { col(0.04, 0.48, 1.0, 0.95) } else { col(0.12, 0.12, 0.13, 0.82) });
+        dc.FillRoundedRectangle(&rr(lr, 11.0, 11.0), &br);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.95));
+        txt(dc, &br, &name, &tf[2], rf(lr.left + 10.0, lr.top, lr.right - 8.0, lr.bottom));
+        dc.PopLayer();
+        dc.SetTransform(&base);
+    }
+}
+fn paint_fan() {
+    let st = s();
+    let k = sc();
+    let (wpx, hpx) = ((FAN_W * k).round() as i32, (fan_h() * k).round() as i32);
+    let Some(dc) = ui::gpu_begin(&mut st.s, wpx, hpx, k) else { return };
+    unsafe { paint_fan_on(&dc) };
+    ui::gpu_end(&mut st.s);
+}
+fn hit_at(l: LPARAM) -> i32 {
+    let st = s();
+    let k = sc();
+    let (x, y) = (get_x_lparam(l) as f32 / k, get_y_lparam(l) as f32 / k);
+    let files = FILES.lock().unwrap();
+    if st.fan {
+        // ícone ou etiqueta de cada item; o de cima é o "Abrir no Finder"
+        let n = files.len();
+        for i in 0..=n {
+            let c = fan_pos(i);
+            let name = if i == n { tr("Abrir no Finder") } else { files[i].name.clone() };
+            let lr = fan_label(&name, c);
+            if y >= c.y - FAN_ITEM / 2.0 && y < c.y + FAN_ITEM / 2.0 && x >= lr.left && x < c.x + FAN_ICON / 2.0 {
+                return if i == n { H_BTN } else { i as i32 };
+            }
+        }
+        return H_NONE;
+    }
+    if in_rect(&btn_rect(), x, y) {
+        return H_BTN;
+    }
+    (0..files.len()).find(|&i| in_rect(&cell_rect(i), x, y)).map(|i| i as i32).unwrap_or(H_NONE)
+}
+fn open_in_finder() {
+    let finder = format!("{}\\{}", shell::dir(), comum::nomes::EXE_FINDER);
+    shell::abrir(Some("open"), &finder, if s().apps { "shell:Programs" } else { "shell:Downloads" }, "", SW_SHOWNORMAL);
+}
+fn open_file(p: &str) {
+    if !p.is_empty() && !comum::nomes::abrir_no_app_mac(p) {
+        shell::abrir(Some("open"), p, "", "", SW_SHOWNORMAL);
+    }
+}
+fn path_at(i: i32) -> String {
+    FILES.lock().unwrap().get(i.max(0) as usize).map(|f| f.path.clone()).filter(|_| i >= 0).unwrap_or_default()
+}
+unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
+    let st = s();
+    match m {
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            BeginPaint(h, &mut ps);
+            let _ = EndPaint(h, &ps);
+            paint();
+            LRESULT(0)
+        }
+        WM_PL_ICON => {
+            if w_.0 as i32 == GEN.load(Ordering::Relaxed) {
+                paint();
+            }
+            LRESULT(0)
+        }
+        WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR => match ctxmenu::forward_owner_msg(m, w_, l) {
+            Some(r) => r,
+            None => DefWindowProcW(h, m, w_, l),
+        },
+        WM_PL_FRAME => {
+            ui::frame_ack(h, WM_PL_FRAME);
+            motion(); // Grade: só a mola; Leque: cada item na sua mola
+            if st.fan {
+                if fan_done() {
+                    if st.closing {
+                        hide_now();
+                    } else {
+                        ui::frame_clock(h, WM_PL_FRAME, false);
+                    }
+                }
+            } else if st.closing {
+                if anim::panel_out(anim::now() - st.close_at).done {
+                    hide_now();
+                }
+            } else if anim::panel_in(anim::now() - st.open_at).done {
+                ui::frame_clock(h, WM_PL_FRAME, false);
+            }
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE => {
+            let hv = hit_at(l);
+            if hv != st.hover {
+                st.hover = hv;
+                paint();
+            }
+            let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+            let _ = TrackMouseEvent(&mut t);
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE => {
+            if st.hover != H_NONE {
+                st.hover = H_NONE;
+                paint();
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            match hit_at(l) {
+                H_BTN => {
+                    hide(false);
+                    open_in_finder();
+                }
+                H_NONE => hide(true), // clique no vazio do painel: fecha e volta para a janela de antes
+                i => {
+                    let p = path_at(i);
+                    hide(false);
+                    open_file(&p);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_KEYDOWN => {
+            let vk = VIRTUAL_KEY(w_.0 as u16);
+            if vk == VK_ESCAPE {
+                hide(true);
+            }
+            if vk == VK_SPACE && st.hover >= 0 {
+                // Quick Look do arquivo sob o mouse, como no Mac
+                let p = path_at(st.hover);
+                hide(false);
+                quicklook::toggle(&p);
+            }
+            LRESULT(0)
+        }
+        WM_ACTIVATE => {
+            if loword(w_.0) == WA_INACTIVE {
+                hide(false);
+            }
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            hide(true); // nunca destruir: a janela é reaproveitada
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(h, m, w_, l),
+    }
+}
+unsafe extern "system" fn back_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
+    if m == WM_MOUSEACTIVATE {
+        return LRESULT(MA_NOACTIVATE as isize);
+    }
+    DefWindowProcW(h, m, w_, l)
+}
+fn ready() -> bool {
+    let st = s();
+    unsafe {
+        if !st.wnd.0.is_null() && IsWindow(st.wnd).as_bool() {
+            return true;
+        }
+        if !st.wnd.0.is_null() {
+            // alguém destruiu: refaz
+            if IsWindow(st.back).as_bool() {
+                let _ = DestroyWindow(st.back);
+            }
+            st.open = false;
+            st.closing = false;
+        }
+        let hi = shell::inst();
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: hi, lpszClassName: w!("ShellPilha"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(back_proc), hInstance: hi, lpszClassName: w!("ShellPilhaFundo"), ..Default::default() });
+        st.wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP, w!("ShellPilha"), w!("Downloads"), WS_POPUP, 0, 0, 10, 10, None, None, hi, None).unwrap_or_default();
+        st.back = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, w!("ShellPilhaFundo"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, hi, None).unwrap_or_default();
+        if st.wnd.0.is_null() || st.back.0.is_null() {
+            log!("pilha: janela não criada ({:?})", GetLastError());
+            return false;
+        }
+        st.glass = backdrop::attach(st.back);
+        if !st.glass {
+            let _ = DestroyWindow(st.back);
+            st.back = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("ShellPilhaFundo"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, hi, None).unwrap_or_default();
+        }
+        let corner: u32 = 1;
+        let none: u32 = 0xFFFF_FFFE;
+        let _ = DwmSetWindowAttribute(st.back, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const _, 4);
+        let _ = DwmSetWindowAttribute(st.back, DWMWINDOWATTRIBUTE(34), &none as *const _ as *const _, 4);
+    }
+    apps::ours().push(st.wnd);
+    apps::ours().push(st.back);
+    st.s.hwnd = st.wnd;
+    true
+}
+/// Leopard, pilha Aplicativos: os atalhos dos apps do Menu Iniciar (do usuário e de todos), sem desinstaladores e
+/// manuais, em ordem alfabética
+fn list_apps(max: usize) -> Vec<String> {
+    let mut v: Vec<(String, String)> = Vec::new(); // nome, caminho
+    for id in [FOLDERID_Programs, FOLDERID_CommonPrograms] {
+        let root = menubar::known_folder(&id);
+        if root.is_empty() {
+            continue;
+        }
+        let mut dirs = vec![root];
+        let mut k = 0;
+        while k < dirs.len() && k < 200 {
+            let Ok(rd) = std::fs::read_dir(&dirs[k]) else {
+                k += 1;
+                continue;
+            };
+            for e in rd.flatten() {
+                let n = e.file_name().to_string_lossy().to_string();
+                if n.starts_with('.') {
+                    continue;
+                }
+                let full = format!("{}\\{n}", dirs[k]);
+                if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                    if k == 0 {
+                        dirs.push(full); // um nível de pastas
+                    }
+                    continue;
+                }
+                let Some(name) = n.strip_suffix(".lnk").or_else(|| n.strip_suffix(".LNK")) else { continue };
+                let low = name.to_lowercase();
+                if ["uninstall", "desinstal", "readme", "leia-me", "help", "ajuda", "manual", "website", "license"].iter().any(|w_| low.contains(w_)) {
+                    continue;
+                }
+                if !v.iter().any(|x| x.0.eq_ignore_ascii_case(name)) {
+                    v.push((name.to_string(), full));
+                }
+            }
+            k += 1;
+        }
+    }
+    v.sort_by_key(|a| a.0.to_lowercase());
+    v.into_iter().take(max).map(|x| x.1).collect()
+}
+/// os arquivos de Downloads na ordem do botão direito (Data de Adição: o mais novo primeiro, como no Mac)
+fn list(max: usize) -> Vec<String> {
+    if s().apps {
+        return list_apps(max);
+    }
+    let d = menubar::known_folder(&FOLDERID_Downloads);
+    let order = shell::setting("pilha_ordem", "adicao");
+    struct E {
+        path: String,
+        name: String,
+        ext: String,
+        made: std::time::SystemTime,
+        modi: std::time::SystemTime,
+    }
+    let mut v: Vec<E> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&d) {
+        use std::os::windows::fs::MetadataExt;
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let Ok(md) = e.metadata() else { continue };
+            if name.starts_with('.') || md.file_attributes() & 0x6 != 0 {
+                continue; // escondidos e do sistema
+            }
+            let ext = if md.is_dir() { String::new() } else { name.rfind('.').map(|i| name[i..].to_lowercase()).unwrap_or_default() };
+            let made = md.created().unwrap_or(std::time::UNIX_EPOCH);
+            let modi = md.modified().unwrap_or(std::time::UNIX_EPOCH);
+            v.push(E { path: format!("{d}\\{name}"), name, ext, made, modi });
+        }
+    }
+    match order.as_str() {
+        "nome" => v.sort_by_key(|a| a.name.to_lowercase()),
+        "modificacao" => v.sort_by(|a, b| b.modi.cmp(&a.modi)),
+        "tipo" => v.sort_by(|a, b| a.ext.cmp(&b.ext).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))),
+        _ => v.sort_by(|a, b| b.made.cmp(&a.made)), // adição / criação
+    }
+    v.into_iter().take(max).map(|e| e.path).collect()
+}
+/// onde abrir um menu que sai do ícone no Dock: embaixo, para cima dele; com o Dock do lado, ao lado, na altura do ícone
+fn menu_pt(anchor: POINT, hpx: i32) -> POINT {
+    if dock::posicao() == 0 {
+        POINT { x: anchor.x - (60.0 * sc()).round() as i32, y: anchor.y - hpx }
+    } else {
+        POINT { x: anchor.x, y: anchor.y - hpx / 2 }
+    }
+}
+/// Lista: um menu com os nomes (como o "Lista" do Mac)
+fn show_list(anchor: POINT) {
+    let files = list(14);
+    let mut m: Vec<MItem> = files.iter().enumerate().map(|(k, f)| MItem::new(f.rsplit('\\').next().unwrap_or(""), 5000 + k as i32)).collect();
+    if m.is_empty() {
+        m.push(MItem::new(tr("Nenhum item"), 0).disabled(true));
+    }
+    m.push(MItem::sep());
+    m.push(MItem::new(tr("Abrir no Finder"), 30));
+    ctxmenu::plain_next();
+    unsafe {
+        let _ = SetForegroundWindow(s().wnd);
+    }
+    let pt_ = menu_pt(anchor, ((m.len() as f32 * 22.0 + 14.0) * sc()).round() as i32);
+    let id = ctxmenu::show_items(s().wnd, pt_, &m);
+    if id == 30 {
+        open_in_finder();
+    } else if id >= 5000 && ((id - 5000) as usize) < files.len() {
+        open_file(&files[(id - 5000) as usize]);
+    }
+}
+/// botão direito em Downloads (como no Mac): ordenar, como ver o conteúdo e abrir a pasta
+pub fn menu(anchor: POINT) {
+    if !ready() {
+        return;
+    }
+    let ord = shell::setting("pilha_ordem", "adicao");
+    let ver = shell::setting("pilha_ver", "auto");
+    let ex = shell::setting("pilha_exibir", "pilha");
+    let ord_k = ["nome", "adicao", "modificacao", "criacao", "tipo"];
+    let ord_n = ["Nome", "Data de Adição", "Data de Modificação", "Data de Criação", "Tipo"];
+    let ver_k = ["leque", "grade", "lista", "auto"];
+    let ver_n = ["Leque", "Grade", "Lista", "Automático"];
+    let sort_by = MItem::new(tr("Ordenar por"), 0).sub((0..5).map(|i| MItem::new(tr(ord_n[i]), 100 + i as i32).checked(ord == ord_k[i])).collect());
+    let view = MItem::new(tr("Ver conteúdo como"), 0).sub((0..4).map(|i| MItem::new(tr(ver_n[i]), 200 + i as i32).checked(ver == ver_k[i])).collect());
+    // Exibir como: Pasta (o ícone da pasta) ou Pilha (os arquivos mais novos empilhados, o padrão do Mac)
+    let show = MItem::new(tr("Exibir como"), 0).sub(vec![MItem::new(tr("Pasta"), 400).checked(ex == "pasta"), MItem::new(tr("Pilha"), 401).checked(ex != "pasta")]);
+    let m = vec![sort_by, show, view, MItem::sep(), MItem::new(tr("Abrir \u{201C}Downloads\u{201D}"), 300)];
+    ctxmenu::plain_next();
+    unsafe {
+        let _ = SetForegroundWindow(s().wnd);
+    }
+    let pt_ = menu_pt(anchor, (120.0 * sc()).round() as i32);
+    let id = ctxmenu::show_items(s().wnd, pt_, &m);
+    match id {
+        100..=104 => shell::set_setting("pilha_ordem", ord_k[(id - 100) as usize]),
+        200..=203 => shell::set_setting("pilha_ver", ver_k[(id - 200) as usize]),
+        300 => open_in_finder(),
+        400 | 401 => shell::set_setting("pilha_exibir", if id == 400 { "pasta" } else { "pilha" }),
+        _ => {}
+    }
+}
+/// os primeiros arquivos de Downloads na ordem escolhida (a pilha no Dock)
+pub fn recentes(max: usize) -> Vec<String> {
+    let st = s();
+    let a = st.apps;
+    st.apps = false;
+    let v = list(max);
+    st.apps = a;
+    v
+}
+pub fn show(anchor: POINT) {
+    show_stack(anchor, false);
+}
+pub fn show_apps(anchor: POINT) {
+    show_stack(anchor, true);
+}
+pub fn is_open() -> bool {
+    s().open && !s().closing
+}
+/// carrega os arquivos e manda as miniaturas numa thread (as que já vierem aparecem enquanto o painel abre)
+fn load_files(files: &[String], px: i32) {
+    let st = s();
+    let gen = GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    {
+        let mut v = FILES.lock().unwrap();
+        v.clear();
+        for p in files.iter().take(st.maxn) {
+            let mut name = p.rsplit('\\').next().unwrap_or("").to_string();
+            if st.apps && name.to_lowercase().ends_with(".lnk") {
+                name.truncate(name.len() - 4); // Aplicativos: sem o ".lnk"
+            }
+            v.push(File { path: p.clone(), name, ..Default::default() });
+        }
+        COUNT.store(v.len(), Ordering::Relaxed);
+    }
+    let paths: Vec<String> = files.iter().take(st.maxn).cloned().collect();
+    let apps_icons = st.apps;
+    let leo = liquid::leopard();
+    let job = move || {
+        for (i, p) in paths.iter().enumerate() {
+            let mut img = None;
+            if apps_icons {
+                // Aplicativos: o ícone do tema quando o pacote conhece o app
+                let nm = p.rsplit('\\').next().unwrap_or("");
+                let nm = &nm[..nm.len().saturating_sub(4)];
+                let png = apps::pack_icon_by_name(nm, "");
+                if !png.is_empty() {
+                    img = ui::load_png(&png);
+                }
+            }
+            if img.is_none() && !apps_icons && leo {
+                // Leopard: pasta azul / documento do Aqua (fotos e vídeos: miniatura)
+                let nm = if std::path::Path::new(p).is_dir() { "folder default" } else { comum::leopard::doc_icon(p) };
+                let png = if nm.is_empty() { String::new() } else { ui::pack_icon(nm) };
+                if !png.is_empty() {
+                    img = ui::load_png(&png);
+                }
+            }
+            if img.is_none() {
+                img = ui::file_image(p, px);
+            }
+            let Some(img) = img else { continue };
+            {
+                let mut v = FILES.lock().unwrap();
+                if gen != GEN.load(Ordering::Relaxed) || i >= v.len() {
+                    break;
+                }
+                v[i].img = Some(img);
+            }
+            if !s().foto {
+                unsafe {
+                    let _ = PostMessageW(s().wnd, WM_PL_ICON, WPARAM(gen as usize), LPARAM(0));
+                }
+            }
+        }
+    };
+    if st.foto {
+        job(); // modo foto: as miniaturas antes da foto
+    } else {
+        std::thread::spawn(move || {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            }
+            job();
+            unsafe { CoUninitialize() };
+        });
+    }
+}
+fn show_stack(anchor: POINT, apps_: bool) {
+    let st = s();
+    log!("pilha: abrir {} (aberta={} fechando={})", if apps_ { "Aplicativos" } else { "Downloads" }, st.open as i32, st.closing as i32);
+    if st.open && !st.closing {
+        let same = st.apps == apps_;
+        hide(true);
+        if same {
+            return;
+        }
+        hide_now();
+    }
+    if st.closing {
+        hide_now();
+    }
+    if !ready() {
+        return;
+    }
+    st.apps = apps_;
+    st.maxn = if apps_ { 42 } else { 18 };
+    let ver = if apps_ { "grade".to_string() } else { shell::setting("pilha_ver", "auto") }; // Aplicativos: sempre a Grade
+    if ver == "lista" {
+        show_list(anchor);
+        return;
+    }
+    st.fan = ver != "grade" && dock::posicao() == 0; // Automático: o Leque; Dock do lado: a Grade (no Mac também)
+    let files = list(if st.fan { FAN_MAX } else { st.maxn });
+    unsafe {
+        // quem estava na frente (não o Shell): volta para ela ao fechar sem abrir nada
+        let fg = GetForegroundWindow();
+        let mut pid = 0u32;
+        if !fg.0.is_null() {
+            GetWindowThreadProcessId(fg, Some(&mut pid));
+        }
+        st.prev_fg = if !fg.0.is_null() && pid != GetCurrentProcessId() { fg } else { HWND::default() };
+    }
+    let k = sc();
+    load_files(&files, (ICON * k).round() as i32);
+    place(anchor);
+    let (wpx, hpx) = (((if st.fan { FAN_W } else { pw() }) * k).round() as i32, ((if st.fan { fan_h() } else { ph() }) * k).round() as i32);
+    st.open = true;
+    st.hover = H_NONE;
+    st.open_at = anim::now();
+    if st.glass {
+        backdrop::fade(st.back, 0.0, 0.96, grow_x(wpx, k), grow_y(hpx)); // a última abertura deixou em 100%: piscava
+    }
+    ui::gpu_motion(&st.s, if st.fan { 1.0 } else { 0.96 }, grow_x(wpx, k), grow_y(hpx), if st.fan { 1.0 } else { 0.0 });
+    paint(); // vidro e conteúdo prontos (e invisíveis: a mola começa em 0) antes de mostrar
+    unsafe {
+        let _ = ShowWindow(st.back, if st.fan { SW_HIDE } else { SW_SHOWNOACTIVATE });
+        let _ = ShowWindow(st.wnd, SW_SHOW);
+        let fg = GetForegroundWindow();
+        let ft = if fg.0.is_null() { 0 } else { GetWindowThreadProcessId(fg, None) };
+        let me = GetCurrentThreadId();
+        let att = ft != 0 && ft != me && AttachThreadInput(me, ft, true).as_bool();
+        let _ = SetForegroundWindow(st.wnd);
+        let _ = SetFocus(st.wnd);
+        if att {
+            let _ = AttachThreadInput(me, ft, false);
+        }
+    }
+    ui::frame_clock(st.wnd, WM_PL_FRAME, true);
+}
+/// põe o painel no lugar (px de tela; no modo foto, a posição da foto)
+fn place(anchor: POINT) {
+    let st = s();
+    let k = sc();
+    let (wpx, hpx) = (((if st.fan { FAN_W } else { pw() }) * k).round() as i32, ((if st.fan { fan_h() } else { ph() }) * k).round() as i32);
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+    }
+    let work = if st.foto { RECT { left: 0, top: 0, right: i32::MAX / 4, bottom: anchor.y } } else { mi.rcWork };
+    st.side = 0;
+    let (x, y);
+    if st.fan {
+        // o arco sai do ícone: o ícone fica embaixo, perto da borda direita da janela
+        x = anchor.x - ((FAN_W - 70.0) * k).round() as i32;
+        y = anchor.y - hpx;
+        st.arrow_x = FAN_W - 70.0;
+    } else if !st.foto && dock::posicao() != 0 {
+        // Dock à esquerda ou à direita: a Grade abre ao lado do ícone, na altura dele (sem a setinha de baixo)
+        let pos = dock::posicao();
+        x = if pos == 1 { anchor.x + (4.0 * k).round() as i32 } else { anchor.x - wpx - (4.0 * k).round() as i32 };
+        y = (anchor.y - hpx / 2).clamp(work.top + 8, (work.top + 8).max(work.bottom - hpx - 8));
+        st.arrow_x = 0.0;
+        st.side = pos;
+    } else {
+        let right = if st.foto { (ui::foto_scale() * 100000.0) as i32 } else { work.right };
+        x = (anchor.x - wpx / 2).clamp(work.left + 8, (work.left + 8).max(right - wpx - 8));
+        y = anchor.y - hpx - (2.0 * k).round() as i32;
+        st.arrow_x = (anchor.x - x) as f32 / k;
+    }
+    if st.foto {
+        st.s.foto_pos = (x as f32, y as f32);
+        return;
+    }
+    unsafe {
+        let _ = SetWindowPos(st.wnd, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
+        let _ = SetWindowPos(st.back, st.wnd, x, y, wpx, hpx, SWP_NOACTIVATE);
+    }
+}
+/// modo foto: a pilha aberta sobre o ícone de Downloads (`modo`: "grade", "apps" ou o Leque); lê a pasta, nada muda
+pub fn foto(tela_w: f32, tela_h: f32, modo: &str) {
+    let st = s();
+    st.foto = true;
+    st.apps = modo == "apps";
+    st.maxn = if st.apps { 42 } else { 18 };
+    st.fan = modo != "grade" && !st.apps;
+    let k = ui::foto_scale();
+    // o ícone de Downloads fica perto da ponta direita do Dock, antes da Lixeira
+    let anchor = POINT { x: (tela_w * 0.86 * k) as i32, y: ((tela_h - 78.0) * k) as i32 };
+    let files = list(if st.fan { FAN_MAX } else { st.maxn });
+    load_files(&files, (ICON * k).round() as i32);
+    place(anchor);
+    st.open = true;
+    paint();
+}

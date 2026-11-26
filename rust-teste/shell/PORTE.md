@@ -25,7 +25,7 @@ os portados chamam, sem efeito; cada módulo sai de lá quando o porte dele entr
 | ilha.cpp | 2328 | ilha.rs | portado (notch/ilha/aviso nos 4 temas, mídia, microfone/câmera, downloads, Transferência com DPAPI, Estante, Sistema, tela cheia) |
 | mesa.cpp | 2281 | mesa.rs | portado (ícones, Pilhas, posição livre/grade, arrastar/soltar, renomear, papel de parede animado, Explorador no fundo/0/1, vigia com pulso, apps de inicialização; menu do shell do Windows no ícone não: menu próprio) |
 | seletor.cpp | 336 | seletor.rs | portado |
-| indice (índice de arquivos do Spotlight, mesmo indice.db do C++; --teste-indice=), dashboard (Dashboard do Leopard), janelas (gancho da barra de título pela carregadora fixa, regras de jogo), atalhos (listas de atalhos, recentes e mídia do menu do Dock), tempo (Time Machine do Leopard), espacos (Spaces do Leopard), sombras, memoria (pressão, Soneca de Apps), voz (ditado), som (menu Som, volume por app, aviso de volume), sobre, revelar (sem as fotos do compositor), abrir, mesas, pastas, notarapida, boot, brilho, instalados, cantos, jogo, migrar, limites, atualizacao, encaixe, ponteiro | ~1500 | mesmo nome .rs | portados |
+| pilhas (Leque, Grade, Lista, Aplicativos do Leopard), indice (índice de arquivos do Spotlight, mesmo indice.db do C++; --teste-indice=), dashboard (Dashboard do Leopard), janelas (gancho da barra de título pela carregadora fixa, regras de jogo), atalhos (listas de atalhos, recentes e mídia do menu do Dock), tempo (Time Machine do Leopard), espacos (Spaces do Leopard), sombras, memoria (pressão, Soneca de Apps), voz (ditado), som (menu Som, volume por app, aviso de volume), sobre, revelar (sem as fotos do compositor), abrir, mesas, pastas, notarapida, boot, brilho, instalados, cantos, jogo, migrar, limites, atualizacao, encaixe, ponteiro | ~1500 | mesmo nome .rs | portados |
 | (comum) composicao.h | | composicao.rs | portado |
 | main.cpp | 1609 | principal.rs + main.rs | portado (gancho do teclado, barra do Windows escondida, área de trabalho, ShellMensagens, tela cheia, saída/queda); modo nativo não. **Nunca testado rodando de verdade** (só o modo foto) |
 | os outros 47 | ~29000 | pendente.rs | pendentes |
@@ -38,6 +38,6 @@ esconder a barra do Windows e sem gravar nada (ajustes.txt, dock.txt, log, regis
 ```
 WacOSShell --foto=<png> [--tema=sequoia|tahoe|golden|leopard] [--escuro|--claro] [--tamanho=LxA] [--escala=N]
            [--mouse=<n do app no Dock>] [--mesa] [--painel=central[:wifi|bluetooth|foco|tela|som|editar] | notificacoes | banner
-            | spotlight[:apps|arquivos|acoes|circulos|<texto>] | seletor | nota | sobre | som[:aviso] | espacos | tempo | dashboard[:barra] | boot[:0..1] | launchpad[:tremendo|<texto>]
+            | spotlight[:apps|arquivos|acoes|circulos|<texto>] | seletor | nota | sobre | som[:aviso] | espacos | tempo | dashboard[:barra] | pilhas[:grade|apps] | boot[:0..1] | launchpad[:tremendo|<texto>]
             | ilha[:notch|ilha|aviso[:parada|musica|aberta|timer|volume|aviso|ola|sistema]]]
 ```

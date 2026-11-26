@@ -68,21 +68,6 @@ pub mod missioncontrol {
         false
     }
 }
-pub mod pilhas {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    use comum::windows::Win32::Foundation::POINT;
-    /// os primeiros arquivos de Downloads na ordem escolhida (a pilha no Dock)
-    pub fn recentes(max: usize) -> Vec<String> {
-        crate::dock::latest_downloads(max)
-    }
-    pub fn show(p: POINT) {}
-    pub fn show_apps(p: POINT) {}
-    pub fn menu(p: POINT) {}
-    pub fn is_open() -> bool {
-        false
-    }
-}
 pub mod quicklook {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
