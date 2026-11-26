@@ -38,6 +38,7 @@ use comum::windows::UI::Composition::*;
 use comum::*;
 
 use crate::pendente::*;
+use crate::widgets;
 use crate::jogo;
 use crate::ilha;
 use crate::{anim, apps, backdrop, dock, liquid, log, menubar, shell, ui};

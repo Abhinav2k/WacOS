@@ -79,6 +79,10 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
     if args.iter().any(|a| a == "--mesa") {
         crate::mesa::foto((w * sc).round() as i32, (h * sc).round() as i32, sc);
     }
+    // os widgets da mesa (casas e tamanhos do ajustes.txt, tempo do tempo.json; só leitura): --painel=widgets[:todos]
+    if let Some(p) = val(args, "--painel=").filter(|p| *p == "widgets" || p.starts_with("widgets:")) {
+        crate::widgets::foto(w, h, 25.0, 80.0, p == "widgets:todos");
+    }
     apps::load(&format!("{}\\{}", shell::dir(), nomes::EXE_FINDER));
     let tela = RECT { left: 0, top: 0, right: (w * sc) as i32, bottom: (h * sc) as i32 };
     let mouse = val(args, "--mouse=").and_then(|v| v.parse().ok());

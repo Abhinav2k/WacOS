@@ -17,18 +17,6 @@ pub mod tela_cheia {
         crate::principal::nao_incomodar(Default::default())
     }
 }
-pub mod widgets {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn create(hi: HINSTANCE) -> bool {
-        true
-    }
-    pub fn settings_changed() {}
-
-    use comum::windows::Win32::Foundation::POINT;
-    /// "Editar Widgets…" da mesa
-    pub fn edit_menu(p: POINT) {}
-}
 pub mod barras {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
