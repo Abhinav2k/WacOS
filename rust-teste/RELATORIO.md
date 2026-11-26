@@ -263,3 +263,32 @@ uma crate em `apps/<pasta>/` com o **mesmo nome de executável** do C++ (`WacOSC
   mensagem (`Box` no `LPARAM`); o compilador recusa passar objetos COM entre threads, e isso força esse desenho.
 - **`--foto`**: no Rust a janela fica **escondida** (nada pisca no PC); por isso a base desenha uma vez antes da foto
   e `invalidate()` também desenha no bitmap, para miniaturas e dados que chegam depois aparecerem.
+
+## 9. Porte do Shell (`rust-teste/shell`)
+
+**Situação (26/11/2026): todos os módulos do `src/shell` estão portados**, um `.rs` por `.cpp` (66 módulos,
+~61 000 linhas de Rust para ~47 000 de C++). O `pendente.rs`, que guardava a interface dos que faltavam, foi apagado.
+Tabela módulo a módulo e as fotos possíveis em `shell/PORTE.md`. O binário (`WacOSShell.exe`) sai com ~5,2 MB,
+compila **sem avisos** e não mexe em `build.cmd`, `bin/`, `tools/` nem no C++.
+
+- **Fora do porte**: o modo nativo (o Shell dentro do `explorer.exe`) e o que só roda nele: `barras.rs` ficou só com a
+  interface (o `barras::Start` do C++ também não faz nada fora do nativo). A tela de bloqueio do Mac foi portada, mas
+  fica sem uso como no C++ (desde 21/11 bloquear usa o do Windows); ativos são a política do Win+L enquanto o Shell
+  roda, o vigia (`--vigia`) e o bloqueio do Windows na saída ou queda.
+- **Como foi conferido**: só pelo modo foto (`WacOSShell --foto=<png> --painel=...`), que desenha num bitmap sem criar
+  janela, sem ganchos e sem gravar nada. A cada foto o md5 de `ajustes.txt`, `dock.txt` e `mesa.txt` foi conferido
+  antes e depois (sempre iguais). Fotos novas desta rodada: `bloqueio[:senha|erro]`, `missioncontrol[:aberta]`,
+  `widgets[:todos]` e `quicklook:<arquivo>` (texto com rolagem, foto, SVG, pasta, Sequoia/Tahoe/Golden Gate/Leopard).
+- **Nunca rodado de verdade**: o Shell em Rust não foi iniciado como shell (a regra do teste proíbe rodá-lo sem
+  `--foto` no PC). Ficam sem teste os módulos que só existem em tempo real: ganchos de teclado e mouse, Palco, gênio,
+  janelas (DLL), diálogos, atalhos, Mission Control com janelas de verdade (miniaturas do DWM e as fotos pela GPU), o
+  vídeo do Quick Look e o preview handler do Office. O PDF do Quick Look também não foi fotografado (não há PDF no
+  repositório).
+- **Pontos notáveis do porte do Shell**: `fotojanela.rs` junta o `foto.cpp` (PrintWindow da miniatura do DWM) e o
+  `fotogpu.cpp` (Windows.Graphics.Capture, uma thread por janela, quadros copiados direto para superfícies do
+  DirectComposition); o `dica.h` virou `dica.rs`; o `std::mutex` não é reentrante como a seção crítica do C++ (as
+  Pilhas travavam: trocado por um contador atômico); no modo foto o contexto do Direct2D já está dentro de um
+  `BeginDraw`, então o desenho fora da tela (papel de parede da tela de bloqueio) troca só o alvo, sem outro
+  `BeginDraw`.
+- **Próximo passo**: rodar o Shell em Rust numa VM (a `AuthUX-Teste`/Windows Mac) por um dia de uso e comparar com o
+  C++ lado a lado, antes de pensar em trocar o executável publicado.
