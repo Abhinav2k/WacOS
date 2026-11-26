@@ -41,7 +41,7 @@ use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
 use crate::apps::{self, App};
-use crate::pendente::*;
+use crate::bloqueio;
 use crate::alertas;
 use crate::siri;
 use crate::som;

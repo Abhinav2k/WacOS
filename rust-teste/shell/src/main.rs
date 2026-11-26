@@ -7,6 +7,7 @@ mod ajudante;
 mod alertas;
 mod apps;
 mod atalhos;
+mod bloqueio;
 mod atualizacao;
 mod dashboard;
 mod dialogs;

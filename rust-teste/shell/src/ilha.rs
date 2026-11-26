@@ -40,7 +40,7 @@ use comum::windows::Win32::UI::Shell::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
-use crate::pendente::*;
+use crate::bloqueio;
 use crate::som;
 use crate::mesa;
 use crate::{anim, apps, central, liquid, log, menubar, shell, tray, ui};

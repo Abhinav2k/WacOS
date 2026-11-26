@@ -12,6 +12,7 @@ use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::pendente::*;
+use crate::bloqueio;
 use crate::{apps, central, launchpad, log, mesa, notificacoes, shell, spotlight};
 
 const T_CANTO: usize = 0x4341;

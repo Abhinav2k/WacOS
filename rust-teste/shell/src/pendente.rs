@@ -23,21 +23,6 @@ pub mod quicklook {
 
     pub fn toggle(path: &str) {}
 }
-pub mod bloqueio {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    pub fn stop() {}
-    /// saiu/caiu com a tela travada: o Windows bloqueia de verdade
-    pub fn fallback() {}
-    pub fn watchdog(args: &[String]) -> bool {
-        false
-    }
-
-    pub fn lock() {}
-    pub fn active() -> bool {
-        false
-    }
-}
 pub mod tela_cheia {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;
