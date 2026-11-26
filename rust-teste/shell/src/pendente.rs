@@ -83,42 +83,6 @@ pub mod pilhas {
         false
     }
 }
-pub mod atalhos {
-    #[allow(unused_imports)]
-    use comum::windows::Win32::Foundation::*;
-    use comum::windows::Win32::Foundation::HWND;
-    #[derive(Clone, Default)]
-    pub struct Item {
-        pub title: String,
-        pub path: String,
-        pub args: String,
-        pub dir: String,
-        pub recent: bool,
-    }
-    #[derive(Clone, Default)]
-    pub struct Media {
-        pub has: bool,
-        pub playing: bool,
-        pub can_next: bool,
-        pub can_prev: bool,
-        pub title: String,
-        pub artist: String,
-    }
-    pub fn tasks(exe: &str) -> Vec<Item> {
-        Vec::new()
-    }
-    pub fn recent(aumid: &str, exe: &str, max: usize) -> Vec<Item> {
-        Vec::new()
-    }
-    pub fn aumid_of(h: HWND) -> String {
-        String::new()
-    }
-    pub fn run(it: &Item) {}
-    pub fn media_of(exe: &str, aumid: &str) -> Media {
-        Media::default()
-    }
-    pub fn media_command(exe: &str, aumid: &str, cmd: i32) {}
-}
 pub mod quicklook {
     #[allow(unused_imports)]
     use comum::windows::Win32::Foundation::*;

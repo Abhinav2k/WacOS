@@ -5,6 +5,7 @@
 mod abrir;
 mod ajudante;
 mod apps;
+mod atalhos;
 mod atualizacao;
 mod dock;
 mod encaixe;
