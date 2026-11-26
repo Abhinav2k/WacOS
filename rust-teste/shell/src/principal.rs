@@ -30,7 +30,7 @@ use crate::ponteiro;
 use crate::jogo;
 use crate::seletor;
 use crate::pendente::siri;
-use crate::{atualizacao, boot, brilho, cantos, encaixe, instalados, limites, migrar, notarapida, pastas};
+use crate::{abrir, atualizacao, boot, brilho, cantos, encaixe, instalados, limites, migrar, notarapida, pastas};
 use crate::{anim, apps, backdrop, central, dock, ilha, launchpad, leve, liquid, log, menubar, mesa, notificacoes, sentinela, shell, spotlight, tray, ui};
 
 const KEY_MARK: usize = 0x5348_4C4C; // teclas que nós mesmos injetamos
@@ -1060,6 +1060,11 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     }
     if m == reg_msg("ShellCapturaFeita") {
         ilha::captura(w_.0 != 0);
+        return LRESULT(0);
+    }
+    if m == reg_msg("ShellJanelaAbrir") {
+        // WacOSWindow.dll: janela nova, escondida e pintada
+        abrir::open(HWND(w_.0 as *mut _), HWND(l.0 as *mut _));
         return LRESULT(0);
     }
     if m == reg_msg("ShellIconeMudou") {

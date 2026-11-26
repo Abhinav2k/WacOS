@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 #![allow(dead_code)]
 
+mod abrir;
 mod ajudante;
 mod apps;
 mod atualizacao;
@@ -15,6 +16,7 @@ mod jogos;
 mod launchpad;
 mod menubar;
 mod mesa;
+mod mesas;
 mod migrar;
 mod notarapida;
 mod notificacoes;
