@@ -236,7 +236,7 @@ uma crate em `apps/<pasta>/` com o **mesmo nome de executável** do C++ (`WacOSC
   e escrevia fora do pseudoconsole; o porte passa `STARTF_USESTDHANDLES` vazio. O C++ tem o mesmo risco (só não
   aparece porque é aberto pelo Shell).
 - O menu de contexto desenhado no estilo macOS (`src/menu`, 1 765 linhas) foi portado em 26/11 (`comum/src/ctxmenu.rs`;
-  (`comum/src/ctxmenu.rs`, mesma interface): os apps não mudam quando ele for portado.
+  mesma interface de antes, com `show`, `draw_on` e a reorganização do menu do shell que o Finder usa).
 
 - **Finder** (o maior: `main.cpp` de 7 885 linhas + `info`, `thumbs`, `search`, `tags`, `pastacor`, `padrao`,
   `media`, `drop` e as peças `gfx`/`tahoe`/`shadow`/`textfield`): 23 módulos em `apps/finder/src`. Fica de fora do
