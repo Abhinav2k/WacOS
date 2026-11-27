@@ -21,7 +21,8 @@ use comum::windows::Win32::System::Registry::*;
 use comum::windows::Win32::UI::Controls::SetWindowTheme;
 use comum::windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use comum::windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled, SetFocus};
-use comum::windows::Win32::UI::Shell::{DefSubclassProc, ExtractIconExW, GetWindowSubclass, RemoveWindowSubclass, SHDefExtractIconW, SetWindowSubclass};
+use comum::windows::Win32::UI::Shell::{DefSubclassProc, ExtractIconExW, RemoveWindowSubclass, SHDefExtractIconW, SetWindowSubclass};
+use crate::GetWindowSubclass; // pelo ordinal (lib.rs)
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::{col, ell, linear, mat, pc, pt, rf, rr, wz, Cor, Global, RectF};
 

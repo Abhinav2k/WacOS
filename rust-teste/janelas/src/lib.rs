@@ -17,6 +17,23 @@ pub fn guarda<R>(padrao: R, f: impl FnOnce() -> R) -> R {
     }
 }
 
+/// GetWindowSubclass pelo ordinal 411, como o comctl32.lib do C++: o comctl32 5.82 (o que o rundll32 de 32 bits e os
+/// programas sem manifesto carregam) não exporta esse nome, e importado por nome (o do windows-rs) a DLL de 32 bits
+/// inteira não carregava (erro 127): o hospedeiro de 32 bits abria a caixa de erro do rundll32 e saía.
+mod ordinal {
+    use comum::windows::Win32::Foundation::{BOOL, HWND};
+    use comum::windows::Win32::UI::Shell::SUBCLASSPROC;
+    #[link(name = "comctl32", kind = "raw-dylib")]
+    extern "system" {
+        #[link_ordinal(411)]
+        // outro nome: com o mesmo, o linker pegava o __imp_GetWindowSubclass (por nome) do windows-targets
+        pub fn GetWindowSubclassOrdinal411(hwnd: HWND, pfn: SUBCLASSPROC, id: usize, refdata: *mut usize) -> BOOL;
+    }
+}
+pub unsafe fn GetWindowSubclass(h: comum::windows::Win32::Foundation::HWND, pfn: comum::windows::Win32::UI::Shell::SUBCLASSPROC, id: usize, refdata: Option<*mut usize>) -> comum::windows::Win32::Foundation::BOOL {
+    ordinal::GetWindowSubclassOrdinal411(h, pfn, id, refdata.unwrap_or(std::ptr::null_mut()))
+}
+
 pub mod controles;
 #[path = "../../shell/src/jogos.rs"]
 pub mod jogos;
@@ -60,6 +77,7 @@ mod mj {
     pub use comum::*;
 
     pub use crate::{controles, jogos, sombra, sq};
+    pub use crate::GetWindowSubclass;
 
     include!("mj1.rs");
     include!("mj2.rs");

@@ -477,13 +477,16 @@ HKCU; o Winlogon Shell real é `explorer.exe`, o visto daqui era outro):
 | Ferramentas | `svg2png`, `MenuTeste --dump`, `perfil` | ✅ |
 | Busca | Windows Search por ADO (Finder) | ✅ |
 | Shell | 10 min como shell de verdade (sem a DLL): barra, Dock (13 apps), mesa com 5 ícones, widgets, ilha, bandeja própria (6 ícones), Launchpad (277 apps), Finder, Central, notificações, Ajustes (troca de tema e vidro real ao vivo), Mission Control preparado; nenhum pânico | ✅ |
-| Shell | `EndDraw 88990012` (D2DERR_WRONG_FACTORY) ~75/s: o contexto da GPU vinha de uma fábrica D2D e as geometrias/traços do `ui::d2d()` de outra; agora uma só (`ui.rs`) | 🔧 (a reconferir no próximo teste) |
+| Shell | `EndDraw 88990012` (D2DERR_WRONG_FACTORY) ~75/s: o contexto da GPU vinha de uma fábrica D2D e as geometrias/traços do `ui::d2d()` de outra; agora uma só (`ui.rs`) | 🔧 (prova: `ferramentas/examples/fabrica.rs` dá 88990012 com duas fábricas e ok com uma; ao vivo 0 erros) |
+| Shell | Central de Controle e Notificações (Golden Gate) com os cartões vazios, só o vidro; Dock sumido no Leopard (a prateleira é geometria): o mesmo EndDraw 88990012 (o quadro inteiro era descartado) | 🔧 |
+| Kit | troca-rust com `-ComJanelas`: `Start-Process -ArgumentList @()` falha e o Shell do Rust não abria (o C++ já estava fechado; aberto à mão pelo WMI) | 🔧 |
 | Shell | Cursor do Leopard não achado: o `copiar-rust` não punha `cursor-leopard\Leopard` em `cursor\Leopard` como o WacOSSetup | 🔧 |
 | Shell | Sessão inteira | ⏳ |
 | Shell | Atalhos (Win+Q/H/W, Win+F no QuickTime, Ctrl+Win+Q, Win+Espaço) | ⏳ |
 | Shell | Palco, gênio, vidro real, Launchpad, Revelar, Mission Control | ⏳ |
 | Shell | Menu do shell na Mesa/Launchpad/Spotlight, HDR | ⏳ |
 | Finder | Alt revela a barra de caminho, soltar num trecho, reserva, vídeo do Quick Look | ⏳ |
-| DLL | `WacOSWindow.dll` em programas de 64 bits | ⏳ |
-| DLL | `WacOSWindow32.dll` pelo rundll32 de 32 bits | ⏳ |
+| DLL | As duas DLLs importavam `GetWindowSubclass` por nome (windows-rs); o comctl32 5.82 só o tem pelo ordinal 411: a de 32 bits não carregava (erro 127, o rundll32 abria a caixa de erro e saía) e a de 64 bits só carregava em programas que já tinham o comctl32 6. Agora pelo ordinal (raw-dylib, nome próprio para o linker não pegar o `__imp_` do windows-targets); conferido: as 3 DLLs do pacote carregam em 32/64 bits sem importação faltando | 🔧 |
+| DLL | `WacOSWindow.dll` em programas de 64 bits (Chrome, Claude, Discord pela carregadora) | ⏳ (no ar desde 13:46) |
+| DLL | `WacOSWindow32.dll` pelo rundll32 de 32 bits: hospedeiro no ar, sem janela | ⏳ (no ar desde 13:46) |
 | Nativo | Modo nativo | ➖ |
