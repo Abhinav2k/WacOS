@@ -438,29 +438,49 @@ no PC); as fontes estão em `docs\nativo-fontes-2026-11-12.zip`. Só seria test�
 
 ### Lista de testes
 
-Legenda: ✅ passou · ❌ falhou · 🔧 corrigido · ⏳ não testado (precisa da VM)
+Legenda: ✅ passou · ❌ falhou · 🔧 corrigido · ⏳ não testado ainda · ➖ fora do porte
+
+Decisão do usuário (27/11/2026): sem VM; testar **tudo no PC real**, com volta garantida para o C++, porque a edição
+em Rust vai substituir a do C++ no futuro. O modo nativo fica fora (abandonado, como no C++).
+
+**Kit de teste** (`rust-teste\teste-pc`, copiado com BOM para `C:\Users\Public\wacos-rust` pelo `instalar-kit.ps1`; tudo
+roda pelo WMI ou pelo `.vbs`, fora do contêiner do app do Claude, que vê uma cópia virtualizada de `%APPDATA%` e do
+HKCU; o Winlogon Shell real é `explorer.exe`, o visto daqui era outro):
+- `backup.ps1`: `%APPDATA%\Shell` inteiro + hashes, 10 chaves do HKCU (Abrir/Salvar 64/32 bits, `Applications\WacOS*`,
+  `Directory`/`Drive`/`Folder\shell`) por `reg export`, e o Winlogon Shell.
+- `volta-cpp.ps1` / `volta-cpp.vbs` (escondido): fecha todos os processos do Rust (`WacOS-Rust`, `rust-teste`, o
+  rundll32 da DLL de 32 bits), tira as tarefas da edição em Rust, devolve o registro e os dados do backup
+  (robocopy /MIR, conferido por hash) e abre o WacOS do C++ (`Start-ScheduledTask WacOS`; se não subir, o exe).
+- `conferir.ps1`: C++ rodando, nada do Rust, registro e dados iguais ao backup.
+- `copiar-rust.ps1`: só copia o pacote para `Programs\WacOS-Rust` (sem tarefa, registro ou atalho).
+- `fotos.ps1`: 37 fotos da edição instalada, sem conteúdo pessoal (pasta de amostra, dados de teste).
+- `troca-rust.ps1` (arriscado, só com o "pode" do usuário): backup, volta automática marcada (tarefa de uma vez),
+  `--sair` no C++, abre o Shell do Rust (`--sem-janelas`: sem DLL nos programas, a não ser com `-ComJanelas`).
 
 | Área | Teste | Estado |
 |---|---|---|
-| Fotos | Todos os apps, painéis do Shell, 4 temas claro/escuro, md5 dos ajustes igual | ✅ |
+| Kit | Backup + volta-cpp com o C++ ativo: nada do Rust fechado, registro e dados iguais ao backup, C++ seguiu rodando | ✅ |
+| Kit | volta-cpp com o C++ fechado (sobe pela tarefa WacOS) | ⏳ (junto do primeiro teste arriscado) |
+| Instalação | Pacote copiado para `Programs\WacOS-Rust` (1155 arquivos), `Programs\WacOS` intocado | ✅ |
+| Instalação | Ícones do pacote: faltavam `leopard\` e `goldengate\` (Ajustes Leopard sem ícones) | 🔧 |
+| Fotos | 37/37 da edição instalada (Shell 4 temas + 12 painéis, Finder 5, Ajustes, 14 apps, instalador), ajustes reais só lidos; registro igual; dados iguais fora o `indice.db.vivo` (marca do índice que o Shell do C++ grava a cada volta) | ✅ |
 | Fotos | Central (`--painel=central`) travava no GSMTC | 🔧 |
+| Fotos | Menu da mesa da foto com "Alterar o Papel de Parede…"/"Etiquetas…" sem tradução | 🔧 |
 | Build | `build-rust.ps1`: 26 `.res`, ícone/versão/manifesto nos `.exe`, `WacOSWindow32.dll` exportando os nomes do C++ | ✅ |
+| DLLs | Guarda (catch_unwind) nas 28 entradas da `WacOSWindow.dll` e nos 69 métodos/exportadas da `DialogoMac.dll` | ✅ (compila; sem pânico de prova) |
 | Instalador | Telas (`--foto`) do pacote `dist\WacOS-Rust` | ✅ |
-| Instalador | Instalar em `WacOS-Rust`, atualizar, desinstalar sem tocar no C++ | ⏳ |
+| Instalador | Instalar pelo `WacOSSetup` em `WacOS-Rust`, atualizar, desinstalar sem tocar no C++ | ⏳ |
 | Instalador | Trocar C++ → Rust → C++ (ajustes mantidos) | ⏳ |
 | DialogoMac | Objeto COM, embrulho, IOleWindow do original (sem `Show`) | ✅ |
 | DialogoMac | Abrir/Salvar de verdade num programa | ⏳ |
 | Ferramentas | `svg2png`, `MenuTeste --dump`, `perfil` | ✅ |
 | Busca | Windows Search por ADO (Finder) | ✅ |
-| Shell | Sessão inteira como shell de verdade | ⏳ |
+| Shell | Alguns minutos como shell de verdade (sem a DLL) | ⏳ |
+| Shell | Sessão inteira | ⏳ |
 | Shell | Atalhos (Win+Q/H/W, Win+F no QuickTime, Ctrl+Win+Q, Win+Espaço) | ⏳ |
 | Shell | Palco, gênio, vidro real, Launchpad, Revelar, Mission Control | ⏳ |
 | Shell | Menu do shell na Mesa/Launchpad/Spotlight, HDR | ⏳ |
 | Finder | Alt revela a barra de caminho, soltar num trecho, reserva, vídeo do Quick Look | ⏳ |
 | DLL | `WacOSWindow.dll` em programas de 64 bits | ⏳ |
 | DLL | `WacOSWindow32.dll` pelo rundll32 de 32 bits | ⏳ |
-| Nativo | Modo nativo | ⏳ (não portado) |
-
-**Por que tanto ⏳**: a VM `AuthUX-Teste` foi apagada em 12/11/2026 (espaço em disco), e no PC do usuário a regra é
-não rodar o Shell sem `--foto`, não injetar a DLL e não instalar por cima do C++. Para testar ao vivo é preciso
-uma VM nova (Windows 11, ~30 GB; o PC tem ~38 GB livres).
+| Nativo | Modo nativo | ➖ |

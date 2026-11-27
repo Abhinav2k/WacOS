@@ -70,15 +70,16 @@ foreach ($g in 'WacOSGancho.dll', 'WacOSGancho32.dll') {
     if ($c) { Copy-Item $c $bin -Force } else { Write-Warning "sem $g do C++ (rode build.cmd janelas no repositório principal)" }
 }
 # o pacote como o do C++ (o WacOSSetup ao lado de bin\ instala daqui para %LOCALAPPDATA%\Programs\WacOS-Rust):
-# icones\ do repositório; sons\, fontes\ e cursor-leopard\ não estão no repositório (vêm do PC, como no
-# tools\empacotar.ps1): copiados da instalação do C++, se houver, só lendo
+# icones\: o repositório não tem tudo (leopard\ e goldengate\ saem do pacote montado no PC), então a base é o
+# icones\ da instalação do C++, e o do repositório por cima; sons\ e o cursor também vêm da instalação do C++
+# (como no tools\empacotar.ps1). Tudo só lido.
 Copy-Item (Join-Path $bin 'WacOSSetup.exe') $dist -Force
 $cpp = Join-Path $env:LOCALAPPDATA 'Programs\WacOS'
-foreach ($d in @(@("$repo\icones", 'icones'), @("$principal\icones", 'icones'), @("$cpp\sons", 'sons'), @("$cpp\cursor\Leopard", 'cursor-leopard\Leopard'))) {
+foreach ($d in @(@("$cpp\icones", 'icones'), @("$repo\icones", 'icones'), @("$principal\icones", 'icones'), @("$cpp\sons", 'sons'), @("$cpp\cursor\Leopard", 'cursor-leopard\Leopard'))) {
     $alvo = Join-Path $dist $d[1]
-    if ((Test-Path $d[0]) -and -not (Test-Path $alvo)) {
-        New-Item -ItemType Directory -Force (Split-Path $alvo) | Out-Null
-        Copy-Item $d[0] $alvo -Recurse -Force
+    if (Test-Path $d[0]) {
+        New-Item -ItemType Directory -Force $alvo | Out-Null
+        robocopy $d[0] $alvo /E /XO /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
     }
 }
 $sha = (git -C $repo rev-parse --short HEAD).Trim()

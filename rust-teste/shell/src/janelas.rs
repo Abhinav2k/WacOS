@@ -553,6 +553,11 @@ pub fn start() {
             }
         }
         let undo = RegisterWindowMessageW(w!("MacJanelaDesfazer"));
+        // --sem-janelas (teste da edição em Rust no PC): o Shell roda sem pôr a DLL nos programas dos outros
+        if comum::tem_arg("--sem-janelas") {
+            log!("janelas: --sem-janelas, nenhuma DLL nos programas");
+            return;
+        }
         if shell::setting("janelas_mac", "1") != "1" {
             // desligado: o Shell anterior pode ter saído reiniciando (sem desfazer): as janelas voltam ao Windows agora
             let _ = EnumWindows(Some(undo_cb), LPARAM(undo as isize));

@@ -118,7 +118,7 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
                 Item::new(tr("Nova Pasta"), 1),
                 Item::sep(),
                 Item::new(tr("Obter Informações"), 2),
-                Item::new(tr("Alterar o Papel de Parede…"), 3),
+                Item::new(tr("Alterar Fundo da Mesa…"), 3),
                 Item::sep(),
                 Item::new(tr("Usar Pilhas"), 4).checked(true),
                 Item::new(tr("Ordenar Por"), 5).sub(vec![Item::new(tr("Nome"), 51)]),
@@ -126,7 +126,7 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
                 Item::new(tr("Mostrar Opções de Visualização"), 7).disabled(extra == "desativado"),
                 Item::sep(),
                 Item { dots: [0xFF3B30, 0xFF9500, 0xFFCC00, 0x28CD41, 0x007AFF, 0xAF52DE, 0x8E8E93].iter().enumerate().map(|(i, c)| Dot { id: 100 + i as i32, rgb: *c, on: i == 4 }).collect(), ..Default::default() },
-                Item::new(tr("Etiquetas…"), 8),
+                Item::new(tr("Etiquetas"), 8),
             ];
             let k = ui::foto_scale();
             let mut s = ui::GpuSurface { foto_pos: (w * k * 0.30, h * k * 0.22), ..Default::default() };
