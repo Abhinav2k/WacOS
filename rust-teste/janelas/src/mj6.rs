@@ -141,9 +141,64 @@ fn host_de_menus() -> bool {
 }
 /// aviso do Windows dentro do programa (WinEvent "no contexto"): menu nativo (#32768) sendo mostrado com o Shell
 /// trocando os menus pelo do Mac sai da tela antes de ser desenhado; o lugar fica guardado (ShellMenuX/Y)
+// ---- Esta cópia ficou velha (porte do 23fcb08 do C++): o Shell foi aberto com outra versão da DLL, escreveu o caminho
+// dela no mapa (Local\WacOSGanchoMapa1) e a carregadora já passa as mensagens para a nova. As cópias antigas ficam
+// presas no app (PIN, ver DllMain) e os ganchos que ELAS puseram na thread (show_proc, menu_show_event) e o vigia das
+// travadas seguiam rodando: só o owner_proc os tirava, então nos apps de barra própria nada tirava. Com 10 versões
+// acumuladas, cada janela que se escondia esperava até 10 x 150 ms pelo Shell e o app travava (27/11/2026).
+// Sem o mapa (Shell fechado) ou sem caminho nele: não é velha (o jeito de antes).
+pub static MEU_CAMINHO: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+static MAPA_VISTA: AtomicUsize = AtomicUsize::new(0);
+static GEN_VISTO: AtomicI32 = AtomicI32::new(i32::MIN);
+static VELHA: AtomicBool = AtomicBool::new(false);
+pub fn velha() -> bool {
+    if G_PROPRIO.load(Ordering::Relaxed) {
+        return false;
+    }
+    let Some(eu) = MEU_CAMINHO.get().filter(|s| !s.is_empty()) else { return false };
+    unsafe {
+        let mut v = MAPA_VISTA.load(Ordering::Acquire);
+        if v == 0 {
+            let Ok(h) = OpenFileMappingW(FILE_MAP_READ.0, false, w!("Local\\WacOSGanchoMapa1")) else { return false };
+            let vista = MapViewOfFile(h, FILE_MAP_READ, 0, 0, std::mem::size_of::<GanchoMapa>());
+            let _ = CloseHandle(h); // a vista mantém o mapa vivo
+            if vista.Value.is_null() {
+                return false;
+            }
+            if (*(vista.Value as *const GanchoMapa)).tamanho as usize != std::mem::size_of::<GanchoMapa>() {
+                let _ = UnmapViewOfFile(vista);
+                return false;
+            }
+            match MAPA_VISTA.compare_exchange(0, vista.Value as usize, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => v = vista.Value as usize,
+                Err(outra) => {
+                    let _ = UnmapViewOfFile(vista);
+                    v = outra;
+                }
+            }
+        }
+        let mp = v as *const GanchoMapa;
+        let gen = std::ptr::read_volatile(std::ptr::addr_of!((*mp).gen));
+        if gen != GEN_VISTO.load(Ordering::Relaxed) {
+            #[cfg(target_pointer_width = "64")]
+            let caminho = std::ptr::read_volatile(std::ptr::addr_of!((*mp).real64));
+            #[cfg(target_pointer_width = "32")]
+            let caminho = std::ptr::read_volatile(std::ptr::addr_of!((*mp).real32));
+            let n = caminho.iter().position(|&c| c == 0).unwrap_or(caminho.len());
+            let p = String::from_utf16_lossy(&caminho[..n]);
+            VELHA.store(!p.is_empty() && !p.eq_ignore_ascii_case(eu), Ordering::Relaxed);
+            GEN_VISTO.store(gen, Ordering::Relaxed);
+        }
+    }
+    VELHA.load(Ordering::Relaxed)
+}
 unsafe extern "system" fn menu_show_event(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
     // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
     crate::guarda((), || {
+        if velha() {
+            stop_show_hook(); // a versão nova põe os dela nesta thread
+            return;
+        }
         if obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || h.0.is_null() {
             return;
         }
@@ -179,6 +234,10 @@ fn abre_escondida(h: HWND) {
 unsafe extern "system" fn show_proc(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT {
     // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
     crate::guarda(LRESULT(0), || {
+        if code >= 0 && velha() {
+            stop_show_hook(); // cópia velha: sai da thread
+            return CallNextHookEx(None, code, w_, l);
+        }
         if code >= 0 && l.0 != 0 {
             let m = &*(l.0 as *const CWPRETSTRUCT);
             let h = m.hwnd;
@@ -513,6 +572,12 @@ pub unsafe extern "system" fn DllMain(h: HINSTANCE, reason: u32, _: *mut core::f
                 return FALSE;
             }
             G_MOD.store(h.0 as isize, Ordering::SeqCst);
+            // o arquivo desta cópia (bin\obj\mj\WacOSWindow-<data>.dll): velha() compara com o do mapa
+            let mut buf = [0u16; 520];
+            let n = GetModuleFileNameW(HMODULE(h.0), &mut buf) as usize;
+            if n > 0 && n < buf.len() {
+                let _ = MEU_CAMINHO.set(String::from_utf16_lossy(&buf[..n]));
+            }
             G_TLS.store(TlsAlloc(), Ordering::SeqCst);
             G_TLS_SHOW.store(TlsAlloc(), Ordering::SeqCst);
             G_TLS_POS.store(TlsAlloc(), Ordering::SeqCst);

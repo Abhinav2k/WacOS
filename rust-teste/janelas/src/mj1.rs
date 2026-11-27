@@ -375,7 +375,9 @@ pub fn vigia_travadas() {
     let r = std::thread::Builder::new().stack_size(64 * 1024).spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_millis(700));
         unsafe {
-            let _ = EnumWindows(Some(vigia_uma), LPARAM(0));
+            if !velha() {
+                let _ = EnumWindows(Some(vigia_uma), LPARAM(0)); // cópia velha: a nova vigia
+            }
         }
     });
     if r.is_err() {
