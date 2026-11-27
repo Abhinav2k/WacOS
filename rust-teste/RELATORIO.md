@@ -487,6 +487,7 @@ HKCU; o Winlogon Shell real é `explorer.exe`, o visto daqui era outro):
 | Shell | Menu do shell na Mesa/Launchpad/Spotlight, HDR | ⏳ |
 | Finder | Alt revela a barra de caminho, soltar num trecho, reserva, vídeo do Quick Look | ⏳ |
 | DLL | As duas DLLs importavam `GetWindowSubclass` por nome (windows-rs); o comctl32 5.82 só o tem pelo ordinal 411: a de 32 bits não carregava (erro 127, o rundll32 abria a caixa de erro e saía) e a de 64 bits só carregava em programas que já tinham o comctl32 6. Agora pelo ordinal (raw-dylib, nome próprio para o linker não pegar o `__imp_` do windows-targets); conferido: as 3 DLLs do pacote carregam em 32/64 bits sem importação faltando | 🔧 |
-| DLL | `WacOSWindow.dll` em programas de 64 bits (Chrome, Claude, Discord pela carregadora) | ⏳ (no ar desde 13:46) |
+| DLL | `WacOSWindow.dll` em programas de 64 bits (Chrome, Claude, Discord pela carregadora) | ✅ (13:46–14:01, nenhum programa caiu) |
+| DLL | Chrome 158.0.8127.37 sem espaço para os botões do Mac (`MacJanelaRecusa` ≠ 0, igual no C++): a tabela do gancho das abas só tinha a 157. Medido sem o `.pdb`: a única função com a assinatura da 157 (0x3706430), único ponteiro para ela no slot 123 da tabela em 0x103506d8; com a linha nova, `MacJanelaRecusa=0` e o ˅ posto nas 3 janelas, Chrome respondendo. O C++ precisa da mesma linha em `g_ganchos` | 🔧 |
 | DLL | `WacOSWindow32.dll` pelo rundll32 de 32 bits: hospedeiro no ar, sem janela | ⏳ (no ar desde 13:46) |
 | Nativo | Modo nativo | ➖ |
