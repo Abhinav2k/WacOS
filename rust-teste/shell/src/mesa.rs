@@ -2829,8 +2829,20 @@ fn tick() {
             }
             let ed = top_explorer_desk();
             if let Some(p) = primary() {
-                if !ed.0.is_null() && unsafe { GetWindow(ed, GW_HWNDPREV) }.unwrap_or_default() != p.h {
-                    // a dele passou para cima (Win+D...): a nossa volta
+                // a dele passou para cima (Win+D...): a nossa volta. Só quando a nossa ficou ABAIXO da dele (porte do
+                // 7a52506): antes bastava outra janela entre as duas (as cercas do PecoFence/Fences, que ficam logo acima
+                // da mesa) para a nossa subir a cada 500 ms, e o PecoFence subia de volta, sem fim (Discord 27/11/2026)
+                let acima = |ed: HWND, nossa: HWND| -> bool {
+                    let mut h = unsafe { GetWindow(ed, GW_HWNDPREV) }.unwrap_or_default();
+                    while !h.0.is_null() {
+                        if h == nossa {
+                            return true;
+                        }
+                        h = unsafe { GetWindow(h, GW_HWNDPREV) }.unwrap_or_default();
+                    }
+                    false
+                };
+                if !ed.0.is_null() && !acima(ed, p.h) {
                     for m in &st.mons {
                         unsafe {
                             let _ = SetWindowPos(m.h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
