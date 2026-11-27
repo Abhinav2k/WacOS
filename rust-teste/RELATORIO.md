@@ -375,19 +375,23 @@ abandonado em 12/11/2026). Commits 2a6e334 … deste branch.
 | `vidro::Borda` | A borda completa (fio, brilho dos cantos) nos ícones e no controle deslizante do Ajustes | `apps/ajustes` (usa `comum::vidro::borda`) |
 | `dialogo.cpp` (QueryInterface) | Interfaces que o embrulho não conhece vão para o diálogo original, e `IFileDialog2` só aparece se o original tem | `dialogo/src/lib.rs` (`gancho_qi`: cópia das vtables do objeto com o QueryInterface e o Release trocados) |
 | `src/tools` | `DialogoTeste`, `BandejaTeste`, `MenuTeste`, `perfil`, `svg2png` | `ferramentas/` |
-| `WacOSWindow32.dll` | A DLL das janelas em 32 bits | `janelas/` com `--target i686-pc-windows-msvc` |
+| `WacOSWindow32.dll` | A DLL das janelas em 32 bits: exporta `GetMsgProc`, `WacOSHostW` e `WacOSPropria` sem decoração (o rustc gera o `.def`, o mesmo efeito dos `/EXPORT` do C++); `comum::util::{get,set}_wlp`/`_clp` no lugar de `Get/SetWindowLongPtrW` e `Get/SetClassLongPtrW`, que não existem em 32 bits | `janelas/` com `cargo build --release --target i686-pc-windows-msvc -p wacos-janelas` |
 
 Conferido:
 
+- DialogoMac: o exemplo `dialogoteste` (cria o objeto COM pela DLL, **sem** `Show`) confirma o embrulho, o
+  `IOleWindow` vindo do original pelo gancho do QueryInterface, a identidade do `IUnknown`, os controles extras e a
+  soltura (sem queda no Release).
 - `svg2png` converteu `icones/simbolos/accessibility.svg` (PNG certo); `MenuTeste --dump` leu o menu de um arquivo
   (7-Zip, Abrir com...); `perfil` amostrou um processo de teste. A busca por ADO devolveu resultados reais (só leitura).
-- Fotos do Finder pelo caminho da Composição (`--foto --gfx`) e do Shell (barra, notificações) com o md5 de
+- Fotos do Finder pelo caminho da Composição (`--foto --gfx`), do Ajustes (Aparência, Tahoe) e do Shell (barra,
+  notificações, menu da mesa) com o md5 de
   `ajustes.txt`, `dock.txt` e `mesa.txt` igual antes e depois.
 
 **Sem teste de verdade** (só existem rodando, e a regra deste teste proíbe rodar o Shell sem `--foto` ou injetar a
 DLL): o vidro real, o ampliar e o verde, os caminhos do compositor do Launchpad e do Revelar, o Finder da reserva, o
-vídeo pela GPU, o menu do shell nos três lugares, o gancho do QueryInterface do DialogoMac (o `DialogoTeste` abriria
-a janela na tela), a `BandejaTeste` (troca o `Shell_TrayWnd`) e a `WacOSWindow.dll` de 32 bits.
+vídeo pela GPU, o menu do shell nos três lugares, o `Show` do DialogoMac e o `DialogoTeste` (abririam a janela na
+tela), a `BandejaTeste` (troca o `Shell_TrayWnd`) e a `WacOSWindow.dll` de 32 bits.
 
 **Fica de fora**, de propósito: o modo nativo (Shell dentro do `explorer.exe`, MacBarra, `MacFinder.dll`,
 `MacDialogo.dll`), abandonado no C++ e que o `build.cmd` não compila mais.
