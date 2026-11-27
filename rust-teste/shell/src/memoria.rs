@@ -385,7 +385,9 @@ unsafe extern "system" fn tick(_: HWND, _: u32, _: usize, _: u32) {
         if p.nivel > st.level {
             purge(if p.nivel == 2 { "pressão crítica" } else { "pressão alta" });
         }
-        if p.nivel == 2 && (st.last_force_quit == 0 || now.wrapping_sub(st.last_force_quit) > 600000) {
+        // a janela "sem memória de aplicativos" (Forçar Encerrar no modo de memória) só com aviso_memoria=1: o usuário
+        // pediu para desligar (27/11/2026); a limpeza da memória (purge) continua
+        if p.nivel == 2 && shell::setting("aviso_memoria", "0") == "1" && (st.last_force_quit == 0 || now.wrapping_sub(st.last_force_quit) > 600000) {
             st.last_force_quit = now;
             shell::open_force_quit(true);
         }

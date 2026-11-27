@@ -143,12 +143,18 @@ Set-ScheduledTask -TaskName 'WacOS' -Action (New-ScheduledTaskAction -Execute "$
     grava_estado("edicao", "rust");
     let _ = std::fs::remove_file(dados().join("beta-ok.txt"));
     // 2. o C++ fecha pelo jeito dele; se não sair em 20 s, tudo volta como estava
-    let saiu = ps(r#"$s = ShellDe $Cpp
+    // espera pelos números dos processos (não pela lista: na primeira troca ao vivo a lista não achou o Shell que ainda
+    // fechava e ele foi encerrado à força como "ajudante")
+    let saiu = ps(r#"$s = @(Get-CimInstance Win32_Process -Filter "Name='WacOSShell.exe'" | Where-Object { "$($_.ExecutablePath)" -like "$Cpp\*" })
+Log ("Shell do C++ antes do --sair: " + (($s | ForEach-Object { "$($_.ProcessId) [$($_.CommandLine)]" }) -join '; '))
 if ($s.Count) {
   Start-Process "$Cpp\bin\WacOSShell.exe" -ArgumentList '--sair' -WorkingDirectory "$Cpp\bin" -Wait
-  for ($i = 0; $i -lt 40 -and (ShellDe $Cpp).Count; $i++) { Start-Sleep -Milliseconds 500 }
+  $ids = @($s | ForEach-Object { [int]$_.ProcessId })
+  for ($i = 0; $i -lt 40 -and @(Get-Process -Id $ids -ErrorAction SilentlyContinue).Count; $i++) { Start-Sleep -Milliseconds 500 }
+  if (@(Get-Process -Id $ids -ErrorAction SilentlyContinue).Count) { 'nao'; return }
+  Log 'WacOS do C++ fechado (--sair)'
 }
-if ((ShellDe $Cpp).Count) { 'nao' } else {
+if (@(ShellDe $Cpp).Count) { 'nao' } else {
   foreach ($p in Procs $Cpp) { Stop-Process -Id $p.ProcessId -Force; Log "ajudante do C++ fechado: $($p.Name) $($p.ProcessId)" }
   'sim'
 }"#);
@@ -190,11 +196,11 @@ fn troca_para_cpp(motivo: &str) -> i32 {
     // fecha só o que é da pasta do Rust (o vigia que chamou fica de fora: $Eu) e abre o C++ se ele não estiver aberto
     let r = ps(r#"foreach ($p in Procs $Rust) { Stop-Process -Id $p.ProcessId -Force; Log "fechado: $($p.Name) $($p.ProcessId)" }
 Start-Sleep -Milliseconds 800
-if ((ShellDe $Cpp).Count) { 'ja' } elseif (-not (Test-Path "$Cpp\bin\WacOSShell.exe")) { Log "ERRO: $Cpp\bin\WacOSShell.exe não existe"; 'sem-exe' } else {
+if (@(ShellDe $Cpp).Count) { 'ja' } elseif (-not (Test-Path "$Cpp\bin\WacOSShell.exe")) { Log "ERRO: $Cpp\bin\WacOSShell.exe não existe"; 'sem-exe' } else {
   Start-ScheduledTask -TaskName 'WacOS'
-  for ($i = 0; $i -lt 16 -and -not (ShellDe $Cpp).Count; $i++) { Start-Sleep -Milliseconds 500 }
-  if (-not (ShellDe $Cpp).Count) { Start-Process "$Cpp\bin\WacOSShell.exe" -WorkingDirectory "$Cpp\bin"; Start-Sleep -Seconds 4 }
-  if ((ShellDe $Cpp).Count) { 'aberto' } else { 'falhou' }
+  for ($i = 0; $i -lt 16 -and -not @(ShellDe $Cpp).Count; $i++) { Start-Sleep -Milliseconds 500 }
+  if (-not @(ShellDe $Cpp).Count) { Start-Process "$Cpp\bin\WacOSShell.exe" -WorkingDirectory "$Cpp\bin"; Start-Sleep -Seconds 4 }
+  if (@(ShellDe $Cpp).Count) { 'aberto' } else { 'falhou' }
 }
 Log ("Explorador: " + @(Get-Process explorer).Count + " processo(s), não mexido")"#);
     log(&format!("=== para-cpp: fim (WacOS do C++: {r})"));
@@ -213,7 +219,7 @@ fn abre_vigia() {
 
 /// o pid do Shell em Rust principal que já está rodando (sem a vigia da mesa e sem foto), se houver
 fn shell_rust_rodando() -> Option<u32> {
-    ps("(ShellDe $Rust | Select-Object -First 1).ProcessId").trim().parse::<u32>().ok()
+    ps("(@(ShellDe $Rust) | Select-Object -First 1).ProcessId").trim().parse::<u32>().ok()
 }
 fn abre_shell_rust() -> Option<u32> {
     let bin = PathBuf::from(pasta_rust()).join("bin");
@@ -329,7 +335,7 @@ fn vigia() -> i32 {
 /// --instalar: baixa o WacOS-Rust.zip da release mais nova e copia para Programs\WacOS-Rust (com ela fechada)
 fn instalar() -> i32 {
     log("=== instalar: começo");
-    let r = ps(r#"if ((Procs $Rust).Count) { 'aberta'; return }
+    let r = ps(r#"if (@(Procs $Rust).Count) { 'aberta'; return }
 $api = 'https://api.github.com/repos/renzyxx/WacOS/releases/latest'
 $tmp = Join-Path $env:TEMP ('wacos-rust-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
@@ -355,6 +361,38 @@ try {
     }
 }
 
+/// --desinstalar: o que é só da edição em Rust (chamado pela desinstalação do C++, depois de --para-cpp): tarefas,
+/// ProgIDs e associações WacOSRust, Aplicativos instalados, "Abrir com" que aponta para a pasta dela, atalhos do Menu
+/// Iniciar. A pasta Programs\WacOS-Rust fica para quem chamou (este exe pode estar nela).
+fn desinstalar() -> i32 {
+    log("=== desinstalar (edição em Rust): começo");
+    let r = ps(r#"foreach ($p in Procs $Rust) { Stop-Process -Id $p.ProcessId -Force; Log "fechado: $($p.Name) $($p.ProcessId)" }
+foreach ($t in 'WacOS-Rust', 'WacOS-Rust Title Bars', 'WacOS-Rust volta automatica') {
+  if (Get-ScheduledTask -TaskName $t) { Unregister-ScheduledTask -TaskName $t -Confirm:$false; Log "tarefa apagada: $t" }
+}
+$cl = 'HKCU:\Software\Classes'
+Get-ChildItem $cl | Where-Object { $_.PSChildName -like 'WacOSRust.*' } | ForEach-Object { Remove-Item -Recurse -Force $_.PSPath; Log "apagado: $($_.PSChildName)" }
+foreach ($k in 'HKCU:\Software\WacOS-Rust', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WacOS-Rust') { if (Test-Path $k) { Remove-Item -Recurse -Force $k; Log "apagado: $k" } }
+$ra = 'HKCU:\Software\RegisteredApplications'
+foreach ($v in (Get-Item $ra).Property) { if ($v -like 'WacOS (Rust)*') { Remove-ItemProperty $ra -Name $v; Log "apagado: RegisteredApplications\$v" } }
+# Applications\<exe> e as extensões com OpenWithProgids WacOSRust.*
+Get-ChildItem "$cl\Applications" | Where-Object { $_.PSChildName -like 'WacOS*.exe' } | ForEach-Object {
+  $c = (Get-ItemProperty "$($_.PSPath)\shell\open\command").'(default)'
+  if ($c -and $c -like "*$Rust\*") { Remove-Item -Recurse -Force $_.PSPath; Log "apagado: Applications\$($_.PSChildName)" }
+}
+Get-ChildItem $cl | Where-Object { $_.PSChildName -like '.*' } | ForEach-Object {
+  $o = "$($_.PSPath)\OpenWithProgids"
+  if (Test-Path $o) { foreach ($v in (Get-Item $o).Property) { if ($v -like 'WacOSRust.*') { Remove-ItemProperty $o -Name $v } } }
+}
+# atalhos do Menu Iniciar que abrem a pasta da edição em Rust
+$sm = [Environment]::GetFolderPath('Programs'); $sh = New-Object -ComObject WScript.Shell
+Get-ChildItem $sm -Recurse -Filter *.lnk | ForEach-Object { if ($sh.CreateShortcut($_.FullName).TargetPath -like "$Rust\*") { Remove-Item $_.FullName -Force; Log "atalho apagado: $($_.Name)" } }
+Get-ChildItem $sm -Directory | Where-Object { $_.Name -like 'WacOS (Rust)*' -and -not (Get-ChildItem $_.FullName) } | Remove-Item -Force
+'ok'"#);
+    log(&format!("=== desinstalar: {r}"));
+    0
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).map(|a| a.to_lowercase()).collect();
     let tem = |a: &str| args.iter().any(|x| x == a);
@@ -369,6 +407,8 @@ fn main() {
         code = troca_para_rust();
     } else if tem("--para-cpp") {
         code = troca_para_cpp("pedido do usuário");
+    } else if tem("--desinstalar") {
+        code = desinstalar();
     } else if tem("--iniciar") {
         code = vigia();
     }
