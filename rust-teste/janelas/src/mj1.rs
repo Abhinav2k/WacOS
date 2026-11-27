@@ -320,38 +320,41 @@ pub fn owner_of(h: HWND) -> HWND {
 // Uma thread vigia olha a cada 700 ms; com o dono travado, esconde as nossas pelo DWM (cloak: não manda mensagem) e
 // mostra de novo quando ele volta.
 unsafe extern "system" fn vigia_uma(w_: HWND, _: LPARAM) -> BOOL {
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(w_, Some(&mut pid));
-    if pid != GetCurrentProcessId() {
-        return TRUE;
-    }
-    let c = class_name(w_);
-    let dono = if c == "MacJanelaSombra" {
-        HWND(GetPropW(w_, w!("MacSombraDono")).0)
-    } else if c == "MacJanelaCanto" || c == "MacJanelaBarra" {
-        owner_of(w_)
-    } else {
-        HWND::default()
-    };
-    if dono.0.is_null() {
-        return TRUE;
-    }
-    let escondida = !GetPropW(w_, w!("MacTravadaOculta")).0.is_null();
-    let travado = IsWindow(dono).as_bool() && IsHungAppWindow(dono).as_bool();
-    if travado && !escondida && IsWindowVisible(w_).as_bool() {
-        let on: i32 = 1;
-        if DwmSetWindowAttribute(w_, DWMWA_CLOAK, &on as *const _ as *const _, 4).is_ok() {
-            let _ = SetPropW(w_, w!("MacTravadaOculta"), HANDLE(1 as *mut _));
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(FALSE, || {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(w_, Some(&mut pid));
+        if pid != GetCurrentProcessId() {
+            return TRUE;
         }
-    } else if !travado && escondida {
-        let off: i32 = 0;
-        let _ = DwmSetWindowAttribute(w_, DWMWA_CLOAK, &off as *const _ as *const _, 4);
-        let _ = RemovePropW(w_, w!("MacTravadaOculta"));
-        if IsWindow(dono).as_bool() {
-            let _ = PostMessageW(dono, WM_NULL, WPARAM(0), LPARAM(0));
+        let c = class_name(w_);
+        let dono = if c == "MacJanelaSombra" {
+            HWND(GetPropW(w_, w!("MacSombraDono")).0)
+        } else if c == "MacJanelaCanto" || c == "MacJanelaBarra" {
+            owner_of(w_)
+        } else {
+            HWND::default()
+        };
+        if dono.0.is_null() {
+            return TRUE;
         }
-    }
-    TRUE
+        let escondida = !GetPropW(w_, w!("MacTravadaOculta")).0.is_null();
+        let travado = IsWindow(dono).as_bool() && IsHungAppWindow(dono).as_bool();
+        if travado && !escondida && IsWindowVisible(w_).as_bool() {
+            let on: i32 = 1;
+            if DwmSetWindowAttribute(w_, DWMWA_CLOAK, &on as *const _ as *const _, 4).is_ok() {
+                let _ = SetPropW(w_, w!("MacTravadaOculta"), HANDLE(1 as *mut _));
+            }
+        } else if !travado && escondida {
+            let off: i32 = 0;
+            let _ = DwmSetWindowAttribute(w_, DWMWA_CLOAK, &off as *const _ as *const _, 4);
+            let _ = RemovePropW(w_, w!("MacTravadaOculta"));
+            if IsWindow(dono).as_bool() {
+                let _ = PostMessageW(dono, WM_NULL, WPARAM(0), LPARAM(0));
+            }
+        }
+        TRUE
+    })
 }
 static VIGIA: AtomicBool = AtomicBool::new(false);
 pub fn vigia_travadas() {
@@ -523,13 +526,16 @@ unsafe fn desenha_foto(dc: HDC, janela: HWND, px: &[u32], sz: SIZE, wr: &RECT) {
     let _ = DeleteDC(mem);
 }
 unsafe extern "system" fn print_window_nosso(h: HWND, dc: HDC, f: u32) -> BOOL {
-    let p = G_PRINT_WINDOW.load(Ordering::SeqCst);
-    let ok = if p != 0 { std::mem::transmute::<isize, PrintWindowFn>(p)(h, dc, f) } else { FALSE };
-    if ok.as_bool() {
-        // (o C++ protege com __try: um erro aqui não pode derrubar o app)
-        let _ = std::panic::catch_unwind(|| desenha_nossas_na_foto(h, dc));
-    }
-    ok
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(FALSE, || {
+        let p = G_PRINT_WINDOW.load(Ordering::SeqCst);
+        let ok = if p != 0 { std::mem::transmute::<isize, PrintWindowFn>(p)(h, dc, f) } else { FALSE };
+        if ok.as_bool() {
+            // (o C++ protege com __try: um erro aqui não pode derrubar o app)
+            let _ = std::panic::catch_unwind(|| desenha_nossas_na_foto(h, dc));
+        }
+        ok
+    })
 }
 /// troca o PrintWindow na tabela de importação do módulo do Window Wobble (só dele)
 unsafe fn patch_iat(m: HMODULE) -> bool {
@@ -835,7 +841,7 @@ unsafe impl Send for DcDev {}
 static DC_DEV: Mutex<Option<DcDev>> = Mutex::new(None);
 static DC_TENTOU: AtomicBool = AtomicBool::new(false);
 fn dc_iniciar() -> bool {
-    let mut g = DC_DEV.lock().unwrap();
+    let mut g = DC_DEV.lock().unwrap_or_else(|e| e.into_inner());
     if g.is_some() {
         return true;
     }
@@ -862,7 +868,7 @@ pub fn dc_faixa(i: &mut Info, bits: *const core::ffi::c_void, ww: i32, hh: i32) 
     if !dc_iniciar() {
         return false;
     }
-    let g = DC_DEV.lock().unwrap();
+    let g = DC_DEV.lock().unwrap_or_else(|e| e.into_inner());
     let Some(d) = g.as_ref() else { return false };
     unsafe {
         let r = (|| -> Result<()> {
@@ -905,7 +911,7 @@ pub fn dc_faixa(i: &mut Info, bits: *const core::ffi::c_void, ww: i32, hh: i32) 
     }
 }
 pub fn dc_soltar(i: &mut Info) {
-    let g = DC_DEV.lock().unwrap();
+    let g = DC_DEV.lock().unwrap_or_else(|e| e.into_inner());
     let Some(d) = g.as_ref() else { return };
     i.dc_surface = None;
     i.dc_visual = None;
@@ -1517,25 +1523,28 @@ pub fn corner_radius(h: HWND) -> i32 {
 /// moldura e prévia: transparentes para cliques. A moldura confere sozinha (timer) se a janela dela ainda existe, está
 /// visível e ainda a reconhece como moldura: senão some
 pub unsafe extern "system" fn corner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
-    if m == WM_NCHITTEST {
-        return LRESULT(HTTRANSPARENT as isize);
-    }
-    if m == WM_TIMER {
-        let target = HWND(comum::util::get_wlp(h, GWLP_USERDATA) as *mut _);
-        if target.0.is_null() {
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(LRESULT(0), || {
+        if m == WM_NCHITTEST {
+            return LRESULT(HTTRANSPARENT as isize);
+        }
+        if m == WM_TIMER {
+            let target = HWND(comum::util::get_wlp(h, GWLP_USERDATA) as *mut _);
+            if target.0.is_null() {
+                return LRESULT(0);
+            }
+            // sem a marca "MacJanela" a janela já voltou ao Windows: sobravam 4 arcos brancos por fora dos cantos
+            if !IsWindow(target).as_bool() || GetPropW(target, w!("MacJanelaMoldura")).0 != h.0 || GetPropW(target, PROP).0.is_null() {
+                let _ = DestroyWindow(h);
+                return LRESULT(0);
+            }
+            if !IsWindowVisible(target).as_bool() || IsIconic(target).as_bool() {
+                let _ = ShowWindow(h, SW_HIDE);
+            }
             return LRESULT(0);
         }
-        // sem a marca "MacJanela" a janela já voltou ao Windows: sobravam 4 arcos brancos por fora dos cantos
-        if !IsWindow(target).as_bool() || GetPropW(target, w!("MacJanelaMoldura")).0 != h.0 || GetPropW(target, PROP).0.is_null() {
-            let _ = DestroyWindow(h);
-            return LRESULT(0);
-        }
-        if !IsWindowVisible(target).as_bool() || IsIconic(target).as_bool() {
-            let _ = ShowWindow(h, SW_HIDE);
-        }
-        return LRESULT(0);
-    }
-    DefWindowProcW(h, m, w_, l)
+        DefWindowProcW(h, m, w_, l)
+    })
 }
 /// o contorno da janela, de cada tema (px da tela; larguras fracionárias viram meio-tom na borda)
 pub struct Borda {

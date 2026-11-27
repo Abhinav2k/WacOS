@@ -57,55 +57,64 @@ pub fn open_reveal(h: HWND) {
     }
 }
 unsafe extern "system" fn open_safety(h: HWND, _: u32, _: usize, _: u32) {
-    open_reveal(h);
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda((), || {
+        open_reveal(h);
+    })
 }
 /// o app já pintou: o Shell anima
 unsafe extern "system" fn open_ready(h: HWND, _: u32, id: usize, _: u32) {
-    let _ = KillTimer(h, id);
-    match find_window("ShellMensagens") {
-        Some(sh) if PostMessageW(sh, reg_msg("ShellJanelaAbrir"), WPARAM(h.0 as usize), LPARAM(0)).is_ok() => {}
-        _ => open_reveal(h),
-    }
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda((), || {
+        let _ = KillTimer(h, id);
+        match find_window("ShellMensagens") {
+            Some(sh) if PostMessageW(sh, reg_msg("ShellJanelaAbrir"), WPARAM(h.0 as usize), LPARAM(0)).is_ok() => {}
+            _ => open_reveal(h),
+        }
+    })
 }
 /// a janela (e a sombra/barra/cantos, que esperaram junto) aparece: o app já pintou, ou passou o limite
 pub unsafe extern "system" fn uncloak_shown(h: HWND, _: u32, _: usize, _: u32) {
-    let _ = KillTimer(h, 0x4D50);
-    let _ = KillTimer(h, 0x4D51);
-    if RemovePropW(h, w!("MacJanelaPintando")).unwrap_or_default().0.is_null() {
-        return;
-    }
-    if !GetPropW(h, w!("MacJanelaAbrindo")).0.is_null() {
-        // abrir animado: a barra (escondida também) já se posiciona e o Shell anima as duas
-        let i = info_subclass(h);
-        let mut ov = HWND::default();
-        if let Some(i) = i {
-            ov = i.overlay;
-            let on: i32 = 1;
-            if !ov.0.is_null() {
-                let _ = DwmSetWindowAttribute(ov, DWMWA_CLOAK, &on as *const _ as *const _, 4);
-                place_overlay(i);
-            }
-            if !i.shadow.wnd.0.is_null() {
-                let _ = ShowWindow(i.shadow.wnd, SW_HIDE);
-            }
-            hide_corners(i);
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda((), || {
+        let _ = KillTimer(h, 0x4D50);
+        let _ = KillTimer(h, 0x4D51);
+        if RemovePropW(h, w!("MacJanelaPintando")).unwrap_or_default().0.is_null() {
+            return;
         }
-        if let Some(sh) = find_window("ShellMensagens") {
-            if PostMessageW(sh, reg_msg("ShellJanelaAbrir"), WPARAM(h.0 as usize), LPARAM(ov.0 as isize)).is_ok() {
-                SetTimer(h, 0x4D53, 900, Some(open_safety));
-                return;
+        if !GetPropW(h, w!("MacJanelaAbrindo")).0.is_null() {
+            // abrir animado: a barra (escondida também) já se posiciona e o Shell anima as duas
+            let i = info_subclass(h);
+            let mut ov = HWND::default();
+            if let Some(i) = i {
+                ov = i.overlay;
+                let on: i32 = 1;
+                if !ov.0.is_null() {
+                    let _ = DwmSetWindowAttribute(ov, DWMWA_CLOAK, &on as *const _ as *const _, 4);
+                    place_overlay(i);
+                }
+                if !i.shadow.wnd.0.is_null() {
+                    let _ = ShowWindow(i.shadow.wnd, SW_HIDE);
+                }
+                hide_corners(i);
             }
+            if let Some(sh) = find_window("ShellMensagens") {
+                if PostMessageW(sh, reg_msg("ShellJanelaAbrir"), WPARAM(h.0 as usize), LPARAM(ov.0 as isize)).is_ok() {
+                    SetTimer(h, 0x4D53, 900, Some(open_safety));
+                    return;
+                }
+            }
+            open_reveal(h);
+            return;
         }
-        open_reveal(h);
-        return;
-    }
-    let off: i32 = 0;
-    let _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, &off as *const _ as *const _, 4);
-    if let Some(i) = info_subclass(h) {
-        place_overlay(i);
-        update_shadow(i);
-        keep_above(i);
-    }
+        let off: i32 = 0;
+        let _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, &off as *const _ as *const _, 4);
+        if let Some(i) = info_subclass(h) {
+            place_overlay(i);
+            update_shadow(i);
+            keep_above(i);
+        }
+    })
 }
 // ---- ganchos por thread. A última varredura de cada thread fica no TLS pedido ao Windows (TlsAlloc): numa DLL
 // carregada por gancho o TLS implícito não existe nas threads que o programa já tinha (o C++ derrubava o programa).
@@ -133,20 +142,23 @@ fn host_de_menus() -> bool {
 /// aviso do Windows dentro do programa (WinEvent "no contexto"): menu nativo (#32768) sendo mostrado com o Shell
 /// trocando os menus pelo do Mac sai da tela antes de ser desenhado; o lugar fica guardado (ShellMenuX/Y)
 unsafe extern "system" fn menu_show_event(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
-    if obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || h.0.is_null() {
-        return;
-    }
-    if class_name(h) != "#32768" || !GetPropW(h, w!("ShellMenuLivre")).0.is_null() || !host_de_menus() {
-        return;
-    }
-    let r = win_rect(h);
-    if r.left <= -30000 {
-        return;
-    }
-    // +40000: 0 não vale como propriedade
-    let _ = SetPropW(h, w!("ShellMenuX"), HANDLE((r.left + 40000) as isize as *mut _));
-    let _ = SetPropW(h, w!("ShellMenuY"), HANDLE((r.top + 40000) as isize as *mut _));
-    let _ = SetWindowPos(h, None, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda((), || {
+        if obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || h.0.is_null() {
+            return;
+        }
+        if class_name(h) != "#32768" || !GetPropW(h, w!("ShellMenuLivre")).0.is_null() || !host_de_menus() {
+            return;
+        }
+        let r = win_rect(h);
+        if r.left <= -30000 {
+            return;
+        }
+        // +40000: 0 não vale como propriedade
+        let _ = SetPropW(h, w!("ShellMenuX"), HANDLE((r.left + 40000) as isize as *mut _));
+        let _ = SetPropW(h, w!("ShellMenuY"), HANDLE((r.top + 40000) as isize as *mut _));
+        let _ = SetWindowPos(h, None, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    })
 }
 fn cloaked(h: HWND) -> bool {
     let mut c = 0i32;
@@ -165,86 +177,89 @@ fn abre_escondida(h: HWND) {
 /// segundo gancho, posto pela própria DLL só nesta thread (sem módulo): pega a janela nova no WM_SHOWWINDOW, antes de
 /// ela aparecer, então já abre com a barra do Mac na cor certa
 unsafe extern "system" fn show_proc(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT {
-    if code >= 0 && l.0 != 0 {
-        let m = &*(l.0 as *const CWPRETSTRUCT);
-        let h = m.hwnd;
-        // menu nativo (#32768) nascendo com o Shell trocando os menus: já nasce invisível (alfa 0)
-        if m.message == WM_CREATE && class_name(h) == "#32768" && host_de_menus() {
-            comum::util::set_wlp(h, GWL_EXSTYLE, comum::util::get_wlp(h, GWL_EXSTYLE) | WS_EX_LAYERED.0 as isize);
-            let _ = SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA);
-        }
-        let wp = if m.message == WM_WINDOWPOSCHANGING && m.lParam.0 != 0 { Some(&*(m.lParam.0 as *const WINDOWPOS)) } else { None };
-        // vai sumir (fechar/esconder, não minimizar): o Shell tira a foto agora, com ela ainda na tela, e anima
-        if let Some(wp) = wp {
-            if wp.flags.0 & SWP_HIDEWINDOW.0 != 0 && visible(h) && GetPropW(h, w!("MacJanelaAbrindo")).0.is_null() && open_close_eligible(h) && !cloaked(h) {
-                let mut bar = 0isize; // com a nossa barra: o Shell desenha a barra na foto (cor e tipo dela)
-                if let Some(i) = info_subclass(h) {
-                    let cap = if i.cap == CLR_INVALID {
-                        if i.dark {
-                            rgb(0x2D, 0x2D, 0x2F)
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(LRESULT(0), || {
+        if code >= 0 && l.0 != 0 {
+            let m = &*(l.0 as *const CWPRETSTRUCT);
+            let h = m.hwnd;
+            // menu nativo (#32768) nascendo com o Shell trocando os menus: já nasce invisível (alfa 0)
+            if m.message == WM_CREATE && class_name(h) == "#32768" && host_de_menus() {
+                comum::util::set_wlp(h, GWL_EXSTYLE, comum::util::get_wlp(h, GWL_EXSTYLE) | WS_EX_LAYERED.0 as isize);
+                let _ = SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA);
+            }
+            let wp = if m.message == WM_WINDOWPOSCHANGING && m.lParam.0 != 0 { Some(&*(m.lParam.0 as *const WINDOWPOS)) } else { None };
+            // vai sumir (fechar/esconder, não minimizar): o Shell tira a foto agora, com ela ainda na tela, e anima
+            if let Some(wp) = wp {
+                if wp.flags.0 & SWP_HIDEWINDOW.0 != 0 && visible(h) && GetPropW(h, w!("MacJanelaAbrindo")).0.is_null() && open_close_eligible(h) && !cloaked(h) {
+                    let mut bar = 0isize; // com a nossa barra: o Shell desenha a barra na foto (cor e tipo dela)
+                    if let Some(i) = info_subclass(h) {
+                        let cap = if i.cap == CLR_INVALID {
+                            if i.dark {
+                                rgb(0x2D, 0x2D, 0x2F)
+                            } else {
+                                rgb(0xE9, 0xE9, 0xEA)
+                            }
                         } else {
-                            rgb(0xE9, 0xE9, 0xEA)
-                        }
-                    } else {
-                        i.cap
-                    };
-                    let fl: isize = if i.custom {
-                        0
-                    } else if i.tool {
-                        3
-                    } else {
-                        1
-                    };
-                    bar = 0x1000000 | (fl << 25) | (cap & 0xFFFFFF) as isize;
-                }
-                if let Some(sh) = find_window("ShellMensagens") {
-                    let mut ok = 0usize;
-                    let _ = SendMessageTimeoutW(sh, reg_msg("ShellJanelaFechar"), WPARAM(h.0 as usize), LPARAM(bar), SMTO_ABORTIFHUNG, 150, Some(&mut ok));
-                }
-            }
-            // aparecendo por SetWindowPos(SWP_SHOWWINDOW) (não manda WM_SHOWWINDOW): também abre animado
-            if wp.flags.0 & SWP_SHOWWINDOW.0 != 0 && !visible(h) && GetPropW(h, PROP).0.is_null() && GetPropW(h, w!("MacJanelaAbrindo")).0.is_null() && open_close_eligible(h) {
-                abre_escondida(h);
-            }
-        }
-        if m.message == WM_SHOWWINDOW && m.wParam.0 != 0 {
-            let md = mode(h, true);
-            if md != 0 {
-                attach(h, md);
-            }
-            // janela comum aparecendo: escondida (cloak) até o app pintar; o Shell anima e manda mostrar
-            if GetPropW(h, PROP).0.is_null() && GetPropW(h, w!("MacJanelaAbrindo")).0.is_null() && open_close_eligible(h) {
-                abre_escondida(h);
-            }
-            // janela com a nossa barra aparecendo: fica escondida uns quadros até o app pintar (aparecia em branco antes)
-            if !GetPropW(h, PROP).0.is_null() && !zoomed(h) {
-                let on: i32 = 1;
-                let _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, &on as *const _ as *const _, 4);
-                let _ = SetPropW(h, w!("MacJanelaPintando"), HANDLE(1 as *mut _));
-                if open_close_eligible(h) {
-                    let _ = SetPropW(h, w!("MacJanelaAbrindo"), HANDLE(1 as *mut _)); // depois de pintar: abrir animado
-                }
-                if let Some(i) = info_subclass(h) {
-                    // a sombra e a barra esperam junto
-                    for x in [i.overlay, i.minis, i.shadow.wnd] {
-                        if !x.0.is_null() {
-                            let _ = ShowWindow(x, SW_HIDE);
-                        }
+                            i.cap
+                        };
+                        let fl: isize = if i.custom {
+                            0
+                        } else if i.tool {
+                            3
+                        } else {
+                            1
+                        };
+                        bar = 0x1000000 | (fl << 25) | (cap & 0xFFFFFF) as isize;
                     }
-                    hide_corners(i);
+                    if let Some(sh) = find_window("ShellMensagens") {
+                        let mut ok = 0usize;
+                        let _ = SendMessageTimeoutW(sh, reg_msg("ShellJanelaFechar"), WPARAM(h.0 as usize), LPARAM(bar), SMTO_ABORTIFHUNG, 150, Some(&mut ok));
+                    }
                 }
-                SetTimer(h, 0x4D51, 80, Some(uncloak_shown)); // limite; o normal é logo depois da primeira pintura
+                // aparecendo por SetWindowPos(SWP_SHOWWINDOW) (não manda WM_SHOWWINDOW): também abre animado
+                if wp.flags.0 & SWP_SHOWWINDOW.0 != 0 && !visible(h) && GetPropW(h, PROP).0.is_null() && GetPropW(h, w!("MacJanelaAbrindo")).0.is_null() && open_close_eligible(h) {
+                    abre_escondida(h);
+                }
+            }
+            if m.message == WM_SHOWWINDOW && m.wParam.0 != 0 {
+                let md = mode(h, true);
+                if md != 0 {
+                    attach(h, md);
+                }
+                // janela comum aparecendo: escondida (cloak) até o app pintar; o Shell anima e manda mostrar
+                if GetPropW(h, PROP).0.is_null() && GetPropW(h, w!("MacJanelaAbrindo")).0.is_null() && open_close_eligible(h) {
+                    abre_escondida(h);
+                }
+                // janela com a nossa barra aparecendo: fica escondida uns quadros até o app pintar (aparecia em branco antes)
+                if !GetPropW(h, PROP).0.is_null() && !zoomed(h) {
+                    let on: i32 = 1;
+                    let _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, &on as *const _ as *const _, 4);
+                    let _ = SetPropW(h, w!("MacJanelaPintando"), HANDLE(1 as *mut _));
+                    if open_close_eligible(h) {
+                        let _ = SetPropW(h, w!("MacJanelaAbrindo"), HANDLE(1 as *mut _)); // depois de pintar: abrir animado
+                    }
+                    if let Some(i) = info_subclass(h) {
+                        // a sombra e a barra esperam junto
+                        for x in [i.overlay, i.minis, i.shadow.wnd] {
+                            if !x.0.is_null() {
+                                let _ = ShowWindow(x, SW_HIDE);
+                            }
+                        }
+                        hide_corners(i);
+                    }
+                    SetTimer(h, 0x4D51, 80, Some(uncloak_shown)); // limite; o normal é logo depois da primeira pintura
+                }
+            }
+            // controle criado depois (página nova de uma folha de propriedades): entra no visual do Mac também
+            if m.message == WM_CREATE && get_style(h) as u32 & WS_CHILD.0 != 0 {
+                let root = GetAncestor(h, GA_ROOT);
+                if !root.0.is_null() && !GetPropW(root, w!("MacCtl")).0.is_null() {
+                    controles::child(h); // diálogo já no visual do Mac
+                }
             }
         }
-        // controle criado depois (página nova de uma folha de propriedades): entra no visual do Mac também
-        if m.message == WM_CREATE && get_style(h) as u32 & WS_CHILD.0 != 0 {
-            let root = GetAncestor(h, GA_ROOT);
-            if !root.0.is_null() && !GetPropW(root, w!("MacCtl")).0.is_null() {
-                controles::child(h); // diálogo já no visual do Mac
-            }
-        }
-    }
-    CallNextHookEx(None, code, w_, l)
+        CallNextHookEx(None, code, w_, l)
+    })
 }
 pub fn stop_show_hook() {
     unsafe {
@@ -272,51 +287,57 @@ static MSG_ABRIU: AtomicU32 = AtomicU32::new(0);
 /// janelas novas desta thread e as transforma
 #[no_mangle]
 pub unsafe extern "system" fn GetMsgProc(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT {
-    if code >= 0 && w_.0 == PM_REMOVE.0 as usize && l.0 != 0 {
-        // o Shell terminou a animação de abrir: a janela de verdade aparece
-        let opened = reg_static("MacJanelaAbriu", &MSG_ABRIU);
-        let msg = &*(l.0 as *const MSG);
-        if msg.message == opened && opened != 0 && !msg.hwnd.0.is_null() {
-            open_reveal(msg.hwnd);
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(LRESULT(0), || {
+        if code >= 0 && w_.0 == PM_REMOVE.0 as usize && l.0 != 0 {
+            // o Shell terminou a animação de abrir: a janela de verdade aparece
+            let opened = reg_static("MacJanelaAbriu", &MSG_ABRIU);
+            let msg = &*(l.0 as *const MSG);
+            if msg.message == opened && opened != 0 && !msg.hwnd.0.is_null() {
+                open_reveal(msg.hwnd);
+            }
         }
-    }
-    if code >= 0 && G_TLS.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && !G_FORA.load(Ordering::SeqCst) {
-        let now = (tick() | 1) as isize; // nunca 0 (0 = ainda não varreu)
-        let last = tls_get(&G_TLS);
-        if last == 0 || (now as u32).wrapping_sub(last as u32) > 400 {
-            tls_set(&G_TLS, now);
-            registra_msgs();
-            let _ = EnumThreadWindows(GetCurrentThreadId(), Some(enum_proc), LPARAM(0));
-            if G_TLS_SHOW.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && tls_get(&G_TLS_SHOW) == 0 {
-                if let Ok(hk) = SetWindowsHookExW(WH_CALLWNDPROCRET, Some(show_proc), None, GetCurrentThreadId()) {
-                    tls_set(&G_TLS_SHOW, hk.0 as isize);
+        if code >= 0 && G_TLS.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && !G_FORA.load(Ordering::SeqCst) {
+            let now = (tick() | 1) as isize; // nunca 0 (0 = ainda não varreu)
+            let last = tls_get(&G_TLS);
+            if last == 0 || (now as u32).wrapping_sub(last as u32) > 400 {
+                tls_set(&G_TLS, now);
+                registra_msgs();
+                let _ = EnumThreadWindows(GetCurrentThreadId(), Some(enum_proc), LPARAM(0));
+                if G_TLS_SHOW.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && tls_get(&G_TLS_SHOW) == 0 {
+                    if let Ok(hk) = SetWindowsHookExW(WH_CALLWNDPROCRET, Some(show_proc), None, GetCurrentThreadId()) {
+                        tls_set(&G_TLS_SHOW, hk.0 as isize);
+                    }
+                }
+                if G_TLS_POS.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && tls_get(&G_TLS_POS) == 0 {
+                    let hk = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, g_mod(), Some(menu_show_event), GetCurrentProcessId(), GetCurrentThreadId(), WINEVENT_INCONTEXT);
+                    tls_set(&G_TLS_POS, hk.0 as isize);
                 }
             }
-            if G_TLS_POS.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && tls_get(&G_TLS_POS) == 0 {
-                let hk = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, g_mod(), Some(menu_show_event), GetCurrentProcessId(), GetCurrentThreadId(), WINEVENT_INCONTEXT);
-                tls_set(&G_TLS_POS, hk.0 as isize);
-            }
         }
-    }
-    CallNextHookEx(None, code, w_, l)
+        CallNextHookEx(None, code, w_, l)
+    })
 }
 /// os apps do WacOS que não desenham os próprios botões carregam esta DLL eles mesmos e chamam esta entrada na thread
 /// da interface, antes de criar a janela: o mesmo gancho do Shell, posto pelo próprio app só na thread dele
 #[no_mangle]
 pub unsafe extern "system" fn WacOSPropria() -> BOOL {
-    if G_PROPRIO.swap(true, Ordering::SeqCst) {
-        return TRUE;
-    }
-    registra_msgs();
-    let tid = GetCurrentThreadId();
-    let hk = SetWindowsHookExW(WH_GETMESSAGE, Some(GetMsgProc), None, tid);
-    // o gancho do WM_SHOWWINDOW já agora: a janela principal nasce com a barra do Mac
-    if G_TLS_SHOW.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && tls_get(&G_TLS_SHOW) == 0 {
-        if let Ok(s) = SetWindowsHookExW(WH_CALLWNDPROCRET, Some(show_proc), None, tid) {
-            tls_set(&G_TLS_SHOW, s.0 as isize);
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(FALSE, || {
+        if G_PROPRIO.swap(true, Ordering::SeqCst) {
+            return TRUE;
         }
-    }
-    hk.is_ok().into()
+        registra_msgs();
+        let tid = GetCurrentThreadId();
+        let hk = SetWindowsHookExW(WH_GETMESSAGE, Some(GetMsgProc), None, tid);
+        // o gancho do WM_SHOWWINDOW já agora: a janela principal nasce com a barra do Mac
+        if G_TLS_SHOW.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && tls_get(&G_TLS_SHOW) == 0 {
+            if let Ok(s) = SetWindowsHookExW(WH_CALLWNDPROCRET, Some(show_proc), None, tid) {
+                tls_set(&G_TLS_SHOW, s.0 as isize);
+            }
+        }
+        hk.is_ok().into()
+    })
 }
 // ---- programas de 32 bits: o Shell abre o rundll32.exe de 32 bits do Windows com esta DLL, entrada WacOSHost: ela fica
 // lá esperando os pedidos do Shell ("ponha a barra de título do Mac na thread X") e sai quando o Shell manda. O gancho
@@ -376,65 +397,71 @@ fn thread_born(tid: u32) -> u64 {
     }
 }
 unsafe extern "system" fn host_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
-    if m == HOST_HOOK {
-        let tid = w_.0 as u32;
-        let born = thread_born(tid);
-        host_gancho();
-        let st = HOST.get().as_mut().unwrap();
-        // número de uma thread que já morreu, agora de outra (outro programa): o gancho antigo sumiu com ela
-        if let Some(&(hk, b)) = st.hooks.get(&tid) {
-            if b != born {
-                let _ = UnhookWindowsHookEx(HHOOK(hk as *mut _));
-                st.hooks.remove(&tid);
-            }
-        }
-        // devolve 0 (gancho posto ou já havia) ou o erro do Windows (tabela de DLLs de gancho cheia: erro 126)
-        let mut err = 0isize;
-        if !st.hooks.contains_key(&tid) {
-            let proc_: HOOKPROC = std::mem::transmute(st.proc_);
-            match SetWindowsHookExW(WH_GETMESSAGE, proc_, st.m, tid) {
-                Ok(hk) => {
-                    st.hooks.insert(tid, (hk.0 as isize, born));
-                }
-                Err(_) => {
-                    let e = GetLastError().0;
-                    err = if e != 0 { e as isize } else { ERROR_GEN_FAILURE.0 as isize };
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(LRESULT(0), || {
+        if m == HOST_HOOK {
+            let tid = w_.0 as u32;
+            let born = thread_born(tid);
+            host_gancho();
+            let st = HOST.get().as_mut().unwrap();
+            // número de uma thread que já morreu, agora de outra (outro programa): o gancho antigo sumiu com ela
+            if let Some(&(hk, b)) = st.hooks.get(&tid) {
+                if b != born {
+                    let _ = UnhookWindowsHookEx(HHOOK(hk as *mut _));
+                    st.hooks.remove(&tid);
                 }
             }
-        }
-        if l.0 != 0 && err == 0 {
-            let _ = PostMessageW(HWND(l.0 as *mut _), WM_NULL, WPARAM(0), LPARAM(0)); // a thread processa uma mensagem e a DLL entra
-        }
-        return LRESULT(err);
-    }
-    if m == HOST_QUIT {
-        let _ = DestroyWindow(h);
-        return LRESULT(0);
-    }
-    if m == WM_DESTROY {
-        if let Some(st) = HOST.get().as_mut() {
-            for (_, (hk, _)) in st.hooks.drain() {
-                let _ = UnhookWindowsHookEx(HHOOK(hk as *mut _));
+            // devolve 0 (gancho posto ou já havia) ou o erro do Windows (tabela de DLLs de gancho cheia: erro 126)
+            let mut err = 0isize;
+            if !st.hooks.contains_key(&tid) {
+                let proc_: HOOKPROC = std::mem::transmute(st.proc_);
+                match SetWindowsHookExW(WH_GETMESSAGE, proc_, st.m, tid) {
+                    Ok(hk) => {
+                        st.hooks.insert(tid, (hk.0 as isize, born));
+                    }
+                    Err(_) => {
+                        let e = GetLastError().0;
+                        err = if e != 0 { e as isize } else { ERROR_GEN_FAILURE.0 as isize };
+                    }
+                }
             }
+            if l.0 != 0 && err == 0 {
+                let _ = PostMessageW(HWND(l.0 as *mut _), WM_NULL, WPARAM(0), LPARAM(0)); // a thread processa uma mensagem e a DLL entra
+            }
+            return LRESULT(err);
         }
-        PostQuitMessage(0);
-        return LRESULT(0);
-    }
-    DefWindowProcW(h, m, w_, l)
+        if m == HOST_QUIT {
+            let _ = DestroyWindow(h);
+            return LRESULT(0);
+        }
+        if m == WM_DESTROY {
+            if let Some(st) = HOST.get().as_mut() {
+                for (_, (hk, _)) in st.hooks.drain() {
+                    let _ = UnhookWindowsHookEx(HHOOK(hk as *mut _));
+                }
+            }
+            PostQuitMessage(0);
+            return LRESULT(0);
+        }
+        DefWindowProcW(h, m, w_, l)
+    })
 }
 #[no_mangle]
 pub unsafe extern "system" fn WacOSHostW(_: HWND, _: HINSTANCE, _: PWSTR, _: i32) {
-    if FindWindowExW(HWND_MESSAGE, None, w!("MacJanela32Host"), None).is_ok() {
-        return; // já tem um
-    }
-    RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(host_proc), hInstance: g_mod(), lpszClassName: w!("MacJanela32Host"), ..Default::default() });
-    if CreateWindowExW(WINDOW_EX_STYLE(0), w!("MacJanela32Host"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, HWND_MESSAGE, None, g_mod(), None).is_err() {
-        return;
-    }
-    let mut m = MSG::default();
-    while GetMessageW(&mut m, None, 0, 0).0 > 0 {
-        DispatchMessageW(&m);
-    }
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda((), || {
+        if FindWindowExW(HWND_MESSAGE, None, w!("MacJanela32Host"), None).is_ok() {
+            return; // já tem um
+        }
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(host_proc), hInstance: g_mod(), lpszClassName: w!("MacJanela32Host"), ..Default::default() });
+        if CreateWindowExW(WINDOW_EX_STYLE(0), w!("MacJanela32Host"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, HWND_MESSAGE, None, g_mod(), None).is_err() {
+            return;
+        }
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).0 > 0 {
+            DispatchMessageW(&m);
+        }
+    })
 }
 /// segunda trava (a primeira é o Shell): carregada dentro de um jogo, launcher ou programa com anti-cheat, recusa
 /// carregar (DllMain devolve FALSE). Pelo caminho do .exe, pelos arquivos ao lado dele e pelos módulos já carregados.
@@ -478,20 +505,23 @@ fn dentro_de_jogo() -> bool {
 }
 #[no_mangle]
 pub unsafe extern "system" fn DllMain(h: HINSTANCE, reason: u32, _: *mut core::ffi::c_void) -> BOOL {
-    if reason == 1 {
-        // DLL_PROCESS_ATTACH
-        if dentro_de_jogo() {
-            return FALSE;
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(TRUE, || {
+        if reason == 1 {
+            // DLL_PROCESS_ATTACH
+            if dentro_de_jogo() {
+                return FALSE;
+            }
+            G_MOD.store(h.0 as isize, Ordering::SeqCst);
+            G_TLS.store(TlsAlloc(), Ordering::SeqCst);
+            G_TLS_SHOW.store(TlsAlloc(), Ordering::SeqCst);
+            G_TLS_POS.store(TlsAlloc(), Ordering::SeqCst);
+            let _ = DisableThreadLibraryCalls(HMODULE(h.0));
+            // fica carregada até o programa fechar: se o Shell cair e o gancho sumir, as janelas que usam o nosso código não
+            // podem perder a DLL (o programa travaria)
+            let mut pin = HMODULE::default();
+            let _ = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, PCWSTR(DllMain as *const () as *const u16), &mut pin);
         }
-        G_MOD.store(h.0 as isize, Ordering::SeqCst);
-        G_TLS.store(TlsAlloc(), Ordering::SeqCst);
-        G_TLS_SHOW.store(TlsAlloc(), Ordering::SeqCst);
-        G_TLS_POS.store(TlsAlloc(), Ordering::SeqCst);
-        let _ = DisableThreadLibraryCalls(HMODULE(h.0));
-        // fica carregada até o programa fechar: se o Shell cair e o gancho sumir, as janelas que usam o nosso código não
-        // podem perder a DLL (o programa travaria)
-        let mut pin = HMODULE::default();
-        let _ = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, PCWSTR(DllMain as *const () as *const u16), &mut pin);
-    }
-    TRUE
+        TRUE
+    })
 }

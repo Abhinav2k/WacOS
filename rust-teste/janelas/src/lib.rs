@@ -5,6 +5,18 @@
 //! TESTE: compilada só para conferir o porte. Nunca foi injetada em programa nenhum.
 #![allow(non_snake_case, clippy::missing_safety_doc, clippy::too_many_arguments, dead_code, unused_imports, static_mut_refs)]
 
+/// Toda entrada vinda de fora (procs de janela, ganchos, callbacks, exportadas) passa por aqui: a DLL roda dentro de
+/// programas dos outros, e um pânico do Rust (índice fora, unwrap) derrubaria o programa. Com o perfil `dll`
+/// (panic = "unwind", build-rust.ps1), o pânico vira o valor neutro da entrada; no perfil release (abort) é só a
+/// mesma chamada.
+#[inline]
+pub fn guarda<R>(padrao: R, f: impl FnOnce() -> R) -> R {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(r) => r,
+        Err(_) => padrao,
+    }
+}
+
 pub mod controles;
 #[path = "../../shell/src/jogos.rs"]
 pub mod jogos;

@@ -254,13 +254,19 @@ pub fn zoom_show(h: HWND) {
 }
 /// o Shell não avisou: não fica escondida
 unsafe extern "system" fn zoom_safety(h: HWND, _: u32, _: usize, _: u32) {
-    zoom_show(h);
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda((), || {
+        zoom_show(h);
+    })
 }
 unsafe extern "system" fn zoom_photo(w_: HWND, _: u32, id: usize, _: u32) {
-    let _ = KillTimer(w_, id);
-    if let Some(s) = find_window("ShellMensagens") {
-        let _ = PostMessageW(s, reg_msg("ShellAmpliarFoto"), WPARAM(w_.0 as usize), LPARAM(0));
-    }
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda((), || {
+        let _ = KillTimer(w_, id);
+        if let Some(s) = find_window("ShellMensagens") {
+            let _ = PostMessageW(s, reg_msg("ShellAmpliarFoto"), WPARAM(w_.0 as usize), LPARAM(0));
+        }
+    })
 }
 /// janela do Qt (OBS Studio, DaVinci): a prévia desenhada pela placa de vídeo não se redesenha escondida; o Shell usa o
 /// caminho dos apps que não desenham escondidos (flags 4)
@@ -404,28 +410,31 @@ pub fn levar_menu_da_seta(i: &mut Info) -> bool {
         sc: f32,
     }
     unsafe extern "system" fn cb(w_: HWND, l: LPARAM) -> BOOL {
-        let f = &mut *(l.0 as *mut F);
-        if w_ == f.owner || w_ == f.ov || !IsWindowVisible(w_).as_bool() {
-            return TRUE;
-        }
-        let mut p = 0u32;
-        GetWindowThreadProcessId(w_, Some(&mut p));
-        if p != GetCurrentProcessId() || get_style(w_) as u32 & WS_POPUP.0 == 0 {
-            return TRUE;
-        }
-        if class_name(w_).starts_with("MacJanela") {
-            return TRUE;
-        }
-        let q = win_rect(w_);
-        let (ww, hh) = (q.right - q.left, q.bottom - q.top);
-        if ww < (180.0 * f.sc) as i32 || ww > (560.0 * f.sc) as i32 || hh < (60.0 * f.sc) as i32 {
-            return TRUE;
-        }
-        if q.top < f.faixa.top || q.top > f.faixa.bottom + (24.0 * f.sc) as i32 {
-            return TRUE;
-        }
-        f.achou = w_;
-        FALSE
+        // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+        crate::guarda(FALSE, || {
+            let f = &mut *(l.0 as *mut F);
+            if w_ == f.owner || w_ == f.ov || !IsWindowVisible(w_).as_bool() {
+                return TRUE;
+            }
+            let mut p = 0u32;
+            GetWindowThreadProcessId(w_, Some(&mut p));
+            if p != GetCurrentProcessId() || get_style(w_) as u32 & WS_POPUP.0 == 0 {
+                return TRUE;
+            }
+            if class_name(w_).starts_with("MacJanela") {
+                return TRUE;
+            }
+            let q = win_rect(w_);
+            let (ww, hh) = (q.right - q.left, q.bottom - q.top);
+            if ww < (180.0 * f.sc) as i32 || ww > (560.0 * f.sc) as i32 || hh < (60.0 * f.sc) as i32 {
+                return TRUE;
+            }
+            if q.top < f.faixa.top || q.top > f.faixa.bottom + (24.0 * f.sc) as i32 {
+                return TRUE;
+            }
+            f.achou = w_;
+            FALSE
+        })
     }
     let mut f = F { owner: i.owner, ov: i.overlay, achou: HWND::default(), faixa: r, sc };
     unsafe {

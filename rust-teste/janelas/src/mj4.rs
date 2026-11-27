@@ -12,17 +12,20 @@ pub fn foto_do_app(i: &mut Info, mdc: HDC, wr: &RECT, ww: i32, hh: i32) -> bool 
                 area: i32,
             }
             unsafe extern "system" fn cb(c: HWND, l: LPARAM) -> BOOL {
-                let b = &mut *(l.0 as *mut B);
-                if !IsWindowVisible(c).as_bool() || class_name(c) != "Intermediate D3D Window" {
-                    return TRUE;
-                }
-                let r = win_rect(c);
-                let a = (r.right - r.left) * (r.bottom - r.top);
-                if a > b.area {
-                    b.area = a;
-                    b.achou = c;
-                }
-                TRUE
+                // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+                crate::guarda(FALSE, || {
+                    let b = &mut *(l.0 as *mut B);
+                    if !IsWindowVisible(c).as_bool() || class_name(c) != "Intermediate D3D Window" {
+                        return TRUE;
+                    }
+                    let r = win_rect(c);
+                    let a = (r.right - r.left) * (r.bottom - r.top);
+                    if a > b.area {
+                        b.area = a;
+                        b.achou = c;
+                    }
+                    TRUE
+                })
             }
             let mut b = B { achou: HWND::default(), area: 0 };
             let _ = EnumChildWindows(h, Some(cb), LPARAM(&mut b as *mut _ as isize));

@@ -15,3 +15,9 @@ strip = true
 
 [profile.dev]
 panic = "abort"
+
+# A WacOSWindow.dll roda dentro dos programas dos outros: com panic = "unwind" o `guarda` (janelas/src/lib.rs)
+# segura qualquer pânico na entrada em vez de derrubar o programa. O build-rust.ps1 compila a DLL com este perfil.
+[profile.dll]
+inherits = "release"
+panic = "unwind"

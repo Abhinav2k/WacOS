@@ -3,262 +3,265 @@
 
 static G_DUPLO: Global<(u32, POINT)> = Global::new((0, POINT { x: 0, y: 0 }));
 pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
-    let ip = comum::util::get_wlp(h, GWLP_USERDATA) as *mut Info;
-    let inf = if ip.is_null() { None } else { Some(&mut *ip) };
-    let pt_l = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
-    match m {
-        WM_NCHITTEST => {
-            let Some(i) = inf else { return DefWindowProcW(h, m, w_, l) };
-            let r = bar_rect(i);
-            let p = POINT { x: pt_l.x - r.left, y: pt_l.y - r.top };
-            let sc = scale(i.owner);
-            if i.custom {
-                // só as duas faixas pintadas; o resto deixa o clique passar para a barra do app (abas, arrastar)
-                if p.x as f32 / sc < patch_left(i) || p.x as f32 / sc > (r.right - r.left) as f32 / sc - patch_r(i) {
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(LRESULT(0), || {
+        let ip = comum::util::get_wlp(h, GWLP_USERDATA) as *mut Info;
+        let inf = if ip.is_null() { None } else { Some(&mut *ip) };
+        let pt_l = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
+        match m {
+            WM_NCHITTEST => {
+                let Some(i) = inf else { return DefWindowProcW(h, m, w_, l) };
+                let r = bar_rect(i);
+                let p = POINT { x: pt_l.x - r.left, y: pt_l.y - r.top };
+                let sc = scale(i.owner);
+                if i.custom {
+                    // só as duas faixas pintadas; o resto deixa o clique passar para a barra do app (abas, arrastar)
+                    if p.x as f32 / sc < patch_left(i) || p.x as f32 / sc > (r.right - r.left) as f32 / sc - patch_r(i) {
+                        return LRESULT(HTCLIENT as isize);
+                    }
+                    return LRESULT(HTTRANSPARENT as isize);
+                }
+                if (p.x as f32 / sc) < (if unified_bar(i.owner) > 40 { 84.0 } else { 72.0 }) + win_app_inset(i) {
                     return LRESULT(HTCLIENT as isize);
                 }
-                return LRESULT(HTTRANSPARENT as isize);
+                LRESULT(HTTRANSPARENT as isize)
             }
-            if (p.x as f32 / sc) < (if unified_bar(i.owner) > 40 { 84.0 } else { 72.0 }) + win_app_inset(i) {
-                return LRESULT(HTCLIENT as isize);
-            }
-            LRESULT(HTTRANSPARENT as isize)
-        }
-        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-        WM_TIMER => {
-            if w_.0 == 9 {
-                // o menu do ˅: levar para baixo do ˅ da direita (até 40 tentativas de 40 ms)
-                let n = GetPropW(h, w!("MacSetaMenu")).0 as isize + 1;
-                let _ = SetPropW(h, w!("MacSetaMenu"), HANDLE(n as *mut _));
-                let feito = match inf {
-                    Some(i) => levar_menu_da_seta(i),
-                    None => true,
-                };
-                if feito || n > 40 {
-                    let _ = KillTimer(h, 9);
-                    let _ = RemovePropW(h, w!("MacSetaMenu"));
-                }
-                return LRESULT(0);
-            }
-            if w_.0 == 11 {
-                // faixa filha com o mouse no grupo movido ou no ˅: refaz a foto (o realce do app aparece na cópia)
-                match inf {
-                    Some(i) if !(i.sobre == 0 && (tick().wrapping_sub(i.recap_ate) as i32) > 0) => {
-                        if i.sobre != 0 {
-                            i.recap_ate = tick().wrapping_add(400); // e mais uma vez logo depois de sair (o realce apaga)
-                        }
-                        medir_barra(i);
+            WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+            WM_TIMER => {
+                if w_.0 == 9 {
+                    // o menu do ˅: levar para baixo do ˅ da direita (até 40 tentativas de 40 ms)
+                    let n = GetPropW(h, w!("MacSetaMenu")).0 as isize + 1;
+                    let _ = SetPropW(h, w!("MacSetaMenu"), HANDLE(n as *mut _));
+                    let feito = match inf {
+                        Some(i) => levar_menu_da_seta(i),
+                        None => true,
+                    };
+                    if feito || n > 40 {
+                        let _ = KillTimer(h, 9);
+                        let _ = RemovePropW(h, w!("MacSetaMenu"));
                     }
-                    _ => {
-                        let _ = KillTimer(h, 11);
-                        if !ip.is_null() {
-                            (*ip).recap_on = false;
+                    return LRESULT(0);
+                }
+                if w_.0 == 11 {
+                    // faixa filha com o mouse no grupo movido ou no ˅: refaz a foto (o realce do app aparece na cópia)
+                    match inf {
+                        Some(i) if !(i.sobre == 0 && (tick().wrapping_sub(i.recap_ate) as i32) > 0) => {
+                            if i.sobre != 0 {
+                                i.recap_ate = tick().wrapping_add(400); // e mais uma vez logo depois de sair (o realce apaga)
+                            }
+                            medir_barra(i);
+                        }
+                        _ => {
+                            let _ = KillTimer(h, 11);
+                            if !ip.is_null() {
+                                (*ip).recap_on = false;
+                            }
                         }
                     }
+                    return LRESULT(0);
                 }
-                return LRESULT(0);
-            }
-            if w_.0 == 7 {
-                // ponteiro parado no botão verde: o menu de encaixe do Shell (como no macOS Sequoia)
-                let _ = KillTimer(h, 7);
-                let mut c = POINT::default();
-                let _ = GetCursorPos(&mut c);
-                let mut p = c;
-                let _ = ScreenToClient(h, &mut p);
-                if let Some(i) = inf {
-                    if hit_light(i, p) == 2 && i.style as u32 & WS_MAXIMIZEBOX.0 != 0 && GetAsyncKeyState(VK_LBUTTON.0 as i32) >= 0 {
-                        if let Some(sh) = find_window("ShellMensagens") {
-                            let _ = PostMessageW(sh, reg_msg("ShellMenuVerde"), WPARAM(i.owner.0 as usize), makelparam(c.x, c.y + 14));
-                        }
-                    }
-                }
-                return LRESULT(0);
-            }
-            if let Some(i) = inf {
-                if i.custom {
-                    // barra_mac_propria desligado com a janela já pega: solta (o modo leve volta na próxima varredura)
-                    let undo = G_MSG_UNDO.load(Ordering::SeqCst);
-                    if !barra_propria() && undo != 0 {
-                        let _ = KillTimer(h, 1);
-                        let _ = PostMessageW(i.owner, undo, WPARAM(0), LPARAM(0));
-                        return LRESULT(0);
-                    }
-                    sample_bar(i);
-                    // a faixa filha no topo das filhas do app (o Chromium cria as dele depois e elas ficavam por cima)
-                    if i.filho && visible(i.overlay) && GetWindow(i.owner, GW_CHILD).unwrap_or_default() != i.overlay {
-                        let _ = SetWindowPos(i.overlay, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                    }
-                    // onde ficam os botões: logo ao pegar a janela, depois de mudar de tamanho/ativar, e a cada 8 s ativa
-                    if i.layout_at == 0 || (i.active && tick().wrapping_sub(i.layout_at) > 8000) {
-                        medir_barra(i);
-                    }
-                } else {
-                    sample_caption(i);
-                }
-                update_shadow(i);
-                // logo depois de aparecer ou ativar: relê a cada quadro até a cor firmar; depois, devagar
-                let fast = tick() < i.fast_until && (i.custom || i.need_color);
-                SetTimer(
-                    h,
-                    1,
-                    if fast {
-                        if i.custom {
-                            RELE_COR_MS
-                        } else {
-                            16
-                        }
-                    } else if i.active {
-                        1500
-                    } else {
-                        4000
-                    },
-                    None,
-                );
-            }
-            LRESULT(0)
-        }
-        WM_MOUSEMOVE => {
-            if let Some(i) = inf {
-                let p = pt_l;
-                let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
-                let _ = TrackMouseEvent(&mut t);
-                // o grupo movido (setas do Discord): o mouse vai para o app, que acende o botão no lugar de verdade
-                let (alvo, _) = alvo_movido(i, p);
-                if alvo != 0 {
-                    repassa_grupo(i, p, WM_MOUSEMOVE);
-                }
-                if alvo != i.sobre {
-                    if i.sobre != 0 && alvo == 0 {
-                        sai_do_grupo(i);
-                    }
-                    i.sobre = alvo;
-                    if i.filho {
-                        paint(i);
-                    }
-                }
-                // o realce do app na cópia: só liga o relógio se ainda não está correndo (o SetTimer o reiniciava)
-                if i.filho && alvo != 0 {
-                    i.recap_ate = tick().wrapping_add(400);
-                    if !i.recap_on {
-                        i.recap_on = true;
-                        SetTimer(h, 11, REFOTO_MS, None);
-                    }
-                }
-                // os símbolos (× − +) só em cima dos botões do Mac, como no Mac
-                let luzes = alvo == 0 && (!i.custom || (p.x as f32 / scale(i.owner)) < patch_l(i));
-                if luzes != i.hover_lights {
-                    i.hover_lights = luzes;
-                    paint(i);
-                }
-                // em cima do verde: conta o tempo parado; saiu dele: cancela
-                if hit_light(i, p) == 2 {
-                    if GetPropW(h, w!("MacVerdeEspera")).0.is_null() {
-                        let _ = SetPropW(h, w!("MacVerdeEspera"), HANDLE(1 as *mut _));
-                        SetTimer(h, 7, 650, None);
-                    }
-                } else if !RemovePropW(h, w!("MacVerdeEspera")).unwrap_or_default().0.is_null() {
+                if w_.0 == 7 {
+                    // ponteiro parado no botão verde: o menu de encaixe do Shell (como no macOS Sequoia)
                     let _ = KillTimer(h, 7);
+                    let mut c = POINT::default();
+                    let _ = GetCursorPos(&mut c);
+                    let mut p = c;
+                    let _ = ScreenToClient(h, &mut p);
+                    if let Some(i) = inf {
+                        if hit_light(i, p) == 2 && i.style as u32 & WS_MAXIMIZEBOX.0 != 0 && GetAsyncKeyState(VK_LBUTTON.0 as i32) >= 0 {
+                            if let Some(sh) = find_window("ShellMensagens") {
+                                let _ = PostMessageW(sh, reg_msg("ShellMenuVerde"), WPARAM(i.owner.0 as usize), makelparam(c.x, c.y + 14));
+                            }
+                        }
+                    }
+                    return LRESULT(0);
                 }
+                if let Some(i) = inf {
+                    if i.custom {
+                        // barra_mac_propria desligado com a janela já pega: solta (o modo leve volta na próxima varredura)
+                        let undo = G_MSG_UNDO.load(Ordering::SeqCst);
+                        if !barra_propria() && undo != 0 {
+                            let _ = KillTimer(h, 1);
+                            let _ = PostMessageW(i.owner, undo, WPARAM(0), LPARAM(0));
+                            return LRESULT(0);
+                        }
+                        sample_bar(i);
+                        // a faixa filha no topo das filhas do app (o Chromium cria as dele depois e elas ficavam por cima)
+                        if i.filho && visible(i.overlay) && GetWindow(i.owner, GW_CHILD).unwrap_or_default() != i.overlay {
+                            let _ = SetWindowPos(i.overlay, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                        }
+                        // onde ficam os botões: logo ao pegar a janela, depois de mudar de tamanho/ativar, e a cada 8 s ativa
+                        if i.layout_at == 0 || (i.active && tick().wrapping_sub(i.layout_at) > 8000) {
+                            medir_barra(i);
+                        }
+                    } else {
+                        sample_caption(i);
+                    }
+                    update_shadow(i);
+                    // logo depois de aparecer ou ativar: relê a cada quadro até a cor firmar; depois, devagar
+                    let fast = tick() < i.fast_until && (i.custom || i.need_color);
+                    SetTimer(
+                        h,
+                        1,
+                        if fast {
+                            if i.custom {
+                                RELE_COR_MS
+                            } else {
+                                16
+                            }
+                        } else if i.active {
+                            1500
+                        } else {
+                            4000
+                        },
+                        None,
+                    );
+                }
+                LRESULT(0)
             }
-            LRESULT(0)
-        }
-        WM_MOUSELEAVE_ => {
-            if let Some(i) = inf {
-                i.hover_lights = false;
-                i.press = -1;
-                paint(i);
-                if i.sobre != 0 {
-                    i.sobre = 0;
-                    sai_do_grupo(i);
-                    if i.filho {
+            WM_MOUSEMOVE => {
+                if let Some(i) = inf {
+                    let p = pt_l;
+                    let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+                    let _ = TrackMouseEvent(&mut t);
+                    // o grupo movido (setas do Discord): o mouse vai para o app, que acende o botão no lugar de verdade
+                    let (alvo, _) = alvo_movido(i, p);
+                    if alvo != 0 {
+                        repassa_grupo(i, p, WM_MOUSEMOVE);
+                    }
+                    if alvo != i.sobre {
+                        if i.sobre != 0 && alvo == 0 {
+                            sai_do_grupo(i);
+                        }
+                        i.sobre = alvo;
+                        if i.filho {
+                            paint(i);
+                        }
+                    }
+                    // o realce do app na cópia: só liga o relógio se ainda não está correndo (o SetTimer o reiniciava)
+                    if i.filho && alvo != 0 {
+                        i.recap_ate = tick().wrapping_add(400);
+                        if !i.recap_on {
+                            i.recap_on = true;
+                            SetTimer(h, 11, REFOTO_MS, None);
+                        }
+                    }
+                    // os símbolos (× − +) só em cima dos botões do Mac, como no Mac
+                    let luzes = alvo == 0 && (!i.custom || (p.x as f32 / scale(i.owner)) < patch_l(i));
+                    if luzes != i.hover_lights {
+                        i.hover_lights = luzes;
                         paint(i);
                     }
+                    // em cima do verde: conta o tempo parado; saiu dele: cancela
+                    if hit_light(i, p) == 2 {
+                        if GetPropW(h, w!("MacVerdeEspera")).0.is_null() {
+                            let _ = SetPropW(h, w!("MacVerdeEspera"), HANDLE(1 as *mut _));
+                            SetTimer(h, 7, 650, None);
+                        }
+                    } else if !RemovePropW(h, w!("MacVerdeEspera")).unwrap_or_default().0.is_null() {
+                        let _ = KillTimer(h, 7);
+                    }
                 }
+                LRESULT(0)
             }
-            let _ = RemovePropW(h, w!("MacVerdeEspera"));
-            let _ = KillTimer(h, 7);
-            LRESULT(0)
-        }
-        WM_LBUTTONDOWN => {
-            let _ = RemovePropW(h, w!("MacVerdeEspera"));
-            let _ = KillTimer(h, 7);
-            if let Some(i) = inf {
-                let p = pt_l;
-                let (alvo, _) = alvo_movido(i, p);
-                if alvo == 2 {
-                    i.press = 101; // o ˅: o clique inteiro vai quando o botão solta
-                    SetCapture(h);
-                    return LRESULT(0);
+            WM_MOUSELEAVE_ => {
+                if let Some(i) = inf {
+                    i.hover_lights = false;
+                    i.press = -1;
+                    paint(i);
+                    if i.sobre != 0 {
+                        i.sobre = 0;
+                        sai_do_grupo(i);
+                        if i.filho {
+                            paint(i);
+                        }
+                    }
                 }
-                if repassa_grupo(i, p, WM_LBUTTONDOWN) {
-                    i.press = 100;
-                    return LRESULT(0);
-                }
-                i.press = hit_light(i, p);
-                if i.custom && i.press < 0 {
-                    // barra própria, fora das bolinhas: é barra de título, como no Mac. Duplo clique amplia/restaura;
-                    // senão arrasta a janela
-                    let mut sp = p;
-                    let _ = ClientToScreen(h, &mut sp);
-                    let agora = GetMessageTime() as u32;
-                    let (ultimo, onde) = *G_DUPLO.get();
-                    let duplo = agora.wrapping_sub(ultimo) <= GetDoubleClickTime() && (sp.x - onde.x).abs() <= GetSystemMetrics(SM_CXDOUBLECLK) && (sp.y - onde.y).abs() <= GetSystemMetrics(SM_CYDOUBLECLK);
-                    *G_DUPLO.get() = (if duplo { 0 } else { agora }, sp);
-                    if duplo {
-                        if i.style as u32 & WS_MAXIMIZEBOX.0 != 0 {
-                            let _ = ShowWindow(i.owner, if zoomed(i.owner) { SW_RESTORE } else { SW_MAXIMIZE });
+                let _ = RemovePropW(h, w!("MacVerdeEspera"));
+                let _ = KillTimer(h, 7);
+                LRESULT(0)
+            }
+            WM_LBUTTONDOWN => {
+                let _ = RemovePropW(h, w!("MacVerdeEspera"));
+                let _ = KillTimer(h, 7);
+                if let Some(i) = inf {
+                    let p = pt_l;
+                    let (alvo, _) = alvo_movido(i, p);
+                    if alvo == 2 {
+                        i.press = 101; // o ˅: o clique inteiro vai quando o botão solta
+                        SetCapture(h);
+                        return LRESULT(0);
+                    }
+                    if repassa_grupo(i, p, WM_LBUTTONDOWN) {
+                        i.press = 100;
+                        return LRESULT(0);
+                    }
+                    i.press = hit_light(i, p);
+                    if i.custom && i.press < 0 {
+                        // barra própria, fora das bolinhas: é barra de título, como no Mac. Duplo clique amplia/restaura;
+                        // senão arrasta a janela
+                        let mut sp = p;
+                        let _ = ClientToScreen(h, &mut sp);
+                        let agora = GetMessageTime() as u32;
+                        let (ultimo, onde) = *G_DUPLO.get();
+                        let duplo = agora.wrapping_sub(ultimo) <= GetDoubleClickTime() && (sp.x - onde.x).abs() <= GetSystemMetrics(SM_CXDOUBLECLK) && (sp.y - onde.y).abs() <= GetSystemMetrics(SM_CYDOUBLECLK);
+                        *G_DUPLO.get() = (if duplo { 0 } else { agora }, sp);
+                        if duplo {
+                            if i.style as u32 & WS_MAXIMIZEBOX.0 != 0 {
+                                let _ = ShowWindow(i.owner, if zoomed(i.owner) { SW_RESTORE } else { SW_MAXIMIZE });
+                            }
+                            return LRESULT(0);
+                        }
+                        // nada de WM_NCLBUTTONDOWN no ponto do clique: por baixo da faixa da direita estão os botões do
+                        // Chromium (o clique minimizava ou fechava). Só arrasta se o ponteiro andar.
+                        if DragDetect(h, sp).as_bool() {
+                            arrasta_janela(i.owner, sp);
                         }
                         return LRESULT(0);
                     }
-                    // nada de WM_NCLBUTTONDOWN no ponto do clique: por baixo da faixa da direita estão os botões do
-                    // Chromium (o clique minimizava ou fechava). Só arrasta se o ponteiro andar.
-                    if DragDetect(h, sp).as_bool() {
-                        arrasta_janela(i.owner, sp);
+                    SetCapture(h);
+                }
+                LRESULT(0)
+            }
+            WM_LBUTTONUP => {
+                let _ = ReleaseCapture();
+                let Some(i) = inf else { return LRESULT(0) };
+                let p = pt_l;
+                if i.press == 100 {
+                    repassa_grupo(i, p, WM_LBUTTONUP);
+                    i.press = -1;
+                    return LRESULT(0);
+                }
+                if i.press == 101 {
+                    // o ˅: mover, apertar e soltar de uma vez no de verdade (o Chrome cancela se vierem separados)
+                    i.press = -1;
+                    if alvo_movido(i, p).0 == 2 {
+                        repassa_grupo(i, p, WM_LBUTTONDOWN);
+                        repassa_grupo(i, p, WM_LBUTTONUP);
+                        let _ = SetPropW(h, w!("MacSetaMenu"), HANDLE(std::ptr::null_mut()));
+                        SetTimer(h, 9, 40, None);
                     }
                     return LRESULT(0);
                 }
-                SetCapture(h);
-            }
-            LRESULT(0)
-        }
-        WM_LBUTTONUP => {
-            let _ = ReleaseCapture();
-            let Some(i) = inf else { return LRESULT(0) };
-            let p = pt_l;
-            if i.press == 100 {
-                repassa_grupo(i, p, WM_LBUTTONUP);
-                i.press = -1;
-                return LRESULT(0);
-            }
-            if i.press == 101 {
-                // o ˅: mover, apertar e soltar de uma vez no de verdade (o Chrome cancela se vierem separados)
-                i.press = -1;
-                if alvo_movido(i, p).0 == 2 {
-                    repassa_grupo(i, p, WM_LBUTTONDOWN);
-                    repassa_grupo(i, p, WM_LBUTTONUP);
-                    let _ = SetPropW(h, w!("MacSetaMenu"), HANDLE(std::ptr::null_mut()));
-                    SetTimer(h, 9, 40, None);
+                let k = hit_light(i, p);
+                let st = i.style as u32;
+                if k >= 0 && k == i.press {
+                    if k == 0 {
+                        let _ = PostMessageW(i.owner, WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
+                    } else if k == 1 && st & WS_MINIMIZEBOX.0 != 0 {
+                        let _ = ShowWindow(i.owner, SW_MINIMIZE);
+                    } else if k == 2 && st & WS_MAXIMIZEBOX.0 != 0 && i.custom {
+                        let _ = ShowWindow(i.owner, if zoomed(i.owner) { SW_RESTORE } else { SW_MAXIMIZE }); // (o Chromium ignora o SC_MAXIMIZE postado)
+                    } else if k == 2 && st & WS_MAXIMIZEBOX.0 != 0 {
+                        toggle_zoom(i);
+                    }
                 }
-                return LRESULT(0);
+                i.press = -1;
+                LRESULT(0)
             }
-            let k = hit_light(i, p);
-            let st = i.style as u32;
-            if k >= 0 && k == i.press {
-                if k == 0 {
-                    let _ = PostMessageW(i.owner, WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
-                } else if k == 1 && st & WS_MINIMIZEBOX.0 != 0 {
-                    let _ = ShowWindow(i.owner, SW_MINIMIZE);
-                } else if k == 2 && st & WS_MAXIMIZEBOX.0 != 0 && i.custom {
-                    let _ = ShowWindow(i.owner, if zoomed(i.owner) { SW_RESTORE } else { SW_MAXIMIZE }); // (o Chromium ignora o SC_MAXIMIZE postado)
-                } else if k == 2 && st & WS_MAXIMIZEBOX.0 != 0 {
-                    toggle_zoom(i);
-                }
-            }
-            i.press = -1;
-            LRESULT(0)
+            _ => DefWindowProcW(h, m, w_, l),
         }
-        _ => DefWindowProcW(h, m, w_, l),
-    }
+    })
 }
 /// a faixa e os cantos ficam logo acima da janela (o Cubase traz as janelas de plug-in para a frente com
 /// SWP_NOOWNERZORDER e elas passavam por cima das próprias janelas de dono)

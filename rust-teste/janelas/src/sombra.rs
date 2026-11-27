@@ -10,10 +10,13 @@ use comum::windows::Win32::UI::HiDpi::GetDpiForWindow;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 
 unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
-    if m == WM_NCHITTEST {
-        return LRESULT(HTTRANSPARENT as isize);
-    }
-    DefWindowProcW(h, m, w_, l)
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(LRESULT(0), || {
+        if m == WM_NCHITTEST {
+            return LRESULT(HTTRANSPARENT as isize);
+        }
+        DefWindowProcW(h, m, w_, l)
+    })
 }
 /// erf (Abramowitz e Stegun 7.1.26, erro < 1,5e-7): a std do Rust não tem
 fn erf(x: f32) -> f32 {

@@ -39,18 +39,24 @@ try {
     if (-not $Debug) { $perfil += '--release' }
     & cargo build @perfil --workspace
     if ($LASTEXITCODE) { throw 'cargo build (64 bits) falhou' }
-    & cargo build @perfil --target i686-pc-windows-msvc -p wacos-janelas
+    # as DLLs que entram nos programas dos outros: perfil dll (panic = "unwind", o pânico não derruba o programa)
+    $pdll = if ($Debug) { @() } else { @('--profile', 'dll') }
+    & cargo build @pdll -p wacos-janelas -p wacos-dialogo
+    if ($LASTEXITCODE) { throw 'cargo build das DLLs (64 bits) falhou' }
+    & cargo build @pdll --target i686-pc-windows-msvc -p wacos-janelas
     if ($LASTEXITCODE) { throw 'cargo build da WacOSWindow32.dll falhou' }
 } finally { Pop-Location }
 
 $sai = if ($Debug) { 'debug' } else { 'release' }
+$sdll = if ($Debug) { 'debug' } else { 'dll' }
 $t64 = Join-Path $aqui "target\$sai"
-$t32 = Join-Path $aqui "target\i686-pc-windows-msvc\$sai"
+$d64 = Join-Path $aqui "target\$sdll"
+$t32 = Join-Path $aqui "target\i686-pc-windows-msvc\$sdll"
 $bin = Join-Path $dist 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
 Get-ChildItem $t64 -Filter 'WacOS*.exe' | Copy-Item -Destination $bin -Force
-Copy-Item (Join-Path $t64 'WacOSWindow.dll') $bin -Force
-Copy-Item (Join-Path $t64 'DialogoMac.dll') $bin -Force
+Copy-Item (Join-Path $d64 'WacOSWindow.dll') $bin -Force
+Copy-Item (Join-Path $d64 'DialogoMac.dll') $bin -Force
 Copy-Item (Join-Path $t32 'WacOSWindow.dll') (Join-Path $bin 'WacOSWindow32.dll') -Force
 # ferramentas de teste à parte (não vão para a instalação)
 $ferr = Join-Path $dist 'ferramentas'

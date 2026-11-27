@@ -1428,153 +1428,156 @@ fn has_alert(h: HWND) -> bool {
 }
 
 unsafe extern "system" fn ctl_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM, _: usize, refdata: usize) -> LRESULT {
-    let typ = refdata;
-    match m {
-        // o diálogo põe a fonte depois de criar
-        WM_SETFONT => return DefSubclassProc(h, m, WPARAM(mac_font(HFONT(w_.0 as *mut _)).0 as usize), l),
-        WM_NCDESTROY => {
-            let _ = RemoveWindowSubclass(h, Some(ctl_proc), SUB_ID);
-            segments().remove(&(h.0 as isize));
-            erase_alert(h);
-        }
-        _ => {}
-    }
-    if typ == 0 {
-        return DefSubclassProc(h, m, w_, l); // texto fixo, controle deslizante...: só a fonte
-    }
-    if typ == T_DIALOG {
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(LRESULT(0), || {
+        let typ = refdata;
         match m {
-            WM_PAINT => {
-                // alerta: a caixa de mensagem pintaria a faixa branca de cima por cima do título
-                if has_alert(h) {
-                    let mut ps = PAINTSTRUCT::default();
-                    let dc = BeginPaint(h, &mut ps);
-                    paint_alert(h, dc);
-                    let _ = EndPaint(h, &ps);
-                    return LRESULT(0);
-                }
-            }
-            WM_ERASEBKGND => {
-                let dc = HDC(w_.0 as *mut _);
-                if has_alert(h) {
-                    paint_alert(h, dc);
-                    return LRESULT(1);
-                }
-                let rc = client_rect(h);
-                FillRect(dc, &rc, brush(base_of(h)));
-                paint_groups(h, dc);
-                return LRESULT(1);
-            }
-            WM_CTLCOLORDLG => return LRESULT(brush(base_of(h)).0 as isize),
-            WM_NCHITTEST => {
-                // alerta: sem barra de título, arrasta pelo fundo
-                let r = DefSubclassProc(h, m, w_, l);
-                return if r.0 == HTCLIENT as isize && has_alert(h) { LRESULT(HTCAPTION as isize) } else { r };
-            }
-            WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
-                let cc = HWND(l.0 as *mut _);
-                let dc = HDC(w_.0 as *mut _);
-                let under = under_of(cc);
-                let p = colors();
-                SetTextColor(dc, COLORREF(if IsWindowEnabled(cc).as_bool() { p.text } else { p.text2 }));
-                SetBkColor(dc, COLORREF(under));
-                if class_of(cc) == "Edit" {
-                    // campo só de leitura
-                    SetBkColor(dc, COLORREF(p.field));
-                    return LRESULT(brush(p.field).0 as isize);
-                }
-                return LRESULT(brush(under).0 as isize);
-            }
-            WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
-                let dc = HDC(w_.0 as *mut _);
-                let p = colors();
-                SetTextColor(dc, COLORREF(p.text));
-                SetBkColor(dc, COLORREF(p.field));
-                return LRESULT(brush(p.field).0 as isize);
-            }
-            WM_NOTIFY => {
-                let nm = &*(l.0 as *const Nmhdr);
-                if nm.code == NM_CUSTOMDRAW_ && class_of(nm.from) == WC_TRACKBAR {
-                    let r = trackbar_draw(&*(l.0 as *const NmCustomDraw));
-                    comum::util::set_wlp(h, WINDOW_LONG_PTR_INDEX(0), r); // DWLP_MSGRESULT: em diálogos a resposta do WM_NOTIFY vai aqui
-                    return LRESULT(r);
-                }
-            }
-            WM_SETTINGCHANGE | WM_THEMECHANGED => {
-                let _ = RedrawWindow(h, None, None, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+            // o diálogo põe a fonte depois de criar
+            WM_SETFONT => return DefSubclassProc(h, m, WPARAM(mac_font(HFONT(w_.0 as *mut _)).0 as usize), l),
+            WM_NCDESTROY => {
+                let _ = RemoveWindowSubclass(h, Some(ctl_proc), SUB_ID);
+                segments().remove(&(h.0 as isize));
+                erase_alert(h);
             }
             _ => {}
         }
-        return DefSubclassProc(h, m, w_, l);
-    }
-    if typ == T_EDIT || typ == T_LIST {
-        if m == WM_NCPAINT {
+        if typ == 0 {
+            return DefSubclassProc(h, m, w_, l); // texto fixo, controle deslizante...: só a fonte
+        }
+        if typ == T_DIALOG {
+            match m {
+                WM_PAINT => {
+                    // alerta: a caixa de mensagem pintaria a faixa branca de cima por cima do título
+                    if has_alert(h) {
+                        let mut ps = PAINTSTRUCT::default();
+                        let dc = BeginPaint(h, &mut ps);
+                        paint_alert(h, dc);
+                        let _ = EndPaint(h, &ps);
+                        return LRESULT(0);
+                    }
+                }
+                WM_ERASEBKGND => {
+                    let dc = HDC(w_.0 as *mut _);
+                    if has_alert(h) {
+                        paint_alert(h, dc);
+                        return LRESULT(1);
+                    }
+                    let rc = client_rect(h);
+                    FillRect(dc, &rc, brush(base_of(h)));
+                    paint_groups(h, dc);
+                    return LRESULT(1);
+                }
+                WM_CTLCOLORDLG => return LRESULT(brush(base_of(h)).0 as isize),
+                WM_NCHITTEST => {
+                    // alerta: sem barra de título, arrasta pelo fundo
+                    let r = DefSubclassProc(h, m, w_, l);
+                    return if r.0 == HTCLIENT as isize && has_alert(h) { LRESULT(HTCAPTION as isize) } else { r };
+                }
+                WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
+                    let cc = HWND(l.0 as *mut _);
+                    let dc = HDC(w_.0 as *mut _);
+                    let under = under_of(cc);
+                    let p = colors();
+                    SetTextColor(dc, COLORREF(if IsWindowEnabled(cc).as_bool() { p.text } else { p.text2 }));
+                    SetBkColor(dc, COLORREF(under));
+                    if class_of(cc) == "Edit" {
+                        // campo só de leitura
+                        SetBkColor(dc, COLORREF(p.field));
+                        return LRESULT(brush(p.field).0 as isize);
+                    }
+                    return LRESULT(brush(under).0 as isize);
+                }
+                WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+                    let dc = HDC(w_.0 as *mut _);
+                    let p = colors();
+                    SetTextColor(dc, COLORREF(p.text));
+                    SetBkColor(dc, COLORREF(p.field));
+                    return LRESULT(brush(p.field).0 as isize);
+                }
+                WM_NOTIFY => {
+                    let nm = &*(l.0 as *const Nmhdr);
+                    if nm.code == NM_CUSTOMDRAW_ && class_of(nm.from) == WC_TRACKBAR {
+                        let r = trackbar_draw(&*(l.0 as *const NmCustomDraw));
+                        comum::util::set_wlp(h, WINDOW_LONG_PTR_INDEX(0), r); // DWLP_MSGRESULT: em diálogos a resposta do WM_NOTIFY vai aqui
+                        return LRESULT(r);
+                    }
+                }
+                WM_SETTINGCHANGE | WM_THEMECHANGED => {
+                    let _ = RedrawWindow(h, None, None, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+                }
+                _ => {}
+            }
+            return DefSubclassProc(h, m, w_, l);
+        }
+        if typ == T_EDIT || typ == T_LIST {
+            if m == WM_NCPAINT {
+                let r = DefSubclassProc(h, m, w_, l);
+                paint_field_frame(h);
+                return r;
+            }
             let r = DefSubclassProc(h, m, w_, l);
-            paint_field_frame(h);
+            if m == WM_SETFOCUS || m == WM_KILLFOCUS || m == WM_ENABLE {
+                paint_field_frame(h);
+            }
             return r;
         }
-        let r = DefSubclassProc(h, m, w_, l);
-        if m == WM_SETFOCUS || m == WM_KILLFOCUS || m == WM_ENABLE {
-            paint_field_frame(h);
+        if typ == T_BUTTON && is_group_box(h) {
+            // o grupo é desenhado no fundo do diálogo
+            if m == WM_PAINT {
+                let mut ps = PAINTSTRUCT::default();
+                BeginPaint(h, &mut ps);
+                let _ = EndPaint(h, &ps);
+                return LRESULT(0);
+            }
+            if m == WM_ERASEBKGND {
+                return LRESULT(1);
+            }
+            if m == WM_SETTEXT {
+                let r = DefSubclassProc(h, m, w_, l);
+                let _ = InvalidateRect(parent(h), None, true);
+                return r;
+            }
+            return DefSubclassProc(h, m, w_, l);
         }
-        return r;
-    }
-    if typ == T_BUTTON && is_group_box(h) {
-        // o grupo é desenhado no fundo do diálogo
-        if m == WM_PAINT {
+        if typ == T_TAB && m == WM_LBUTTONDOWN {
+            // os segmentos não ficam onde o Windows põe as abas
+            let p = POINT { x: comum::get_x_lparam(l), y: comum::get_y_lparam(l) };
+            let hit = segments().get(&(h.0 as isize)).and_then(|v| v.iter().position(|r| PtInRect(r, p).as_bool()));
+            if let Some(i) = hit {
+                let _ = SetFocus(h);
+                send(h, TCM_SETCURFOCUS, i, 0);
+                redraw_now(h, typ);
+            }
+            return LRESULT(0);
+        }
+        if m == WM_PAINT || m == WM_PRINTCLIENT {
             let mut ps = PAINTSTRUCT::default();
-            BeginPaint(h, &mut ps);
-            let _ = EndPaint(h, &ps);
+            let dc = if m == WM_PAINT { BeginPaint(h, &mut ps) } else { HDC(w_.0 as *mut _) };
+            match typ {
+                T_BUTTON => paint_button(h, dc),
+                T_TAB => paint_tab(h, dc),
+                T_COMBO => paint_combo(h, dc),
+                _ => {}
+            }
+            if m == WM_PAINT {
+                let _ = EndPaint(h, &ps);
+            }
             return LRESULT(0);
         }
         if m == WM_ERASEBKGND {
             return LRESULT(1);
         }
-        if m == WM_SETTEXT {
-            let r = DefSubclassProc(h, m, w_, l);
-            let _ = InvalidateRect(parent(h), None, true);
-            return r;
-        }
-        return DefSubclassProc(h, m, w_, l);
-    }
-    if typ == T_TAB && m == WM_LBUTTONDOWN {
-        // os segmentos não ficam onde o Windows põe as abas
-        let p = POINT { x: comum::get_x_lparam(l), y: comum::get_y_lparam(l) };
-        let hit = segments().get(&(h.0 as isize)).and_then(|v| v.iter().position(|r| PtInRect(r, p).as_bool()));
-        if let Some(i) = hit {
-            let _ = SetFocus(h);
-            send(h, TCM_SETCURFOCUS, i, 0);
-            redraw_now(h, typ);
-        }
-        return LRESULT(0);
-    }
-    if m == WM_PAINT || m == WM_PRINTCLIENT {
-        let mut ps = PAINTSTRUCT::default();
-        let dc = if m == WM_PAINT { BeginPaint(h, &mut ps) } else { HDC(w_.0 as *mut _) };
-        match typ {
-            T_BUTTON => paint_button(h, dc),
-            T_TAB => paint_tab(h, dc),
-            T_COMBO => paint_combo(h, dc),
+        let r = DefSubclassProc(h, m, w_, l);
+        // o Windows desenha alguns estados direto, sem WM_PAINT: por cima vai o nosso desenho de novo
+        match m {
+            BM_SETSTATE_ | BM_SETCHECK_ | BM_SETSTYLE_ | BM_CLICK_ | WM_SETTEXT | WM_ENABLE | WM_SETFOCUS | WM_KILLFOCUS | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK
+            | WM_KEYDOWN | WM_KEYUP | WM_MOUSELEAVE_ | WM_CAPTURECHANGED | WM_UPDATEUISTATE_ | CB_SETCURSEL_ | CB_SELECTSTRING_ | TCM_SETCURSEL | TCM_SETCURFOCUS | WM_TIMER => {
+                redraw_now(h, typ)
+            }
             _ => {}
         }
-        if m == WM_PAINT {
-            let _ = EndPaint(h, &ps);
-        }
-        return LRESULT(0);
-    }
-    if m == WM_ERASEBKGND {
-        return LRESULT(1);
-    }
-    let r = DefSubclassProc(h, m, w_, l);
-    // o Windows desenha alguns estados direto, sem WM_PAINT: por cima vai o nosso desenho de novo
-    match m {
-        BM_SETSTATE_ | BM_SETCHECK_ | BM_SETSTYLE_ | BM_CLICK_ | WM_SETTEXT | WM_ENABLE | WM_SETFOCUS | WM_KILLFOCUS | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK
-        | WM_KEYDOWN | WM_KEYUP | WM_MOUSELEAVE_ | WM_CAPTURECHANGED | WM_UPDATEUISTATE_ | CB_SETCURSEL_ | CB_SELECTSTRING_ | TCM_SETCURSEL | TCM_SETCURFOCUS | WM_TIMER => {
-            redraw_now(h, typ)
-        }
-        _ => {}
-    }
-    r
+        r
+    })
 }
 const WM_MOUSELEAVE_: u32 = 0x02A3;
 
@@ -1642,8 +1645,11 @@ pub fn child(h: HWND) {
 }
 
 unsafe extern "system" fn enum_child(cc: HWND, _: LPARAM) -> BOOL {
-    child(cc);
-    TRUE
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(FALSE, || {
+        child(cc);
+        TRUE
+    })
 }
 pub fn style_top(top: HWND) {
     if init().is_none() {
@@ -1680,8 +1686,11 @@ fn undo_one(cc: HWND) {
     }
 }
 unsafe extern "system" fn enum_undo(cc: HWND, _: LPARAM) -> BOOL {
-    undo_one(cc);
-    TRUE
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(FALSE, || {
+        undo_one(cc);
+        TRUE
+    })
 }
 pub fn unstyle(top: HWND) {
     unsafe {
