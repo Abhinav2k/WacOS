@@ -625,7 +625,7 @@ fn build_backdrop(wpx: i32, hpx: i32) {
 /// os ícones viram bitmaps no alvo de desenho atual; estilo dos ícones (Tahoe) ou cor de destaque mudou: refeitos
 fn bmp(rt: &ID2D1RenderTarget, i: usize) -> Option<ID2D1Bitmap> {
     let st = s();
-    let k = rt.as_raw() as usize;
+    let k = ui::chave_alvo(rt);
     let sk = ui::icon_style_key();
     if st.bmp_rt != k || st.style_key != sk || st.bmps.len() != st.all.len() {
         st.bmps = vec![None; st.all.len()];

@@ -1680,3 +1680,13 @@ pub fn downscale(img: &mut Img, max_side: u32) {
     img.w = nw;
     img.h = nh;
 }
+
+/// chave dos caches de bitmaps: o dispositivo da GPU quando o alvo é um contexto dele (a superfície do vidro devolve um
+/// contexto novo a cada BeginDraw, e o cache por contexto era jogado fora a cada quadro: ícones piscando), senão o alvo
+pub fn chave_alvo(rt: &ID2D1RenderTarget) -> usize {
+    rt.cast::<ID2D1DeviceContext>()
+        .ok()
+        .and_then(|dc| unsafe { dc.GetDevice() }.ok())
+        .map(|d| d.as_raw() as usize)
+        .unwrap_or(rt.as_raw() as usize)
+}

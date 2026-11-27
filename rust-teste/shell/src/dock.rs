@@ -861,7 +861,7 @@ fn layout() {
     st.bg = rf((w - total) / 2.0, bottom - (st.tile + pad_top() + pad_bottom()), (w + total) / 2.0, bottom);
 }
 fn reset_bmps(rt: &ID2D1RenderTarget) {
-    let k = rt.as_raw() as usize;
+    let k = ui::chave_alvo(rt);
     if d().bmp_rt != k {
         d().bmps.clear();
         d().bmp_rt = k;
@@ -936,7 +936,7 @@ fn refresh_stack(px: i32) {
 /// a pilha no lugar do ícone (de trás para a frente: o mais novo por cima, um pouco girado cada um)
 unsafe fn draw_stack(rt: &ID2D1RenderTarget, ir: RectF) -> bool {
     let st = ui::icon_style();
-    let k = rt.as_raw() as usize;
+    let k = ui::chave_alvo(rt);
     if d().stack_rt != k || st != d().stack_style {
         for s in d().stack.iter_mut() {
             s.2 = None;

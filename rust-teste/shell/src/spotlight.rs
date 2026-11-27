@@ -1364,7 +1364,10 @@ fn icon_state(r: &Res) -> i32 {
 /// no máximo 3 ícones novos sobem para a GPU por quadro (cada um de 256 px custa ~1 ms)
 fn icon_for(rt: &ID2D1RenderTarget, r: &Res) -> Option<ID2D1Bitmap> {
     let st = s();
-    let k = rt.as_raw() as usize;
+    // a chave é o dispositivo da GPU, não o contexto: a superfície do vidro devolve um contexto novo a cada BeginDraw,
+    // e o cache era jogado fora a cada quadro (os ícones dos Apps piscavam recarregando, teste ao vivo de 27/11/2026);
+    // os bitmaps de um dispositivo servem para todos os contextos dele, como no C++ (o bitmap fica no ícone)
+    let k = ui::chave_alvo(rt);
     if st.bmp_rt != k {
         st.bmps.clear();
         st.bmp_rt = k;
