@@ -345,7 +345,12 @@ fn gpu_init() -> Option<&'static Gpu> {
         if let Ok(mt) = d3d.cast::<ID3D11Multithread>() {
             let _ = mt.SetMultithreadProtected(true);
         }
-        let f1: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
+        // a MESMA fábrica do ui::d2d(): as geometrias e os traços (ilha, Central, Dock...) saem dela, e o D2D recusa
+        // no EndDraw (D2DERR_WRONG_FACTORY 88990012) o que veio de outra fábrica; só cria uma nova se não der o cast
+        let f1: ID2D1Factory1 = match d2d().cast::<ID2D1Factory1>() {
+            Ok(f) => f,
+            Err(_) => D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?,
+        };
         let dev = f1.CreateDevice(&dxgi).ok()?;
         let dc = dev.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE).ok()?;
         dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);

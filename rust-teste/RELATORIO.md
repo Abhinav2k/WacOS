@@ -460,7 +460,8 @@ HKCU; o Winlogon Shell real é `explorer.exe`, o visto daqui era outro):
 | Área | Teste | Estado |
 |---|---|---|
 | Kit | Backup + volta-cpp com o C++ ativo: nada do Rust fechado, registro e dados iguais ao backup, C++ seguiu rodando | ✅ |
-| Kit | volta-cpp com o C++ fechado (sobe pela tarefa WacOS) | ⏳ (junto do primeiro teste arriscado) |
+| Kit | troca-rust (27/11 13:23): backup, `--sair` no C++, Finder da reserva fechado, Shell do Rust no ar em 4 s | ✅ |
+| Kit | volta-cpp com o C++ fechado, pela volta automática (13:33): 5 processos do Rust fechados, registro e dados iguais ao backup (hash), C++ aberto pela tarefa WacOS, Explorador não mexido | ✅ |
 | Instalação | Pacote copiado para `Programs\WacOS-Rust` (1155 arquivos), `Programs\WacOS` intocado | ✅ |
 | Instalação | Ícones do pacote: faltavam `leopard\` e `goldengate\` (Ajustes Leopard sem ícones) | 🔧 |
 | Fotos | 37/37 da edição instalada (Shell 4 temas + 12 painéis, Finder 5, Ajustes, 14 apps, instalador), ajustes reais só lidos; registro igual; dados iguais fora o `indice.db.vivo` (marca do índice que o Shell do C++ grava a cada volta) | ✅ |
@@ -475,7 +476,9 @@ HKCU; o Winlogon Shell real é `explorer.exe`, o visto daqui era outro):
 | DialogoMac | Abrir/Salvar de verdade num programa | ⏳ |
 | Ferramentas | `svg2png`, `MenuTeste --dump`, `perfil` | ✅ |
 | Busca | Windows Search por ADO (Finder) | ✅ |
-| Shell | Alguns minutos como shell de verdade (sem a DLL) | ⏳ |
+| Shell | 10 min como shell de verdade (sem a DLL): barra, Dock (13 apps), mesa com 5 ícones, widgets, ilha, bandeja própria (6 ícones), Launchpad (277 apps), Finder, Central, notificações, Ajustes (troca de tema e vidro real ao vivo), Mission Control preparado; nenhum pânico | ✅ |
+| Shell | `EndDraw 88990012` (D2DERR_WRONG_FACTORY) ~75/s: o contexto da GPU vinha de uma fábrica D2D e as geometrias/traços do `ui::d2d()` de outra; agora uma só (`ui.rs`) | 🔧 (a reconferir no próximo teste) |
+| Shell | Cursor do Leopard não achado: o `copiar-rust` não punha `cursor-leopard\Leopard` em `cursor\Leopard` como o WacOSSetup | 🔧 |
 | Shell | Sessão inteira | ⏳ |
 | Shell | Atalhos (Win+Q/H/W, Win+F no QuickTime, Ctrl+Win+Q, Win+Espaço) | ⏳ |
 | Shell | Palco, gênio, vidro real, Launchpad, Revelar, Mission Control | ⏳ |
