@@ -1,6 +1,6 @@
 //! media.cpp: áudio e vídeo do Quick Look, pelo Media Foundation Media Engine (o motor do app Filmes e TV) no modo
-//! "frame server". Diferença do C++: lá cada quadro vai para uma textura da GPU compartilhada com o Direct2D do Finder;
-//! aqui (HwndRenderTarget, sem o dispositivo D3D11 do gfx.cpp) o quadro vai para um bitmap WIC e é copiado para o
+//! "frame server". Como no C++, cada quadro vai para uma textura da GPU compartilhada com o Direct2D do Finder (o
+//! dispositivo D3D11 do comum::tahoe::Gfx, com suporte a vídeo); sem ele (modo foto), para um bitmap WIC copiado para o
 //! ID2D1Bitmap.
 #![allow(dead_code, non_snake_case)]
 
@@ -40,6 +40,9 @@ struct St {
     factory: Option<IMFMediaEngineClassFactory>,
     eng: Option<IMFMediaEngine>,
     wic: Option<IWICBitmap>,
+    /// o gerente DXGI do Media Foundation sobre o dispositivo do Finder (decodifica na GPU)
+    mgr: Option<IMFDXGIDeviceManager>,
+    tex: Option<comum::windows::Win32::Graphics::Direct3D11::ID3D11Texture2D>,
     bmp: Option<ID2D1Bitmap>,
     bmp_rt: isize,
     vw: u32,
@@ -63,6 +66,22 @@ fn start() -> bool {
         if MFStartup(MF_VERSION, MFSTARTUP_LITE).is_err() {
             return false;
         }
+        if let Some(g) = crate::GFX.get().as_ref() {
+            // o Media Foundation usa o mesmo dispositivo em outras threads
+            let dev = g.device();
+            if let Ok(mt) = dev.cast::<comum::windows::Win32::Graphics::Direct3D11::ID3D11Multithread>() {
+                let _ = mt.SetMultithreadProtected(true);
+            }
+            let mut token = 0u32;
+            let mut mgr: Option<IMFDXGIDeviceManager> = None;
+            if MFCreateDXGIDeviceManager(&mut token, &mut mgr).is_ok() {
+                if let Some(m) = mgr {
+                    if m.ResetDevice(dev, token).is_ok() {
+                        s.mgr = Some(m);
+                    }
+                }
+            }
+        }
         s.factory = CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_INPROC_SERVER).ok();
     }
     s.factory.is_some()
@@ -85,6 +104,9 @@ pub fn open(path: &str) -> bool {
             let attr = attr.unwrap();
             let n: IMFMediaEngineNotify = Notify.into();
             attr.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &n)?;
+            if let Some(m) = &s.mgr {
+                attr.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, m)?;
+            }
             attr.SetUINT32(&MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32)?;
             s.factory.as_ref().unwrap().CreateInstance(0, &attr)
         })();
@@ -112,6 +134,7 @@ pub fn close() {
         }
     }
     s.wic = None;
+    s.tex = None;
     s.bmp = None;
     s.cur.clear();
     s.vw = 0;
@@ -223,13 +246,38 @@ pub fn update_frame(rt: &ID2D1RenderTarget) -> bool {
             Ok(pts) if pts >= 0 => {}
             _ => return false,
         }
+        let dst = RECT { left: 0, top: 0, right: s.vw as i32, bottom: s.vh as i32 };
+        let black = MFARGB { rgbBlue: 0, rgbGreen: 0, rgbRed: 0, rgbAlpha: 255 };
+        if s.mgr.is_some() {
+            // na GPU: o quadro vai direto para a textura que o Direct2D desenha (sem cópia)
+            let Some(g) = crate::GFX.get().as_ref() else { return false };
+            if s.tex.is_none() {
+                use comum::windows::Win32::Graphics::Direct3D11::*;
+                let d = D3D11_TEXTURE2D_DESC {
+                    Width: s.vw,
+                    Height: s.vh,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    SampleDesc: comum::windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+                    ..Default::default()
+                };
+                let mut t: Option<ID3D11Texture2D> = None;
+                if g.device().CreateTexture2D(&d, None, Some(&mut t)).is_err() {
+                    return false;
+                }
+                s.bmp = t.as_ref().and_then(|t| g.bitmap_from_texture(&t.cast().unwrap()));
+                s.tex = t;
+            }
+            let Some(t) = &s.tex else { return false };
+            return e.TransferVideoFrame(t, None, &dst, Some(&black)).is_ok();
+        }
         if s.wic.is_none() {
             let Ok(f) = CoCreateInstance::<_, IWICImagingFactory>(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) else { return false };
             s.wic = f.CreateBitmap(s.vw, s.vh, &GUID_WICPixelFormat32bppBGRA, WICBitmapCacheOnLoad).ok();
         }
         let Some(wic) = s.wic.clone() else { return false };
-        let dst = RECT { left: 0, top: 0, right: s.vw as i32, bottom: s.vh as i32 };
-        let black = MFARGB { rgbBlue: 0, rgbGreen: 0, rgbRed: 0, rgbAlpha: 255 };
         if e.TransferVideoFrame(&wic, None, &dst, Some(&black)).is_err() {
             return false;
         }

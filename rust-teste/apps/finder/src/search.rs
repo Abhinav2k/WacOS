@@ -1,12 +1,178 @@
 //! search.cpp: a busca. O índice do Spotlight do Shell (%APPDATA%\Shell\indice.db, src\shell\indice.cpp: nomes de tudo
 //! na pasta do usuário e nos discos) e a varredura simples pelo nome para o que ele não cobre.
-//! Diferença do C++: lá o índice do Windows Search entra por ADO (#import do msado15.dll), que o Rust não tem; aqui
-//! `index` devolve -1 (a busca segue para o índice do Shell e a varredura) e o "Buscar por" do Leopard (`smart`) usa as
-//! datas e as extensões guardadas no índice do Shell.
+//! O índice do Windows Search (o "Spotlight" do Windows) entra por ADO, como no C++: lá pelo #import do msado15.dll,
+//! aqui pela automação (IDispatch) do mesmo ADODB.Connection. Sem o índice (serviço parado), `index` devolve -1 e o
+//! "Buscar por" do Leopard (`smart`) usa as datas e as extensões guardadas no índice do Shell.
 use std::sync::Mutex;
 
-pub fn index(_q: &str, _folder: &str, _max: i32, _on_path: &mut dyn FnMut(&str) -> bool) -> i32 {
-    -1
+use comum::windows::core::*;
+use comum::windows::Win32::System::Com::*;
+
+// ---- ADO pela automação: Connection.Open, Connection.Execute(sql) -> Recordset; EOF, Fields(0).Value, MoveNext
+fn disp(o: &IDispatch, nome: &str, args: &[VARIANT], flags: DISPATCH_FLAGS) -> Result<VARIANT> {
+    unsafe {
+        let n = HSTRING::from(nome);
+        let nomes = [PCWSTR(n.as_ptr())];
+        let mut id = 0i32;
+        o.GetIDsOfNames(&GUID::zeroed(), nomes.as_ptr(), 1, 0x0800, &mut id)?;
+        // os argumentos vão de trás para frente
+        let mut a: Vec<VARIANT> = args.iter().rev().cloned().collect();
+        let dp = DISPPARAMS { rgvarg: a.as_mut_ptr(), rgdispidNamedArgs: std::ptr::null_mut(), cArgs: a.len() as u32, cNamedArgs: 0 };
+        let mut r = VARIANT::default();
+        o.Invoke(id, &GUID::zeroed(), 0x0800, flags, &dp, Some(&mut r), None, None).map_err(|e| {
+            if std::env::var("WACOS_DEBUG_BUSCA").is_ok() {
+                eprintln!("  ADO {nome}: {:08X}", e.code().0 as u32);
+            }
+            e
+        })?;
+        Ok(r)
+    }
+}
+fn call(o: &IDispatch, nome: &str, args: &[VARIANT]) -> Result<VARIANT> {
+    disp(o, nome, args, DISPATCH_METHOD | DISPATCH_PROPERTYGET)
+}
+/// o objeto que o ADO devolve (VT_DISPATCH; o TryFrom do windows-core só aceita VT_UNKNOWN)
+fn obj(v: &VARIANT) -> Result<IDispatch> {
+    unsafe {
+        let raw = v.as_raw();
+        let vt = raw.Anonymous.Anonymous.vt;
+        if vt == 9 || vt == 13 {
+            // VT_DISPATCH / VT_UNKNOWN
+            let p = raw.Anonymous.Anonymous.Anonymous.pdispVal;
+            if let Some(u) = IUnknown::from_raw_borrowed(&p) {
+                return u.cast();
+            }
+        }
+        Err(Error::from(comum::windows::Win32::Foundation::E_NOINTERFACE))
+    }
+}
+/// as URLs ("file:C:/Users/...") que a consulta ao índice devolve, até `on_path` pedir para parar
+fn consulta(sql: &str, on_path: &mut dyn FnMut(&str) -> bool) -> Result<i32> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let clsid = CLSIDFromProgID(w!("ADODB.Connection"))?;
+        let con: IDispatch = CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER)?;
+        call(&con, "Open", &[VARIANT::from("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';"), VARIANT::from(""), VARIANT::from(""), VARIANT::from(-1i32)])?;
+        let rs = obj(&call(&con, "Execute", &[VARIANT::from(sql)])?)?;
+        let mut n = 0;
+        while !bool::try_from(&call(&rs, "EOF", &[])?)? {
+            let fields = obj(&call(&rs, "Fields", &[])?)?;
+            let item = obj(&call(&fields, "Item", &[VARIANT::from(0i32)])?)?;
+            let v = call(&item, "Value", &[])?;
+            if let Ok(b) = BSTR::try_from(&v) {
+                let url = b.to_string();
+                if let Some(p) = url.strip_prefix("file:") {
+                    n += 1;
+                    if !on_path(&p.replace('/', "\\")) {
+                        break;
+                    }
+                }
+            }
+            call(&rs, "MoveNext", &[])?;
+        }
+        let _ = call(&rs, "Close", &[]);
+        let _ = call(&con, "Close", &[]);
+        Ok(n)
+    }
+}
+/// aspas simples dobradas; curingas do LIKE escapados entre colchetes
+fn like_escape(q: &str) -> String {
+    let mut o = String::new();
+    for c in q.chars() {
+        match c {
+            '\'' => o += "''",
+            '%' | '_' | '[' => {
+                o.push('[');
+                o.push(c);
+                o.push(']');
+            }
+            _ => o.push(c),
+        }
+    }
+    o
+}
+/// termo para CONTAINS: só letras, números e espaços (o resto quebra a sintaxe)
+fn contains_term(q: &str) -> String {
+    q.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect::<String>().trim_end().to_string()
+}
+/// Busca no índice do Windows Search (folder vazio = tudo que está indexado): nome e conteúdo. -1 se não respondeu
+pub fn index(q: &str, folder: &str, max: i32, on_path: &mut dyn FnMut(&str) -> bool) -> i32 {
+    let mut sql = format!("SELECT TOP {max} System.ItemUrl FROM SystemIndex WHERE (System.FileName LIKE '%{}%'", like_escape(q));
+    let ct = contains_term(q);
+    if !ct.is_empty() {
+        sql += &format!(" OR CONTAINS(System.Search.Contents, '\"{ct}*\"')"); // conteúdo, como o Spotlight
+    }
+    sql += ")";
+    if !folder.is_empty() {
+        let mut f = folder.replace('\\', "/");
+        if !f.ends_with('/') {
+            f.push('/');
+        }
+        sql += &format!(" AND SCOPE='file:{}'", f.replace('\'', "''"));
+    }
+    let mut n = 0;
+    let mut conta = |p: &str| {
+        n += 1;
+        on_path(p)
+    };
+    match consulta(&sql, &mut conta) {
+        Ok(k) => k,
+        Err(_) if n > 0 => n,
+        Err(e) => {
+            if std::env::var("WACOS_DEBUG_BUSCA").is_ok() {
+                eprintln!("índice: {:08X} {}", e.code().0 as u32, e.message());
+            }
+            -1
+        }
+    }
+}
+/// data local (meia-noite de `d` dias atrás) -> texto UTC para o SQL do índice ('AAAA-MM-DD HH:MM:SS')
+fn utc_days_ago(d: u64) -> String {
+    use comum::windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use comum::windows::Win32::System::Time::*;
+    unsafe {
+        let mut st = comum::windows::Win32::System::SystemInformation::GetLocalTime();
+        st.wHour = 0;
+        st.wMinute = 0;
+        st.wSecond = 0;
+        st.wMilliseconds = 0;
+        let mut ft = FILETIME::default();
+        let _ = SystemTimeToFileTime(&st, &mut ft);
+        let u = ((ft.dwHighDateTime as u64) << 32 | ft.dwLowDateTime as u64) - d * 864_000_000_000;
+        let ft = FILETIME { dwLowDateTime: u as u32, dwHighDateTime: (u >> 32) as u32 };
+        let mut lst = SYSTEMTIME::default();
+        let _ = FileTimeToSystemTime(&ft, &mut lst);
+        let mut ust = SYSTEMTIME::default();
+        let _ = TzSpecificLocalTimeToSystemTime(None, &lst, &mut ust);
+        format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", ust.wYear, ust.wMonth, ust.wDay, ust.wHour, ust.wMinute, ust.wSecond)
+    }
+}
+/// "Buscar por" pelo índice do Windows (as mais novas primeiro); -1 se o índice não respondeu
+fn smart_index(kind: i32, max: i32, on_path: &mut dyn FnMut(&str) -> bool) -> i32 {
+    let Ok(prof) = std::env::var("USERPROFILE") else { return -1 };
+    let mut scope = prof.replace('\\', "/");
+    if !scope.ends_with('/') {
+        scope.push('/');
+    }
+    let cond = match kind {
+        0 => format!("System.DateModified >= '{}'", utc_days_ago(0)),
+        1 => format!("System.DateModified >= '{}' AND System.DateModified < '{}'", utc_days_ago(1), utc_days_ago(0)),
+        2 => format!("System.DateModified >= '{}'", utc_days_ago(7)),
+        3 => "System.Kind = 'picture'".into(),
+        4 => "System.Kind = 'video'".into(),
+        _ => "System.Kind = 'document'".into(),
+    };
+    let sql = format!("SELECT TOP {max} System.ItemUrl FROM SystemIndex WHERE SCOPE='file:{scope}' AND {cond} AND System.ItemType <> 'Directory' AND System.FileAttributes <> 2 ORDER BY System.DateModified DESC");
+    let mut n = 0;
+    let mut conta = |p: &str| {
+        n += 1;
+        on_path(p)
+    };
+    match consulta(&sql, &mut conta) {
+        Ok(k) => k,
+        Err(_) if n > 0 => n,
+        Err(_) => -1,
+    }
 }
 
 /// Varredura pelo nome (subpastas incluídas), para pastas que o índice não cobre.
@@ -179,6 +345,11 @@ pub fn spotlight(q: &str, folder: &str, max: i32, on_path: &mut dyn FnMut(&str) 
 /// "Buscar por" do Finder do Leopard (dentro da pasta do usuário, as mais novas primeiro): 0 Hoje, 1 Ontem,
 /// 2 Semana Passada, 3 Todas as Imagens, 4 Todos os Filmes, 5 Todos os Documentos
 pub fn smart(kind: i32, max: i32, on_path: &mut dyn FnMut(&str) -> bool) -> i32 {
+    // primeiro o índice do Windows (como no C++); sem ele, o índice do Shell
+    let k = smart_index(kind, max, on_path);
+    if k >= 0 {
+        return k;
+    }
     let Ok(prof) = std::env::var("USERPROFILE") else { return -1 };
     let scope = format!("{}\\", prof.to_lowercase());
     let mut g = IX.lock().unwrap();

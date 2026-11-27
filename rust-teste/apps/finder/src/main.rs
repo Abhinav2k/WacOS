@@ -3,7 +3,9 @@
 //! abas; Quick Look; Obter Informações; arrastar e soltar; Lixeira; janela de Abrir/Salvar (--escolher).
 //!
 //! Diferenças deste teste (como nos outros apps): HwndRenderTarget em vez de Direct2D+DirectComposition (sem o vidro,
-//! o desfoque e a sombra do Tahoe), menus do próprio Windows, sem a reserva escondida nem os modos nativo/embutido.
+//! o desfoque e a sombra do Tahoe), menus do próprio Windows e a reserva escondida (--reserva: um Finder pronto e
+//! escondido, mantido pelo Shell, que recebe o pedido por WM_COPYDATA e aparece na hora). Os modos nativo (MacFinder.dll)
+//! e embutido (MacDialogo.dll) do C++ ficaram com a barra nativa, abandonada (não entram no build).
 //!
 //!   WacOSFinder.exe [pasta|arquivo] [--lista|--colunas|--galeria] [--grupos] [--opcoes] [--info] [--aba <pasta>]
 //!                   [--ql <arquivo>] [--buscar <texto>] [--buscar-aqui <texto>] [--spotlight] [--etiqueta <n>]
@@ -1441,7 +1443,12 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             get_info(vec![s().folder.clone()]);
             return LRESULT(0);
         }
-        WM_COPYDATA => return LRESULT(0),
+        WM_COPYDATA => {
+            if l.0 != 0 {
+                return on_launch_request(&*(l.0 as *const COPYDATASTRUCT));
+            }
+            return LRESULT(0);
+        }
         WM_CLOSE => {
             if s().pick.on {
                 escolher::picker_cancel(); // bolinha vermelha no Abrir/Salvar = Cancelar
@@ -2071,6 +2078,102 @@ struct Launch {
     info: bool,
     abrir: bool,
 }
+// ---- a reserva: um Finder já pronto e escondido, mantido pelo Shell (WacOSFinder --reserva), que recebe o pedido por
+// WM_COPYDATA ('ARQV') e vira um Finder de verdade com aquela linha de comando: a janela aparece na hora
+const RESERVA_TITLE: &str = "\u{200B}ArquivosReserva";
+const COPY_LAUNCH: usize = 0x4152_5156; // 'ARQV'
+static RESERVA: AtomicBool = AtomicBool::new(false);
+pub fn em_reserva() -> bool {
+    RESERVA.load(Ordering::Relaxed)
+}
+/// os argumentos de uma linha de comando inteira (sem o exe)
+fn args_da_linha(cmd: &str) -> Vec<String> {
+    unsafe {
+        let mut n = 0i32;
+        let p = CommandLineToArgvW(pc(&wz(cmd)), &mut n);
+        if p.is_null() {
+            return Vec::new();
+        }
+        let v: Vec<String> = (0..n as usize).map(|i| (*p.add(i)).to_string().unwrap_or_default()).skip(1).collect();
+        let _ = LocalFree(HLOCAL(p as *mut _));
+        v
+    }
+}
+/// A reserva recebe um pedido: vira um Finder de verdade com aquela linha de comando
+unsafe fn on_launch_request(cd: &COPYDATASTRUCT) -> LRESULT {
+    if cd.dwData != COPY_LAUNCH || !em_reserva() || cd.lpData.is_null() {
+        return LRESULT(0);
+    }
+    let w16 = std::slice::from_raw_parts(cd.lpData as *const u16, cd.cbData as usize / 2);
+    let cmd = String::from_utf16_lossy(w16).trim_end_matches('\0').to_string();
+    let t0 = std::time::Instant::now();
+    opcoes::load_options(); // opções atuais (visão, ícones, barra lateral, janela) antes dos argumentos do pedido
+    s().lay.footer_h = s().lay.status_h + if s().path_bar { lay::PATH_H } else { 0.0 };
+    let mut l = parse_launch(&args_da_linha(&cmd));
+    let mut st = l.start.clone();
+    escolher::picker_recall(&mut st);
+    l.start = st;
+    RESERVA.store(false, Ordering::Relaxed);
+    let h = s().hwnd;
+    let _ = SetWindowTextW(h, w!("Finder"));
+    if !resolve_start(&mut l) {
+        let _ = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
+        return LRESULT(comum::windows::Win32::System::Threading::GetCurrentProcessId() as isize);
+    }
+    picker_layout();
+    let r = arrange();
+    let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    apply_launch(&l);
+    // a reserva já tinha desenhado a pasta dela escondida: desenha a pasta pedida ANTES de aparecer
+    paint();
+    let _ = ShowWindow(h, SW_SHOWNORMAL);
+    bring_to_front(h);
+    let _ = UpdateWindow(h);
+    sombra_update();
+    ampliacao::revelar(h); // já desenhada: o Shell anima agora
+    if !s().pick.on {
+        s().frente_input = false;
+        s().frente_ate = GetTickCount() + 3000;
+        SetTimer(h, T_FRENTE, 100, None);
+    }
+    eprintln!("reserva usada: {cmd} (janela na tela em {} ms)", t0.elapsed().as_millis());
+    LRESULT(comum::windows::Win32::System::Threading::GetCurrentProcessId() as isize)
+}
+/// Antes de tudo: se há uma reserva pronta, entrega o pedido a ela e (no modo escolher) espera ela terminar para
+/// devolver o mesmo código de saída. Custa só abrir e fechar este processo. None: sem reserva (segue normal)
+fn forward_to_reserve() -> Option<i32> {
+    let cmd = unsafe { comum::windows::Win32::System::Environment::GetCommandLineW().to_string().unwrap_or_default() };
+    if ["--reserva", "--marcar", "--padrao", "--info-admin", "--foto", "--info-foto", "--teste-busca"].iter().any(|k| cmd.contains(k)) {
+        return None; // administrador: nunca a reserva (ela não é elevada); foto: sem janela
+    }
+    unsafe {
+        let spare = FindWindowW(w!("ArquivosJanela"), pc(&wz(RESERVA_TITLE))).ok()?;
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(spare, Some(&mut pid));
+        let _ = AllowSetForegroundWindow(pid); // fomos abertos pelo usuário: passamos a vez para a reserva
+        let hp = comum::windows::Win32::System::Threading::OpenProcess(comum::windows::Win32::System::Threading::PROCESS_SYNCHRONIZE | comum::windows::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok();
+        let w16 = wz(&cmd);
+        let cd = COPYDATASTRUCT { dwData: COPY_LAUNCH, cbData: (w16.len() * 2) as u32, lpData: w16.as_ptr() as *mut _ };
+        let mut r = 0usize;
+        if SendMessageTimeoutW(spare, WM_COPYDATA, WPARAM(0), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 3000, Some(&mut r)).0 == 0 || r == 0 {
+            if let Some(h) = hp {
+                let _ = CloseHandle(h);
+            }
+            return None;
+        }
+        let Some(hp) = hp else { return Some(0) };
+        if !cmd.contains("--escolher") {
+            let _ = CloseHandle(hp);
+            return Some(0);
+        }
+        // a janela de Abrir/Salvar: o resultado é o código de saída
+        let _ = comum::windows::Win32::System::Threading::WaitForSingleObject(hp, u32::MAX);
+        let mut code = 1u32;
+        let _ = comum::windows::Win32::System::Threading::GetExitCodeProcess(hp, &mut code);
+        let _ = CloseHandle(hp);
+        Some(code as i32)
+    }
+}
 fn parse_launch(args: &[String]) -> Launch {
     let mut l = Launch { start_tag: -1, ..Default::default() };
     let mut a = 0;
@@ -2374,9 +2477,13 @@ unsafe fn foto_gfx(out: &str, fw: f32, fh: f32) -> Result<()> {
     app2d::salvar_png(&bmp, out)
 }
 fn main() {
+    if let Some(code) = forward_to_reserve() {
+        std::process::exit(code); // a reserva assumiu
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let val = |k: &str| args.iter().find_map(|x| x.strip_prefix(k).map(|v| v.to_string()));
     let tem = |k: &str| args.iter().any(|x| x == k);
+    RESERVA.store(tem("--reserva"), Ordering::Relaxed);
     if !app2d::init() {
         std::process::exit(1);
     }
@@ -2415,6 +2522,20 @@ fn main() {
         std::process::exit(if ok { 0 } else { 1 });
     }
     // modo foto
+    if let Some(q) = val("--teste-busca=") {
+        // teste: a consulta ao índice do Windows (só leitura), os 10 primeiros resultados e o "Buscar por" Hoje
+        let n = search::index(&q, "", 10, &mut |p: &str| {
+            println!("  {p}");
+            true
+        });
+        println!("índice: {n} resultados para {q:?}");
+        let m = search::smart(0, 5, &mut |p: &str| {
+            println!("  hoje: {p}");
+            true
+        });
+        println!("buscar por Hoje: {m}");
+        return;
+    }
     let foto_out = val("--foto=");
     if foto_out.is_some() {
         FOTO.store(true, Ordering::Relaxed);
@@ -2460,7 +2581,7 @@ fn main() {
         println!("foto: {out} {r:?}");
         return;
     }
-    if !resolve_start(&mut l) {
+    if !em_reserva() && !resolve_start(&mut l) {
         return;
     }
     picker_layout();
@@ -2504,17 +2625,25 @@ fn main() {
         lateral::build_sidebar();
         let drop = drop::DropTarget::new(h);
         let _ = RegisterDragDrop(h, &drop);
-        apply_launch(&l);
-        let _ = ShowWindow(h, SW_SHOWNORMAL);
-        bring_to_front(h);
-        let _ = UpdateWindow(h);
-        if !s().pick.on {
-            // a janela de Abrir/Salvar fica presa ao dono; as outras se defendem por 3 s
-            s().frente_input = false;
-            s().frente_ate = GetTickCount() + 3000;
-            SetTimer(h, T_FRENTE, 100, None);
+        if em_reserva() {
+            // pronto e escondido: espera um pedido (WM_COPYDATA) e já carrega os menus
+            navigate(&known_folder(&FOLDERID_Profile), false, "", false);
+            let _ = SetWindowTextW(h, pc(&wz(RESERVA_TITLE))); // navigate troca o título; é por ele que a reserva é achada
+            paint();
+            let _ = PostMessageW(h, WM_APP_WARMUP, WPARAM(0), LPARAM(0));
+            eprintln!("reserva pronta");
+        } else {
+            apply_launch(&l);
+            let _ = ShowWindow(h, SW_SHOWNORMAL);
+            bring_to_front(h);
+            let _ = UpdateWindow(h);
+            if !s().pick.on {
+                s().frente_input = false;
+                s().frente_ate = GetTickCount() + 3000;
+                SetTimer(h, T_FRENTE, 100, None);
+            }
+            SetTimer(h, T_WARMUP, 300, None); // menus pré-carregados logo depois de abrir (em outra thread)
         }
-        SetTimer(h, T_WARMUP, 300, None); // menus pré-carregados logo depois de abrir (em outra thread)
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
