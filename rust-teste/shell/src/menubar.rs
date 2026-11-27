@@ -413,6 +413,48 @@ fn sep() -> Item {
 // issue #115: esta leitura faz SendMessageTimeoutW e laços de espera para o app dono do menu; na thread da barra (que é a
 // do Dock também) um app lento ou travado congelava a barra por segundos a cada clique. Ela roda numa thread auxiliar
 // com prazo (3 s): estourado o prazo, o que já foi lido é devolvido.
+// Cada item lido do menu do app guarda onde está (menu e posição): o ID do nosso menu é ID_DO_APP + o índice aqui.
+// Nos menus "por posição" (MNS_NOTIFYBYPOS) os IDs dos itens costumam ser 0 ou repetidos.
+#[derive(Clone, Copy)]
+struct ItemDoApp {
+    menu: isize,
+    pos: i32,
+    id: u32,
+}
+static ITENS_DO_APP: Mutex<Vec<ItemDoApp>> = Mutex::new(Vec::new());
+const ID_DO_APP: i32 = 0x4000_0000;
+/// Item escolhido no menu de um app: o que o Windows faz quando o menu é dele. Issue #144 (After Effects: o menu
+/// abria, mas o item não fazia nada): o menu com MNS_NOTIFYBYPOS recebe WM_MENUCOMMAND (posição + menu), não
+/// WM_COMMAND, e há apps que só agem depois de ver o item destacado (WM_MENUSELECT) e o menu fechado. Numa thread:
+/// o app pode demorar a responder.
+fn manda_comando(target: HWND, nosso: i32) {
+    let k = nosso - ID_DO_APP;
+    let it = {
+        let l = ITENS_DO_APP.lock().unwrap_or_else(|e| e.into_inner());
+        if k < 0 || k as usize >= l.len() {
+            return;
+        }
+        l[k as usize]
+    };
+    let alvo = target.0 as isize;
+    std::thread::spawn(move || unsafe {
+        let (target, menu) = (HWND(alvo as *mut _), HMENU(it.menu as *mut _));
+        let mut mi = MENUINFO { cbSize: std::mem::size_of::<MENUINFO>() as u32, fMask: MIM_STYLE, ..Default::default() };
+        let por_pos = IsMenu(menu).as_bool() && GetMenuInfo(menu, &mut mi).is_ok() && (mi.dwStyle.0 & MNS_NOTIFYBYPOS.0) != 0;
+        let mut r = 0usize;
+        if IsMenu(menu).as_bool() {
+            let sel = if por_pos { it.pos as u32 } else { it.id } & 0xFFFF;
+            SendMessageTimeoutW(target, WM_MENUSELECT, WPARAM(sel as usize), LPARAM(it.menu), SMTO_ABORTIFHUNG, 200, Some(&mut r));
+        }
+        SendMessageTimeoutW(target, WM_MENUSELECT, WPARAM(0xFFFF << 16), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut r)); // o menu fechou
+        if por_pos {
+            let _ = PostMessageW(target, WM_MENUCOMMAND, WPARAM(it.pos as usize), LPARAM(it.menu));
+        } else {
+            let _ = PostMessageW(target, WM_COMMAND, WPARAM((it.id & 0xFFFF) as usize), LPARAM(0));
+        }
+        log!("menu do app: item {} (posição {}) -> {}", it.id, it.pos, if por_pos { "WM_MENUCOMMAND" } else { "WM_COMMAND" });
+    });
+}
 fn from_hmenu(m: HMENU, depth: i32, fg: HWND, prazo: u32) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
     let estourou = || (unsafe { GetTickCount() }.wrapping_sub(prazo) as i32) >= 0;
@@ -437,7 +479,13 @@ fn from_hmenu(m: HMENU, depth: i32, fg: HWND, prazo: u32) -> Vec<Item> {
                 continue;
             }
             let (label, atalho) = clean(&from_w(&buf));
-            let mut item = Item::new(label, mi.wID as i32).shortcut(atalho);
+            // o ID do nosso menu aponta para o item de verdade (manda_comando)
+            let nosso = {
+                let mut l = ITENS_DO_APP.lock().unwrap_or_else(|e| e.into_inner());
+                l.push(ItemDoApp { menu: m.0 as isize, pos: k, id: mi.wID });
+                ID_DO_APP + (l.len() - 1) as i32
+            };
+            let mut item = Item::new(label, nosso).shortcut(atalho);
             item.disabled = mi.fState.0 & (MFS_DISABLED.0 | MFS_GRAYED.0) != 0;
             item.checked = mi.fState.0 & MFS_CHECKED.0 != 0;
             if !mi.hSubMenu.0.is_null() {
@@ -2090,6 +2138,7 @@ fn click(p: Ponto, right: bool) {
                     let mut r = 0usize;
                     SendMessageTimeoutW(target, WM_INITMENU, WPARAM(top as usize), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut r));
                     SendMessageTimeoutW(target, WM_INITMENUPOPUP, WPARAM(sub_ as usize), LPARAM(idx as isize), SMTO_ABORTIFHUNG, 200, Some(&mut r));
+                    ITENS_DO_APP.lock().unwrap_or_else(|e| e.into_inner()).clear(); // um menu aberto por vez
                     let items = if IsMenu(sub).as_bool() { from_hmenu(sub, 0, target, GetTickCount().wrapping_add(3000)) } else { Vec::new() };
                     let lido = Box::into_raw(Box::new(MenuLido { items, hit, target: target.0 as isize }));
                     if PostMessageW(HWND(bar as *mut _), WM_BARMENU, WPARAM(0), LPARAM(lido as isize)).is_err() {
@@ -2522,7 +2571,7 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             }
             let id = show_at(r.hit, &r.items);
             if id != 0 {
-                let _ = PostMessageW(target, WM_COMMAND, WPARAM(id as u16 as usize), LPARAM(0));
+                manda_comando(target, id);
             }
             return LRESULT(0);
         }
