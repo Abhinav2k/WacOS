@@ -229,9 +229,9 @@ uma crate em `apps/<pasta>/` com o **mesmo nome de executável** do C++ (`WacOSC
 - Os `.exe` em Rust saem **~10 % menores**; quase todo o tamanho é dos dicionários das 12 línguas (como no C++).
 - Linhas: ~1,6× as do C++, porque o formatador do Rust quebra as linhas longas do estilo do projeto; em
   conteúdo é praticamente um para um.
-- Monitor de Atividade: o C++ desenha sobre DirectComposition (as peças `gfx`/`tahoe`/`shadow` do Finder, com o
-  canto de 26 pt e a sombra própria do Tahoe); o porte usa uma `HwndRenderTarget` comum com canto arredondado do DWM.
-  As cores e o layout do Tahoe ficam; o vidro e a sombra própria vêm junto com o porte do Finder.
+- Monitor de Atividade, Notas e Ajustes desenham como o C++, pelo Direct2D sobre DirectComposition
+  (`comum::tahoe`, o `gfx`/`tahoe`/`shadow` do Finder): vidro do Tahoe, canto de 26 pt e sombra própria (seção 12).
+  Na foto (`--foto`/`--captura`) o desenho vai para uma superfície fora da tela.
 - Terminal: num processo com a saída redirecionada (aberto por um script), o filho do ConPTY herdava os canais do pai
   e escrevia fora do pseudoconsole; o porte passa `STARTF_USESTDHANDLES` vazio. O C++ tem o mesmo risco (só não
   aparece porque é aberto pelo Shell).
@@ -239,16 +239,16 @@ uma crate em `apps/<pasta>/` com o **mesmo nome de executável** do C++ (`WacOSC
   mesma interface de antes, com `show`, `draw_on` e a reorganização do menu do shell que o Finder usa).
 
 - **Finder** (o maior: `main.cpp` de 7 885 linhas + `info`, `thumbs`, `search`, `tags`, `pastacor`, `padrao`,
-  `media`, `drop` e as peças `gfx`/`tahoe`/`shadow`/`textfield`): 23 módulos em `apps/finder/src`. Fica de fora do
-  teste: o vidro, o desfoque e a sombra própria do Tahoe (sem DirectComposition, a barra lateral é pintada com a cor
-  do vidro e o conteúdo some sob a barra por um degradê), a **reserva escondida** e os modos **nativo**
-  (`MacFinder.dll`) e **embutido** (`MacDialogo.dll`), e a busca pelo índice do Windows (ADO), trocada pelo índice
-  do Spotlight do projeto + varredura. Vídeo do Quick Look: o Media Engine entrega o quadro num bitmap WIC em vez da
-  textura D3D11 compartilhada. O `--foto` do Finder desenha sem criar janela, gera as miniaturas na hora e não grava
+  `media`, `drop` e as peças `gfx`/`tahoe`/`shadow`/`textfield`): 23 módulos em `apps/finder/src`, com o vidro, o
+  desfoque e a sombra própria do Tahoe pela Composição (`comum::tahoe`, `--foto --gfx`), a **reserva escondida**,
+  a busca pelo índice do Windows (ADO, `comum::ado`) e o vídeo do Quick Look na textura D3D11 (seção 12). Ainda de
+  fora: os modos **nativo** (`MacFinder.dll`) e **embutido** (`MacDialogo.dll`), do modo nativo abandonado no C++
+  (seção 13). O `--foto` do Finder desenha sem criar janela, gera as miniaturas na hora e não grava
   `opcoes.txt`, `favoritos.txt`, `escolher.txt` nem o `ajustes.txt` (conferido pelo md5 antes e depois); o tema da
   foto (`--tema=`) é forçado na memória (`semaforo::forcar`).
 - **Linhas do Finder** contam todo `src/finder` (inclui `gfx`, `tahoe`, `shadow` e `textfield`, que no Rust são
-  a `HwndRenderTarget` e o `comum::campo`).
+  `comum::tahoe` e o `comum::campo`).
+- A tabela acima é da primeira rodada (26/11); os tamanhos mudaram um pouco com o que entrou depois (recursos, Composição).
 
 ### O que apareceu no caminho (vale para o porte inteiro)
 
@@ -407,3 +407,60 @@ Depois, do main (be73d1e e o PR #153, e3adbf8):
 De quebra: a foto da Central (`--painel=central`) travava no `.get()` do GSMTC na thread principal; a leitura da mídia
 agora vai numa thread com prazo de 3 s. Sem teste de verdade: o atalho do QuickTime, o HDR (mudaria a tela) e o Alt e
 o soltar no Finder (precisam de janela e teclado de verdade).
+
+## 13. A edição em Rust separada e a lista de testes (27/11/2026)
+
+Pedido do usuário: portar **tudo** e fazer da versão em Rust uma versão à parte, testando tudo.
+
+**Instalação à parte** (`comum/src/edicao.rs`): `%LOCALAPPDATA%\Programs\WacOS-Rust`, tarefa de login `WacOS-Rust`,
+"WacOS (Rust)" em Aplicativos instalados e no Menu Iniciar, ProgIDs `WacOSRust.*` para Música e QuickTime. O
+instalador só fecha os processos da própria pasta (nunca o WacOS do C++ aberto), a desinstalação só apaga o que é
+dela (tarefas, `Applications\<exe>` que aponta para ela, Winlogon só se for o dela; os ajustes em `%APPDATA%\Shell`,
+que são os mesmos do C++, ficam se o C++ estiver instalado), e **nada se atualiza pelo GitHub** (as releases são do
+C++). O `migrar.rs` (SequoiaShell → WacOS do C++) não roda nesta edição.
+
+**Build próprio**: `rust-teste\build-rust.ps1` (não usa `build.cmd`, `tools\publicar.ps1` nem `bin\`). Gera os
+ícones e o VERSIONINFO pelo mesmo `tools\recursos.ps1` numa pasta própria (`target\res`) e compila com o `rc` do SDK;
+o manifesto (`recursos\app.manifest`: asInvoker, PerMonitorV2, Windows 10/11; Common Controls 6 no Finder e no
+MenuTeste, como os `#pragma` do C++) entra em todo `.exe` pelo `recursos\build.rs`. Monta
+`rust-teste\dist\WacOS-Rust` como o pacote do C++: `WacOSSetup.exe` + `bin\` (+ `WacOSWindow32.dll`, alvo i686) +
+`icones\` do repositório + `sons\` e o cursor copiados da instalação do C++ (não estão no repositório) +
+`ferramentas\`. A carregadora `WacOSGancho(32).dll` é a do C++ (determinística). ~83 MB.
+
+**DLLs nos programas dos outros**: as 28 entradas da `WacOSWindow.dll` (procs, ganchos, callbacks, exportadas)
+passam por `guarda` (catch_unwind, valor neutro no pânico), compiladas com o perfil `dll` (panic = "unwind");
+`Mutex` envenenado não derruba mais. Falta o mesmo nos métodos COM da `DialogoMac.dll` (hoje um pânico ali encerra o
+programa) e conferir à mão os índices nas entradas.
+
+**Ainda não portado**: o modo nativo (Shell dentro do `explorer.exe`, MacBarra, `MacFinder.dll`, `MacDialogo.dll`,
+`barras.rs` completo e o modo embutido do Abrir/Salvar). Abandonado no C++ em 12/11/2026 (o ponteiro do mouse sumia
+no PC); as fontes estão em `docs\nativo-fontes-2026-11-12.zip`. Só seria testável numa VM.
+
+### Lista de testes
+
+Legenda: ✅ passou · ❌ falhou · 🔧 corrigido · ⏳ não testado (precisa da VM)
+
+| Área | Teste | Estado |
+|---|---|---|
+| Fotos | Todos os apps, painéis do Shell, 4 temas claro/escuro, md5 dos ajustes igual | ✅ |
+| Fotos | Central (`--painel=central`) travava no GSMTC | 🔧 |
+| Build | `build-rust.ps1`: 26 `.res`, ícone/versão/manifesto nos `.exe`, `WacOSWindow32.dll` exportando os nomes do C++ | ✅ |
+| Instalador | Telas (`--foto`) do pacote `dist\WacOS-Rust` | ✅ |
+| Instalador | Instalar em `WacOS-Rust`, atualizar, desinstalar sem tocar no C++ | ⏳ |
+| Instalador | Trocar C++ → Rust → C++ (ajustes mantidos) | ⏳ |
+| DialogoMac | Objeto COM, embrulho, IOleWindow do original (sem `Show`) | ✅ |
+| DialogoMac | Abrir/Salvar de verdade num programa | ⏳ |
+| Ferramentas | `svg2png`, `MenuTeste --dump`, `perfil` | ✅ |
+| Busca | Windows Search por ADO (Finder) | ✅ |
+| Shell | Sessão inteira como shell de verdade | ⏳ |
+| Shell | Atalhos (Win+Q/H/W, Win+F no QuickTime, Ctrl+Win+Q, Win+Espaço) | ⏳ |
+| Shell | Palco, gênio, vidro real, Launchpad, Revelar, Mission Control | ⏳ |
+| Shell | Menu do shell na Mesa/Launchpad/Spotlight, HDR | ⏳ |
+| Finder | Alt revela a barra de caminho, soltar num trecho, reserva, vídeo do Quick Look | ⏳ |
+| DLL | `WacOSWindow.dll` em programas de 64 bits | ⏳ |
+| DLL | `WacOSWindow32.dll` pelo rundll32 de 32 bits | ⏳ |
+| Nativo | Modo nativo | ⏳ (não portado) |
+
+**Por que tanto ⏳**: a VM `AuthUX-Teste` foi apagada em 12/11/2026 (espaço em disco), e no PC do usuário a regra é
+não rodar o Shell sem `--foto`, não injetar a DLL e não instalar por cima do C++. Para testar ao vivo é preciso
+uma VM nova (Windows 11, ~30 GB; o PC tem ~38 GB livres).
