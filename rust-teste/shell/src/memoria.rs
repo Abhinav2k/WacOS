@@ -46,6 +46,8 @@ struct S {
     ev: HWINEVENTHOOK,
     level: i32,
     last_force_quit: u32,
+    /// a última limpeza por pressão (GetTickCount | 1; 0 = nenhuma)
+    ultima_limpeza: u32,
     last_helpers: u32,
     started_at: u32,
     ticks: u32,
@@ -351,9 +353,9 @@ fn trim_helpers() {
 fn purge(why: &str) {
     trim_gpu(ui::d3d());
     trim_gpu(crate::backdrop::rg::d3d());
-    unsafe {
-        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
-    }
+    // porte do fe4fdb7: o conjunto de trabalho do PRÓPRIO Shell não é mais esvaziado. Com a memória oscilando (Ableton
+    // com 15 GB), cada subida de pressão mandava as páginas do Shell para o disco e a interface parava ~2 s no BitBlt do
+    // papel de parede da mesa (27/11/2026)
     let napped: Vec<u32> = s().procs.iter().filter(|(_, p)| p.napped).map(|(k, _)| *k).collect();
     for &pid in &napped {
         trim(pid);
@@ -382,8 +384,11 @@ unsafe extern "system" fn tick(_: HWND, _: u32, _: usize, _: u32) {
     let p = comum::pressao::medir();
     if p.nivel != st.level {
         log!("memoria: pressão {} (disponível {:.0}%, commit {:.0}%)", nome_nivel(p.nivel), p.livre * 100.0, p.commit * 100.0);
-        if p.nivel > st.level {
+        // no máximo uma limpeza por minuto, a não ser quando a pressão chega a crítica (fe4fdb7: 3 limpezas num minuto
+        // com a pressão indo e voltando)
+        if p.nivel > st.level && (p.nivel == 2 || st.ultima_limpeza == 0 || now.wrapping_sub(st.ultima_limpeza) >= 60000) {
             purge(if p.nivel == 2 { "pressão crítica" } else { "pressão alta" });
+            st.ultima_limpeza = now | 1;
         }
         // a janela "sem memória de aplicativos" (Forçar Encerrar no modo de memória) só com aviso_memoria=1: o usuário
         // pediu para desligar (27/11/2026); a limpeza da memória (purge) continua
