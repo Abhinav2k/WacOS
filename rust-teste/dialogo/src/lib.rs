@@ -8,8 +8,9 @@
 //!     eventos...); só o Show abre o Finder, e depois GetResult/GetResults/GetFileName devolvem o que foi escolhido.
 //!     Shift segurado no Show, ou Finder ausente, mostra o diálogo original.
 //! O modo nativo (MacDialogo.dll com o Finder dentro, DIALOGO_NATIVO) não foi portado (abandonado com o Shell nativo).
-//! Diferença do C++: o QueryInterface é o gerado pelo `#[implement]`, que não repassa interfaces desconhecidas ao
-//! original; as que os programas pedem (IFileDialogCustomize, IObjectWithSite) estão implementadas aqui repassando.
+//! O QueryInterface repassa ao original as interfaces que o embrulho não conhece (controles extras, IObjectWithSite,
+//! as privadas do comdlg32...), como no C++: o `#[implement]` não tem esse gancho, então `gancho_qi` troca o
+//! QueryInterface de cada vtable do objeto (cópias das vtables, presas ao objeto e soltas com ele).
 #![allow(non_snake_case)]
 
 use std::cell::RefCell;
@@ -588,6 +589,83 @@ impl IFileSaveDialog_Impl for WrapSave_Impl {
         }
     }
 }
+// ---- o QueryInterface que repassa ao original (o do C++: `return inner->QueryInterface(iid, o)` no fim)
+type FnQi = unsafe extern "system" fn(*mut core::ffi::c_void, *const GUID, *mut *mut core::ffi::c_void) -> HRESULT;
+type FnRel = unsafe extern "system" fn(*mut core::ffi::c_void) -> u32;
+struct Gancho {
+    inner: IUnknown,
+    /// o original tem IFileDialog2? (senão o embrulho também não diz ter, como no C++)
+    d2: bool,
+    qi: Vec<FnQi>,
+    rel: Vec<FnRel>,
+    /// cópia de cada vtable: [gancho, índice, entradas...]; o objeto aponta para as entradas
+    copias: Vec<Box<[usize]>>,
+}
+unsafe fn gancho_de(this: *mut core::ffi::c_void) -> (*mut Gancho, usize) {
+    let vt = *(this as *const *const usize);
+    (*vt.sub(2) as *mut Gancho, *vt.sub(1))
+}
+unsafe extern "system" fn qi_thunk(this: *mut core::ffi::c_void, iid: *const GUID, o: *mut *mut core::ffi::c_void) -> HRESULT {
+    let (g, i) = gancho_de(this);
+    let g = &*g;
+    if !iid.is_null() && *iid == IFileDialog2::IID && !g.d2 {
+        if !o.is_null() {
+            *o = std::ptr::null_mut();
+        }
+        return E_NOINTERFACE;
+    }
+    let hr = (g.qi[i])(this, iid, o);
+    if hr != E_NOINTERFACE {
+        return hr;
+    }
+    g.inner.query(iid, o) // controles extras, IObjectWithSite... ficam com o original
+}
+unsafe extern "system" fn rel_thunk(this: *mut core::ffi::c_void) -> u32 {
+    let (g, i) = gancho_de(this);
+    let f = (&*g).rel[i];
+    let r = f(this);
+    if r == 0 {
+        drop(Box::from_raw(g)); // o objeto se foi: as cópias das vtables e a referência ao original vão junto
+    }
+    r
+}
+/// troca o QueryInterface (e o Release, para soltar as cópias) de todas as vtables do objeto
+fn gancho_qi(unk: &IUnknown, inner: &IUnknown) {
+    unsafe {
+        let w = std::mem::size_of::<usize>();
+        // (ponteiro da interface no objeto, entradas da vtable)
+        let mut slots: Vec<(*mut core::ffi::c_void, usize)> = vec![(unk.as_raw(), 3)];
+        macro_rules! slot {
+            ($i:ty, $v:ty) => {
+                if let Ok(x) = unk.cast::<$i>() {
+                    let p = x.as_raw();
+                    if !slots.iter().any(|s| s.0 == p) {
+                        slots.push((p, std::mem::size_of::<$v>() / w));
+                    }
+                }
+            };
+        }
+        slot!(IFileOpenDialog, IFileOpenDialog_Vtbl);
+        slot!(IFileSaveDialog, IFileSaveDialog_Vtbl);
+        slot!(IFileDialog2, IFileDialog2_Vtbl);
+        slot!(IFileDialogCustomize, IFileDialogCustomize_Vtbl);
+        slot!(IObjectWithSite, comum::windows::Win32::System::Ole::IObjectWithSite_Vtbl);
+        let g = Box::into_raw(Box::new(Gancho { inner: inner.clone(), d2: inner.cast::<IFileDialog2>().is_ok(), qi: vec![], rel: vec![], copias: vec![] }));
+        for (i, &(p, n)) in slots.iter().enumerate() {
+            let vt = *(p as *const *const usize);
+            let mut c = vec![0usize; n + 2].into_boxed_slice();
+            c[0] = g as usize;
+            c[1] = i;
+            std::ptr::copy_nonoverlapping(vt, c.as_mut_ptr().add(2), n);
+            (&mut *g).qi.push(std::mem::transmute::<usize, FnQi>(c[2]));
+            (&mut *g).rel.push(std::mem::transmute::<usize, FnRel>(c[4]));
+            c[2] = qi_thunk as *const () as usize;
+            c[4] = rel_thunk as *const () as usize;
+            *(p as *mut *const usize) = c.as_ptr().add(2);
+            (&mut *g).copias.push(c);
+        }
+    }
+}
 #[implement(IClassFactory)]
 struct Factory {
     clsid: GUID,
@@ -601,12 +679,14 @@ impl IClassFactory_Impl for Factory_Impl {
             }
             let real = real_factory(&self.clsid)?;
             let inner: IFileDialog = real.CreateInstance(None)?;
+            let inner_unk: IUnknown = inner.cast()?;
             let st = RefCell::new(Estado { type_index: 1, ..Default::default() });
             let unk: IUnknown = if self.clsid == CLSID_SAVE {
                 WrapSave { save: true, inner_open: None, inner_save: inner.cast().ok(), inner, st }.into()
             } else {
                 WrapOpen { save: false, inner_open: inner.cast().ok(), inner_save: None, inner, st }.into()
             };
+            gancho_qi(&unk, &inner_unk);
             unk.query(iid, o).ok()
         }
     }
