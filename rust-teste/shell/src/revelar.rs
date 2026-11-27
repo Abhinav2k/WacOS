@@ -2,13 +2,16 @@
 //! empurra as janelas para as bordas, deixando uma faixa de cada uma; outro clique ou ativar qualquer janela as traz de
 //! volta. Animado por miniaturas do DWM numa camada por cima (mola suave do Mac); as janelas de verdade pulam para o lugar
 //! final escondidas atrás dela. O gancho do mouse só anota o ponto (uma thread dela pergunta o que está embaixo).
-//! O caminho das fotos pelo compositor (revelar_motor=composicao, fotogpu.cpp) não foi portado: sempre miniaturas.
+//! Com revelar_motor=composicao (padrão), a camada é do compositor do Windows (DirectComposition): a mesa e as janelas
+//! viram fotos (fotojanela.rs, pela GPU) e o deslize com a mola o DWM faz sozinho; senão (ou se alguma foto falhar),
+//! miniaturas movidas quadro a quadro.
 #![allow(dead_code)]
 
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 
 use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
+use comum::windows::Win32::Graphics::DirectComposition::*;
 use comum::windows::Win32::Graphics::Dwm::*;
 use comum::windows::Win32::Graphics::Gdi::*;
 use comum::windows::Win32::System::Com::*;
@@ -188,6 +191,9 @@ fn clear_thumbs() {
     }
 }
 fn place_thumbs(k: f32) {
+    if *COMP_ON.get() {
+        return; // o compositor move as fotos
+    }
     let st = s();
     let o = st.ov_rect;
     for (i, m) in st.moved.iter().enumerate() {
@@ -211,9 +217,141 @@ fn place_thumbs(k: f32) {
     }
 }
 /// mostra a camada com a mesa e as janelas na posição k
+// ---- compositor: fotos da mesa (paradas) e das janelas (deslizam)
+struct Cp {
+    ct: IDCompositionTarget,
+    root: IDCompositionVisual,
+    desk: Vec<IDCompositionVisual>,
+    /// alinhado com `moved`
+    win: Vec<Option<IDCompositionVisual>>,
+}
+static CP: Global<Option<Cp>> = Global::new(None);
+/// a camada mostrada agora é a do compositor
+static COMP_ON: Global<bool> = Global::new(false);
+fn free_photos() {
+    if let Some(cp) = CP.get().as_mut() {
+        cp.desk.clear();
+        cp.win.clear();
+        unsafe {
+            let _ = cp.root.RemoveAllVisuals();
+            if let Some(c) = ui::comp() {
+                let _ = c.Commit();
+            }
+        }
+    }
+}
+fn comp_init() -> bool {
+    if CP.get().is_some() {
+        return true;
+    }
+    let Some(cd) = ui::comp() else { return false };
+    let r = unsafe {
+        (|| -> Result<Cp> {
+            let ct = cd.CreateTargetForHwnd(s().ov, true)?;
+            let root = cd.CreateVisual()?;
+            root.SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR)?;
+            ct.SetRoot(&root)?;
+            Ok(Cp { ct, root, desk: Vec::new(), win: Vec::new() })
+        })()
+    };
+    match r {
+        Ok(c) => {
+            *CP.get() = Some(c);
+            true
+        }
+        Err(_) => {
+            log!("revelar: sem compositor");
+            false
+        }
+    }
+}
+fn photo_x(m: &Moved, k: f32) -> f32 {
+    lerp(m.from.left as f32, m.to.left as f32, k) + m.src.left as f32 - s().ov_rect.left as f32
+}
+/// fotos da mesa (de baixo para cima) e das janelas (de baixo para cima), as janelas na posição k
+fn comp_show(desk: &[HWND], k: f32) -> bool {
+    free_photos();
+    let (Some(cd), Some(cp)) = (ui::comp(), CP.get().as_mut()) else { return false };
+    let st = s();
+    let o = st.ov_rect;
+    let mut hs: Vec<HWND> = Vec::new();
+    let mut srcs: Vec<RECT> = Vec::new();
+    for &h in desk {
+        let mut wr = RECT::default();
+        unsafe {
+            let _ = GetWindowRect(h, &mut wr);
+        }
+        hs.push(h);
+        srcs.push(RECT { left: 0, top: 0, right: wr.right - wr.left, bottom: wr.bottom - wr.top });
+    }
+    for m in &st.moved {
+        hs.push(HWND(m.h as *mut _));
+        srcs.push(m.src);
+    }
+    let t0 = anim::now();
+    let got = crate::fotojanela::windows(&hs, &srcs, 150);
+    if got.iter().any(|g| g.surf.is_none()) {
+        log!("revelar: sem foto de uma janela; quadro a quadro");
+        return false;
+    }
+    unsafe {
+        let mut prev: Option<IDCompositionVisual> = None; // cada uma acima da anterior
+        let mut add = |surf: &IDCompositionSurface, x: f32, y: f32| -> Option<IDCompositionVisual> {
+            let v = cd.CreateVisual().ok()?;
+            let _ = v.SetContent(surf);
+            let _ = v.SetOffsetX2(x);
+            let _ = v.SetOffsetY2(y);
+            let _ = cp.root.AddVisual(&v, true, prev.as_ref());
+            prev = Some(v.clone());
+            Some(v)
+        };
+        for (i, &h) in desk.iter().enumerate() {
+            let mut wr = RECT::default();
+            let _ = GetWindowRect(h, &mut wr);
+            if let Some(v) = add(got[i].surf.as_ref().unwrap(), (wr.left - o.left) as f32, (wr.top - o.top) as f32) {
+                cp.desk.push(v);
+            }
+        }
+        cp.win = vec![None; st.moved.len()];
+        for i in (0..st.moved.len()).rev() {
+            // moved está de cima para baixo
+            let m = &st.moved[i];
+            cp.win[i] = add(got[desk.len() + i].surf.as_ref().unwrap(), photo_x(m, k), (m.from.top + m.src.top - o.top) as f32);
+        }
+        let _ = cd.Commit();
+    }
+    log!("revelar: {} fotos em {:.1} ms", hs.len(), anim::now() - t0);
+    true
+}
+/// as janelas deslizam de k0 a k1 pela mola, feito pelo compositor
+fn comp_slide(k0: f32, k1: f32) {
+    let Some(cp) = CP.get().as_ref() else { return };
+    let st = s();
+    const K: usize = 24;
+    for (i, m) in st.moved.iter().enumerate() {
+        let Some(Some(v)) = cp.win.get(i) else { continue };
+        let x: Vec<f32> = (0..K)
+            .map(|k| {
+                let sp = if k == K - 1 { 1.0 } else { anim::spring(st.dur * k as f32 / (K - 1) as f32, RESPONSE, DAMPING).min(1.0) };
+                photo_x(m, lerp(k0, k1, sp))
+            })
+            .collect();
+        if let Some(a) = ui::comp_curve(&x, st.dur) {
+            unsafe {
+                let _ = v.SetOffsetX(&a);
+            }
+        }
+    }
+    if let Some(c) = ui::comp() {
+        unsafe {
+            let _ = c.Commit();
+        }
+    }
+}
 fn show_overlay(k: f32) {
     let alheias = shell::alheias_no_topo(); // as "sempre por cima" de outros apps voltam por cima depois (issue #33)
     clear_thumbs();
+    free_photos();
     let st = s();
     let o = st.ov_rect;
     unsafe {
@@ -228,6 +366,18 @@ fn show_overlay(k: f32) {
             h = GetWindow(h, GW_HWNDNEXT).unwrap_or_default();
         }
         desk.reverse();
+        *COMP_ON.get() = shell::setting("revelar_motor", "composicao") == "composicao" && comp_init() && comp_show(&desk, k);
+        if *COMP_ON.get() {
+            let _ = ShowWindow(st.ov, SW_SHOWNOACTIVATE);
+            dock::raise();
+            let mb = menubar::hwnd();
+            if !mb.0.is_null() {
+                let _ = SetWindowPos(mb, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            let _ = DwmFlush();
+            shell::devolve_alheias(&alheias);
+            return;
+        }
         for d in desk {
             let Ok(th) = DwmRegisterThumbnail(st.ov, d) else { continue };
             let mut wr = RECT::default();
@@ -259,6 +409,7 @@ fn hide_overlay() {
         let _ = ShowWindow(s().ov, SW_HIDE);
     }
     clear_thumbs();
+    free_photos();
 }
 /// as janelas de verdade: uma por vez e sem esperar (uma travada não segura as outras)
 fn move_real(k: f32) {
@@ -378,6 +529,9 @@ fn reveal() {
     show_overlay(0.0);
     st.phase = Phase::Out;
     st.t0 = anim::now();
+    if *COMP_ON.get() {
+        comp_slide(0.0, 1.0);
+    }
     st.anim_at = unsafe { GetTickCount() };
     ui::frame_clock(st.wnd, WM_RV_FRAME, true);
     unsafe { SetTimer(st.wnd, 9, 500, None) }; // trava de segurança
@@ -398,6 +552,9 @@ fn restore() {
     st.from_k = k;
     st.phase = Phase::Back;
     st.t0 = anim::now();
+    if *COMP_ON.get() {
+        comp_slide(k, 0.0);
+    }
     st.anim_at = unsafe { GetTickCount() };
     ui::frame_clock(st.wnd, WM_RV_FRAME, true);
     unsafe { SetTimer(st.wnd, 9, 500, None) };

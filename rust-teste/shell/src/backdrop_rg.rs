@@ -163,6 +163,10 @@ pub mod rg {
     pub fn active() -> bool {
         rg().active
     }
+    /// o dispositivo D3D do vidro real, para a memória descartável (memoria.rs: trim na pressão de memória)
+    pub fn d3d() -> Option<ID3D11Device> {
+        rg().d3d.clone()
+    }
     pub fn sem_captura() -> bool {
         rg().sem_captura
     }

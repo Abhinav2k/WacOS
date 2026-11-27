@@ -350,6 +350,7 @@ fn trim_helpers() {
 }
 fn purge(why: &str) {
     trim_gpu(ui::d3d());
+    trim_gpu(crate::backdrop::rg::d3d());
     unsafe {
         let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
     }

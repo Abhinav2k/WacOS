@@ -3,7 +3,9 @@
 //! cima. Os apps vêm de shell:AppsFolder, lidos numa thread. Páginas deslizam numa mola; segurar um ícone faz a grade
 //! tremer com o "×" que tira o app. No Tahoe não há Launchpad: abre o Spotlight no modo Aplicativos (as categorias
 //! daqui são as fichas de lá). Leopard: sem campo até digitar, nomes em Lucida negrito com sombra.
-//! O caminho pelo compositor (DirectComposition animando sozinho) não foi portado: aqui é sempre quadro a quadro.
+//! Abrir e fechar são do compositor do Windows (DirectComposition): o papel de parede desfocado é uma camada parada e a
+//! grade entra com mola e some sozinha, na placa de vídeo (launchpad_motor=composicao, o padrão); o outro motor é quadro
+//! a quadro.
 #![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -16,6 +18,7 @@ use comum::windows::Win32::Graphics::Direct2D::Common::*;
 use comum::windows::Win32::Graphics::Direct2D::*;
 use comum::windows::Win32::Graphics::DirectWrite::*;
 use comum::windows::Win32::Graphics::Gdi::{BeginPaint, ClientToScreen, EndPaint, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
+use comum::windows::Win32::Graphics::DirectComposition::*;
 use comum::windows::Win32::System::Com::*;
 use comum::windows::Win32::System::SystemInformation::GetTickCount64;
 use comum::windows::Win32::UI::Input::Ime::ISC_SHOWUICOMPOSITIONWINDOW;
@@ -54,6 +57,118 @@ const COLS: usize = 7;
 const ROWS: usize = 5;
 const PER_PAGE: usize = COLS * ROWS;
 const ANIM_MS: f64 = 220.0;
+const SPRING_MS: f64 = 650.0;
+const T_LP_CLOSE: usize = 9;
+// ---- compositor
+struct Cp {
+    /// por baixo da grade (que é a superfície de cima)
+    ct: IDCompositionTarget,
+    cback: IDCompositionVisual,
+    back_fx: IDCompositionEffectGroup,
+    fg_fx: IDCompositionEffectGroup,
+    fg_sc: IDCompositionScaleTransform,
+    back_surf: Option<IDCompositionSurface>,
+    back_key: String,
+}
+static CP: Global<Option<Cp>> = Global::new(None);
+/// esta abertura usa o compositor
+static COMP_ON: Global<bool> = Global::new(false);
+fn comp_init() -> bool {
+    if CP.get().is_some() {
+        return true;
+    }
+    let Some(cd) = ui::comp() else { return false };
+    let r = unsafe {
+        (|| -> Result<Cp> {
+            let ct = cd.CreateTargetForHwnd(s().wnd, false)?;
+            let cback = cd.CreateVisual()?;
+            let (back_fx, fg_fx, fg_sc) = (cd.CreateEffectGroup()?, cd.CreateEffectGroup()?, cd.CreateScaleTransform()?);
+            cback.SetEffect(&back_fx)?;
+            ct.SetRoot(&cback)?;
+            Ok(Cp { ct, cback, back_fx, fg_fx, fg_sc, back_surf: None, back_key: String::new() })
+        })()
+    };
+    match r {
+        Ok(c) => {
+            *CP.get() = Some(c);
+            true
+        }
+        Err(_) => {
+            log!("launchpad: sem compositor");
+            false
+        }
+    }
+}
+fn motor_composicao() -> bool {
+    shell::setting("launchpad_motor", "composicao") == "composicao"
+}
+/// o papel de parede desfocado numa camada parada: refeito só se o papel (ou a tela) mudar
+fn comp_backdrop(wpx: i32, hpx: i32) {
+    let Some(cp) = CP.get().as_mut() else { return };
+    let path = menubar::papel_de_parede();
+    let mut key = format!("{path}|{wpx}x{hpx}");
+    if let Ok(md) = std::fs::metadata(&path) {
+        if let Ok(t) = md.modified() {
+            key += &format!("|{:?}", t);
+        }
+    }
+    if cp.back_surf.is_some() && key == cp.back_key {
+        return;
+    }
+    let t0 = anim::now();
+    cp.back_surf = ui::comp_surface(wpx, hpx, &|dc: &ID2D1DeviceContext| unsafe { draw_backdrop(dc, &path, wpx as f32, hpx as f32) });
+    cp.back_key = key;
+    if let Some(sf) = &cp.back_surf {
+        unsafe {
+            let _ = cp.cback.SetContent(sf);
+        }
+    }
+    log!("launchpad: fundo desfocado refeito em {:.1} ms", anim::now() - t0);
+}
+/// abrir: aparece com a curva do Mac (220 ms) e a grade assenta numa mola leve (de 110 % para 100 %); fechar: some
+/// suave (220 ms) e a grade cresce um pouco
+fn comp_animate(closing: bool) {
+    let Some(cp) = CP.get().as_ref() else { return };
+    const K: usize = 24;
+    let d = (if closing { ANIM_MS } else { SPRING_MS } / 1000.0) as f32;
+    let (mut op, mut z) = (vec![0f32; K], vec![0f32; K]);
+    for k in 0..K {
+        let t = d * k as f32 / (K - 1) as f32;
+        let (ease, zoom_k) = if closing {
+            let e = 1.0 - anim::ease_in_out((t * 1000.0 / ANIM_MS as f32).min(1.0));
+            (e, e)
+        } else {
+            (anim::ease((t * 1000.0 / ANIM_MS as f32).min(1.0)), anim::spring(t, 0.42, 0.86))
+        };
+        op[k] = ease;
+        z[k] = 1.10 - 0.10 * zoom_k;
+    }
+    if !closing {
+        op[K - 1] = 1.0;
+        z[K - 1] = 1.0;
+    }
+    unsafe {
+        let mut rc = RECT::default();
+        let _ = GetClientRect(s().wnd, &mut rc);
+        let _ = cp.fg_sc.SetCenterX2(rc.right as f32 / 2.0);
+        let _ = cp.fg_sc.SetCenterY2(rc.bottom as f32 / 2.0);
+        if let Some(a) = ui::comp_curve(&op, d) {
+            let _ = cp.back_fx.SetOpacity(&a);
+        }
+        if let Some(a) = ui::comp_curve(&op, d) {
+            let _ = cp.fg_fx.SetOpacity(&a);
+        }
+        if let Some(a) = ui::comp_curve(&z, d) {
+            let _ = cp.fg_sc.SetScaleX(&a);
+        }
+        if let Some(a) = ui::comp_curve(&z, d) {
+            let _ = cp.fg_sc.SetScaleY(&a);
+        }
+        if let Some(c) = ui::comp() {
+            let _ = c.Commit();
+        }
+    }
+}
 const T_LP_HOLD: usize = 10;
 
 /// a lista lida na thread; a janela troca em WM_LP_READY
@@ -532,7 +647,8 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
         ease = anim::ease((t * 1000.0 / ANIM_MS as f32).min(1.0));
         zoom_k = anim::spring(t, 0.42, 0.86);
     }
-    if st.foto.is_some() {
+    if st.foto.is_some() || *COMP_ON.get() {
+        // o compositor anima a camada inteira (opacidade e escala): a grade é desenhada parada
         ease = 1.0;
         zoom_k = 1.0;
     }
@@ -697,6 +813,14 @@ fn close() {
     }
     st.closing = true;
     st.closing_at = anim::now();
+    if *COMP_ON.get() {
+        ui::frame_clock(st.wnd, WM_LP_FRAME, false);
+        comp_animate(true);
+        unsafe {
+            SetTimer(st.wnd, T_LP_CLOSE, ANIM_MS as u32 + 10, None);
+        }
+        return;
+    }
     ui::frame_clock(st.wnd, WM_LP_FRAME, true);
 }
 fn launch(i: usize) {
@@ -833,6 +957,15 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
             return LRESULT(0);
         }
         WM_TIMER => {
+            if wp.0 == T_LP_CLOSE {
+                let _ = KillTimer(h, T_LP_CLOSE);
+                if st.closing {
+                    st.closing = false;
+                    st.open = false;
+                    let _ = ShowWindow(h, SW_HIDE);
+                }
+                return LRESULT(0);
+            }
             if wp.0 == T_LP_HOLD {
                 // segurou o ícone: modo tremendo
                 let _ = KillTimer(h, T_LP_HOLD);
@@ -1031,8 +1164,19 @@ pub fn icons_changed() {
 pub fn is_open() -> bool {
     s().open && !s().closing
 }
-/// antes da primeira abertura (o C++ preparava o fundo desfocado no compositor): aqui não faz nada
-pub fn warm() {}
+/// antes da primeira abertura: o fundo desfocado (o papel de parede borrado, a parte cara do Launchpad)
+pub fn warm() {
+    let st = s();
+    if liquid::on() || st.open || st.wnd.0.is_null() || st.foto.is_some() || !motor_composicao() || !comp_init() {
+        return;
+    }
+    let r = unsafe {
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        mi.rcMonitor
+    };
+    comp_backdrop(r.right - r.left, r.bottom - r.top);
+}
 pub fn toggle() {
     let st = s();
     // Tahoe: o Launchpad virou "Apps", o Spotlight no modo Aplicativos
@@ -1050,7 +1194,16 @@ pub fn toggle() {
         let _ = GetMonitorInfoW(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), &mut mi);
         mi.rcMonitor
     };
-    build_backdrop(r.right - r.left, r.bottom - r.top);
+    unsafe {
+        let _ = KillTimer(st.wnd, T_LP_CLOSE); // abrindo de novo no meio do fechar
+    }
+    *COMP_ON.get() = !liquid::on() && motor_composicao() && comp_init();
+    if *COMP_ON.get() {
+        st.backdrop = None;
+        comp_backdrop(r.right - r.left, r.bottom - r.top);
+    } else {
+        build_backdrop(r.right - r.left, r.bottom - r.top);
+    }
     st.query.clear();
     st.page = 0;
     settle();
@@ -1065,6 +1218,39 @@ pub fn toggle() {
     st.open = true;
     st.closing = false;
     st.opened_at = anim::now();
+    if *COMP_ON.get() {
+        // a grade pronta (parada) e as curvas entregues antes de a janela aparecer: o primeiro quadro já é o certo
+        unsafe {
+            let _ = SetWindowPos(st.wnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
+        }
+        paint();
+        if let (Some(v), Some(cp)) = (&s().s.visual, CP.get().as_ref()) {
+            unsafe {
+                let _ = v.SetEffect(&cp.fg_fx);
+                let _ = v.SetTransform(&cp.fg_sc);
+            }
+        }
+        comp_animate(false);
+        unsafe {
+            let _ = SetWindowPos(st.wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            let _ = SetForegroundWindow(st.wnd);
+            let _ = SetFocus(st.wnd);
+        }
+        dock::raise();
+        return;
+    }
+    unsafe {
+        if let Some(v) = &s().s.visual {
+            let _ = v.SetEffect(None::<&IDCompositionEffect>);
+            let _ = v.SetTransform(None::<&IDCompositionTransform>);
+        }
+        if let Some(cp) = CP.get().as_ref() {
+            let _ = cp.back_fx.SetOpacity2(0.0); // a camada do compositor fica de fora
+        }
+        if let Some(c) = ui::comp() {
+            let _ = c.Commit();
+        }
+    }
     unsafe {
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_SHOWWINDOW);
         let _ = SetForegroundWindow(st.wnd);
