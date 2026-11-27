@@ -26,6 +26,8 @@ pub mod rede;
 pub mod semaforo;
 pub mod simbolo;
 pub mod siri;
+pub mod squircle;
+pub mod tahoe;
 pub mod util;
 pub mod vidro;
 

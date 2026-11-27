@@ -133,6 +133,10 @@ pub fn liquid_on() -> bool {
 pub fn golden() -> bool {
     s().tahoe && tema().golden
 }
+/// Ajustes > Aparência > Reduzir transparência: o vidro fica opaco
+pub fn reduzir_transparencia() -> bool {
+    comum::ajustes::setting("reduzir_transparencia", "0") == "1"
+}
 pub fn leopard_theme() -> bool {
     tema().leopard
 }
@@ -356,14 +360,176 @@ fn apply_window_theme() {
     unsafe {
         let dm = BOOL::from(s().dark);
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(20), &dm as *const _ as *const c_void, 4);
+        let com_gfx = GFX.get().is_some();
+        if tahoe && com_gfx {
+            // Tahoe: cantos de 26 pt com o vidro da Composição e sombra arredondada
+            comum::tahoe::frame(h, true);
+            comum::tahoe::size(h, s().dark, reduzir_transparencia());
+            if let Some(sh) = SOMBRA.get().as_mut() {
+                sh.set_radius(comum::tahoe::window_r(golden()));
+            }
+            return;
+        }
+        if com_gfx {
+            comum::tahoe::frame(h, false);
+            if let Some(sh) = SOMBRA.get().as_mut() {
+                sh.set_radius(0.0);
+            }
+        }
         let corner = 2u32; // cantos arredondados do Windows 11
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const c_void, 4);
         let border = if s().dark { app2d::colorref(88, 88, 92) } else { app2d::colorref(196, 196, 200) }; // borda fina e clara, como no Mac
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(34), &border as *const _ as *const c_void, 4);
+        if com_gfx {
+            // acrílico do sistema, sem tinta extra nossa (DWMSBT_TRANSIENTWINDOW)
+            let backdrop = 3i32;
+            let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(38), &backdrop as *const _ as *const c_void, 4);
+        }
     }
 }
 // ---------------------------------------------------------------------------
 // desenho
+/// a janela desenhada pela Composição (gfx.cpp): None no modo foto e se o DirectComposition falhou
+pub static GFX: Global<Option<comum::tahoe::Gfx>> = Global::new(None);
+/// a sombra grande do Mac atrás da janela (shadow.cpp)
+pub static SOMBRA: Global<Option<comum::tahoe::Shadow>> = Global::new(None);
+pub fn sombra_update() {
+    if let Some(sh) = SOMBRA.get().as_mut() {
+        sh.update();
+    }
+}
+/// o desenho com a Composição (o vidro da janela, a borda de rolagem e o canto contínuo do Tahoe), como no C++
+unsafe fn render_gfx(dc: &ID2D1DeviceContext) {
+    let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    quicklook::ql_sync_media();
+    media::update_frame(&rt);
+    let mut pal = colors();
+    let (w_, h) = client_dip();
+    let Ok(b) = rt.CreateSolidColorBrush(&pal.text, None) else { return };
+    let bb = br(&b);
+    let sw = s().lay.sidebar_w;
+    let dark = s().dark;
+    let tahoe = s().tahoe;
+    let leo = !tahoe && leopard_theme();
+    let hw = s().hwnd;
+    let dpi = s().scale * 96.0;
+    // barra lateral transparente (acrílico do DWM); barras de cima e de baixo sólidas, como no Finder
+    rt.Clear(Some(&col(0.0, 0.0, 0.0, 0.0)));
+    let win_r = if tahoe { comum::tahoe::radius(hw, golden()) } else { 0.0 };
+    let win_clip = tahoe && comum::tahoe::push_window_clip(dc, w_, h, win_r);
+    if golden() {
+        pal.bar = pal.content;
+        comum::tahoe::set_panel(hw, rf(0.0, 0.0, 0.0, 0.0), 0.0);
+        b.SetColor(&if dark { rgb(43, 41, 40, 1.0) } else { rgb(237, 237, 236, 1.0) });
+        rt.FillRectangle(&rf(0.0, 0.0, sw, h), &b);
+        b.SetColor(&pal.content);
+        rt.FillRectangle(&rf(sw, 0.0, w_, h), &b);
+    } else if tahoe {
+        // Tahoe: a janela inteira na cor do conteúdo, com a barra lateral num painel de vidro flutuante (o desfoque
+        // da janela aparece só dentro dele); barras de cima e de baixo sem faixa nem divisa
+        pal.bar = pal.content;
+        let panel = side_panel_rect();
+        comum::tahoe::set_panel(hw, panel, side_panel_r());
+        let f = rt.GetFactory().unwrap();
+        let hole = comum::squircle::squircle(&f, panel, side_panel_r()); // canto contínuo
+        if let (Ok(all), Some(hole), Ok(rest)) = (f.CreateRectangleGeometry(&rf(0.0, 0.0, w_, h)), &hole, f.CreatePathGeometry()) {
+            if let Ok(sk) = rest.Open() {
+                if all.CombineWithGeometry(hole, D2D1_COMBINE_MODE_EXCLUDE, None, 0.25, &sk).is_ok() && sk.Close().is_ok() {
+                    b.SetColor(&pal.content);
+                    rt.FillGeometry(&rest, &b, None);
+                }
+            }
+        }
+        b.SetColor(&if dark { col(0.0, 0.0, 0.0, 0.10) } else { col(1.0, 1.0, 1.0, 0.18) }); // tinta do painel
+        if let Some(hole) = &hole {
+            rt.FillGeometry(hole, &b, None);
+        }
+    } else {
+        b.SetColor(&pal.side);
+        rt.FillRectangle(&rf(0.0, 0.0, sw, h), &b);
+        b.SetColor(&pal.content);
+        rt.FillRectangle(&rf(sw, 0.0, w_, h), &b);
+    }
+    let idc = if tahoe { comum::tahoe::scene_begin(dc, 0, w_, h, dpi) } else { None };
+    if let Some(idc) = &idc {
+        // Tahoe: o conteúdo rola por baixo da barra de ferramentas, desfocado e sumindo (sem faixa opaca)
+        let irt: ID2D1RenderTarget = idc.cast().unwrap();
+        ITEMS_SCENE.store(true, Ordering::Relaxed);
+        cover::draw_items(&irt, &pal, &b);
+        ITEMS_SCENE.store(false, Ordering::Relaxed);
+        comum::tahoe::scene_end(0);
+        comum::tahoe::scene_draw(dc, 0, rf(sw, 0.0, w_, h - s().lay.footer_h), s().lay.toolbar_h + 10.0, col(pal.content.r, pal.content.g, pal.content.b, 0.9));
+        if s().view == View::List {
+            cover::draw_list_header(&rt, &pal, &b);
+        }
+    } else {
+        cover::draw_items(&rt, &pal, &b);
+        b.SetColor(&pal.bar); // tema escuro: barra um tom mais clara que a lista
+        rt.FillRectangle(&rf(sw, 0.0, w_, s().lay.toolbar_h), &b);
+    }
+    b.SetColor(&pal.bar); // status também um tom mais claro; a barra de caminho fica na cor da lista
+    rt.FillRectangle(&rf(sw, h - s().lay.status_h, w_, h), &b);
+    if leo {
+        // Leopard: a janela "unified" do 10.5 — título e ferramentas numa peça só de metal, de ponta a ponta
+        leopard::metal(&rt, rf(0.0, 0.0, w_, s().lay.toolbar_h), s().win_active, dark, true, 0.0);
+        leopard::metal(&rt, rf(sw, h - s().lay.status_h, w_, h), s().win_active, dark, false, 0.0);
+        b.SetColor(&if dark { col(0.0, 0.0, 0.0, 0.6) } else { col(0.55, 0.58, 0.62, 1.0) });
+        rt.DrawLine(pt(sw + 0.5, s().lay.toolbar_h), pt(sw + 0.5, h), &b, 1.0, None);
+    } else if golden() {
+    } else if tahoe {
+        comum::tahoe::panel(&rt, &b, side_panel_rect(), side_panel_r(), dark);
+    } else {
+        b.SetColor(&if dark { col(0.0, 0.0, 0.0, 0.6) } else { col(0.0, 0.0, 0.0, 0.12) }); // divisas escuras
+        rt.DrawLine(pt(sw + 0.5, 0.0), pt(sw + 0.5, h), &b, 1.0, None);
+        rt.DrawLine(pt(sw, s().lay.toolbar_h - 0.5), pt(w_, s().lay.toolbar_h - 0.5), &b, 1.0, None);
+    }
+    let sdc = if tahoe { comum::tahoe::scene_begin(dc, 1, w_, h, dpi) } else { None };
+    if let Some(sdc) = &sdc {
+        // Tahoe: a lista lateral rola por baixo dos botões da janela, desfocada
+        let srt: ID2D1RenderTarget = sdc.cast().unwrap();
+        let panel = side_panel_rect();
+        *SIDE_CLIP_TOP.get() = Some(panel.top);
+        draw_sidebar(&srt, &pal, &b);
+        *SIDE_CLIP_TOP.get() = None;
+        comum::tahoe::scene_end(1);
+        comum::tahoe::scene_draw(dc, 1, panel, s().lay.side_top + 4.0 - panel.top, col(0.0, 0.0, 0.0, 0.0));
+        draw_lights(&rt, &b);
+    } else {
+        draw_lights(&rt, &b);
+        draw_sidebar(&rt, &pal, &b);
+    }
+    if cover::cover_flow_h() > 0.0 {
+        cover::draw_cover_flow(&rt, &b); // Leopard: o painel de capas em cima da lista
+    }
+    draw_toolbar(&rt, &pal, &b);
+    rodape::draw_scrollbar(&rt, &pal, &b);
+    rodape::draw_rename_field(&rt, &pal, &b);
+    if s().pick.on {
+        escolher::draw_picker(&rt, &pal, &b);
+    } else {
+        b.SetColor(&pal.text2);
+        text(&rt, &rodape::status_text(), &s().f.status.clone(), rf(sw, h - s().lay.status_h, w_, h), &bb);
+    }
+    rodape::draw_path_bar(&rt, &pal, &b);
+    if s().view == View::Icons && !s().pick.on {
+        rodape::draw_slider(&rt, &pal, &b); // só nessa visão; no Abrir/Salvar o rodapé é dos botões
+    }
+    painel::draw_tab_bar(&rt, &pal, &b);
+    painel::draw_scope_bar(&rt, &pal, &b);
+    painel::draw_trash_bar(&rt, &pal, &b);
+    if s().view_opts {
+        opcoes::draw_view_options(&rt, &pal, &b);
+    }
+    quicklook::ql_sync_shell();
+    if s().ql {
+        quicklook::draw_quick_look(&rt, &pal, &b);
+    }
+    painel::draw_go_to(&rt, &pal, &b);
+    if win_clip {
+        dc.PopLayer();
+        comum::tahoe::window_rim(&rt, &b, w_, h, win_r, dark);
+    }
+}
 unsafe fn render(rt: &ID2D1RenderTarget) {
     quicklook::ql_sync_media();
     media::update_frame(rt);
@@ -454,6 +620,13 @@ unsafe fn render(rt: &ID2D1RenderTarget) {
     }
     painel::draw_go_to(rt, &pal, &b);
 }
+/// o alvo onde os bitmaps são criados: o contexto da Composição (gfx) ou o HwndRenderTarget
+fn target_rt() -> Option<ID2D1RenderTarget> {
+    if let Some(g) = GFX.get().as_ref() {
+        return g.dc.cast().ok();
+    }
+    ensure_target().and_then(|r| r.cast().ok())
+}
 fn ensure_target() -> Option<ID2D1HwndRenderTarget> {
     if let Some(rt) = &s().rt {
         return Some(rt.clone());
@@ -480,6 +653,18 @@ pub fn render_now() {
     }
 }
 fn paint() {
+    if let Some(g) = GFX.get().as_ref() {
+        let Some(dc) = g.begin(s().scale * 96.0) else { return };
+        unsafe {
+            render_gfx(&dc);
+        }
+        if g.end().is_err() {
+            s().images.clear();
+            s().requested.clear();
+            s().pack_bmps.clear();
+        }
+        return;
+    }
     let Some(rt) = ensure_target() else { return };
     unsafe {
         rt.BeginDraw();
@@ -1000,6 +1185,12 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         WM_SIZE => {
             if w.0 != SIZE_MINIMIZED as usize {
+                if let Some(g) = GFX.get().as_mut() {
+                    g.resize(loword(l.0 as usize), hiword(l.0 as usize));
+                    if s().tahoe {
+                        comum::tahoe::size(h, s().dark, reduzir_transparencia());
+                    }
+                }
                 if let Some(rt) = &s().rt {
                     let _ = rt.Resize(&D2D_SIZE_U { width: loword(l.0 as usize), height: hiword(l.0 as usize) });
                 }
@@ -1036,7 +1227,14 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_ERASEBKGND => return LRESULT(1),
         WM_ACTIVATE => {
             s().win_active = loword(w.0) != WA_INACTIVE;
+            if let Some(sh) = SOMBRA.get().as_mut() {
+                sh.set_active(s().win_active);
+                sh.update();
+            }
             invalidate();
+        }
+        WM_WINDOWPOSCHANGED => {
+            sombra_update(); // a sombra acompanha posição, tamanho e ordem da janela
         }
         WM_ACTIVATEAPP if w.0 == 0 => ctxmenu::close(),
         WM_SETTINGCHANGE => {
@@ -1186,7 +1384,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         WM_APP_THUMB => {
             let r = Box::from_raw(l.0 as *mut thumbs::Resultado);
-            if let Some(rt) = ensure_target() {
+            if let Some(rt) = target_rt() {
                 take_thumb(&rt, *r);
                 invalidate();
             }
@@ -1254,6 +1452,9 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             return LRESULT(0);
         }
         WM_DESTROY => {
+            if let Some(sh) = SOMBRA.get().as_mut() {
+                sh.destroy();
+            }
             if s().notify_id != 0 {
                 let _ = SHChangeNotifyDeregister(s().notify_id);
             }
@@ -1809,7 +2010,7 @@ unsafe fn on_timer(h: HWND, id: usize) {
                 invalidate();
                 return;
             }
-            if let Some(rt) = ensure_target() {
+            if let Some(rt) = target_rt() {
                 let fresh = media::update_frame(&rt);
                 if fresh || GetTickCount().wrapping_sub(*LAST.get()) > 200 {
                     *LAST.get() = GetTickCount();
@@ -2121,6 +2322,11 @@ fn foto(out: &str, args: &[String], l: &mut Launch) -> Result<()> {
     if s().ql {
         s().ql_opened_at = 0;
     }
+    if args.iter().any(|a| a == "--gfx") {
+        // o caminho da Composição (render_gfx: canto contínuo, painel e bordas de rolagem do Tahoe) num contexto sem
+        // janela; onde o vidro da janela apareceria, a foto fica transparente
+        return unsafe { foto_gfx(out, fw, fh) };
+    }
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let bmp = wic.CreateBitmap((fw * 2.0) as u32, (fh * 2.0) as u32, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad)?;
@@ -2145,6 +2351,27 @@ fn foto(out: &str, args: &[String], l: &mut Launch) -> Result<()> {
         rt.EndDraw(None, None)?;
         app2d::salvar_png(&bmp, out)
     }
+}
+unsafe fn foto_gfx(out: &str, fw: f32, fh: f32) -> Result<()> {
+    let (w_, h_) = ((fw * 2.0) as u32, (fh * 2.0) as u32);
+    let off = comum::tahoe::Offscreen::new(w_, h_, 192.0).ok_or_else(|| Error::from(E_FAIL))?;
+    let rt: ID2D1RenderTarget = off.dc.cast()?;
+    for passo in 0..5 {
+        off.dc.BeginDraw();
+        render_gfx(&off.dc);
+        off.dc.EndDraw(None, None)?;
+        let pend: Vec<thumbs::Resultado> = std::mem::take(FOTO_THUMBS.get());
+        if pend.is_empty() && passo > 0 {
+            break;
+        }
+        for r in pend {
+            take_thumb(&rt, r);
+        }
+    }
+    let px = off.ler().ok_or_else(|| Error::from(E_FAIL))?;
+    let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+    let bmp = wic.CreateBitmapFromMemory(w_, h_, &GUID_WICPixelFormat32bppPBGRA, w_ * 4, &px)?;
+    app2d::salvar_png(&bmp, out)
 }
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -2251,12 +2478,23 @@ fn main() {
         };
         RegisterClassExW(&wc);
         let r = arrange();
-        let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("ArquivosJanela"), w!("Finder"), WS_OVERLAPPEDWINDOW, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, hi, None) else { std::process::exit(1) };
+        // como no C++: sem bitmap de redirecionamento; o desenho vai pela Composição (gfx), com alfa real
+        let Ok(h) = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("ArquivosJanela"), w!("Finder"), WS_OVERLAPPEDWINDOW, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, hi, None) else { std::process::exit(1) };
+        comum::tahoe::set_log(|t| eprintln!("{t}"));
+        match comum::tahoe::Gfx::init(h) {
+            Some(g) => *GFX.get() = Some(g),
+            None => {
+                eprintln!("erro: Direct2D/DirectComposition falhou");
+                MessageBoxW(None, &HSTRING::from(tr("Não foi possível iniciar o Direct2D/DirectComposition. Veja arquivos.log.")), &HSTRING::from(tr("Finder")), MB_ICONERROR);
+                std::process::exit(1);
+            }
+        }
+        *SOMBRA.get() = Some(comum::tahoe::Shadow::create(h));
         s().hwnd = h;
         app2d::s().wnd = h;
         ampliacao::janela(h); // abrir e fechar animados (o Shell anima)
         s().scale = GetDpiForWindow(h) as f32 / 96.0;
-        let mg = MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 1, cyBottomHeight: 0 }; // mantém a sombra do sistema
+        let mg = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 }; // o "vidro" do DWM ocupa a janela inteira
         let _ = DwmExtendFrameIntoClientArea(h, &mg);
         apply_window_theme();
         SetTimer(h, T_TAHOE, 1500, None);

@@ -627,7 +627,8 @@ pub unsafe fn draw_sidebar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Solid
     let (_, ch) = client_dip();
     let sw = s().lay.sidebar_w;
     let srh = s().lay.side_row_h;
-    rt.PushAxisAlignedClip(&rf(0.0, s().lay.side_top, sw, ch - if tahoe && !crate::golden() { 9.0 } else { 0.0 }), D2D1_ANTIALIAS_MODE_ALIASED);
+    let clip_top = SIDE_CLIP_TOP.get().unwrap_or(s().lay.side_top);
+    rt.PushAxisAlignedClip(&rf(0.0, clip_top, sw, ch - if tahoe && !crate::golden() { 9.0 } else { 0.0 }), D2D1_ANTIALIAS_MODE_ALIASED);
     let bb = br(b);
     if s().side_insert >= 0 {
         // linha azul onde o favorito vai entrar

@@ -1515,13 +1515,22 @@ fn draw_search(c: &Ctx, pal: &Pal) {
     }
     a().hits.push(hit(H::Search, sr, -1, -1));
 }
-fn draw_sidebar(c: &Ctx, pal: &Pal, hh: f32) {
+fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
     let m = a().m;
     let panel = if golden() { rf(0.0, 0.0, m.side_w - 0.5, hh) } else { panel_rect(hh) };
     let tahoe = a().tahoe;
     let dark = a().dark;
+    // Tahoe (com a Composição): a lista rola por baixo dos botões da janela e da busca (borda de rolagem desfocada)
+    let main_dc = CUR_DC.get().clone();
+    let (cw_, _) = client_dip();
+    let sdc = match (&main_dc, tahoe) {
+        (Some(d), true) => unsafe { comum::tahoe::scene_begin(d, 1, cw_, hh, a().scale * 96.0) },
+        _ => None,
+    };
+    let cs = sdc.as_ref().map(|d| make_ctx(&d.cast().unwrap(), &c0.br, pal));
+    let c = cs.as_ref().unwrap_or(c0);
     unsafe {
-        c.rt.PushAxisAlignedClip(&rf(0.0, m.search_y + SEARCH_H + 6.0, m.side_w, hh - if tahoe && !golden() { 9.0 } else { 0.0 }), D2D1_ANTIALIAS_MODE_ALIASED);
+        c.rt.PushAxisAlignedClip(&rf(0.0, if sdc.is_some() { panel.top } else { m.search_y + SEARCH_H + 6.0 }, m.side_w, hh - if tahoe && !golden() { 9.0 } else { 0.0 }), D2D1_ANTIALIAS_MODE_ALIASED);
     }
     let mut y = m.account_y - a().side_scroll;
     let items = sidebar_items();
@@ -1594,10 +1603,13 @@ fn draw_sidebar(c: &Ctx, pal: &Pal, hh: f32) {
     a().side_h = y + a().side_scroll + 12.0 - m.account_y;
     unsafe {
         c.rt.PopAxisAlignedClip();
+        if let (Some(_), Some(d)) = (&sdc, &main_dc) {
+            comum::tahoe::scene_end(1);
+            comum::tahoe::scene_draw(d, 1, panel, m.search_y + SEARCH_H + 12.0 - panel.top, col(0.0, 0.0, 0.0, 0.0));
+        }
     }
-    let _ = panel;
-    draw_lights(c);
-    draw_search(c, pal);
+    draw_lights(c0);
+    draw_search(c0, pal);
 }
 
 // ================= Folha (sheet)
@@ -2046,9 +2058,21 @@ fn render(rt: &ID2D1RenderTarget) {
     let (sw, sh) = client_dip();
     let m = a().m;
     let (tahoe, dark) = (a().tahoe, a().dark);
+    let main_dc = CUR_DC.get().clone();
     unsafe {
-        // fundo: barra lateral (aqui o acrílico chapado) e conteúdo opaco
+        // fundo: barra lateral translúcida (com a Composição, o acrílico do sistema; sem ela, chapado) e conteúdo opaco
+        let hw = a().hwnd;
+        let win_r = if tahoe && main_dc.is_some() { comum::tahoe::radius(hw, golden()) } else { 0.0 };
+        let win_clip = match &main_dc {
+            Some(d) => {
+                rt.Clear(Some(&col(0.0, 0.0, 0.0, 0.0)));
+                tahoe && comum::tahoe::push_window_clip(d, sw, sh, win_r)
+            }
+            None => false,
+        };
+        *WIN_CLIP.get() = (win_clip, win_r);
         if golden() {
+            comum::tahoe::set_panel(hw, rf(0.0, 0.0, 0.0, 0.0), 0.0);
             // Golden Gate: a barra lateral é uma coluna de cor cheia até a borda (sem o vidro flutuante do Tahoe)
             br.SetColor(&pal.side);
             rt.FillRectangle(&rf(0.0, 0.0, m.side_w, sh), &br);
@@ -2058,13 +2082,33 @@ fn render(rt: &ID2D1RenderTarget) {
             rt.FillRectangle(&rf(m.side_w - 0.5, 0.0, m.side_w, sh), &br);
         } else if tahoe {
             // Tahoe: janela inteira na cor do conteúdo; a barra lateral é um painel de vidro flutuante
-            rt.Clear(Some(&pal.content));
             let panel = panel_rect(sh);
-            fill_rr(&c, panel, panel_r(), acrilico());
-            fill_rr(&c, panel, panel_r(), if dark { col(0.0, 0.0, 0.0, 0.1) } else { col(1.0, 1.0, 1.0, 0.18) });
+            if main_dc.is_some() {
+                comum::tahoe::set_panel(hw, panel, panel_r());
+                let f = rt.GetFactory().unwrap();
+                let hole = comum::squircle::squircle(&f, panel, panel_r()); // canto contínuo
+                if let (Ok(all), Some(hole), Ok(rest)) = (f.CreateRectangleGeometry(&rf(0.0, 0.0, sw, sh)), &hole, f.CreatePathGeometry()) {
+                    if let Ok(sk) = rest.Open() {
+                        if all.CombineWithGeometry(hole, D2D1_COMBINE_MODE_EXCLUDE, None, 0.25, &sk).is_ok() && sk.Close().is_ok() {
+                            br.SetColor(&pal.content);
+                            rt.FillGeometry(&rest, &br, None);
+                        }
+                    }
+                }
+                br.SetColor(&if dark { col(0.0, 0.0, 0.0, 0.1) } else { col(1.0, 1.0, 1.0, 0.18) });
+                if let Some(hole) = &hole {
+                    rt.FillGeometry(hole, &br, None);
+                }
+            } else {
+                rt.Clear(Some(&pal.content));
+                fill_rr(&c, panel, panel_r(), acrilico());
+                fill_rr(&c, panel, panel_r(), if dark { col(0.0, 0.0, 0.0, 0.1) } else { col(1.0, 1.0, 1.0, 0.18) });
+            }
         } else {
-            br.SetColor(&acrilico());
-            rt.FillRectangle(&rf(0.0, 0.0, m.side_w, sh), &br);
+            if main_dc.is_none() {
+                br.SetColor(&acrilico());
+                rt.FillRectangle(&rf(0.0, 0.0, m.side_w, sh), &br);
+            }
             br.SetColor(&pal.side);
             rt.FillRectangle(&rf(0.0, 0.0, m.side_w, sh), &br);
             br.SetColor(&pal.content);
@@ -2080,8 +2124,15 @@ fn render(rt: &ID2D1RenderTarget) {
         let x0 = m.side_w + if golden() { 21.0 } else { PAD };
         let x1 = sw - if golden() { 20.5 } else { PAD };
         let wd = x1 - x0;
-        let clip_top = m.tool_h;
-        rt.PushAxisAlignedClip(&rf(m.side_w + 0.5, clip_top, sw, sh), D2D1_ANTIALIAS_MODE_ALIASED);
+        // Tahoe (com a Composição): o conteúdo rola por baixo de Voltar/Avançar e do título (borda de rolagem desfocada)
+        let cdc = match (&main_dc, tahoe) {
+            (Some(d), true) => comum::tahoe::scene_begin(d, 0, sw, sh, a().scale * 96.0),
+            _ => None,
+        };
+        let rt_c: ID2D1RenderTarget = cdc.as_ref().map(|d| d.cast().unwrap()).unwrap_or_else(|| rt.clone());
+        let cc = make_ctx(&rt_c, &br, &pal);
+        let clip_top = if cdc.is_some() { 0.0 } else { m.tool_h };
+        rt_c.PushAxisAlignedClip(&rf(m.side_w + 0.5, clip_top, sw, sh), D2D1_ANTIALIAS_MODE_ALIASED);
         let mut y = (if golden() { 64.5 } else { m.tool_h + 6.0 }) - rolo_px();
         let page = a().page.clone();
         let (bold_f, small_f) = (a().f.bold.clone(), a().f.small.clone());
@@ -2089,10 +2140,10 @@ fn render(rt: &ID2D1RenderTarget) {
             if golden() && !g.title.is_empty() && g.subtitle.is_empty() {
                 // macOS 27: 57,5 entre as caixas, com o título em negrito centrado a 39,5 da caixa de cima
                 if gi > 0 {
-                    text(&c, &g.title, rf(x0 + 10.0, y + 30.5, x1 - 10.0, y + 48.5), &bold_f, pal.text);
+                    text(&cc, &g.title, rf(x0 + 10.0, y + 30.5, x1 - 10.0, y + 48.5), &bold_f, pal.text);
                     y += 57.5;
                 } else {
-                    text(&c, &g.title, rf(x0 + 10.0, y, x1 - 10.0, y + 18.0), &bold_f, pal.text);
+                    text(&cc, &g.title, rf(x0 + 10.0, y, x1 - 10.0, y + 18.0), &bold_f, pal.text);
                     y += 25.0;
                 }
             } else {
@@ -2106,13 +2157,13 @@ fn render(rt: &ID2D1RenderTarget) {
                     }
                     let mut hy = y;
                     if !g.title.is_empty() {
-                        text(&c, &g.title, rf(x0 + 10.0, hy, x1 - 10.0, hy + 18.0), &bold_f, pal.text);
+                        text(&cc, &g.title, rf(x0 + 10.0, hy, x1 - 10.0, hy + 18.0), &bold_f, pal.text);
                         hy += 18.0;
                     }
                     if !g.subtitle.is_empty() {
                         let th = text_height(&g.subtitle, &small_f, wd - 20.0);
                         let _ = small_f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-                        text(&c, &g.subtitle, rf(x0 + 10.0, hy, x1 - 10.0, hy + th + 2.0), &small_f, pal.text2);
+                        text(&cc, &g.subtitle, rf(x0 + 10.0, hy, x1 - 10.0, hy + th + 2.0), &small_f, pal.text2);
                         let _ = small_f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                     }
                     y += hh;
@@ -2124,10 +2175,10 @@ fn render(rt: &ID2D1RenderTarget) {
             }
             let bx = rf(x0, y, x1, y + gh);
             if g.boxed && bx.bottom > clip_top - 10.0 && bx.top < sh + 10.0 {
-                fill_rr(&c, bx, group_r(), pal.group);
+                fill_rr(&cc, bx, group_r(), pal.group);
                 if !tahoe {
                     // Tahoe: caixa só pelo tom, sem contorno
-                    stroke_rr(&c, inflate(bx, -0.5), group_r(), pal.group_line, 1.0);
+                    stroke_rr(&cc, inflate(bx, -0.5), group_r(), pal.group_line, 1.0);
                 }
             }
             let mut ry = y;
@@ -2136,29 +2187,37 @@ fn render(rt: &ID2D1RenderTarget) {
                 let rr_ = rf(x0, ry, x1, ry + rh);
                 if rr_.bottom > clip_top - 50.0 && rr_.top < sh + 50.0 {
                     if ri > 0 && g.boxed && !r.no_line {
-                        br.SetColor(&pal.line);
-                        rt.FillRectangle(&rf(x0 + 10.0, ry - 0.5, x1 - 10.0, ry + 0.5), &br);
+                        cc.br.SetColor(&pal.line);
+                        rt_c.FillRectangle(&rf(x0 + 10.0, ry - 0.5, x1 - 10.0, ry + 0.5), &cc.br);
                     }
-                    draw_row(&c, r, rr_, gi, ri);
+                    draw_row(&cc, r, rr_, gi, ri);
                 }
                 ry += rh;
             }
             y += gh;
         }
         a().content_h = y + rolo_px() + 20.0 - m.tool_h;
-        rt.PopAxisAlignedClip();
-        // barra de ferramentas: setas e título; linha embaixo quando há rolagem
-        if !(!tahoe && leo_theme()) {
+        rt_c.PopAxisAlignedClip();
+        if let (Some(_), Some(d)) = (&cdc, &main_dc) {
+            comum::tahoe::scene_end(0);
+            comum::tahoe::scene_draw(d, 0, rf(m.side_w + 0.5, 0.0, sw, sh), m.tool_h + 10.0, col(pal.content.r, pal.content.g, pal.content.b, 0.9));
+        } else if !(!tahoe && leo_theme()) {
+            // barra de ferramentas: setas e título; linha embaixo quando há rolagem
             br.SetColor(&pal.content);
             rt.FillRectangle(&rf(m.side_w + 0.5, 0.0, sw, m.tool_h), &br);
         }
-        if a().scroll > 1.0 {
+        if cdc.is_none() && a().scroll > 1.0 {
             br.SetColor(&if dark { col(0.0, 0.0, 0.0, 0.5) } else { col(0.0, 0.0, 0.0, 0.1) });
             rt.FillRectangle(&rf(m.side_w, m.tool_h - 1.0, sw, m.tool_h), &br);
         }
         let can_back = a().hist_at > 0;
         let can_fwd = a().hist_at + 1 < a().hist.len() as i32;
-        if tahoe {
+        if tahoe && main_dc.is_some() {
+            // Voltar/Avançar numa cápsula de vidro
+            comum::tahoe::capsule(rt, &br, rf(m.side_w + 10.0, 8.0, m.side_w + 82.0, 42.0), -1.0, dark, 1.0);
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.12) });
+            rt.FillRectangle(&rf(m.side_w + 46.0 - 0.5, 17.0, m.side_w + 46.0 + 0.5, 33.0), &br); // divisória entre as setas
+        } else if tahoe {
             // Voltar/Avançar numa cápsula de vidro
             let q = rf(m.side_w + 10.0, 8.0, m.side_w + 82.0, 42.0);
             fill_rr(&c, rf(q.left, q.top + 1.0, q.right, q.bottom + 1.5), 17.0, col(0.0, 0.0, 0.0, if dark { 0.22 } else { 0.045 }));
@@ -2181,7 +2240,9 @@ fn render(rt: &ID2D1RenderTarget) {
             // macOS 27: a Geral não tem título na barra (tem o cartão grande)
             text(&c, &a().page.title.clone(), rf(m.side_w + if tahoe { 94.0 } else { 88.0 }, 0.0, sw - 20.0, 50.0), &a().f.title.clone(), pal.text);
         }
-        if tahoe && !golden() {
+        if tahoe && !golden() && main_dc.is_some() {
+            comum::tahoe::panel(rt, &br, panel_rect(sh), panel_r(), dark);
+        } else if tahoe && !golden() {
             // a borda de luz do painel de vidro (tahoe::Panel)
             stroke_rr(&c, inflate(panel_rect(sh), -0.5), panel_r() - 0.5, if dark { col(1.0, 1.0, 1.0, 0.14) } else { col(1.0, 1.0, 1.0, 0.8) }, 1.0);
             stroke_rr(&c, inflate(panel_rect(sh), 0.5), panel_r() + 0.5, if dark { col(0.0, 0.0, 0.0, 0.35) } else { col(0.0, 0.0, 0.0, 0.08) }, 1.0);
@@ -2203,14 +2264,51 @@ fn render(rt: &ID2D1RenderTarget) {
         a().hits.clear();
         draw_sheet(&c, &pal);
     }
+    let (win_clip, win_r) = *WIN_CLIP.get();
+    if win_clip {
+        unsafe {
+            rt.PopLayer();
+            comum::tahoe::window_rim(rt, &br, sw, sh, win_r, dark);
+        }
+    }
     if !a().toggle_anim.is_empty() && !a().hwnd.0.is_null() {
         unsafe {
             SetTimer(a().hwnd, T_ANIM, 15, None);
         }
     }
 }
+/// a janela desenhada pela Composição (finder/gfx.cpp), com o vidro, o canto contínuo e as bordas de rolagem do Tahoe
+static GFX: Global<Option<comum::tahoe::Gfx>> = Global::new(None);
+static SOMBRA: Global<Option<comum::tahoe::Shadow>> = Global::new(None);
+/// o contexto da Composição do quadro atual (None: HwndRenderTarget, sem o vidro)
+static CUR_DC: Global<Option<ID2D1DeviceContext>> = Global::new(None);
+/// recorte da janela aberto no quadro (aberto, raio)
+static WIN_CLIP: Global<(bool, f32)> = Global::new((false, 0.0));
+fn sombra_update() {
+    if let Some(sh) = SOMBRA.get().as_mut() {
+        sh.update();
+    }
+}
+fn reduzir() -> bool {
+    setting("reduzir_transparencia", "0") == "1"
+}
 fn paint() {
     unsafe {
+        if let Some(g) = GFX.get().as_ref() {
+            let Some(dc) = g.begin(GetDpiForWindow(a().hwnd) as f32) else { return };
+            let rt: ID2D1RenderTarget = dc.cast().unwrap();
+            if a().rt.as_ref() != Some(&rt) {
+                a().rt = Some(rt.clone());
+            }
+            *CUR_DC.get() = if leo() { None } else { Some(dc.clone()) };
+            *WIN_CLIP.get() = (false, 0.0);
+            render(&rt);
+            *CUR_DC.get() = None;
+            if g.end().is_err() {
+                *BMP_D2D.get() = None;
+            }
+            return;
+        }
         let h = a().hwnd;
         if a().rt.is_none() {
             let mut rc = RECT::default();
@@ -2527,10 +2625,30 @@ fn apply_window_theme() {
     unsafe {
         let dm = BOOL::from(a().dark);
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(20), &dm as *const _ as *const c_void, 4);
+        let com_gfx = GFX.get().is_some();
+        if com_gfx && tahoe {
+            // Tahoe: cantos de 26 pt com o vidro da Composição
+            comum::tahoe::frame(h, true);
+            comum::tahoe::size(h, a().dark, reduzir());
+            if let Some(sh) = SOMBRA.get().as_mut() {
+                sh.set_radius(comum::tahoe::window_r(gg));
+            }
+            return;
+        }
+        if com_gfx {
+            comum::tahoe::frame(h, false);
+            if let Some(sh) = SOMBRA.get().as_mut() {
+                sh.set_radius(0.0);
+            }
+        }
         let border = if a().dark { app2d::colorref(88, 88, 92) } else { app2d::colorref(196, 196, 200) };
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(34), &border as *const _ as *const c_void, 4);
         let corner: u32 = 2; // DWMWCP_ROUND
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const c_void, 4);
+        if com_gfx {
+            let backdrop = 3i32; // DWMSBT_TRANSIENTWINDOW: acrílico do sistema na barra lateral
+            let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(38), &backdrop as *const _ as *const c_void, 4);
+        }
     }
 }
 /// Renomear um app (pedido no Discord, 24/11/2026): o Dock e o Launchpad abrem os Ajustes com
@@ -2614,6 +2732,14 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             WM_SIZE => {
+                if let Some(g) = GFX.get().as_mut() {
+                    if w_.0 != SIZE_MINIMIZED as usize {
+                        g.resize(loword(l.0 as usize), hiword(l.0 as usize));
+                        if a().tahoe {
+                            comum::tahoe::size(h, a().dark, reduzir());
+                        }
+                    }
+                }
                 if let Some(r) = &a().hrt {
                     let _ = r.Resize(&D2D_SIZE_U { width: loword(l.0 as usize), height: hiword(l.0 as usize) });
                 }
@@ -2632,8 +2758,13 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             }
             WM_ACTIVATE => {
                 a().win_active = loword(w_.0) != WA_INACTIVE;
+                if let Some(sh) = SOMBRA.get().as_mut() {
+                    sh.set_active(a().win_active);
+                    sh.update();
+                }
                 invalidate();
             }
+            WM_WINDOWPOSCHANGED => sombra_update(),
             WM_SETTINGCHANGE => {
                 if l.0 != 0 && from_w(std::slice::from_raw_parts(l.0 as *const u16, 64)).eq_ignore_ascii_case("ImmersiveColorSet") {
                     a().dark = read_dark();
@@ -2956,6 +3087,9 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             WM_DESTROY => {
+                if let Some(sh) = SOMBRA.get().as_mut() {
+                    sh.destroy();
+                }
                 PostQuitMessage(0);
                 return LRESULT(0);
             }
@@ -3167,13 +3301,22 @@ fn main() {
         let wx = wa.left + (wa.right - wa.left - ww) / 2;
         let wy = (wa.top + (wa.bottom - wa.top - wh) / 2 - (20.0 * sc) as i32).max(wa.top);
         let titulo = wz(&tr_pick("Ajustes do Sistema", "System Settings"));
-        let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("AjustesJanela"), pc(&titulo), WS_OVERLAPPEDWINDOW, wx, wy, ww, wh, None, None, hi, None) else { std::process::exit(1) };
+        // sem bitmap de redirecionamento: o desenho vai pela Composição (como no C++)
+        let Ok(h) = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("AjustesJanela"), pc(&titulo), WS_OVERLAPPEDWINDOW, wx, wy, ww, wh, None, None, hi, None) else { std::process::exit(1) };
+        match comum::tahoe::Gfx::init(h) {
+            Some(g) => *GFX.get() = Some(g),
+            None => {
+                MessageBoxW(None, &HSTRING::from(tr("Não foi possível iniciar o Direct2D.")), &HSTRING::from(tr("Ajustes do Sistema")), MB_ICONERROR);
+                std::process::exit(1);
+            }
+        }
+        *SOMBRA.get() = Some(comum::tahoe::Shadow::create(h));
         a().hwnd = h;
         HWND_ATOM.store(h.0 as isize, Ordering::Relaxed);
         app2d::s().wnd = h;
         ampliacao::janela(h); // abrir e fechar animados (o Shell anima)
         a().scale = GetDpiForWindow(h) as f32 / 96.0;
-        let mg = MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 1, cyBottomHeight: 0 };
+        let mg = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
         let _ = DwmExtendFrameIntoClientArea(h, &mg);
         apply_window_theme();
         let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);

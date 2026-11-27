@@ -69,6 +69,13 @@ pub mod lay {
     pub const ICON_MAX: f32 = 160.0;
     pub const SLIDER_W: f32 = 70.0;
 }
+/// Tahoe: o conteúdo rola por baixo da barra de ferramentas (desenhado numa cena)
+pub static ITEMS_SCENE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn items_scene() -> bool {
+    ITEMS_SCENE.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// Tahoe (cena): a lista lateral rola até o alto do painel, por baixo dos botões (None: side_top)
+pub static SIDE_CLIP_TOP: Global<Option<f32>> = Global::new(None);
 pub mod col_lay {
     use std::sync::atomic::{AtomicU32, Ordering};
     /// largura das colunas: arrastando a divisória entre colunas (issue #60: não dava para mudar a largura); todas

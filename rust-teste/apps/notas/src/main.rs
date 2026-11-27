@@ -1686,9 +1686,11 @@ unsafe fn render(rt: &ID2D1RenderTarget) {
     let (cw, ch) = client_dip();
     let Ok(br) = rt.CreateSolidColorBrush(&pal.text, None) else { return };
     layout_buttons();
-    // a lateral: o acrílico (aqui chapado) com o véu por cima; lista e editor sólidos
-    br.SetColor(&acrilico());
-    rt.FillRectangle(&rf(0.0, 0.0, side_w(), ch), &br);
+    // a lateral: o acrílico do DWM (com a Composição; sem ela, chapado) com o véu por cima; lista e editor sólidos
+    if GFX.get().is_none() {
+        br.SetColor(&acrilico());
+        rt.FillRectangle(&rf(0.0, 0.0, side_w(), ch), &br);
+    }
     br.SetColor(&pal.side);
     rt.FillRectangle(&rf(0.0, 0.0, side_w(), ch), &br);
     let gal = a().gallery;
@@ -1758,8 +1760,61 @@ unsafe fn render(rt: &ID2D1RenderTarget) {
     draw_sheet(rt, &br, &pal);
     draw_sketch(rt, &br, &pal);
 }
+/// a janela desenhada pela Composição (finder/gfx.cpp): a barra lateral mostra o acrílico do DWM, como no C++
+static GFX: Global<Option<comum::tahoe::Gfx>> = Global::new(None);
+static SOMBRA: Global<Option<comum::tahoe::Shadow>> = Global::new(None);
+fn sombra_update() {
+    if let Some(sh) = SOMBRA.get().as_mut() {
+        sh.update();
+    }
+}
+unsafe fn paint_gfx(g: &comum::tahoe::Gfx) {
+    let h = a().hwnd;
+    let Some(dc) = g.begin(GetDpiForWindow(h) as f32) else { return };
+    let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    a().rt = Some(rt.clone());
+    rt.Clear(Some(&col(0.0, 0.0, 0.0, 0.0)));
+    // os cantos redondos da janela (16 no Tahoe e no Golden Gate, 12 no Sequoia): sem isso o conteúdo ia até o canto
+    // reto e sobrava um pedaço branco fora do arco da borda
+    let (cw, ch) = client_dip();
+    let r_ = if IsZoomed(h).as_bool() {
+        0.0
+    } else if semaforo::liquid() {
+        16.0
+    } else {
+        12.0
+    };
+    let mut pushed = false;
+    if r_ > 0.0 {
+        if let Ok(f) = rt.GetFactory() {
+            if let Ok(g) = f.CreateRoundedRectangleGeometry(&rr(rf(0.0, 0.0, cw, ch), r_, r_)) {
+                let lp = D2D1_LAYER_PARAMETERS {
+                    contentBounds: rf(-1e9, -1e9, 1e9, 1e9),
+                    geometricMask: std::mem::ManuallyDrop::new(Some(g.cast().unwrap())),
+                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    maskTransform: comum::mat::ident(),
+                    opacity: 1.0,
+                    opacityBrush: std::mem::ManuallyDrop::new(None),
+                    layerOptions: D2D1_LAYER_OPTIONS_NONE,
+                };
+                rt.PushLayer(&lp, None);
+                std::mem::ManuallyDrop::into_inner(lp.geometricMask);
+                pushed = true;
+            }
+        }
+    }
+    render(&rt);
+    if pushed {
+        rt.PopLayer();
+    }
+    let _ = g.end();
+}
 fn paint() {
     unsafe {
+        if let Some(g) = GFX.get().as_ref() {
+            paint_gfx(g);
+            return;
+        }
         let h = a().hwnd;
         if a().rt.is_none() {
             let mut rc = RECT::default();
@@ -2676,6 +2731,9 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 mm.ptMinTrackSize = if a().quick { POINT { x: (300.0 * s) as i32, y: (220.0 * s) as i32 } } else { POINT { x: (640.0 * s) as i32, y: (400.0 * s) as i32 } };
             }
             WM_SIZE => {
+                if let Some(g) = GFX.get().as_mut() {
+                    g.resize(loword(l.0 as usize), hiword(l.0 as usize));
+                }
                 if let Some(r) = &a().hrt {
                     let _ = r.Resize(&D2D_SIZE_U { width: loword(l.0 as usize), height: hiword(l.0 as usize) });
                 }
@@ -2698,8 +2756,13 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 paint();
                 let _ = EndPaint(h, &ps);
             }
+            WM_WINDOWPOSCHANGED => sombra_update(),
             WM_ACTIVATE => {
                 a().active = loword(w_.0) != WA_INACTIVE;
+                if let Some(sh) = SOMBRA.get().as_mut() {
+                    sh.set_active(a().active);
+                    sh.update();
+                }
                 if !a().active {
                     a().fmt_open = false;
                     save_all_dirty();
@@ -3234,7 +3297,12 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 save_state();
                 let _ = DestroyWindow(h);
             }
-            WM_DESTROY => PostQuitMessage(0),
+            WM_DESTROY => {
+                if let Some(sh) = SOMBRA.get().as_mut() {
+                    sh.destroy();
+                }
+                PostQuitMessage(0)
+            }
             _ => return DefWindowProcW(h, m, w_, l),
         }
         LRESULT(0)
@@ -3683,17 +3751,28 @@ fn main() {
             (x, y, ww, hh) = (wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top);
         }
         let titulo = wz(&if quick { tr_pick("Nota Rápida", "Quick Note") } else { tr_pick("Notas", "Notes") });
-        let Ok(h) = CreateWindowExW(if quick { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) }, cls, pc(&titulo), WINDOW_STYLE(WS_OVERLAPPEDWINDOW.0 & !WS_SYSMENU.0), x, y, ww, hh, None, None, hi, None) else { std::process::exit(1) };
+        // sem bitmap de redirecionamento: o desenho vai pela Composição (como no C++)
+        let Ok(h) = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | if quick { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) }, cls, pc(&titulo), WINDOW_STYLE(WS_OVERLAPPEDWINDOW.0 & !WS_SYSMENU.0), x, y, ww, hh, None, None, hi, None) else { std::process::exit(1) };
         a().hwnd = h;
         app2d::s().wnd = h;
         ampliacao::janela(h); // abrir e fechar animados (o Shell anima)
         a().scale = GetDpiForWindow(h) as f32 / 96.0;
-        let mg = MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 1, cyBottomHeight: 0 };
+        let mg = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
         let _ = DwmExtendFrameIntoClientArea(h, &mg);
         let dm = BOOL::from(dark);
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(20), &dm as *const _ as *const c_void, 4);
         let border = if dark { app2d::colorref(88, 88, 92) } else { app2d::colorref(196, 196, 200) };
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(34), &border as *const _ as *const c_void, 4);
+        let backdrop = 3i32; // DWMSBT_TRANSIENTWINDOW: acrílico (a barra lateral é transparente)
+        let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(38), &backdrop as *const _ as *const c_void, 4);
+        match comum::tahoe::Gfx::init(h) {
+            Some(g) => *GFX.get() = Some(g),
+            None => {
+                MessageBoxW(None, &HSTRING::from(tr("Não foi possível iniciar o Direct2D. Veja notas.log.")), &HSTRING::from(tr("Notas")), MB_ICONERROR);
+                std::process::exit(1);
+            }
+        }
+        *SOMBRA.get() = Some(comum::tahoe::Shadow::create(h));
         let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         // primeira nota da pasta (ou a última aberta)
         build_side();

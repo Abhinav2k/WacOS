@@ -1768,10 +1768,64 @@ unsafe fn draw_sheet(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, pal: &Pa
         sheet_button(rt, br, pal, rf(r.right - 100.0, by, r.right - 20.0, by + 26.0), "Fechar", true, 0);
     }
 }
+/// a janela desenhada pela Composição (finder/gfx.cpp), com o canto contínuo e o vidro do Tahoe, e a sombra do Mac
+static GFX: Global<Option<comum::tahoe::Gfx>> = Global::new(None);
+static SOMBRA: Global<Option<comum::tahoe::Shadow>> = Global::new(None);
+fn golden_gate() -> bool {
+    comum::ajustes::setting("golden_gate", "0") == "1"
+}
+fn sombra_update() {
+    if a().shown {
+        if let Some(sh) = SOMBRA.get().as_mut() {
+            sh.update();
+        }
+    }
+}
+unsafe fn render_gfx(g: &comum::tahoe::Gfx) {
+    let h = a().hwnd;
+    let Some(dc) = g.begin(GetDpiForWindow(h) as f32) else { return };
+    let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    a().rt = Some(rt.clone()); // os bitmaps valem entre quadros (mesmo dispositivo)
+    let mut rc = RECT::default();
+    let _ = GetClientRect(h, &mut rc);
+    let k = GetDpiForWindow(h) as f32 / 96.0;
+    let (w_, h_) = (rc.right as f32 / k, rc.bottom as f32 / k);
+    rt.Clear(Some(&col(0.0, 0.0, 0.0, 0.0)));
+    let win_r = if a().tahoe { comum::tahoe::radius(h, golden_gate()) } else { 0.0 };
+    let clip = a().tahoe && comum::tahoe::push_window_clip(&dc, w_, h_, win_r); // fora do canto fica transparente
+    render_into(&rt);
+    if clip {
+        dc.PopLayer();
+        if let Ok(br) = rt.CreateSolidColorBrush(&col(0.0, 0.0, 0.0, 1.0), None) {
+            comum::tahoe::window_rim(&rt, &br, w_, h_, win_r, a().dark);
+        }
+    }
+    if g.end().is_err() {
+        a().icons.clear();
+    }
+    if !a().shown {
+        // aparece só com o primeiro quadro pronto (sem piscar branco); a sombra nasce aqui
+        a().shown = true;
+        ampliacao::revelar(h);
+        let mut sh = comum::tahoe::Shadow::create(h);
+        sh.set_active(a().active);
+        sh.set_radius(if a().tahoe { comum::tahoe::window_r(golden_gate()) } else { 0.0 });
+        sh.update();
+        *SOMBRA.get() = Some(sh);
+    }
+}
 unsafe fn render_into(rt: &ID2D1RenderTarget) {
     let pal = colors();
     rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-    rt.Clear(Some(&pal.bg));
+    if GFX.get().is_some() {
+        let Ok(b) = rt.CreateSolidColorBrush(&pal.bg, None) else { return };
+        let mut rc = RECT::default();
+        let _ = GetClientRect(a().hwnd, &mut rc);
+        let k = GetDpiForWindow(a().hwnd) as f32 / 96.0;
+        rt.FillRectangle(&rf(0.0, 0.0, rc.right as f32 / k, rc.bottom as f32 / k), &b);
+    } else {
+        rt.Clear(Some(&pal.bg));
+    }
     let Ok(br) = rt.CreateSolidColorBrush(&pal.bg, None) else { return };
     a().scroll = a().scroll.clamp(0.0, max_scroll());
     draw_rows(rt, &br, &pal);
@@ -1782,6 +1836,10 @@ unsafe fn render_into(rt: &ID2D1RenderTarget) {
 }
 fn render() {
     unsafe {
+        if let Some(g) = GFX.get().as_ref() {
+            render_gfx(g);
+            return;
+        }
         let h = a().hwnd;
         if a().rt.is_none() {
             let mut rc = RECT::default();
@@ -1835,6 +1893,21 @@ fn apply_theme() {
         let h = a().hwnd;
         let dm = BOOL::from(a().dark);
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(20), &dm as *const _ as *const c_void, 4);
+        if GFX.get().is_some() {
+            if a().tahoe {
+                // Tahoe: cantos de 26 pt com o vidro da Composição, como o Ajustes
+                comum::tahoe::frame(h, true);
+                comum::tahoe::size(h, a().dark, comum::ajustes::setting("reduzir_transparencia", "0") == "1");
+                if let Some(sh) = SOMBRA.get().as_mut() {
+                    sh.set_radius(comum::tahoe::window_r(golden_gate()));
+                }
+                return;
+            }
+            comum::tahoe::frame(h, false);
+            if let Some(sh) = SOMBRA.get().as_mut() {
+                sh.set_radius(0.0);
+            }
+        }
         let border = if a().dark { app2d::colorref(88, 88, 92) } else { app2d::colorref(196, 196, 200) };
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(34), &border as *const _ as *const c_void, 4);
         let corner = 2i32; // arredondado (o C++ faz o canto de 26 pt do Tahoe com a Composição)
@@ -2038,6 +2111,14 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: (1000.0 * sc) as i32, y: (440.0 * sc) as i32 };
             }
             WM_SIZE => {
+                if let Some(g) = GFX.get().as_mut() {
+                    if w_.0 != SIZE_MINIMIZED as usize {
+                        g.resize(loword(l.0 as usize), hiword(l.0 as usize));
+                        if a().tahoe {
+                            comum::tahoe::size(h, a().dark, comum::ajustes::setting("reduzir_transparencia", "0") == "1");
+                        }
+                    }
+                }
                 if let Some(r) = &a().hrt {
                     let _ = r.Resize(&D2D_SIZE_U { width: loword(l.0 as usize), height: hiword(l.0 as usize) });
                 }
@@ -2060,8 +2141,15 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             }
             WM_ACTIVATE => {
                 a().active = loword(w_.0) != WA_INACTIVE;
+                if a().shown {
+                    if let Some(sh) = SOMBRA.get().as_mut() {
+                        sh.set_active(a().active);
+                        sh.update();
+                    }
+                }
                 invalidate();
             }
+            WM_WINDOWPOSCHANGED => sombra_update(),
             WM_SETTINGCHANGE => {
                 a().tahoe = read_tahoe();
                 a().dark = app2d::dark();
@@ -2278,7 +2366,12 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     }
                 }
             }
-            WM_DESTROY => PostQuitMessage(0),
+            WM_DESTROY => {
+                if let Some(sh) = SOMBRA.get().as_mut() {
+                    sh.destroy();
+                }
+                PostQuitMessage(0)
+            }
             _ => return DefWindowProcW(h, m, w_, l),
         }
         LRESULT(0)
@@ -2415,7 +2508,9 @@ fn main() {
         let sc = dx as f32 / 96.0;
         let (ww, hh) = ((1228.0 * sc) as i32, (634.0 * sc) as i32);
         let titulo = wz(&tr_pick("Monitor de Atividade", "Activity Monitor"));
-        let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("MonitorAtividadeJanela"), pc(&titulo), WS_OVERLAPPEDWINDOW, (mi.rcWork.left + mi.rcWork.right - ww) / 2, (mi.rcWork.top + mi.rcWork.bottom - hh) / 2, ww, hh, None, None, hi, None) else {
+        // fora do modo foto: sem bitmap de redirecionamento, o desenho vai pela Composição (como no C++)
+        let ex = if foto.is_none() { WS_EX_NOREDIRECTIONBITMAP } else { WINDOW_EX_STYLE(0) };
+        let Ok(h) = CreateWindowExW(ex, w!("MonitorAtividadeJanela"), pc(&titulo), WS_OVERLAPPEDWINDOW, (mi.rcWork.left + mi.rcWork.right - ww) / 2, (mi.rcWork.top + mi.rcWork.bottom - hh) / 2, ww, hh, None, None, hi, None) else {
             std::process::exit(1)
         };
         a().hwnd = h;
@@ -2425,7 +2520,13 @@ fn main() {
             let cloak = BOOL(1);
             let _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, &cloak as *const _ as *const c_void, 4);
         }
-        let mg = MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 1, cyBottomHeight: 0 };
+        if foto.is_none() {
+            match comum::tahoe::Gfx::init(h) {
+                Some(g) => *GFX.get() = Some(g),
+                None => eprintln!("erro: Direct2D sobre a Composição não iniciou"),
+            }
+        }
+        let mg = if GFX.get().is_some() { MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 } } else { MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 1, cyBottomHeight: 0 } };
         let _ = DwmExtendFrameIntoClientArea(h, &mg);
         apply_theme();
         let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);

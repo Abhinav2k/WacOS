@@ -113,7 +113,7 @@ pub unsafe fn draw_list_rows(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Sol
     let rows = s().rows.clone();
     for row in &rows {
         last_bottom = row.y + row.h;
-        if row.y + row.h + dy < c.top || row.y + dy > c.bottom {
+        if row.y + row.h + dy < (if items_scene() { 0.0 } else { c.top }) || row.y + dy > c.bottom {
             if row.item >= 0 {
                 n += 1;
             }
@@ -501,7 +501,7 @@ pub unsafe fn draw_icon_grid(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Sol
     let (_, sh) = client_dip();
     let cols_ = columns();
     let ch = cell_h();
-    let first_row = (((s().scroll - lay::GRID_PAD) / ch) as i32).max(0);
+    let first_row = (((s().scroll - lay::GRID_PAD - if items_scene() { top_h() } else { 0.0 }) / ch) as i32).max(0);
     let last_row = ((s().scroll + sh) / ch) as i32 + 1;
     let tf_label = s().f.label.clone();
     let active = s().win_active;
@@ -557,7 +557,11 @@ pub unsafe fn draw_icon_grid(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Sol
 /// Desenha o conteúdo (grade ou lista) e o retângulo de seleção.
 pub unsafe fn draw_items(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1SolidColorBrush) {
     let c = content_rect();
-    rt.PushAxisAlignedClip(&c, D2D1_ANTIALIAS_MODE_ALIASED);
+    let mut clip = c;
+    if items_scene() {
+        clip.top = 0.0;
+    }
+    rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_ALIASED); // barras sólidas: o conteúdo não passa por baixo (no Tahoe passa, desfocado)
     match s().view {
         View::List => draw_list_rows(rt, pal, b),
         View::Columns => draw_columns_view(rt, pal, b),
@@ -575,7 +579,7 @@ pub unsafe fn draw_items(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1SolidCo
         rt.DrawRectangle(&bx, b, 1.0, None);
     }
     rt.PopAxisAlignedClip();
-    if s().view == View::List {
+    if s().view == View::List && !items_scene() {
         draw_list_header(rt, pal, b);
     }
 }
