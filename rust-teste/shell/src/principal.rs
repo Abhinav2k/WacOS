@@ -300,12 +300,15 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_SETTINGS, 0, 0); // Win+I: o nosso Ajustes do Sistema
         return LRESULT(1);
     }
-    if st.win_down && down && !st.win_combo && (vk == 'A' as u32 || vk == 'N' as u32) && !shift && !ctrl && !alt {
+    if st.win_down && down && (vk == 'A' as u32 || vk == 'N' as u32) && !shift && !ctrl && !alt {
         // issue #173: Win+A abre a nossa Central de Controle e Win+N a Central de Notificações (no lugar das
-        // Configurações Rápidas e da central do Windows 11)
+        // Configurações Rápidas e da central do Windows 11). A repetição da tecla segurada também é engolida: com o
+        // "!win_combo" do C++ ela passava para o Windows e abria a central dele junto (teste ao vivo, 27/11/2026)
+        if !st.win_combo {
+            let open_panel = RegisterWindowMessageW(w!("ShellAbrirPainel"));
+            post(open_panel, if vk == 'A' as u32 { 9 } else { 10 }, 0);
+        }
         eat(st);
-        let open_panel = RegisterWindowMessageW(w!("ShellAbrirPainel"));
-        post(open_panel, if vk == 'A' as u32 { 9 } else { 10 }, 0);
         return LRESULT(1);
     }
     if st.win_down && down && (is(VK_LEFT) || is(VK_RIGHT)) && !ctrl && !shift && !alt {

@@ -1486,6 +1486,25 @@ fn update_thumbs(baseline: f32) {
         if !IsWindowVisible(st.thumb_wnd).as_bool() || cur.left != strip.left || cur.top != strip.top || cur.right != strip.right || cur.bottom != strip.bottom {
             let _ = SetWindowPos(st.thumb_wnd, st.icons, strip.left, strip.top, strip.right - strip.left, strip.bottom - strip.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
+        // O HTTRANSPARENT só passa o clique para janelas da mesma thread: cobrindo a faixa inteira, a janela engolia os
+        // cliques dos outros programas logo acima do Dock (teste ao vivo, 27/11/2026). A região da janela fica só nas
+        // miniaturas (o tamanho da janela não muda, então nada pisca); fora delas o clique vai para quem está embaixo.
+        {
+            static ULTIMA: Global<Vec<RECT>> = Global::new(Vec::new());
+            let agora: Vec<RECT> = rects.iter().map(|(_, px)| RECT { left: px.left - strip.left, top: px.top - strip.top, right: px.right - strip.left, bottom: px.bottom - strip.top }).collect();
+            let ult = ULTIMA.get();
+            let igual = ult.len() == agora.len() && ult.iter().zip(&agora).all(|(a, b)| a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom);
+            if !igual {
+                let rgn = CreateRectRgn(0, 0, 0, 0);
+                for r in &agora {
+                    let p = CreateRectRgn(r.left, r.top, r.right, r.bottom);
+                    let _ = CombineRgn(rgn, rgn, p, RGN_OR);
+                    let _ = DeleteObject(p);
+                }
+                let _ = SetWindowRgn(st.thumb_wnd, rgn, true); // a janela fica dona da região
+                *ult = agora;
+            }
+        }
         for (w, px) in rects {
             let Some(&th) = st.thumbs.get(&(w.0 as isize)) else { continue };
             let tp = DWM_THUMBNAIL_PROPERTIES {
