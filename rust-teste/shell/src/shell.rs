@@ -60,6 +60,10 @@ struct Log {
     arq: Mutex<Option<std::fs::File>>,
 }
 static LOG: OnceLock<Log> = OnceLock::new();
+/// o shell.log está aberto: log_linha olha só isto. Antes ele travava o `arq`, que a thread do log segura durante o
+/// WriteFile + flush; com o disco lento (memória paginando) cada log! na thread da interface esperava o disco e a
+/// interface parou 4,2 s num clique do seletor (27/11/2026). O `arq` agora só é usado pela thread do log.
+static LOG_ABERTO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn log_() -> &'static Log {
     LOG.get_or_init(|| Log { fila: Mutex::new(String::new()), cv: Condvar::new(), arq: Mutex::new(None) })
 }
@@ -70,6 +74,7 @@ pub fn log_abrir(caminho: &str) {
     if let Ok(mut f) = std::fs::File::create(caminho) {
         let _ = f.write_all(&[0xEF, 0xBB, 0xBF]);
         *log_().arq.lock().unwrap() = Some(f);
+        LOG_ABERTO.store(true, std::sync::atomic::Ordering::Release);
     }
     std::thread::spawn(|| loop {
         {
@@ -94,7 +99,7 @@ fn log_grava() {
 }
 pub fn log_linha(linha: &str) {
     let l = log_();
-    if l.arq.lock().unwrap().is_none() {
+    if !LOG_ABERTO.load(std::sync::atomic::Ordering::Acquire) {
         if foto() {
             eprintln!("{linha}");
         }

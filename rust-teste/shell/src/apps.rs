@@ -674,18 +674,21 @@ fn arquivo_nomes() -> String {
     d[..d.len() - 12].to_string() + "nomes-apps.txt"
 }
 fn le_nomes() {
+    // o disco (data e conteúdo do nomes-apps.txt) sem o lock: nome_visivel é chamado pela thread da interface (Dock,
+    // barra de menus) e por threads (Launchpad); com o lock preso durante a leitura, um disco lento parava a interface
     let agora = unsafe { GetTickCount64() };
-    let mut g = NOMES.lock().unwrap();
-    if g.0 != 0 && agora - g.0 < 1000 {
-        return;
+    {
+        let mut g = NOMES.lock().unwrap();
+        if g.0 != 0 && agora - g.0 < 1000 {
+            return;
+        }
+        g.0 = agora;
     }
-    g.0 = agora;
     let f = arquivo_nomes();
     let t = std::fs::metadata(&f).and_then(|m| m.modified()).map(|t| t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1)).unwrap_or(0);
-    if t == g.1 {
+    if t == NOMES.lock().unwrap().1 {
         return;
     }
-    g.1 = t;
     let mut m = BTreeMap::new();
     if t != 0 {
         if let Some(txt) = ler_texto(&f) {
@@ -699,6 +702,8 @@ fn le_nomes() {
             }
         }
     }
+    let mut g = NOMES.lock().unwrap();
+    g.1 = t;
     g.2 = m;
 }
 /// nome próprio do app (Dock, Launchpad, barra de menus)
