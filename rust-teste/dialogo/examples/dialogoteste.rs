@@ -1,6 +1,7 @@
 //! Testa a DialogoMac.dll sem registrá-la e sem abrir o Finder: carrega a DLL, pede a fábrica do diálogo de Abrir e
 //! do de Salvar, configura como um programa faria e confere o que volta (sem chamar o Show).
 use comum::windows::core::*;
+use comum::windows::Win32::Foundation::HMODULE;
 use comum::windows::Win32::System::Com::*;
 use comum::windows::Win32::System::LibraryLoader::*;
 use comum::windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
@@ -25,6 +26,12 @@ fn main() -> Result<()> {
             let o = d.GetOptions()?;
             d.SetOptions(o | FOS_FORCEFILESYSTEM)?;
             println!("{nome}: tipo={} opcoes=0x{:X} IFileDialog2={} Customize={} Open={} Save={}", d.GetFileTypeIndex()?, d.GetOptions()?.0, d.cast::<IFileDialog2>().is_ok(), d.cast::<IFileDialogCustomize>().is_ok(), d.cast::<IFileOpenDialog>().is_ok(), d.cast::<IFileSaveDialog>().is_ok());
+            // o embrulho: o QueryInterface do objeto mora na DialogoMac.dll (gancho_qi); uma interface que ele não
+            // implementa (IOleWindow) tem de vir do diálogo original, como no C++
+            let qi = **(d.as_raw() as *const *const usize);
+            let mut dono = HMODULE::default();
+            let _ = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, PCWSTR(qi as *const u16), &mut dono);
+            println!("  embrulhado={} IOleWindow (do original)={} IUnknown igual={}", dono == m, d.cast::<comum::windows::Win32::System::Ole::IOleWindow>().is_ok(), d.cast::<IUnknown>()?.as_raw() == d.cast::<IUnknown>()?.as_raw());
             if let Ok(c) = d.cast::<IFileDialogCustomize>() {
                 c.AddCheckButton(7, w!("Opção extra"), true)?;
                 println!("  controle extra repassado: marcado={}", c.GetCheckButtonState(7)?.as_bool());

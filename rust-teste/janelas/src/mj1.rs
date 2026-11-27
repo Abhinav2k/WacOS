@@ -1521,7 +1521,7 @@ pub unsafe extern "system" fn corner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM
         return LRESULT(HTTRANSPARENT as isize);
     }
     if m == WM_TIMER {
-        let target = HWND(GetWindowLongPtrW(h, GWLP_USERDATA) as *mut _);
+        let target = HWND(comum::util::get_wlp(h, GWLP_USERDATA) as *mut _);
         if target.0.is_null() {
             return LRESULT(0);
         }
@@ -1636,7 +1636,7 @@ pub fn update_corners(i: &mut Info, vis: RECT) {
             if fw.0.is_null() {
                 return;
             }
-            SetWindowLongPtrW(fw, GWLP_USERDATA, h.0 as isize);
+            comum::util::set_wlp(fw, GWLP_USERDATA, h.0 as isize);
             let _ = SetPropW(h, w!("MacJanelaMoldura"), HANDLE(fw.0));
             SetTimer(fw, 1, 500, None);
             i.corner[0] = fw;

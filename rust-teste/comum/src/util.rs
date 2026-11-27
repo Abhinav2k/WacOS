@@ -314,3 +314,33 @@ pub fn property_store(path: &str) -> Option<windows::Win32::UI::Shell::Propertie
     let p = wz(path);
     unsafe { SHGetPropertyStoreFromParsingName(pc(&p), None, GPS_DEFAULT).ok() }
 }
+
+/// SetWindowLongPtrW que compila nos dois tamanhos (em 32 bits o Windows só tem o SetWindowLongW, de i32): a
+/// WacOSWindow.dll sai também em 32 bits, para o rundll32 de 32 bits
+pub unsafe fn set_wlp(h: HWND, i: windows::Win32::UI::WindowsAndMessaging::WINDOW_LONG_PTR_INDEX, v: isize) -> isize {
+    #[cfg(target_pointer_width = "64")]
+    return windows::Win32::UI::WindowsAndMessaging::SetWindowLongPtrW(h, i, v);
+    #[cfg(target_pointer_width = "32")]
+    return windows::Win32::UI::WindowsAndMessaging::SetWindowLongW(h, i, v as i32) as isize;
+}
+/// GetWindowLongPtrW nos dois tamanhos (ver `set_wlp`)
+pub unsafe fn get_wlp(h: HWND, i: windows::Win32::UI::WindowsAndMessaging::WINDOW_LONG_PTR_INDEX) -> isize {
+    #[cfg(target_pointer_width = "64")]
+    return windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(h, i);
+    #[cfg(target_pointer_width = "32")]
+    return windows::Win32::UI::WindowsAndMessaging::GetWindowLongW(h, i) as isize;
+}
+/// GetClassLongPtrW nos dois tamanhos (ver `set_wlp`)
+pub unsafe fn get_clp(h: HWND, i: windows::Win32::UI::WindowsAndMessaging::GET_CLASS_LONG_INDEX) -> usize {
+    #[cfg(target_pointer_width = "64")]
+    return windows::Win32::UI::WindowsAndMessaging::GetClassLongPtrW(h, i);
+    #[cfg(target_pointer_width = "32")]
+    return windows::Win32::UI::WindowsAndMessaging::GetClassLongW(h, i) as usize;
+}
+/// SetClassLongPtrW nos dois tamanhos (ver `set_wlp`)
+pub unsafe fn set_clp(h: HWND, i: windows::Win32::UI::WindowsAndMessaging::GET_CLASS_LONG_INDEX, v: isize) -> usize {
+    #[cfg(target_pointer_width = "64")]
+    return windows::Win32::UI::WindowsAndMessaging::SetClassLongPtrW(h, i, v);
+    #[cfg(target_pointer_width = "32")]
+    return windows::Win32::UI::WindowsAndMessaging::SetClassLongW(h, i, v as i32) as usize;
+}

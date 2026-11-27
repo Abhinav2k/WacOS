@@ -3,7 +3,7 @@
 
 static G_DUPLO: Global<(u32, POINT)> = Global::new((0, POINT { x: 0, y: 0 }));
 pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
-    let ip = GetWindowLongPtrW(h, GWLP_USERDATA) as *mut Info;
+    let ip = comum::util::get_wlp(h, GWLP_USERDATA) as *mut Info;
     let inf = if ip.is_null() { None } else { Some(&mut *ip) };
     let pt_l = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
     match m {

@@ -623,17 +623,17 @@ pub fn attach(h: HWND, mode: i32) {
             i.overlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("MacJanelaBarra"), w!(""), WS_POPUP, 0, 0, 1, 1, h, None, g_mod(), None).unwrap_or_default();
         }
         if !i.overlay.0.is_null() {
-            SetWindowLongPtrW(i.overlay, GWLP_USERDATA, ip as isize);
+            comum::util::set_wlp(i.overlay, GWLP_USERDATA, ip as isize);
             i.fast_until = tick().wrapping_add(900);
             SetTimer(i.overlay, 1, 16, None);
         }
         let corner: u32 = if leopard::on() { 3 } else { 2 }; // DWMWCP_ROUND (Leopard: ROUNDSMALL)
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const _, 4);
         // a sombra antiga do Windows (CS_DROPSHADOW) é do retângulo inteiro da janela: fica só a nossa
-        let cs = GetClassLongPtrW(h, GCL_STYLE);
+        let cs = comum::util::get_clp(h, GCL_STYLE);
         if cs & CS_DROPSHADOW.0 as usize != 0 {
             i.drop_shadow = true;
-            SetClassLongPtrW(h, GCL_STYLE, (cs & !(CS_DROPSHADOW.0 as usize)) as isize);
+            comum::util::set_clp(h, GCL_STYLE, (cs & !(CS_DROPSHADOW.0 as usize)) as isize);
         }
         i.shadow.create(h, g_mod(), w!("MacJanelaSombra"));
         if !i.shadow.wnd.0.is_null() {
@@ -708,7 +708,7 @@ pub unsafe fn detach(h: HWND, ip: *mut Info) {
     }
     let _ = EnumChildWindows(h, Some(filhas), LPARAM(0));
     if i.drop_shadow {
-        SetClassLongPtrW(h, GCL_STYLE, (GetClassLongPtrW(h, GCL_STYLE) | CS_DROPSHADOW.0 as usize) as isize);
+        comum::util::set_clp(h, GCL_STYLE, (comum::util::get_clp(h, GCL_STYLE) | CS_DROPSHADOW.0 as usize) as isize);
     }
     let corner_def = 0u32; // DWMWCP_DEFAULT
     let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &corner_def as *const _ as *const _, 4);

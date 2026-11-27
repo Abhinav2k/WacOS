@@ -1496,7 +1496,7 @@ unsafe extern "system" fn ctl_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM, _: us
                 let nm = &*(l.0 as *const Nmhdr);
                 if nm.code == NM_CUSTOMDRAW_ && class_of(nm.from) == WC_TRACKBAR {
                     let r = trackbar_draw(&*(l.0 as *const NmCustomDraw));
-                    SetWindowLongPtrW(h, WINDOW_LONG_PTR_INDEX(0), r); // DWLP_MSGRESULT: em diálogos a resposta do WM_NOTIFY vai aqui
+                    comum::util::set_wlp(h, WINDOW_LONG_PTR_INDEX(0), r); // DWLP_MSGRESULT: em diálogos a resposta do WM_NOTIFY vai aqui
                     return LRESULT(r);
                 }
             }

@@ -1353,9 +1353,9 @@ fn open_level(items: *mut Vec<MItem>, anchor: POINT, parent_win: Option<RECT>, i
         // como no Mac, o menu não passa por cima do Dock: o vidro dele (propriedade "WacOSDockVidro" na janela dos
         // ícones) sai da área em que o menu cabe, e um menu aberto perto dele sobe ou anda de lado
         if let Some(dk) = find_window("ShellDock") {
-            let pk = GetPropW(dk, w!("WacOSDockVidro")).0 as usize;
+            let pk = GetPropW(dk, w!("WacOSDockVidro")).0 as usize as u64; // 4 valores de 16 bits (só em 64 bits)
             let mut wr = RECT::default();
-            if IsWindowVisible(dk).as_bool() && pk != 0 && GetWindowRect(dk, &mut wr).is_ok() {
+            if IsWindowVisible(dk).as_bool() && pk != 0 && cfg!(target_pointer_width = "64") && GetWindowRect(dk, &mut wr).is_ok() {
                 let d = RECT { left: wr.left + (pk & 0xFFFF) as i32, top: wr.top + ((pk >> 16) & 0xFFFF) as i32, right: wr.left + ((pk >> 32) & 0xFFFF) as i32, bottom: wr.top + ((pk >> 48) & 0xFFFF) as i32 };
                 let mut x = RECT::default();
                 if IntersectRect(&mut x, &d, &mi.rcMonitor).as_bool() && x == d {
@@ -1996,8 +1996,8 @@ fn fade_out_async() -> bool {
         opacity_anim(&l);
         tell_shell_glass(&l, 2); // o vidro do Shell some junto
         unsafe {
-            let ex = GetWindowLongPtrW(l.hwnd, GWL_EXSTYLE);
-            SetWindowLongPtrW(l.hwnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT.0 as isize); // cliques passam
+            let ex = crate::util::get_wlp(l.hwnd, GWL_EXSTYLE);
+            crate::util::set_wlp(l.hwnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT.0 as isize); // cliques passam
             SetTimer(l.hwnd, T_DYING, fade + 30, None);
         }
         d.push(l);
@@ -2018,8 +2018,8 @@ fn fade_out() {
     }
     unsafe {
         for l in &s.levels {
-            let ex = GetWindowLongPtrW(l.hwnd, GWL_EXSTYLE);
-            SetWindowLongPtrW(l.hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as isize);
+            let ex = crate::util::get_wlp(l.hwnd, GWL_EXSTYLE);
+            crate::util::set_wlp(l.hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as isize);
             let _ = SetLayeredWindowAttributes(l.hwnd, COLORREF(0), 255, LWA_ALPHA);
         }
         let t0 = std::time::Instant::now();

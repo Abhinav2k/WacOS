@@ -666,7 +666,7 @@ pub fn field_open(r: RectF, texto: &str, size: f32, bold: bool, done: impl FnMut
         f.h = h;
         f.done = Some(Box::new(done));
         SendMessageW(h, WM_SETFONT, WPARAM(f.font.0 as usize), LPARAM(1));
-        f.old = SetWindowLongPtrW(h, GWLP_WNDPROC, field_proc as *const () as isize);
+        f.old = crate::util::set_wlp(h, GWLP_WNDPROC, field_proc as *const () as isize);
         SendMessageW(h, 0x00B1 /* EM_SETSEL */, WPARAM(0), LPARAM(-1));
         let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(h);
     }

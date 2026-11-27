@@ -295,7 +295,7 @@ compila **sem avisos** e não mexe em `build.cmd`, `bin/`, `tools/` nem no C++.
 
 ## 10. O resto do `src/` (26/11/2026)
 
-Com isto, **todo o `src/` que vira programa ou DLL tem versão em Rust** (fora o modo nativo do Shell, já citado, e as ferramentas de teste de `src/tools`).
+Com isto, **todo o `src/` que vira programa ou DLL tem versão em Rust** (fora o modo nativo do Shell, já citado; as ferramentas de teste de `src/tools` entraram depois, ver a seção 12).
 
 | C++ | Rust | Linhas (C++ → Rust) | Como foi conferido |
 |---|---|---|---|
@@ -314,8 +314,7 @@ Sobre a `WacOSWindow.dll` em Rust:
 - **Não foi injetada em nenhum programa** (nem na VM). Os ganchos de IAT (Window Wobble), o de vtable das abas do Chrome
   e a barra por DirectComposition são `unsafe` puro e só se provam rodando. Antes de usar: testar na VM, e seguir o que
   a seção 4 já diz (proibir `unwrap`/índices nas entradas, `catch_unwind`).
-- Só sai em 64 bits. A de 32 bits (para o `rundll32` de 32 bits) pediria o alvo `i686-pc-windows-msvc` e um `.def`
-  com os nomes decorados (`_GetMsgProc@12`, `_WacOSHostW@16`); a carregadora `WacOSGancho.dll` continua sendo a do C++.
+- Sai também em 32 bits (alvo `i686-pc-windows-msvc`, ver a seção 12), para o `rundll32` de 32 bits.
 
 ## 11. Correções do main portadas (4d4a898..88055ba, 26/11/2026)
 
@@ -344,8 +343,8 @@ foi mexido).
 | #136 / #140 | Sem sombra do Shell em janela de jogo; nota de "Reduzir transparência" | `sombras.rs`, Ajustes |
 | #138 / #140 / #150 | Aviso e botão "Ligar" para a transparência do Windows; log no Shell; `logo_barra` (logo do Windows) | `backdrop.rs`, Ajustes, `menubar.rs` |
 
-Sem equivalente no Rust: a parte do #140 que limpa `rg::capFailed`/`rg::appRecusada` no `backdrop::Restart` (o vidro
-real por captura não foi portado; o Rust sempre usa o fosco) e a mudança no `tools/atualizar-github.ps1` (fora do
+Sem equivalente no Rust na época: a parte do #140 que limpa `rg::capFailed`/`rg::appRecusada` no `backdrop::Restart`
+(o vidro real entrou depois, seção 12, já com o `rg::reiniciar`) e a mudança no `tools/atualizar-github.ps1` (fora do
 `rust-teste`, e o script é o mesmo para os dois). O modo foto do Shell ganhou `--ajuste=chave=valor` (só na memória)
 para fotografar essas opções.
 
@@ -357,3 +356,38 @@ Depois, do commit cfc7f66 do main (os PRs #146 #147 #148 #151 aplicados à mão)
 | #142 | Restaurar do Dock força o quadro e o conteúdo antes de a camada sair (`SWP_ASYNCWINDOWPOS`, sem `RDW_UPDATENOW`); 320 e 260 ms | `shell/src/genio.rs` |
 | #143 | `WM_SHOWWINDOW` refaz o recorte e a barra (cantos e semáforo) já ao mostrar | `janelas/src/mj5.rs` |
 | #138 | O banner tem o vidro dele (`has_banner_glass`); `host_glass()`/`card_glass()` não pintam o fundo sólido com vidro real | `shell/src/notificacoes.rs` |
+
+## 12. O porte do resto (27/11/2026)
+
+O que ainda faltava depois da seção 11, para **não sobrar nenhum pedaço do C++ sem versão em Rust** (fora o modo nativo,
+abandonado em 12/11/2026). Commits 2a6e334 … deste branch.
+
+| C++ | O que | Onde no Rust |
+|---|---|---|
+| `finder/gfx.cpp`, `tahoe.h`, `shadow.cpp` | Direct2D sobre DirectComposition, o vidro do Tahoe pela Composição (HostBackdropBrush + desfoque + saturação), bordas de rolagem, sombra do Mac | `comum/src/tahoe.rs` (+ `squircle.rs`); Finder, Notas, Monitor e Ajustes desenham por ele como no C++ |
+| `shell/backdrop.cpp` (vidro real) | A tela capturada por baixo (Windows.Graphics.Capture), lente com refração (mapa de Snell), aberração cromática, brilho; `reiniciar`, trim de memória da GPU | `shell/src/backdrop_rg.rs` |
+| `shell/ampliar.cpp`, `verde.cpp` | Zoom/fechar animados pedidos pela DLL; menu do botão verde e o tiling do Tahoe | `shell/src/ampliar.rs`, `verde.rs`, mensagens em `principal.rs` |
+| `shell/launchpad.cpp`, `revelar.cpp` | Launchpad e Revelar animados pelo compositor (DirectComposition anima sozinho) | `launchpad.rs`, `revelar.rs` |
+| `shell/mesa.cpp` | `papel` (o papel de parede para o vidro real) | `mesa.rs` |
+| Menu do shell do Windows | Mesa (ícones e "Mais Opções do Windows…" no vazio), Launchpad (com Ocultar/Alterar Ícone/Renomear por cima) e Spotlight (com "Mostrar no Finder"/"Ocultar do Launchpad") usam o menu do shell com as extensões, no visual do Mac | `mesa.rs`, `launchpad.rs`, `spotlight.rs` |
+| Windows Search por ADO | Finder (busca e "Buscar por") e Spotlight (enquanto o índice próprio é feito) consultam o `SystemIndex` pelo `ADODB.Connection` (IDispatch) | `comum/src/ado.rs` |
+| `finder` (reserva, vídeo) | Finder da reserva escondido (`--reserva`, `WM_COPYDATA 'ARQV'`), vídeo do Quick Look direto na textura da GPU | Finder `main.rs`, `media.rs` |
+| `vidro::Borda` | A borda completa (fio, brilho dos cantos) nos ícones e no controle deslizante do Ajustes | `apps/ajustes` (usa `comum::vidro::borda`) |
+| `dialogo.cpp` (QueryInterface) | Interfaces que o embrulho não conhece vão para o diálogo original, e `IFileDialog2` só aparece se o original tem | `dialogo/src/lib.rs` (`gancho_qi`: cópia das vtables do objeto com o QueryInterface e o Release trocados) |
+| `src/tools` | `DialogoTeste`, `BandejaTeste`, `MenuTeste`, `perfil`, `svg2png` | `ferramentas/` |
+| `WacOSWindow32.dll` | A DLL das janelas em 32 bits | `janelas/` com `--target i686-pc-windows-msvc` |
+
+Conferido:
+
+- `svg2png` converteu `icones/simbolos/accessibility.svg` (PNG certo); `MenuTeste --dump` leu o menu de um arquivo
+  (7-Zip, Abrir com...); `perfil` amostrou um processo de teste. A busca por ADO devolveu resultados reais (só leitura).
+- Fotos do Finder pelo caminho da Composição (`--foto --gfx`) e do Shell (barra, notificações) com o md5 de
+  `ajustes.txt`, `dock.txt` e `mesa.txt` igual antes e depois.
+
+**Sem teste de verdade** (só existem rodando, e a regra deste teste proíbe rodar o Shell sem `--foto` ou injetar a
+DLL): o vidro real, o ampliar e o verde, os caminhos do compositor do Launchpad e do Revelar, o Finder da reserva, o
+vídeo pela GPU, o menu do shell nos três lugares, o gancho do QueryInterface do DialogoMac (o `DialogoTeste` abriria
+a janela na tela), a `BandejaTeste` (troca o `Shell_TrayWnd`) e a `WacOSWindow.dll` de 32 bits.
+
+**Fica de fora**, de propósito: o modo nativo (Shell dentro do `explorer.exe`, MacBarra, `MacFinder.dll`,
+`MacDialogo.dll`), abandonado no C++ e que o `build.cmd` não compila mais.

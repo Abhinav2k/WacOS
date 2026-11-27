@@ -170,7 +170,7 @@ unsafe extern "system" fn show_proc(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT
         let h = m.hwnd;
         // menu nativo (#32768) nascendo com o Shell trocando os menus: já nasce invisível (alfa 0)
         if m.message == WM_CREATE && class_name(h) == "#32768" && host_de_menus() {
-            SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) | WS_EX_LAYERED.0 as isize);
+            comum::util::set_wlp(h, GWL_EXSTYLE, comum::util::get_wlp(h, GWL_EXSTYLE) | WS_EX_LAYERED.0 as isize);
             let _ = SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA);
         }
         let wp = if m.message == WM_WINDOWPOSCHANGING && m.lParam.0 != 0 { Some(&*(m.lParam.0 as *const WINDOWPOS)) } else { None };
