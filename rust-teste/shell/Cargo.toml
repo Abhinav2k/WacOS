@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Shell do WacOS (porte em Rust de src/shell): barra de menus, Dock, painéis"
 publish = false
+build = "../recursos/build.rs"
 
 [[bin]]
 name = "WacOSShell"

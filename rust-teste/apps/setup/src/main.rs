@@ -141,7 +141,7 @@ fn pids(exe: &str) -> Vec<u32> {
         let mut ok = Process32FirstW(s, &mut e).is_ok();
         while ok {
             let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(260);
-            if from_w(&e.szExeFile[..n]).eq_ignore_ascii_case(exe) {
+            if from_w(&e.szExeFile[..n]).eq_ignore_ascii_case(exe) && (!exe.to_lowercase().starts_with("wacos") || desta_instalacao_pid(e.th32ProcessID)) {
                 r.push(e.th32ProcessID);
             }
             ok = Process32NextW(s, &mut e).is_ok();
@@ -149,6 +149,18 @@ fn pids(exe: &str) -> Vec<u32> {
         let _ = CloseHandle(s);
     }
     r
+}
+/// o processo é desta edição (a do Rust)? Um WacOS do C++ aberto ao lado nunca é fechado por este instalador
+fn desta_instalacao_pid(pid: u32) -> bool {
+    use comum::windows::Win32::System::Threading::{QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) else { return false };
+        let mut b = [0u16; 1024];
+        let mut n = b.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(b.as_mut_ptr()), &mut n).is_ok();
+        let _ = CloseHandle(h);
+        ok && comum::edicao::desta_instalacao(&String::from_utf16_lossy(&b[..n as usize]))
+    }
 }
 fn running(exe: &str) -> bool {
     !pids(exe).is_empty()
@@ -563,8 +575,8 @@ struct Assoc {
 }
 // nomes em inglês (aparecem em Configurações > Aplicativos padrão e no "Abrir com"; issue #2)
 const ASSOC: [Assoc; 2] = [
-    Assoc { exe_name: "WacOSMusic.exe", prog: "SequoiaMusic.Audio", type_name: "Audio File", app: "Music", cap_key: "Software\\SequoiaShell\\Musica\\Capabilities", reg_name: "WacOS Music", exts: &[".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".aif", ".aiff", ".opus"] },
-    Assoc { exe_name: "WacOSQuickTime.exe", prog: "SequoiaQuickTime.Video", type_name: "Movie", app: "QuickTime Player", cap_key: "Software\\SequoiaShell\\QuickTime\\Capabilities", reg_name: "WacOS QuickTime Player", exts: &[".mp4", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".webm", ".mpg", ".mpeg", ".3gp"] },
+    Assoc { exe_name: "WacOSMusic.exe", prog: "WacOSRust.Music.Audio", type_name: "Audio File", app: "Music", cap_key: "Software\\WacOS-Rust\\Musica\\Capabilities", reg_name: "WacOS (Rust) Music", exts: &[".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".aif", ".aiff", ".opus"] },
+    Assoc { exe_name: "WacOSQuickTime.exe", prog: "WacOSRust.QuickTime.Video", type_name: "Movie", app: "QuickTime Player", cap_key: "Software\\WacOS-Rust\\QuickTime\\Capabilities", reg_name: "WacOS (Rust) QuickTime Player", exts: &[".mp4", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".webm", ".mpg", ".mpeg", ".3gp"] },
 ];
 const ANTIGOS_REG: [&str; 2] = ["Música (Sequoia)", "QuickTime Player (Sequoia)"];
 /// o mesmo que tools\musica-registrar.ps1 / quicktime-registrar.ps1 (HKCU; o padrão quem escolhe é o usuário)
@@ -600,19 +612,23 @@ fn assoc_undo(a_: &Assoc) {
         reg_del_value(hk, &format!("Software\\Classes\\{e}\\OpenWithProgids"), a_.prog);
     }
     reg_del_tree(hk, &format!("Software\\Classes\\{}", a_.prog));
-    reg_del_tree(hk, &format!("Software\\Classes\\Applications\\{}", a_.exe_name));
+    // Applications\<exe> tem o mesmo nome no WacOS do C++: só sai se aponta para esta instalação
+    let ap = format!("Software\\Classes\\Applications\\{}", a_.exe_name);
+    if reg_get_str(hk, &format!("{ap}\\shell\\open\\command"), None).to_lowercase().contains(&format!("{}\\bin\\", p().dest).to_lowercase()) {
+        reg_del_tree(hk, &ap);
+    }
     reg_del_value(hk, "Software\\RegisteredApplications", a_.reg_name);
     for antigo in ANTIGOS_REG {
         reg_del_value(hk, "Software\\RegisteredApplications", antigo);
     }
     reg_del_tree(hk, &parent(a_.cap_key));
 }
-const UNINST_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WacOS";
+const UNINST_KEY: &str = concat!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\", "WacOS-Rust"); // comum::edicao::CHAVE_DESINSTALAR
 fn register_uninstall() {
     let hk = HKEY_CURRENT_USER;
     let dest = p().dest.clone();
     let setup = format!("{dest}\\WacOSSetup.exe");
-    reg_set_str(hk, UNINST_KEY, Some("DisplayName"), "WacOS");
+    reg_set_str(hk, UNINST_KEY, Some("DisplayName"), comum::edicao::NOME);
     reg_set_str(hk, UNINST_KEY, Some("DisplayVersion"), &version_of(&dest));
     reg_set_str(hk, UNINST_KEY, Some("Publisher"), "WacOS");
     reg_set_str(hk, UNINST_KEY, Some("DisplayIcon"), &format!("{setup},0"));
@@ -773,32 +789,32 @@ fn do_install(update: bool) {
             anota("pastas no Finder: WacOSFinder.exe --padrao on");
         }
         let exe = format!("{dest}\\bin\\WacOSShell.exe");
-        if shortcut(&format!("{progs}\\WacOS.lnk"), &exe, "WacOS") {
-            anota(&format!("atalho: {progs}\\WacOS.lnk"));
+        if shortcut(&format!("{progs}\\{}.lnk", comum::edicao::NOME), &exe, comum::edicao::NOME) {
+            anota(&format!("atalho: {progs}\\{}.lnk", comum::edicao::NOME));
         }
-        let _ = std::fs::remove_dir(format!("{progs}\\WacOS"));
+        let _ = std::fs::remove_dir(format!("{progs}\\{}", comum::edicao::NOME));
         if ch.autostart {
-            if task_logon("WacOS", &exe, "Starts WacOS at sign-in (WacOSSetup removes it)") {
-                anota("tarefa agendada: WacOS (ao entrar)");
+            if task_logon(comum::edicao::TAREFA, &exe, "Starts WacOS (Rust) at sign-in (WacOSSetup removes it)") {
+                anota("tarefa agendada: WacOS-Rust (ao entrar)");
             }
         } else {
-            task_delete("WacOS");
+            task_delete(comum::edicao::TAREFA);
         }
-        task_delete("WacOS Title Bars");
+        task_delete(comum::edicao::TAREFA_BARRAS);
     } else {
         // 6. só os apps e/ou as barras: atalhos na pasta "WacOS" do Menu Iniciar, nada do Shell
-        let menu = format!("{progs}\\WacOS");
+        let menu = format!("{progs}\\{}", comum::edicao::NOME);
         mk_dirs(&menu);
         if let Ok(rd) = std::fs::read_dir(&menu) {
             for e in rd.flatten().filter(|e| ext_of(&e.file_name().to_string_lossy()) == ".lnk") {
                 let _ = std::fs::remove_file(e.path());
             }
         }
-        if task_exists("WacOS") {
-            task_delete("WacOS");
+        if task_exists(comum::edicao::TAREFA) {
+            task_delete(comum::edicao::TAREFA);
             anota("tarefa agendada WacOS removida (modo sem o Shell)");
         }
-        del_file(&format!("{progs}\\WacOS.lnk"));
+        del_file(&format!("{progs}\\{}.lnk", comum::edicao::NOME));
         if apps {
             for ap in a().apps.iter().filter(|x| x.on) {
                 shortcut(&format!("{menu}\\{}.lnk", ap.name), &format!("{dest}\\bin\\{}.exe", ap.exe), "");
@@ -806,16 +822,16 @@ fn do_install(update: bool) {
         }
         if bars {
             let tb = format!("{dest}\\bin\\WacOSTitleBars.exe");
-            shortcut(&format!("{menu}\\WacOS Title Bars.lnk"), &tb, "");
+            shortcut(&format!("{menu}\\{}.lnk", comum::edicao::TAREFA_BARRAS), &tb, "");
             if ch.autostart {
-                if task_logon("WacOS Title Bars", &tb, "Mac title bars on other apps, without the WacOS Shell (WacOSSetup removes it)") {
+                if task_logon(comum::edicao::TAREFA_BARRAS, &tb, "Mac title bars on other apps, without the WacOS Shell (WacOSSetup removes it)") {
                     anota("tarefa agendada: WacOS Title Bars (ao entrar)");
                 }
             } else {
-                task_delete("WacOS Title Bars");
+                task_delete(comum::edicao::TAREFA_BARRAS);
             }
         } else {
-            task_delete("WacOS Title Bars");
+            task_delete(comum::edicao::TAREFA_BARRAS);
         }
         anota(&format!("menu iniciar: {menu}"));
     }
@@ -877,14 +893,16 @@ fn do_uninstall() {
     }
     set_prog(0.25);
     status(&t("Removendo o início automático e os atalhos…", "Removing autostart and shortcuts…"));
-    for tk in ["WacOS", "SequoiaShell", "WacOS Title Bars"] {
+    // só as tarefas desta edição (as do C++, "WacOS" e "WacOS Title Bars", ficam)
+    for tk in [comum::edicao::TAREFA, comum::edicao::TAREFA_BARRAS] {
         task_delete(tk);
     }
     // "Abrir no lugar da área de trabalho do Windows" (issue #39): o shell do Windows volta a ser o Explorador
     {
         let wl = "Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon";
         let sh = reg_get_str(hk, wl, Some("Shell")).to_lowercase();
-        if sh.contains("wacosshell.exe") || sh.contains("sequoiashell.exe") {
+        // só se o shell do Windows é o desta instalação (o do C++ fica como está)
+        if sh.contains(&format!("{}\\bin\\wacosshell.exe", dest.to_lowercase())) {
             let antes = lines(&read_text(&aj)).iter().find_map(|l| l.strip_prefix("winlogon_shell_antes=").map(|v| v.trim().to_string())).unwrap_or_default();
             if !antes.is_empty() {
                 reg_set_str(hk, wl, Some("Shell"), &antes);
@@ -900,8 +918,8 @@ fn do_uninstall() {
         run_wait(&finder, "--quieto --padrao off", 30000, true);
     }
     let progs = programs();
-    del_file(&format!("{progs}\\WacOS.lnk"));
-    shell_delete(&format!("{progs}\\WacOS"));
+    del_file(&format!("{progs}\\{}.lnk", comum::edicao::NOME));
+    shell_delete(&format!("{progs}\\{}", comum::edicao::NOME));
     // janela de Abrir/Salvar do Mac (só a desta instalação)
     for raiz in ["Software\\Classes\\CLSID\\", "Software\\Classes\\WOW6432Node\\CLSID\\"] {
         for clsid in ["{DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7}", "{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}"] {
@@ -976,8 +994,7 @@ fn do_uninstall() {
             del_file(path);
         }
     }
-    reg_del_tree(hk, "Software\\ShellProprio");
-    reg_del_tree(hk, "Software\\Classes\\AppUserModelId\\WacOS.Atualizacao");
+    // Software\ShellProprio e o remetente das atualizações são do WacOS do C++: a edição em Rust não apaga
     for a_ in &ASSOC {
         assoc_undo(a_);
     }
@@ -1017,7 +1034,12 @@ fn do_uninstall() {
         }
         shell_delete(&dest); // as pastas (vazias agora) e o que sobrou
     }
-    if a().ch.del_settings {
+    // os ajustes (%APPDATA%\Shell) são os mesmos do WacOS do C++: com ele instalado, ficam
+    let cpp = format!("{}\\Programs\\WacOS\\bin\\WacOSShell.exe", env("LOCALAPPDATA"));
+    if a().ch.del_settings && exists(&cpp) {
+        anota("ajustes mantidos: o WacOS do C++ também usa %APPDATA%\\Shell");
+    }
+    if a().ch.del_settings && !exists(&cpp) {
         // só os ajustes e os caches: as notas, os lembretes, os eventos, os contatos e os alarmes ficam
         let ficam = ["notas", "lembretes.txt", "calendario.txt", "contatos.txt", "relogio.txt", "fotos-favoritos.txt", "assinatura.txt", "feriados.txt"];
         let cfg = format!("{}\\Shell", env("APPDATA"));
@@ -1051,7 +1073,7 @@ fn do_uninstall() {
         }
         launch("explorer.exe", "");
         launch(&format!("{}\\System32\\ie4uinit.exe", env("WINDIR")), "-show");
-        for k in ["Software\\SequoiaShell", "Software\\Classes\\SequoiaMusic.Audio", "Software\\Classes\\SequoiaQuickTime.Video"] {
+        for k in ["Software\\WacOS-Rust", "Software\\Classes\\WacOSRust.Music.Audio", "Software\\Classes\\WacOSRust.QuickTime.Video"] {
             reg_del_tree(hk, k);
         }
     }
@@ -1235,6 +1257,10 @@ fn check_github_pagina() -> Option<Release> {
     None
 }
 fn check_github() {
+    if !comum::edicao::ATUALIZA_PELO_GITHUB {
+        // edição em Rust: as releases do GitHub são do C++; instala só do pacote local (build-rust.ps1)
+        return;
+    }
     let j = String::from_utf8_lossy(&http_get("api.github.com", "/repos/renzyxx/WacOS/releases/latest", "application/vnd.github+json", None, &|_, _| {})).to_string();
     let mut r = Release::default();
     let mut err = String::new();
@@ -1739,7 +1765,7 @@ fn paint() {
     match page {
         Page::Intro => {
             heading(&t("Bem-vindo ao instalador do WacOS", "Welcome to the WacOS Installer"), &mut yy);
-            para(&t("O WacOS traz o macOS para o Windows 11: barra de menus, Dock, Finder, Spotlight, Central de Controle e Liquid Glass, em C++ nativo.", "WacOS brings macOS to Windows 11: menu bar, Dock, Finder, Spotlight, Control Center and Liquid Glass, in native C++."), 13.5, fg(), &mut yy);
+            para(&t("O WacOS traz o macOS para o Windows 11: barra de menus, Dock, Finder, Spotlight, Central de Controle e Liquid Glass. Esta é a edição em Rust, instalada à parte da do C++.", "WacOS brings macOS to Windows 11: menu bar, Dock, Finder, Spotlight, Control Center and Liquid Glass. This is the Rust edition, installed separately from the C++ one."), 13.5, fg(), &mut yy);
             para(&t("Você vai escolher se instala o WacOS completo, só os apps ou só as barras de título do Mac. Tudo fica só para o seu usuário, sem administrador, e dá para desfazer depois em Aplicativos instalados.", "You'll choose the full WacOS, only the apps, or only the Mac title bars. Everything is installed for your user only, without administrator rights, and can be undone later in Installed apps."), 13.5, fg(), &mut yy);
             if !a().pkg_ver.is_empty() {
                 para(&format!("{}{}", t("Versão: ", "Version: "), a().pkg_ver), 12.0, fg2(), &mut yy);
@@ -2027,7 +2053,7 @@ fn next() {
                         ap.on = l[1..].iter().any(|x| x.trim() == ap.exe);
                     }
                 }
-                a().ch.autostart = task_exists(if a().ch.mode == Mode::Full { "WacOS" } else { "WacOS Title Bars" });
+                a().ch.autostart = task_exists(if a().ch.mode == Mode::Full { comum::edicao::TAREFA } else { comum::edicao::TAREFA_BARRAS });
             }
             _ => {
                 a().flow = Flow::Uninstall;
@@ -2345,7 +2371,7 @@ fn main() {
     let lang = unsafe { comum::windows::Win32::Globalization::GetUserDefaultUILanguage() };
     PT.store(lang & 0x3FF == 0x16, Ordering::Relaxed); // LANG_PORTUGUESE
     let me = std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
-    let dest = format!("{}\\Programs\\WacOS", env("LOCALAPPDATA"));
+    let dest = comum::edicao::pasta_instalacao();
     *P.get() = Some(Caminhos { me_dir: parent(&me), me: me.clone(), src: String::new(), log: format!("{dest}\\instalacao.log"), dest: dest.clone() });
     let args: String = std::env::args().skip(1).map(|x| if x.contains(' ') { format!("\"{x}\"") } else { x }).collect::<Vec<_>>().join(" ");
     let want_uninst = args.contains("--desinstalar");
@@ -2458,9 +2484,9 @@ fn main() {
     if let Some(rest) = arg_after(&args, "--teste") {
         let (acao, out) = rest.split_once(' ').map(|(x, y)| (x.to_string(), y.trim().trim_matches('"').to_string())).unwrap_or((rest.clone(), String::new()));
         let ch = &mut a().ch;
-        ch.autostart = task_exists("WacOS") || task_exists("WacOS Title Bars") || !installed;
+        ch.autostart = task_exists(comum::edicao::TAREFA) || task_exists(comum::edicao::TAREFA_BARRAS) || !installed;
         let mut k = HKEY::default();
-        ch.assoc = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\Classes\\SequoiaMusic.Audio"), 0, KEY_READ, &mut k).is_ok() };
+        ch.assoc = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\Classes\\WacOSRust.Music.Audio"), 0, KEY_READ, &mut k).is_ok() };
         if ch.assoc {
             unsafe {
                 let _ = RegCloseKey(k);

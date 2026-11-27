@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Calculadora (porte em Rust de src/calculadora)"
 publish = false
+build = "../../recursos/build.rs"
 
 [[bin]]
 name = "WacOSCalculator"

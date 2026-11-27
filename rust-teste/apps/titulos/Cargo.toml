@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "WacOSTitleBars: só as barras de título do Mac (porte em Rust de src\titulos)"
 publish = false
+build = "../../recursos/build.rs"
 
 [[bin]]
 name = "WacOSTitleBars"

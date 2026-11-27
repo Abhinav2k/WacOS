@@ -107,7 +107,7 @@ pub fn install_dir() -> std::path::PathBuf {
         }
     }
     if let Some(la) = std::env::var_os("LOCALAPPDATA") {
-        let p = std::path::PathBuf::from(la).join("Programs").join("WacOS");
+        let p = std::path::PathBuf::from(la).join("Programs").join(crate::edicao::PASTA);
         if p.join("icones").exists() {
             return p;
         }

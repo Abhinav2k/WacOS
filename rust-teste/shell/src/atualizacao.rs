@@ -116,7 +116,8 @@ fn toast(launch: &str, title: &str, body: &str) -> Result<()> {
     ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?.Show(&ToastNotification::CreateToastNotification(&doc)?)
 }
 pub fn start(msg_wnd: HWND) {
-    if shell::foto() {
+    if shell::foto() || !comum::edicao::ATUALIZA_PELO_GITHUB {
+        // edição em Rust: as releases do GitHub são do C++ (trocariam esta instalação por ele)
         return;
     }
     TO.store(msg_wnd.0 as isize, Ordering::Relaxed);

@@ -9,6 +9,7 @@
 pub use windows;
 
 pub mod ado;
+pub mod edicao;
 pub mod ajustes;
 pub mod ampliacao;
 pub mod barravideo;

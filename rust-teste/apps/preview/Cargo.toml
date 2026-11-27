@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Pré-Visualização (porte em Rust de src/preview)"
 publish = false
+build = "../../recursos/build.rs"
 
 [[bin]]
 name = "WacOSPreview"

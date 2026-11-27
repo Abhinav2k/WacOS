@@ -124,7 +124,8 @@ pub fn trocar_pelo_novo() -> bool {
     std::process::Command::new(novo).args(args).current_dir(dir).spawn().is_ok()
 }
 pub fn registro() {
-    if shell::foto() {
+    // a edição em Rust não migra o SequoiaShell antigo para o WacOS do C++ (isso é do C++)
+    if shell::foto() || comum::edicao::PASTA != "WacOS" {
         return;
     }
     let mut n = corrige("Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", Some("Shell"), false, 0);

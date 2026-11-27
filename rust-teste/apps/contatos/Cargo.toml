@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Contatos (porte em Rust de src/contatos)"
 publish = false
+build = "../../recursos/build.rs"
 
 [[bin]]
 name = "WacOSContacts"

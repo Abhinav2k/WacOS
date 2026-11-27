@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Ferramentas de teste (porte em Rust de src/tools): DialogoTeste, BandejaTeste, MenuTeste, perfil, svg2png"
 publish = false
+build = "../recursos/build.rs"
 
 [[bin]]
 name = "DialogoTeste"

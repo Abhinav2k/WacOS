@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Notas (porte em Rust de src/notas)"
 publish = false
+build = "../../recursos/build.rs"
 
 [[bin]]
 name = "WacOSNotes"

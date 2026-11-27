@@ -1,0 +1,81 @@
+﻿# Build da versão em Rust do WacOS, separada da do C++ (não usa nem mexe no build.cmd, no tools\publicar.ps1 nem em
+# bin\). Saída: rust-teste\dist\WacOS-Rust\bin com os mesmos nomes de arquivo do C++, pronta para o instalar-rust.ps1.
+#   powershell -File rust-teste\build-rust.ps1 [-SemRecursos] [-Debug]
+# Passos: 1) ícones e VERSIONINFO pelo mesmo tools\recursos.ps1 do C++, mas numa pasta própria (target\res), e o rc
+# do Windows SDK; 2) cargo build --release (64 bits) com WACOS_RES apontando para lá; 3) a WacOSWindow32.dll (alvo
+# i686); 4) copia para dist.
+param([switch]$SemRecursos, [switch]$Debug)
+$ErrorActionPreference = 'Stop'
+$aqui = $PSScriptRoot
+$repo = Split-Path $aqui -Parent
+$res = Join-Path $aqui 'target\res'
+$dist = Join-Path $aqui 'dist\WacOS-Rust'
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+
+if (-not $SemRecursos) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\recursos.ps1') -Out $res | Out-Null
+    # o rc.exe mais novo do Windows SDK
+    $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" -ErrorAction SilentlyContinue |
+        Sort-Object { [version]($_.Directory.Parent.Name) } -ErrorAction SilentlyContinue | Select-Object -Last 1
+    if (-not $rc) { throw 'rc.exe do Windows SDK não encontrado (instale o Windows 10/11 SDK)' }
+    $inc = Join-Path (Split-Path (Split-Path (Split-Path $rc.FullName))) '..\Include'
+    $ver = $rc.Directory.Parent.Name
+    $incs = @("$inc\$ver\um", "$inc\$ver\shared") | Where-Object { Test-Path $_ }
+    Push-Location $res
+    try {
+        foreach ($f in Get-ChildItem *.rc) {
+            $rcArgs = @('/nologo') + ($incs | ForEach-Object { "/i`"$_`"" }) + @("/fo$($f.BaseName).res", $f.Name)
+            & $rc.FullName @rcArgs | Out-Null
+            if ($LASTEXITCODE) { throw "rc falhou em $($f.Name)" }
+        }
+    } finally { Pop-Location }
+    $env:WACOS_RES = $res
+    Write-Host "recursos: $((Get-ChildItem $res -Filter *.res).Count) .res em $res"
+} else { Remove-Item Env:WACOS_RES -ErrorAction SilentlyContinue }
+
+Push-Location $aqui
+try {
+    $perfil = @()
+    if (-not $Debug) { $perfil += '--release' }
+    & cargo build @perfil --workspace
+    if ($LASTEXITCODE) { throw 'cargo build (64 bits) falhou' }
+    & cargo build @perfil --target i686-pc-windows-msvc -p wacos-janelas
+    if ($LASTEXITCODE) { throw 'cargo build da WacOSWindow32.dll falhou' }
+} finally { Pop-Location }
+
+$sai = if ($Debug) { 'debug' } else { 'release' }
+$t64 = Join-Path $aqui "target\$sai"
+$t32 = Join-Path $aqui "target\i686-pc-windows-msvc\$sai"
+$bin = Join-Path $dist 'bin'
+New-Item -ItemType Directory -Force $bin | Out-Null
+Get-ChildItem $t64 -Filter 'WacOS*.exe' | Copy-Item -Destination $bin -Force
+Copy-Item (Join-Path $t64 'WacOSWindow.dll') $bin -Force
+Copy-Item (Join-Path $t64 'DialogoMac.dll') $bin -Force
+Copy-Item (Join-Path $t32 'WacOSWindow.dll') (Join-Path $bin 'WacOSWindow32.dll') -Force
+# ferramentas de teste à parte (não vão para a instalação)
+$ferr = Join-Path $dist 'ferramentas'
+New-Item -ItemType Directory -Force $ferr | Out-Null
+foreach ($n in 'DialogoTeste', 'BandejaTeste', 'MenuTeste', 'perfil', 'svg2png') { Copy-Item (Join-Path $t64 "$n.exe") $ferr -Force }
+# a carregadora do gancho fica a do C++ (determinística, ver memória dll-janelas-build): só é copiada se existir
+# (num worktree o bin\ fica só no checkout principal: procura nele também)
+$principal = Split-Path (git -C $repo rev-parse --path-format=absolute --git-common-dir) -Parent
+foreach ($g in 'WacOSGancho.dll', 'WacOSGancho32.dll') {
+    $c = @("$repo\bin\$g", "$principal\bin\$g") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($c) { Copy-Item $c $bin -Force } else { Write-Warning "sem $g do C++ (rode build.cmd janelas no repositório principal)" }
+}
+# o pacote como o do C++ (o WacOSSetup ao lado de bin\ instala daqui para %LOCALAPPDATA%\Programs\WacOS-Rust):
+# icones\ do repositório; sons\, fontes\ e cursor-leopard\ não estão no repositório (vêm do PC, como no
+# tools\empacotar.ps1): copiados da instalação do C++, se houver, só lendo
+Copy-Item (Join-Path $bin 'WacOSSetup.exe') $dist -Force
+$cpp = Join-Path $env:LOCALAPPDATA 'Programs\WacOS'
+foreach ($d in @(@("$repo\icones", 'icones'), @("$principal\icones", 'icones'), @("$cpp\sons", 'sons'), @("$cpp\cursor\Leopard", 'cursor-leopard\Leopard'))) {
+    $alvo = Join-Path $dist $d[1]
+    if ((Test-Path $d[0]) -and -not (Test-Path $alvo)) {
+        New-Item -ItemType Directory -Force (Split-Path $alvo) | Out-Null
+        Copy-Item $d[0] $alvo -Recurse -Force
+    }
+}
+$sha = (git -C $repo rev-parse --short HEAD).Trim()
+# bin\versao.txt como o do publicar.ps1 (versão, commit, data); a versão diz que é a edição em Rust
+Set-Content -Encoding utf8 (Join-Path $bin 'versao.txt') @("rust-$sha", $sha, (Get-Date -Format 'yyyy-MM-dd HH:mm'))
+Write-Host "pronto: $dist"
