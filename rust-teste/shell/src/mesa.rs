@@ -1226,20 +1226,25 @@ unsafe fn draw_icons(rt: &ID2D1RenderTarget) {
         let it = &st.items[i];
         let lb = label_box(it);
         let Ok(lay) = ui::dw().CreateTextLayout(&w(&it.name), &tf, lb.right - lb.left, lb.bottom - lb.top) else { continue };
+        let claro = !it.sel && label_on_light(&lb);
         if it.sel {
             let mut tm = DWRITE_TEXT_METRICS::default();
             let _ = lay.GetMetrics(&mut tm);
             let h = tm.height.min(lb.bottom - lb.top);
             br.SetColor(&col(0.04, 0.38, 0.88, 1.0));
             rt.FillRoundedRectangle(&comum::rr(rf(lb.left + tm.left - 4.0 * k, lb.top - k, lb.left + tm.left + tm.width + 4.0 * k, lb.top + h + k), 4.0 * k, 4.0 * k), &br);
-        } else {
+        } else if !claro {
             // sombra do nome, como no Mac
             br.SetColor(&col(0.0, 0.0, 0.0, 0.30));
             rt.DrawTextLayout(pt(lb.left, lb.top + 1.5 * k), &lay, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             br.SetColor(&col(0.0, 0.0, 0.0, 0.55));
             rt.DrawTextLayout(pt(lb.left, lb.top + k), &lay, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
-        br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+        if claro {
+            br.SetColor(&col(0.08, 0.08, 0.09, 1.0)); // papel de parede claro: nome escuro (issue #161)
+        } else {
+            br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+        }
         rt.DrawTextLayout(pt(lb.left, lb.top), &lay, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
     if st.band {
@@ -1250,7 +1255,53 @@ unsafe fn draw_icons(rt: &ID2D1RenderTarget) {
         rt.DrawRectangle(&r, &br, 1.0, None);
     }
 }
-/// papel de parede animado (Lively e parecidos): uma janela de outro programa dentro da mesa do Windows
+/// Papel de parede claro (branco, por exemplo): o nome branco do ícone sumia (issue #161). Mede o brilho médio do papel
+/// de parede atrás do nome: se for claro, o nome sai escuro. No papel de parede animado a mesa é transparente e o
+/// papel não está aqui; fica o nome branco.
+fn label_on_light(lb: &D2D_RECT_F) -> bool {
+    struct Px {
+        dc: HDC,
+        bits: *mut u8,
+    }
+    static PX: Global<Option<Px>> = Global::new(None);
+    unsafe {
+        let Some(p) = primary() else { return false };
+        if p.wall_dc.is_invalid() || p.wall.is_invalid() || s().live {
+            return false;
+        }
+        if PX.get().is_none() {
+            let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: 1, biHeight: -1, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+            let dc = CreateCompatibleDC(None);
+            if dc.is_invalid() {
+                return false;
+            }
+            let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+            let Ok(bmp) = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, None, 0) else { return false };
+            if bits.is_null() {
+                return false;
+            }
+            SelectObject(dc, bmp);
+            SetStretchBltMode(dc, HALFTONE);
+            *PX.get() = Some(Px { dc, bits: bits as *mut u8 });
+        }
+        let px = PX.get().as_ref().unwrap();
+        let mut bm = BITMAP::default();
+        if GetObjectW(p.wall, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _)) == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 {
+            return false;
+        }
+        let x = (lb.left as i32).clamp(0, bm.bmWidth - 1);
+        let y = (lb.top as i32).clamp(0, bm.bmHeight - 1);
+        let w = ((lb.right - lb.left) as i32).clamp(1, bm.bmWidth - x);
+        let h = ((lb.bottom - lb.top) as i32).clamp(1, bm.bmHeight - y);
+        if !StretchBlt(px.dc, 0, 0, 1, 1, p.wall_dc, x, y, w, h, SRCCOPY).as_bool() {
+            return false;
+        }
+        let _ = GdiFlush();
+        let b = std::slice::from_raw_parts(px.bits, 4); // BGRA
+        let lum = (0.2126 * b[2] as f32 + 0.7152 * b[1] as f32 + 0.0722 * b[0] as f32) / 255.0;
+        lum > 0.72
+    }
+}/// papel de parede animado (Lively e parecidos): uma janela de outro programa dentro da mesa do Windows
 fn live_wallpaper_now() -> bool {
     unsafe {
         let pm = FindWindowW(w!("Progman"), None).unwrap_or_default();

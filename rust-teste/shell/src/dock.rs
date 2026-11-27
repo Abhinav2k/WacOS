@@ -1383,7 +1383,7 @@ fn paint_back() {
         st.last_bg = st.bg;
         let rad = dock_radius();
         if st.glass {
-            let _ = SetWindowPos(st.back, st.icons, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            let _ = SetWindowPos(st.back, if st.thumb_wnd.0.is_null() { st.icons } else { st.thumb_wnd }, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             backdrop::set(st.back, w as f32, h as f32, rad * k, glass_tint());
             return;
         }
@@ -1393,7 +1393,7 @@ fn paint_back() {
         y += inn;
         w -= 2 * inn;
         h -= 2 * inn;
-        let _ = SetWindowPos(st.back, st.icons, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        let _ = SetWindowPos(st.back, if st.thumb_wnd.0.is_null() { st.icons } else { st.thumb_wnd }, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         let Some(rt) = ui::begin(&mut st.sb, w, h, k) else { return };
         let dark = ui::dark();
         let mut fill = if dark { col(0.11, 0.11, 0.12, 0.30) } else { col(1.0, 1.0, 1.0, 0.20) };
@@ -1453,7 +1453,6 @@ fn update_thumbs(baseline: f32) {
         return;
     }
     let (k, strip) = (sc(), strip());
-    let mut bx = RECT { left: i32::MAX, top: i32::MAX, right: i32::MIN, bottom: i32::MIN };
     let mut rects: Vec<(HWND, RECT)> = Vec::new();
     let show = !st.fullscreen && st.reveal > 0.5;
     unsafe {
@@ -1473,21 +1472,25 @@ fn update_thumbs(baseline: f32) {
             let r = min_thumb_rect(it, baseline);
             let px = RECT { left: strip.left + (r.left * k).round() as i32, top: strip.top + (r.top * k).round() as i32, right: strip.left + (r.right * k).round() as i32, bottom: strip.top + (r.bottom * k).round() as i32 };
             rects.push((it.win, px));
-            bx.left = bx.left.min(px.left);
-            bx.top = bx.top.min(px.top);
-            bx.right = bx.right.max(px.right);
-            bx.bottom = bx.bottom.max(px.bottom);
         }
         if rects.is_empty() || !show {
             let _ = ShowWindow(st.thumb_wnd, SW_HIDE);
             return;
         }
-        let _ = SetWindowPos(st.thumb_wnd, st.icons, bx.left, bx.top, bx.right - bx.left, bx.bottom - bx.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        // PR #175: a janela fica sempre com a faixa inteira, como a dos ícones (cuja imagem nunca é recriada, então nada
+        // pisca). Antes ela era redimensionada para a caixa das miniaturas a cada quadro da ampliação e as miniaturas do DWM
+        // piscavam (o resize da janela hospedeira faz o DWM redesenhar em branco por um quadro). O clique continua passando
+        // (WM_NCHITTEST = HTTRANSPARENT), por isso cobrir a faixa toda não atrapalha.
+        let mut cur = RECT::default();
+        let _ = GetWindowRect(st.thumb_wnd, &mut cur);
+        if !IsWindowVisible(st.thumb_wnd).as_bool() || cur.left != strip.left || cur.top != strip.top || cur.right != strip.right || cur.bottom != strip.bottom {
+            let _ = SetWindowPos(st.thumb_wnd, st.icons, strip.left, strip.top, strip.right - strip.left, strip.bottom - strip.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
         for (w, px) in rects {
             let Some(&th) = st.thumbs.get(&(w.0 as isize)) else { continue };
             let tp = DWM_THUMBNAIL_PROPERTIES {
                 dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
-                rcDestination: RECT { left: px.left - bx.left, top: px.top - bx.top, right: px.right - bx.left, bottom: px.bottom - bx.top },
+                rcDestination: RECT { left: px.left - strip.left, top: px.top - strip.top, right: px.right - strip.left, bottom: px.bottom - strip.top },
                 fVisible: TRUE,
                 opacity: 255,
                 fSourceClientAreaOnly: FALSE,
@@ -3200,6 +3203,9 @@ pub fn raise() {
     unsafe {
         let _ = SetWindowPos(st.back, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         let _ = SetWindowPos(st.icons, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if !st.thumb_wnd.0.is_null() {
+            let _ = SetWindowPos(st.thumb_wnd, st.icons, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // miniaturas acima do vidro
+        }
     }
     menus_por_cima();
     shell::devolve_alheias(&alheias);

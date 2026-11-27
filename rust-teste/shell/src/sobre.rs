@@ -444,7 +444,11 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
     }
     let rows: Vec<(String, String)> = if pc_ {
         let win = info.windows.strip_prefix("Windows ").unwrap_or(&info.windows).to_string();
-        vec![(tr("Processador"), info.cpu.clone()), (tr("Gráficos"), info.gpu.clone()), (tr("Memória"), info.ram.clone()), (tr("Nome"), info.nome.clone()), ("Windows".into(), win)]
+        let mut v = vec![(tr("Processador"), info.cpu.clone()), (tr("Gráficos"), info.gpu.clone()), (tr("Memória"), info.ram.clone()), (tr("Nome"), info.nome.clone())];
+        if shell::setting("ocultar_windows", "0") != "1" {
+            v.push(("Windows".into(), win)); // Experimental > "Ocultar menções ao Windows" (issue #159)
+        }
+        v
     } else {
         let mac = if gg() {
             "Golden Gate 27.2.1"

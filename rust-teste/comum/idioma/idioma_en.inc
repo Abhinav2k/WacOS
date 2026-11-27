@@ -1,4 +1,4 @@
-﻿// Traduções que entraram no main depois do ponto do porte (4d4a898..88055ba), lidas pelo build.rs junto com src/comum
+// Traduções que entraram no main depois do ponto do porte (4d4a898..88055ba), lidas pelo build.rs junto com src/comum
 { L"Instalar atualizações automaticamente", L"Install updates automatically" },
 { L"Quando sai uma versão nova no GitHub, o WacOS baixa e instala sozinho, mantendo seus ajustes. Ele fecha e abre de novo para aplicar.", L"When a new version is out on GitHub, WacOS downloads and installs it by itself, keeping your settings. It closes and reopens to apply." },
 { L"está sendo instalada automaticamente. O WacOS fecha e abre de novo para aplicar.", L"is being installed automatically. WacOS closes and reopens to apply." },
@@ -15,3 +15,7 @@
 { L"Logo da barra de menus", L"Menu bar logo" },
 { L"Maçã", L"Apple" },
 { L"Ajustes de Tela", L"Display Settings" },
+// f1f20e6 (#174 economia de energia, #159 ocultar o Windows)
+{ L"Ocultar menções ao Windows", L"Hide mentions of Windows" },
+{ L"Tira a versão e a compilação do Windows do Sobre. Reabra a janela \"Sobre Este Mac\" para ver a mudança.", L"Removes the Windows version and build from About. Reopen the \"About This Mac\" window to see the change." },
+{ L"A Economia de energia do Windows está ligada e desliga a transparência do Windows: o vidro fosco fica sólido até ela desligar (Configurações do Windows > Sistema > Energia e bateria).", L"Windows Energy saver is on and turns off Windows transparency: the frosted glass stays solid until it turns off (Windows Settings > System > Power & battery)." },

@@ -21,6 +21,8 @@ use crate::{apps, backdrop, cantos, log, menubar, mesa, shell};
 
 /// lido também por outras threads (índice)
 static ON: AtomicBool = AtomicBool::new(false);
+/// o jogo está na frente (o vidro real só sai enquanto ele estiver, issue #160)
+static FRENTE: AtomicBool = AtomicBool::new(false);
 type PosFn = unsafe extern "system" fn(HWINEVENTHOOK, u32, HWND, i32, i32, u32, u32);
 struct S {
     enabled: bool,
@@ -165,6 +167,7 @@ fn eco(on: bool) {
 fn apply(on: bool) {
     let st = s();
     ON.store(on, Ordering::Relaxed);
+    FRENTE.store(on, Ordering::Relaxed);
     if on {
         log!("modo jogo: ligado ({}, pid {})", st.name, st.pid);
     } else {
@@ -186,6 +189,15 @@ fn check(fg: HWND) {
         return;
     }
     if ativo() {
+        // issue #160: com o jogo aberto mas outro app (ou a mesa) na frente, o vidro real volta; o vidro comum ficava
+        // cinza no Dock e nos widgets com a mesa do WacOS no lugar da do Windows
+        let mut fp = 0u32;
+        unsafe { GetWindowThreadProcessId(fg, Some(&mut fp)) };
+        let frente = fp == st.pid;
+        if frente != FRENTE.load(Ordering::Relaxed) {
+            FRENTE.store(frente, Ordering::Relaxed);
+            backdrop::reload();
+        }
         if has_window(st.pid) {
             st.gone = 0;
             return;
@@ -253,4 +265,8 @@ pub fn soltar_posicao(f: PosFn) {
 }
 pub fn ativo() -> bool {
     ON.load(Ordering::Relaxed)
+}
+/// jogo aberto E na frente: só então o vidro real sai (issue #160)
+pub fn vidro_pausado() -> bool {
+    ON.load(Ordering::Relaxed) && FRENTE.load(Ordering::Relaxed)
 }

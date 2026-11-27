@@ -538,7 +538,10 @@ pub fn sobre() -> Page {
     });
     p.groups.push(plain(head));
     p.groups.push(g0(vec![value_s("Nome", &i.computer), value_s("Processador", &i.cpu), value_s("Memória", &i.ram), value_s("Gráficos", &i.gpu)]));
-    p.groups.push(g(vec![value_s("Windows", &i.windows), value_s("Compilação", &i.build)], "Sistema", ""));
+    // Experimental > "Ocultar menções ao Windows" (issue #159): sem a linha do Windows e da compilação
+    if crate::setting("ocultar_windows", "0") != "1" {
+        p.groups.push(g(vec![value_s("Windows", &i.windows), value_s("Compilação", &i.build)], "Sistema", ""));
+    }
     let mode = sys::current_resolution();
     p.groups.push(g(vec![button("Tela", "Ajustes de Telas…", || crate::select_side_id("telas"), &cf!("%d × %d", mode.w, mode.h))], "Telas", ""));
     let mut disks = Vec::new();

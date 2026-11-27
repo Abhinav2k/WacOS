@@ -408,6 +408,24 @@ De quebra: a foto da Central (`--painel=central`) travava no `.get()` do GSMTC n
 agora vai numa thread com prazo de 3 s. Sem teste de verdade: o atalho do QuickTime, o HDR (mudaria a tela) e o Alt e
 o soltar no Finder (precisam de janela e teclado de verdade).
 
+Depois, do main (f1f20e6: issues #173 #174 #160 #172 e os PRs #177 #168 #167 #175 #178):
+
+| Item | O que | Onde no Rust |
+|---|---|---|
+| #173 | Win+A abre a Central de Controle e Win+N a Central de Notificações (`ShellAbrirPainel` 9/10) | `shell/src/principal.rs` |
+| #174 | Os `WacOS*.exe` da pasta do Shell entram no Launchpad quando não há atalho no Menu Iniciar (abrem pelo exe); aviso da Economia de energia do Windows em Transparência (`SystemStatusFlag == 1`) | `shell/src/launchpad.rs`, Ajustes `paginas2.rs` |
+| #160 | `jogo::vidro_pausado()`: o modo jogo só tira o vidro real enquanto o jogo está na frente | `shell/src/jogo.rs`, `backdrop.rs` |
+| #172 | `IAudioEndpointVolumeCallback` + `IMMNotificationClient` (`#[implement]`): volume mudado por fora mostra o aviso (ou a Ilha); as mudanças do Shell levam o contexto `CTX_SHELL`; `aviso_volume_fora=0` desliga | `shell/src/som.rs` |
+| #177 | Monitor com app em tela cheia fica sem a barra quando o foco vai para outro monitor (`FS_JANELA`; `menubar::set_fullscreen` recebe a janela) | `principal.rs`, `menubar.rs`, `bloqueio.rs` |
+| #168 | Nome dos ícones da mesa escuro sobre papel de parede claro (`label_on_light`, brilho médio > 0,72) | `shell/src/mesa.rs` |
+| #167 | Ajuste `ocultar_windows` (Experimental) tira o Windows do Sobre (Ajustes e "Sobre Este Mac") | Ajustes `paginas.rs`, `paginas3.rs`; `shell/src/sobre.rs` |
+| #175 | Miniaturas das janelas minimizadas no Dock não piscam: a janela delas cobre a faixa inteira e fica acima do vidro | `shell/src/dock.rs` |
+| #178 | Bateria dos dispositivos Bluetooth: cfgmgr32 (`DEVPKEY` da bateria no BTHENUM/BTHLE), WinRT BLE (`System.Devices.BatteryLife` ou o GATT Battery Level), na Central e na barra de menus (menu do Bluetooth > "Mostrar na barra de menus", `barra_baterias_bt`) | `shell/src/central.rs`, `menubar.rs`, `comum/Cargo.toml` (recursos Devices_*) |
+
+Traduções novas nos 11 `comum/idioma/*.inc`. Conferido: compila; 37/37 fotos; a página Experimental mostra "Ocultar
+menções ao Windows" traduzido. Sem teste ao vivo ainda: Win+A/N, o aviso de volume de fora, a bateria Bluetooth na
+barra, o modo jogo e a tela cheia com dois monitores.
+
 ## 13. A edição em Rust separada e a lista de testes (27/11/2026)
 
 Pedido do usuário: portar **tudo** e fazer da versão em Rust uma versão à parte, testando tudo.
@@ -489,5 +507,7 @@ HKCU; o Winlogon Shell real é `explorer.exe`, o visto daqui era outro):
 | DLL | As duas DLLs importavam `GetWindowSubclass` por nome (windows-rs); o comctl32 5.82 só o tem pelo ordinal 411: a de 32 bits não carregava (erro 127, o rundll32 abria a caixa de erro e saía) e a de 64 bits só carregava em programas que já tinham o comctl32 6. Agora pelo ordinal (raw-dylib, nome próprio para o linker não pegar o `__imp_` do windows-targets); conferido: as 3 DLLs do pacote carregam em 32/64 bits sem importação faltando | 🔧 |
 | DLL | `WacOSWindow.dll` em programas de 64 bits (Chrome, Claude, Discord pela carregadora) | ✅ (13:46–14:01, nenhum programa caiu) |
 | DLL | Chrome 158.0.8127.37 sem espaço para os botões do Mac (`MacJanelaRecusa` ≠ 0, igual no C++): a tabela do gancho das abas só tinha a 157. Medido sem o `.pdb`: a única função com a assinatura da 157 (0x3706430), único ponteiro para ela no slot 123 da tabela em 0x103506d8; com a linha nova, `MacJanelaRecusa=0` e o ˅ posto nas 3 janelas, Chrome respondendo. O C++ precisa da mesma linha em `g_ganchos` | 🔧 |
-| DLL | `WacOSWindow32.dll` pelo rundll32 de 32 bits: hospedeiro no ar, sem janela | ⏳ (no ar desde 13:46) |
+| DLL | `WacOSWindow32.dll` pelo rundll32 de 32 bits: hospedeiro no ar, sem janela | ✅ (13:46–14:21) |
+| Shell | Teste completo com a DLL (14:01–14:21): Central e Dock do Leopard certos (confirmado pelo usuário), Chrome com os botões do Mac, nenhum programa caiu; volta automática às 14:21 com registro e dados iguais ao backup | ✅ |
+| DLL | Aba travada no Chrome: o Windows põe a janela "fantasma" (Não está respondendo) com a barra dele; igual no C++ (a DLL não desenha na fantasma) | ➖ (pergunta ao usuário: desligar a fantasma?) |
 | Nativo | Modo nativo | ➖ |

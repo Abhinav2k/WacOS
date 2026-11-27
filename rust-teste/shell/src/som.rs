@@ -242,14 +242,78 @@ fn set_app_volume(i: usize, v: f32) {
     a.vol = v;
     a.mute = v <= 0.001;
 }
+// issue #172: o volume mudado por fora (botões/roda do fone, teclado que manda direto ao driver) também mostra o aviso
+// de volume do Mac. As mudanças do próprio Shell levam este contexto e são ignoradas.
+const CTX_SHELL: GUID = GUID::from_values(0x5f3c7a21, 0x9b4e, 0x4d6a, [0x8e, 0x12, 0x6c, 0x0b, 0x77, 0x3a, 0x51, 0xd4]);
+const WM_VOL_FORA: u32 = WM_APP + 71;
+/// a janela do aviso (recebe WM_VOL_FORA); lida pela thread do áudio
+static VOL_AVISO: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+fn posta_vol_fora(w: usize) {
+    let h = VOL_AVISO.load(std::sync::atomic::Ordering::Relaxed);
+    if h != 0 {
+        unsafe {
+            let _ = PostMessageW(HWND(h as *mut _), WM_VOL_FORA, WPARAM(w), LPARAM(0));
+        }
+    }
+}
+#[implement(Endpoints::IAudioEndpointVolumeCallback, IMMNotificationClient)]
+struct VolCb;
+impl Endpoints::IAudioEndpointVolumeCallback_Impl for VolCb_Impl {
+    fn OnNotify(&self, d: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> Result<()> {
+        if !d.is_null() && unsafe { (*d).guidEventContext } != CTX_SHELL {
+            posta_vol_fora(0);
+        }
+        Ok(())
+    }
+}
+impl IMMNotificationClient_Impl for VolCb_Impl {
+    fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> Result<()> {
+        Ok(())
+    }
+    fn OnDeviceAdded(&self, _: &PCWSTR) -> Result<()> {
+        Ok(())
+    }
+    fn OnDeviceRemoved(&self, _: &PCWSTR) -> Result<()> {
+        Ok(())
+    }
+    fn OnDefaultDeviceChanged(&self, f: EDataFlow, r: ERole, _: &PCWSTR) -> Result<()> {
+        if f == eRender && r == eConsole {
+            posta_vol_fora(1); // outra saída: registra de novo
+        }
+        Ok(())
+    }
+    fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> Result<()> {
+        Ok(())
+    }
+}
+struct VolReg {
+    cb: Endpoints::IAudioEndpointVolumeCallback,
+    /// a saída em que o aviso está registrado
+    ep: Option<IAudioEndpointVolume>,
+    /// quando trocou de saída (o volume da nova saída não é "mudança")
+    em: u32,
+    /// o enumerador fica vivo com o registro da troca de saída
+    en: Option<IMMDeviceEnumerator>,
+}
+static VOL_REG: Global<Option<VolReg>> = Global::new(None);
+fn registra_volume() {
+    let Some(r) = VOL_REG.get().as_mut() else { return };
+    unsafe {
+        if let Some(e) = r.ep.take() {
+            let _ = e.UnregisterControlChangeNotify(&r.cb);
+        }
+        r.ep = endpoint().filter(|e| e.RegisterControlChangeNotify(&r.cb).is_ok());
+        r.em = GetTickCount();
+    }
+}
 fn set_volume(v: f32) {
     let st = s();
     let v = v.clamp(0.0, 1.0);
     if !st.foto {
         if let Some(e) = endpoint() {
             unsafe {
-                let _ = e.SetMasterVolumeLevelScalar(v, std::ptr::null());
-                let _ = e.SetMute(v <= 0.001, std::ptr::null()); // no zero, mudo (o ícone vira o alto-falante cortado)
+                let _ = e.SetMasterVolumeLevelScalar(v, &CTX_SHELL);
+                let _ = e.SetMute(v <= 0.001, &CTX_SHELL); // no zero, mudo (o ícone vira o alto-falante cortado)
             }
         }
     }
@@ -260,7 +324,7 @@ fn set_volume(v: f32) {
 fn set_mute(m: bool) {
     if let Some(e) = endpoint() {
         unsafe {
-            let _ = e.SetMute(m, std::ptr::null());
+            let _ = e.SetMute(m, &CTX_SHELL);
         }
     }
     s().mute = m;
@@ -1110,6 +1174,40 @@ unsafe extern "system" fn hud_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             LRESULT(0)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_VOL_FORA => {
+            // issue #172: volume mudado fora do Shell (fone, teclado externo)
+            if w_.0 == 1 {
+                registra_volume();
+                read(false);
+                return LRESULT(0);
+            }
+            let (antes, mudo_antes) = (st.vol, st.mute);
+            read(false);
+            let em = VOL_REG.get().as_ref().map(|r| r.em).unwrap_or(0);
+            if !st.ok || GetTickCount().wrapping_sub(em) < 1500 {
+                return LRESULT(0);
+            }
+            if (st.vol - antes).abs() < 0.004 && st.mute == mudo_antes {
+                return LRESULT(0); // nada que se veja
+            }
+            menubar::sound_changed(false);
+            if st.open {
+                paint_menu();
+                return LRESULT(0);
+            }
+            if central::is_open() {
+                return LRESULT(0); // o controle de som da Central de Controle sendo arrastado
+            }
+            if shell::setting("aviso_volume_fora", "1") == "0" {
+                return LRESULT(0);
+            }
+            if ilha::volume(if st.mute { 0.0 } else { st.vol }, st.mute) {
+                hide_hud();
+                return LRESULT(0);
+            }
+            show_hud();
+            LRESULT(0)
+        }
         WM_TIMER => {
             if w_.0 == T_FADE {
                 let _ = KillTimer(h, T_FADE);
@@ -1139,7 +1237,24 @@ unsafe extern "system" fn hud_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
 // ================= API
 pub fn create(hi: HINSTANCE) -> bool {
     let st = s();
-    unsafe { make_glass(&mut st.m, hi, w!("ShellSomMenu"), Some(menu_proc), false, w!("Som")) && make_glass(&mut st.h, hi, w!("ShellSomAviso"), Some(hud_proc), true, w!("Volume")) }
+    if !unsafe { make_glass(&mut st.m, hi, w!("ShellSomMenu"), Some(menu_proc), false, w!("Som")) && make_glass(&mut st.h, hi, w!("ShellSomAviso"), Some(hud_proc), true, w!("Volume")) } {
+        return false;
+    }
+    if !shell::foto() {
+        // issue #172: o aviso também para o volume mudado por fora; a troca da saída padrão passa o aviso para a nova
+        VOL_AVISO.store(st.h.wnd.0 as isize, std::sync::atomic::Ordering::Relaxed);
+        read(false);
+        let obj: IUnknown = VolCb.into();
+        if let (Ok(cb), Ok(nc)) = (obj.cast::<Endpoints::IAudioEndpointVolumeCallback>(), obj.cast::<IMMNotificationClient>()) {
+            let en = enumerator();
+            if let Some(e) = &en {
+                let _ = unsafe { e.RegisterEndpointNotificationCallback(&nc) };
+            }
+            *VOL_REG.get() = Some(VolReg { cb, ep: None, em: 0, en });
+            registra_volume();
+        }
+    }
+    true
 }
 pub fn is_open() -> bool {
     s().open

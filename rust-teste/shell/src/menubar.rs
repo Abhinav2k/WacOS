@@ -807,6 +807,10 @@ fn pega_status() {
     }
 }
 fn refresh_status() {
+    // PR #178: a bateria dos dispositivos Bluetooth escolhidos para a barra
+    if shell::setting("barra_bluetooth", "0") == "1" || !shell::setting("barra_baterias_bt", "").is_empty() {
+        central::refresh_bluetooth_batteries();
+    }
     pede_status();
     pega_status();
 }
@@ -1330,17 +1334,19 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     // direita (da borda para dentro), na ordem do Mac
     let mut r = ww - 10.0;
     let padd = pad();
-    let slot = |icon_w: f32, k: Kind, i: i32, r: &mut f32| -> RectF {
-        let w_ = icon_w + 2.0 * padd;
+    // inset: a folga à direita do símbolo (padrão: padd); o grupo do Bluetooth com baterias encosta na fonte de entrada
+    let slot_in = |icon_w: f32, k: Kind, i: i32, r: &mut f32, inset: f32| -> RectF {
+        let w_ = icon_w + padd + inset;
         if *r - w_ < lim_d {
             return rf(-1000.0, 0.0, -1000.0 + icon_w, hh); // o Dock ocupa o lugar: fica de fora
         }
         add(rf(*r - w_, 0.0, *r, hh), k, i);
-        let bx = rf(*r - w_ + padd, 0.0, *r - padd, hh);
+        let bx = rf(*r - w_ + padd, 0.0, *r - inset, hh);
         *r -= w_;
         br.SetColor(&fg_or_lit());
         bx
     };
+    let slot = |icon_w: f32, k: Kind, i: i32, r: &mut f32| -> RectF { slot_in(icon_w, k, i, r, padd) };
     let bb: ID2D1Brush = br.cast().unwrap();
     let sym = |name: &str, bx: RectF, h: f32| simbolo::draw(rt, name, rf(bx.left, hh / 2.0 - h / 2.0, bx.right, hh / 2.0 + h / 2.0), &bb);
     let tf_icon = s().tf_icon.clone().unwrap();
@@ -1408,6 +1414,80 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         rt.FillRoundedRectangle(&comum::rr(kk, 3.5, 3.5), &br);
         br.SetColor(&if dark { col(0.13, 0.13, 0.14, 1.0) } else { col(0.96, 0.96, 0.96, 1.0) });
         txt(rt, &t, &tfb, rf(kk.left, kk.top - 0.5, kk.right, kk.bottom - 0.5), &br);
+    }
+    // PR #178: o Bluetooth e a bateria dos dispositivos escolhidos (menu do Bluetooth > "Mostrar na barra de menus");
+    // com baterias o grupo fica logo depois da fonte de entrada; sem elas, o símbolo fica no lugar de antes
+    let show_bt = st.bt && shell::setting("barra_bluetooth", "0") == "1";
+    struct Bateria {
+        simbolo: Option<&'static str>,
+        reserva: u16,
+        pct: String,
+        w: f32,
+    }
+    let (icon_w, icon_gap, device_gap, bt_gap) = (14.0f32, 3.0f32, 7.0f32, 4.0f32);
+    let mut baterias: Vec<Bateria> = Vec::new();
+    let mut bt_w = if show_bt { 9.0f32 } else { 0.0 };
+    let escolhidos = shell::setting("barra_baterias_bt", "");
+    let bt_inset = if bs().hits.last().map(|h| h.kind == Kind::Input).unwrap_or(false) { padd.min(2.0) } else { padd };
+    if !escolhidos.is_empty() {
+        for d in central::bluetooth_batteries() {
+            if !escolhidos.contains(&format!("|{}|", d.address)) {
+                continue;
+            }
+            let nome = d.name.to_lowercase();
+            let (mut simbolo, mut reserva) = (Some("battery.100percent"), 0xE850u16);
+            if ["headphone", "headset", "earbud", "airpods"].iter().any(|n| nome.contains(n)) {
+                (simbolo, reserva) = (Some("headphones"), 0xE7F6);
+            } else if ["controller", "gamepad", "xbox", "dualsense"].iter().any(|n| nome.contains(n)) {
+                (simbolo, reserva) = (Some("gamecontroller.fill"), 0xE7FC);
+            } else if nome.contains("phone") || nome.contains("galaxy") {
+                (simbolo, reserva) = (None, 0xE8EA);
+            } else if nome.contains("keyboard") {
+                simbolo = Some("keyboard.fill");
+            } else if nome.contains("mouse") {
+                simbolo = Some("computermouse.fill");
+            }
+            let pct = format!("{}%", d.battery);
+            let w = icon_w + icon_gap + ui::text_width(&tf_n, &pct) + 1.0;
+            let gap = if baterias.is_empty() { if show_bt { bt_gap } else { 0.0 } } else { device_gap };
+            if r - bt_w - gap - w - padd - bt_inset < lim_d.max(left_end) {
+                continue;
+            }
+            bt_w += gap + w;
+            baterias.push(Bateria { simbolo, reserva, pct, w });
+        }
+    }
+    // o rádio e as baterias abrem o mesmo menu e dividem a mesma área de clique
+    let draw_bluetooth = |r: &mut f32| {
+        let grupo = slot_in(bt_w, Kind::Bt, 0, r, if baterias.is_empty() { padd } else { bt_inset });
+        let mut x = grupo.left;
+        if show_bt {
+            // o símbolo do Bluetooth do Mac (não está no SF Symbols público)
+            let (cx, cy, h2, w2) = (x + 4.5, hh / 2.0, 7.2f32, 3.9f32);
+            if let Ok(g) = ui::d2d().CreatePathGeometry() {
+                if let Ok(sk) = g.Open() {
+                    sk.BeginFigure(pt(cx - w2, cy - h2 * 0.48), D2D1_FIGURE_BEGIN_HOLLOW);
+                    sk.AddLines(&[pt(cx + w2, cy + h2 * 0.48), pt(cx, cy + h2), pt(cx, cy - h2), pt(cx + w2, cy - h2 * 0.48), pt(cx - w2, cy + h2 * 0.48)]);
+                    sk.EndFigure(D2D1_FIGURE_END_OPEN);
+                    let _ = sk.Close();
+                    let props = D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default() };
+                    let stroke = ui::d2d().CreateStrokeStyle(&props, None).ok();
+                    rt.DrawGeometry(&g, &br, 1.5, stroke.as_ref());
+                }
+            }
+            x += 9.0 + bt_gap;
+        }
+        for b in &baterias {
+            let icon = rf(x, 0.0, x + icon_w, hh);
+            if !b.simbolo.map(|s| sym(s, icon, 12.0)).unwrap_or(false) {
+                glyph(b.reserva, icon);
+            }
+            txt(rt, &b.pct, &tf_n, rf(icon.right + icon_gap, 0.0, x + b.w, hh), &br);
+            x += b.w + device_gap;
+        }
+    };
+    if !baterias.is_empty() {
+        draw_bluetooth(&mut r);
     }
     // como no Mac: só quem tem Wi-Fi; no cabo, o Wi-Fi desconectado não aparece
     if st.wlan && (st.wifi_on || !st.wired) && shell::setting("barra_wifi", "1") == "1" {
@@ -1477,21 +1557,8 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         let bx = slot(if st.phones { 16.0 } else { 21.0 }, Kind::Sound, 0, &mut r);
         sym(name, bx, if st.phones { 16.0 } else { 14.0 });
     }
-    if st.bt && shell::setting("barra_bluetooth", "0") == "1" {
-        // o símbolo do Bluetooth do Mac (não está no SF Symbols público)
-        let bx = slot(9.0, Kind::Bt, 0, &mut r);
-        let (cx, cy, h2, w2) = ((bx.left + bx.right) / 2.0, hh / 2.0, 7.2f32, 3.9f32);
-        if let Ok(g) = ui::d2d().CreatePathGeometry() {
-            if let Ok(sk) = g.Open() {
-                sk.BeginFigure(pt(cx - w2, cy - h2 * 0.48), D2D1_FIGURE_BEGIN_HOLLOW);
-                sk.AddLines(&[pt(cx + w2, cy + h2 * 0.48), pt(cx, cy + h2), pt(cx, cy - h2), pt(cx + w2, cy - h2 * 0.48), pt(cx - w2, cy + h2 * 0.48)]);
-                sk.EndFigure(D2D1_FIGURE_END_OPEN);
-                let _ = sk.Close();
-                let props = D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default() };
-                let stroke = ui::d2d().CreateStrokeStyle(&props, None).ok();
-                rt.DrawGeometry(&g, &br, 1.5, stroke.as_ref());
-            }
-        }
+    if baterias.is_empty() && show_bt {
+        draw_bluetooth(&mut r);
     }
     // issue #44: uso do sistema, como os apps de monitor do Mac (o nome pequeno em cima e a porcentagem embaixo)
     {
@@ -2109,8 +2176,37 @@ fn click(p: Ponto, right: bool) {
             som::toggle(ir);
         }
         Kind::Bt => {
-            if show_at(hit, &[it(&tr("Bluetooth"), 0).disabled(true), sep(), it(&tr("Ajustes de Bluetooth…"), 1)]) != 0 {
+            // PR #178: os dispositivos com bateria, para escolher quais aparecem na barra
+            central::refresh_bluetooth_batteries();
+            let devices = central::bluetooth_batteries();
+            let mut escolhidos = shell::setting("barra_baterias_bt", "");
+            let mut items = vec![it(&tr("Bluetooth"), 0).disabled(true)];
+            if !devices.is_empty() {
+                items.push(sep());
+                items.push(it(&tr("Mostrar na barra de menus"), 0).disabled(true));
+                for (i, d) in devices.iter().enumerate() {
+                    let chave = format!("|{}|", d.address);
+                    items.push(it(&format!("{} {}%", d.name, d.battery), i as i32 + 3).checked(escolhidos.contains(&chave)));
+                }
+            }
+            if !escolhidos.is_empty() {
+                items.push(it(&tr("Limpar"), 2));
+            }
+            items.push(sep());
+            items.push(it(&tr("Ajustes de Bluetooth…"), 1));
+            let id = show_at(hit, &items);
+            if id == 1 {
                 shell::open_settings("bluetooth");
+            } else if id == 2 {
+                shell::set_setting("barra_baterias_bt", "");
+            } else if id >= 3 && ((id - 3) as usize) < devices.len() {
+                let chave = format!("|{}|", devices[(id - 3) as usize].address);
+                if let Some(p) = escolhidos.find(&chave) {
+                    escolhidos.replace_range(p..p + chave.len(), "");
+                } else {
+                    escolhidos.push_str(&chave);
+                }
+                shell::set_setting("barra_baterias_bt", &escolhidos);
             }
         }
         Kind::Batt => {
@@ -2611,7 +2707,7 @@ fn tique_ocultar() {
 }
 /// app em tela cheia na frente: some (só no monitor dele; None = todos). issue #53: fora de jogos, aparece com o
 /// ponteiro encostado no topo (barra_tela_cheia=1)
-pub fn set_fullscreen(on: bool, mon: HMONITOR) {
+pub fn set_fullscreen(on: bool, mon: HMONITOR, janela: HWND) {
     if s().bar.0.is_null() {
         return;
     }
@@ -2619,7 +2715,8 @@ pub fn set_fullscreen(on: bool, mon: HMONITOR) {
     unsafe {
         if on && !mon.0.is_null() && !bloqueio::active() && shell::setting("barra_tela_cheia", "1") == "1" {
             let d3d = SHQueryUserNotificationState().map(|q| q == QUNS_RUNNING_D3D_FULL_SCREEN).unwrap_or(false);
-            let fg = GetForegroundWindow();
+            // o app em tela cheia, mesmo com o foco em outro monitor (issue #126)
+            let fg = if janela.0.is_null() { GetForegroundWindow() } else { janela };
             let cls = shell::class_name(fg);
             let mut pid = 0;
             GetWindowThreadProcessId(fg, Some(&mut pid));

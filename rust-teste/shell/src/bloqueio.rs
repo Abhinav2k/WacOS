@@ -789,7 +789,7 @@ fn unlock(why: &str) {
     st.phase_at = anim::now();
     if !st.preview {
         dock::set_fullscreen(false);
-        menubar::set_fullscreen(false, HMONITOR::default());
+        menubar::set_fullscreen(false, HMONITOR::default(), HWND::default());
     }
     ui::frame_clock(primary_h(), WM_BQ_FRAME, true);
 }
@@ -1292,7 +1292,7 @@ pub fn lock() {
             }
         }
         dock::set_fullscreen(true);
-        menubar::set_fullscreen(true, HMONITOR::default());
+        menubar::set_fullscreen(true, HMONITOR::default(), HWND::default());
     }
     paint_all();
     unsafe {

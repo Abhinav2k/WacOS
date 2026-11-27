@@ -250,7 +250,7 @@ struct C {
     detail_at: f64,
     detail_from: RectF,
     nets: Vec<String>,
-    bts: Vec<(String, bool)>,
+    bts: Vec<BtDevice>,
     det_outs: Vec<Out>,
     luz: vidro::LuzSegue,
     luz_at: f64,
@@ -1621,7 +1621,181 @@ fn detail_h() -> f32 {
     h + DET_SEP + DET_LINK + 10.0
 }
 static DET_LOADING: AtomicBool = AtomicBool::new(false);
-static DET_LIST: Mutex<(Vec<String>, Vec<(String, bool)>)> = Mutex::new((Vec::new(), Vec::new()));
+static DET_LIST: Mutex<(Vec<String>, Vec<BtDevice>)> = Mutex::new((Vec::new(), Vec::new()));
+/// PR #178: Bluetooth com a bateria (a Central mostra, a barra de menus pode mostrar a dos escolhidos)
+#[derive(Clone, Default)]
+pub struct BtDevice {
+    pub address: u64,
+    pub name: String,
+    pub connected: bool,
+    /// -1: sem leitura
+    pub battery: i32,
+}
+static BT_LOADING: AtomicBool = AtomicBool::new(false);
+/// quando a lista do Bluetooth foi pedida (GetTickCount64)
+static BT_READ_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// O Windows publica o nível no nó do dispositivo BLE ou no perfil Hands-Free clássico.
+fn read_windows_bt_batteries(devices: &mut Vec<BtDevice>) {
+    use comum::windows::Win32::Devices::DeviceAndDriverInstallation::*;
+    use comum::windows::Win32::Devices::Properties::*;
+    let battery_key = DEVPROPKEY { fmtid: GUID::from_values(0x104ea319, 0x6ee2, 0x4701, [0xbd, 0x47, 0x8d, 0xdb, 0xf4, 0x25, 0xbb, 0xe5]), pid: 2 };
+    let address_key = DEVPROPKEY { fmtid: GUID::from_values(0x2bd67d8b, 0x8beb, 0x48d5, [0x87, 0xe0, 0x6c, 0xda, 0x34, 0x28, 0x04, 0x0a]), pid: 1 };
+    let name_key = DEVPROPKEY { fmtid: GUID::from_values(0xb725f130, 0x47ef, 0x101a, [0xa5, 0xf1, 0x02, 0x60, 0x8c, 0x9e, 0xeb, 0xac]), pid: 10 };
+    let flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
+    for en in ["BTHENUM", "BTHLE"] {
+        let le = en == "BTHLE";
+        let enw = HSTRING::from(en);
+        unsafe {
+            let mut count = 0u32;
+            if CM_Get_Device_ID_List_SizeW(&mut count, &enw, flags) != CR_SUCCESS || count <= 1 {
+                continue;
+            }
+            let mut ids = vec![0u16; count as usize];
+            if CM_Get_Device_ID_ListW(&enw, &mut ids, flags) != CR_SUCCESS {
+                continue;
+            }
+            for id in ids.split(|&c| c == 0).filter(|s| !s.is_empty()) {
+                let idz: Vec<u16> = id.iter().copied().chain(std::iter::once(0)).collect();
+                let mut node = 0u32;
+                if CM_Locate_DevNodeW(&mut node, PCWSTR(idz.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS {
+                    continue;
+                }
+                let (mut status, mut problem) = (CM_DEVNODE_STATUS_FLAGS(0), CM_PROB(0));
+                if CM_Get_DevNode_Status(&mut status, &mut problem, node, 0) != CR_SUCCESS || (status.0 & DN_STARTED.0) == 0 || (status.0 & DN_DEVICE_DISCONNECTED.0) != 0 {
+                    continue;
+                }
+                let mut ty = DEVPROPTYPE(0);
+                let mut level = 0u8;
+                let mut size = 1u32;
+                if CM_Get_DevNode_PropertyW(node, &battery_key, &mut ty, Some(&mut level as *mut u8), &mut size, 0) != CR_SUCCESS || ty != DEVPROP_TYPE_BYTE || size != 1 || level > 100 {
+                    continue;
+                }
+                let mut text = [0u16; 32];
+                size = std::mem::size_of_val(&text) as u32;
+                if CM_Get_DevNode_PropertyW(node, &address_key, &mut ty, Some(text.as_mut_ptr() as *mut u8), &mut size, 0) != CR_SUCCESS || ty != DEVPROP_TYPE_STRING {
+                    continue;
+                }
+                let s = from_w(&text);
+                if s.len() != 12 {
+                    continue;
+                }
+                let Ok(address) = u64::from_str_radix(&s, 16) else { continue };
+                if address == 0 {
+                    continue;
+                }
+                if let Some(found) = devices.iter_mut().find(|d| d.address == address) {
+                    if le || found.connected {
+                        found.connected = true;
+                        found.battery = level as i32;
+                    }
+                } else if le {
+                    let mut name = [0u16; 256];
+                    size = std::mem::size_of_val(&name) as u32;
+                    if CM_Get_DevNode_PropertyW(node, &name_key, &mut ty, Some(name.as_mut_ptr() as *mut u8), &mut size, 0) == CR_SUCCESS && ty == DEVPROP_TYPE_STRING && name[0] != 0 {
+                        devices.push(BtDevice { address, name: from_w(&name), connected: true, battery: level as i32 });
+                    }
+                }
+            }
+        }
+    }
+}
+fn read_bt_battery(device: &comum::windows::Devices::Bluetooth::BluetoothLEDevice) -> i32 {
+    use comum::windows::Devices::Bluetooth::BluetoothCacheMode;
+    use comum::windows::Devices::Bluetooth::GenericAttributeProfile::*;
+    use comum::windows::Foundation::AsyncStatus;
+    let r = || -> Result<i32> {
+        let services = device.GetGattServicesForUuidWithCacheModeAsync(GattServiceUuids::Battery()?, BluetoothCacheMode::Cached)?.get()?;
+        if services.Status()? != GattCommunicationStatus::Success {
+            return Ok(-1);
+        }
+        for service in services.Services()? {
+            let chars = service.GetCharacteristicsForUuidWithCacheModeAsync(GattCharacteristicUuids::BatteryLevel()?, BluetoothCacheMode::Cached)?.get()?;
+            if chars.Status()? != GattCommunicationStatus::Success {
+                continue;
+            }
+            for ch in chars.Characteristics()? {
+                let read = ch.ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached)?;
+                // até 2 s por leitura (o dispositivo pode estar dormindo)
+                let t0 = unsafe { GetTickCount64() };
+                while read.Status()? == AsyncStatus::Started && unsafe { GetTickCount64() } - t0 < 2000 {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                if read.Status()? != AsyncStatus::Completed {
+                    let _ = read.Cancel();
+                    continue;
+                }
+                let value = read.GetResults()?;
+                if value.Status()? != GattCommunicationStatus::Success {
+                    continue;
+                }
+                let buf = value.Value()?;
+                if buf.Length()? != 1 {
+                    continue;
+                }
+                let level = comum::windows::Storage::Streams::DataReader::FromBuffer(&buf)?.ReadByte()? as i32;
+                if level <= 100 {
+                    return Ok(level);
+                }
+            }
+        }
+        Ok(-1)
+    };
+    r().unwrap_or(-1)
+}
+/// os dispositivos BLE conectados (fones, controles...), com a bateria do Windows ou lida pelo GATT
+fn add_bluetooth_devices(devices: &mut Vec<BtDevice>) {
+    use comum::windows::Devices::Bluetooth::*;
+    use comum::windows::Devices::Enumeration::*;
+    use comum::windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
+    unsafe {
+        if RoInitialize(RO_INIT_MULTITHREADED).is_err() {
+            return;
+        }
+    }
+    let battery_key = HSTRING::from("System.Devices.BatteryLife");
+    let mut r = || -> Result<()> {
+        let selector = BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected)?;
+        let props = comum::windows::Foundation::Collections::IIterable::<HSTRING>::try_from(vec![battery_key.clone()])?;
+        let all = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(&selector, &props, DeviceInformationKind::AssociationEndpoint)?.get()?;
+        for info in all {
+            let mut um = || -> Result<()> {
+                let device = BluetoothLEDevice::FromIdAsync(&info.Id()?)?.get()?;
+                if device.ConnectionStatus()? != BluetoothConnectionStatus::Connected {
+                    return Ok(());
+                }
+                let address = device.BluetoothAddress()?;
+                let i = match devices.iter().position(|d| d.address == address) {
+                    Some(i) => i,
+                    None => {
+                        let name = info.Name()?.to_string();
+                        if name.is_empty() {
+                            return Ok(());
+                        }
+                        devices.push(BtDevice { address, name, connected: true, battery: -1 });
+                        devices.len() - 1
+                    }
+                };
+                devices[i].connected = true;
+                if devices[i].battery < 0 {
+                    let mut level = 255i32;
+                    if let Ok(v) = info.Properties().and_then(|p| p.Lookup(&battery_key)) {
+                        if let Ok(pv) = v.cast::<comum::windows::Foundation::IPropertyValue>() {
+                            if let Ok(b) = pv.GetUInt8() {
+                                level = b as i32;
+                            }
+                        }
+                    }
+                    devices[i].battery = if level <= 100 { level } else { read_bt_battery(&device) };
+                }
+                Ok(())
+            };
+            let _ = um(); // o dispositivo pode desconectar enquanto a lista está sendo lida
+        }
+        Ok(())
+    };
+    let _ = r(); // sem a enumeração BLE: fica a lista do Win32
+    unsafe { RoUninitialize() };
+}
 fn load_detail_agora(kind: Det) {
     unsafe {
         if kind == Det::Wifi {
@@ -1656,13 +1830,13 @@ fn load_detail_agora(kind: Det) {
             let ss = with_st(|s| s.ssid.clone());
             DET_LIST.lock().unwrap().0 = v.into_iter().map(|e| e.0).filter(|n| *n != ss).collect();
         } else if kind == Det::Bt {
-            let mut r = Vec::new();
+            let mut r: Vec<BtDevice> = Vec::new();
             let sp = BLUETOOTH_DEVICE_SEARCH_PARAMS { dwSize: std::mem::size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32, fReturnAuthenticated: TRUE, fReturnRemembered: TRUE, fReturnConnected: TRUE, ..Default::default() };
             let mut di = BLUETOOTH_DEVICE_INFO { dwSize: std::mem::size_of::<BLUETOOTH_DEVICE_INFO>() as u32, ..Default::default() };
             if let Ok(f) = BluetoothFindFirstDevice(&sp, &mut di) {
                 loop {
                     if di.fRemembered.as_bool() || di.fAuthenticated.as_bool() {
-                        r.push((from_w(&di.szName), di.fConnected.as_bool()));
+                        r.push(BtDevice { address: di.Address.Anonymous.ullLong, name: from_w(&di.szName), connected: di.fConnected.as_bool(), battery: -1 });
                     }
                     di.dwSize = std::mem::size_of::<BLUETOOTH_DEVICE_INFO>() as u32;
                     if BluetoothFindNextDevice(f, &mut di).is_err() {
@@ -1671,23 +1845,35 @@ fn load_detail_agora(kind: Det) {
                 }
                 let _ = BluetoothFindDeviceClose(f);
             }
-            r.sort_by(|a: &(String, bool), b| b.1.cmp(&a.1));
+            read_windows_bt_batteries(&mut r);
+            if !shell::foto() {
+                add_bluetooth_devices(&mut r); // (WinRT: só fora da foto, que roda na thread da interface)
+            }
+            r.sort_by(|a, b| b.connected.cmp(&a.connected));
             DET_LIST.lock().unwrap().1 = r;
         }
     }
 }
 fn load_detail(kind: Det) {
-    DET_LOADING.store(true, Ordering::Relaxed);
+    let carregando: &'static AtomicBool = if kind == Det::Bt { &BT_LOADING } else { &DET_LOADING };
+    if kind == Det::Bt {
+        if BT_LOADING.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        BT_READ_AT.store(unsafe { GetTickCount64() }, Ordering::Relaxed);
+    } else {
+        DET_LOADING.store(true, Ordering::Relaxed);
+    }
     if shell::foto() {
         load_detail_agora(kind);
-        DET_LOADING.store(false, Ordering::Relaxed);
+        carregando.store(false, Ordering::Relaxed);
         pega_detail();
         return;
     }
     let w = c().wnd.0 as isize;
     std::thread::spawn(move || {
         load_detail_agora(kind);
-        DET_LOADING.store(false, Ordering::Relaxed);
+        carregando.store(false, Ordering::Relaxed);
         unsafe {
             let _ = PostMessageW(HWND(w as *mut c_void), WM_CC_UPDATE, WPARAM(1), LPARAM(0));
         }
@@ -2076,11 +2262,13 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                 sw(st.radio[1] == 1);
                 head(&tr("Dispositivos"), &mut y);
                 if bts.is_empty() {
-                    text(dc, &br, &tr(if loading { "Procurando…" } else { "Nenhum dispositivo" }), rf(l_, y, r_, y + DET_ROW), &tf_tile, white2);
+                    text(dc, &br, &tr(if BT_LOADING.load(Ordering::Relaxed) { "Procurando…" } else { "Nenhum dispositivo" }), rf(l_, y, r_, y + DET_ROW), &tf_tile, white2);
                     y += DET_ROW;
                 }
                 for (i, b) in bts.iter().take(6).enumerate() {
-                    row(&b.0, "headphones", 0xE702, b.1, blue, i as i32, false, &mut y);
+                    let ligado = st.radio[1] == 1;
+                    let label = if ligado && b.connected && b.battery >= 0 { format!("{}%  {}", b.battery, b.name) } else { b.name.clone() };
+                    row(&label, "headphones", 0xE702, b.connected && ligado, blue, i as i32, false, &mut y);
                 }
                 tail(&tr("Ajustes de Bluetooth…"), &mut y);
             }
@@ -3107,6 +3295,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
         }
         WM_TIMER => {
             if w.0 == T_POLL && cs.open && cs.drag.is_none() {
+                if cs.detail == Some(Det::Bt) && unsafe { GetTickCount64() }.saturating_sub(BT_READ_AT.load(Ordering::Relaxed)) >= 30000 {
+                    load_detail(Det::Bt);
+                }
                 read_fast();
                 read_media();
                 paint();
@@ -3427,4 +3618,16 @@ pub fn foto(tela_w: f32, detalhe: Option<&str>, editando: bool) {
     let _ = hd;
     cs.foto = Some((x * k, y * k));
     paint();
+}
+
+/// PR #178: relê o Bluetooth (com a bateria) se a última leitura tem mais de 10 s
+pub fn refresh_bluetooth_batteries() {
+    let at = BT_READ_AT.load(Ordering::Relaxed);
+    if at == 0 || unsafe { GetTickCount64() }.saturating_sub(at) >= 10000 {
+        load_detail(Det::Bt);
+    }
+}
+/// os dispositivos conectados que têm a bateria lida
+pub fn bluetooth_batteries() -> Vec<BtDevice> {
+    DET_LIST.lock().unwrap().1.iter().filter(|d| d.connected && d.battery >= 0).cloned().collect()
 }

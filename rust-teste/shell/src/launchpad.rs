@@ -40,6 +40,8 @@ struct LApp {
     px: Vec<u8>,
     /// ícone do pacote do macOS
     mac: bool,
+    /// app nosso sem atalho no Menu Iniciar: parsing é o caminho do exe (issue #174)
+    proprio: bool,
 }
 fn exe_de(p: &str) -> String {
     if p.to_lowercase().ends_with(".exe") {
@@ -330,6 +332,29 @@ fn loader() {
                         found.push(a);
                     }
                 }
+            }
+        }
+    }
+    // issue #174: rodando direto do zip (sem o WacOSSetup) não há atalhos no Menu Iniciar e os nossos apps sumiam do
+    // Launchpad. Os que faltam entram pelo exe da pasta do Shell.
+    {
+        let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+        const NOSSOS: [(&str, &str); 18] = [
+            ("WacOSFinder", "Finder"), ("WacOSSettings", "System Settings"), ("WacOSActivityMonitor", "Activity Monitor"),
+            ("WacOSTerminal", "Terminal"), ("WacOSCalculator", "Calculator"), ("WacOSNotes", "Notes"),
+            ("WacOSScreenshot", "Screenshot"), ("WacOSPreview", "Preview"), ("WacOSReminders", "Reminders"),
+            ("WacOSCalendar", "Calendar"), ("WacOSTextEdit", "TextEdit"), ("WacOSClock", "Clock"),
+            ("WacOSWeather", "Weather"), ("WacOSContacts", "Contacts"), ("WacOSPhotos", "Photos"),
+            ("WacOSTimeMachine", "Time Machine"), ("WacOSMusic", "Music"), ("WacOSQuickTime", "QuickTime Player"),
+        ];
+        for (exe, nome) in NOSSOS {
+            let caminho = dir.join(format!("{exe}.exe"));
+            if !caminho.exists() {
+                continue;
+            }
+            let low = format!("{exe}.exe").to_lowercase();
+            if !found.iter().any(|a| a.parsing.to_lowercase().ends_with(&low)) {
+                found.push(LApp { name: nome.to_string(), parsing: caminho.to_string_lossy().into_owned(), proprio: true, ..Default::default() });
             }
         }
     }
@@ -826,6 +851,15 @@ fn close() {
 fn launch(i: usize) {
     let st = s();
     if i >= st.all.len() {
+        return;
+    }
+    if st.all[i].proprio {
+        // app nosso sem atalho: o exe direto
+        unsafe {
+            ShellExecuteW(None, w!("open"), &HSTRING::from(st.all[i].parsing.as_str()), None, None, SW_SHOWNORMAL);
+        }
+        log!("launchpad: abrindo {}", st.all[i].name);
+        close();
         return;
     }
     let target = format!("shell:AppsFolder\\{}", st.all[i].parsing);

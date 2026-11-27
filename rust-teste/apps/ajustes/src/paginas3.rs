@@ -1020,7 +1020,17 @@ pub fn experimental() -> Page {
         crate::paginas::set_shell_do_windows(on);
         rebuild();
     }, "O WacOS abre já no login, sem a área de trabalho do Windows piscar antes. Vale no próximo login.");
-    p.groups.push(g(vec![shell_win], "Sistema", ""));
+    // issue #159: esconde o nome do Windows no Sobre deste Mac (Ajustes e a janela "Sobre Este Mac")
+    let sem_win = toggle(
+        "Ocultar menções ao Windows",
+        || setting("ocultar_windows", "0") == "1",
+        |v| {
+            set_setting("ocultar_windows", if v { "1" } else { "0" });
+            rebuild();
+        },
+        "Tira a versão e a compilação do Windows do Sobre. Reabra a janela \"Sobre Este Mac\" para ver a mudança.",
+    );
+    p.groups.push(g(vec![shell_win, sem_win], "Sistema", ""));
     p
 }
 

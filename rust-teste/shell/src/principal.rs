@@ -300,6 +300,14 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_SETTINGS, 0, 0); // Win+I: o nosso Ajustes do Sistema
         return LRESULT(1);
     }
+    if st.win_down && down && !st.win_combo && (vk == 'A' as u32 || vk == 'N' as u32) && !shift && !ctrl && !alt {
+        // issue #173: Win+A abre a nossa Central de Controle e Win+N a Central de Notificações (no lugar das
+        // Configurações Rápidas e da central do Windows 11)
+        eat(st);
+        let open_panel = RegisterWindowMessageW(w!("ShellAbrirPainel"));
+        post(open_panel, if vk == 'A' as u32 { 9 } else { 10 }, 0);
+        return LRESULT(1);
+    }
     if st.win_down && down && (is(VK_LEFT) || is(VK_RIGHT)) && !ctrl && !shift && !alt {
         // Win+←/→: metade da tela (o encaixe do Windows fica desligado enquanto o Shell roda)
         if !st.win_combo {
@@ -840,19 +848,37 @@ pub fn nao_incomodar(mon: HMONITOR) -> bool {
     }
 }
 /// com mais de um monitor, só some o que está no monitor do app em tela cheia; tela travada: tudo some
+/// issue #126 (PR #177): a janela em tela cheia continua em tela cheia quando o usuário clica num app de outro
+/// monitor; o monitor dela fica sem a barra (e sem o Dock, se ele estiver lá) até algo nele vir para a frente
+static FS_JANELA: AtomicIsize = AtomicIsize::new(0);
 fn check_fullscreen() {
     static VISTO: AtomicIsize = AtomicIsize::new(0);
     unsafe {
-        let fg = GetForegroundWindow();
+        let mut fg = GetForegroundWindow();
         let locked = bloqueio::active();
-        let fs = !locked && is_fullscreen(fg);
+        let mut fs = !locked && is_fullscreen(fg);
+        let fsj = HWND(FS_JANELA.load(Ordering::Relaxed) as *mut _);
+        if fs {
+            FS_JANELA.store(fg.0 as isize, Ordering::Relaxed);
+        } else if !locked
+            && !fsj.0.is_null()
+            && fg != fsj
+            && IsWindow(fsj).as_bool()
+            && is_fullscreen(fsj)
+            && (fg.0.is_null() || MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != MonitorFromWindow(fsj, MONITOR_DEFAULTTONEAREST))
+        {
+            fg = fsj; // a janela da frente está em outro monitor: o app em tela cheia continua lá
+            fs = true;
+        } else {
+            FS_JANELA.store(0, Ordering::Relaxed);
+        }
         let fm = if fs { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) } else { HMONITOR::default() };
         if fs && VISTO.load(Ordering::Relaxed) != fg.0 as isize {
             log!("tela cheia: janela {:?} classe '{}' título '{}'", fg.0, shell::class_name(fg), shell::window_text(fg));
         }
         VISTO.store(if fs { fg.0 as isize } else { 0 }, Ordering::Relaxed);
         dock::set_fullscreen(locked || (fs && fm == dock::monitor_handle()));
-        menubar::set_fullscreen(locked || fs, fm);
+        menubar::set_fullscreen(locked || fs, fm, if fs { fg } else { HWND::default() });
         ilha::set_fullscreen(locked);
     }
 }
@@ -861,7 +887,7 @@ unsafe extern "system" fn on_win_event(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: 
     if ev == EVENT_OBJECT_LOCATIONCHANGE && obj == OBJID_WINDOW.0 && !h.0.is_null() && GetAncestor(h, GA_ROOT) == h {
         limites::maximizada(h);
     }
-    if ev == EVENT_OBJECT_LOCATIONCHANGE && (obj != OBJID_WINDOW.0 || h != GetForegroundWindow()) {
+    if ev == EVENT_OBJECT_LOCATIONCHANGE && (obj != OBJID_WINDOW.0 || (h != GetForegroundWindow() && h.0 as isize != FS_JANELA.load(Ordering::Relaxed))) {
         return;
     }
     if ev == EVENT_SYSTEM_FOREGROUND {

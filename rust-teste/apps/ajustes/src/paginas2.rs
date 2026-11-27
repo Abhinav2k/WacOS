@@ -191,6 +191,15 @@ pub fn transparencia_efeitos() -> Page {
             );
             p.groups.push(g(vec![liga], "Transparência do Windows", ""));
         }
+        // issue #174: a Economia de energia do Windows também desliga o desfoque do Windows (sem mexer no ajuste acima)
+        let mut ps = comum::windows::Win32::System::Power::SYSTEM_POWER_STATUS::default();
+        if !sem_transp && !reduce && unsafe { comum::windows::Win32::System::Power::GetSystemPowerStatus(&mut ps) }.is_ok() && ps.SystemStatusFlag == 1 {
+            p.groups.push(g(
+                vec![note("A Economia de energia do Windows está ligada e desliga a transparência do Windows: o vidro fosco fica sólido até ela desligar (Configurações do Windows > Sistema > Energia e bateria).")],
+                "Transparência do Windows",
+                "",
+            ));
+        }
     }
     if liquid && !reduce && leve_on {
         p.groups.push(g(vec![mat, lg, real, note("O Modo leve está ligado e deixa o vidro fosco. Para usar o vidro real, mude o Modo leve para Desligado, em Desempenho, mais abaixo."), refr, redo], "Vidro", sub));

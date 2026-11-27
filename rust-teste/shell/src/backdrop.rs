@@ -488,7 +488,7 @@ pub fn reload() {
     let pedido = s.liquid && !s.reduce && set("vidro_real", "1") == "1";
     s.real = pedido && !rg::sem_captura(); // aparece nas gravações (montado pelas janelas)
     // modo jogo: o vidro real remontava o fundo a cada quadro do jogo atrás das peças; fica o vidro comum
-    if crate::jogo::ativo() {
+    if crate::jogo::vidro_pausado() {
         s.real = false;
     }
     rg::set_sem_ritmo(set("vidro_ritmo", "1") == "0");
@@ -521,7 +521,7 @@ pub fn reload() {
             0
         } else if rg::sem_captura() {
             1
-        } else if crate::jogo::ativo() {
+        } else if crate::jogo::vidro_pausado() {
             2
         } else {
             3

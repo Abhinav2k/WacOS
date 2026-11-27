@@ -1,4 +1,4 @@
-﻿// Traduções que entraram no main depois do ponto do porte (4d4a898..88055ba), lidas pelo build.rs junto com src/comum
+// Traduções que entraram no main depois do ponto do porte (4d4a898..88055ba), lidas pelo build.rs junto com src/comum
 { L"Altura da barra de menus", L"Altura de la barra de menús" },
 { L"Menor", L"Menor" },
 { L"Maior", L"Mayor" },
@@ -12,3 +12,7 @@
 { L"Logo da barra de menus", L"Logotipo de la barra de menús" },
 { L"Maçã", L"Manzana" },
 { L"Ajustes de Tela", L"Ajustes de pantalla" },
+// f1f20e6 (#174 economia de energia, #159 ocultar o Windows)
+{ L"A Economia de energia do Windows está ligada e desliga a transparência do Windows: o vidro fosco fica sólido até ela desligar (Configurações do Windows > Sistema > Energia e bateria).", L"El Ahorro de energía de Windows está activado y desactiva la transparencia de Windows: el cristal esmerilado queda sólido hasta que se desactive (Configuración de Windows > Sistema > Energía y batería)." },
+{ L"Ocultar menções ao Windows", L"Ocultar menciones de Windows" },
+{ L"Tira a versão e a compilação do Windows do Sobre. Reabra a janela \"Sobre Este Mac\" para ver a mudança.", L"Quita la versión y la compilación de Windows de Acerca de. Vuelve a abrir la ventana \"Acerca de este Mac\" para ver el cambio." },
