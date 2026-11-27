@@ -29,3 +29,7 @@
 { L"Trocar para o WacOS em Rust?", L"Przełączyć na WacOS w Rust?" },
 { L"O WacOS vai fechar e a versão nova, em Rust, abre no lugar dele, com os mesmos ajustes. Ela também passa a abrir no login. Para voltar, desligue esta opção nos Ajustes dela.", L"WacOS zostanie zamknięty, a nowa wersja w Rust otworzy się w jego miejsce, z tymi samymi ustawieniami. Będzie też otwierana przy logowaniu. Aby wrócić, wyłącz tę opcję w jej Ustawieniach." },
 { L"Versão nova do WacOS, reescrita em Rust: mais leve e em teste. Se ela não abrir direito, ou fechar sozinha duas vezes em 10 minutos, o WacOS de sempre volta sozinho.", L"Nowa wersja WacOS, przepisana w Rust: lżejsza i w fazie testów. Jeśli nie otworzy się poprawnie albo sama zamknie się dwa razy w ciągu 10 minut, zwykły WacOS wróci sam." },
+// PR #187 (issue #179)
+{ L"Desligar a barra de menus", L"Wyłącz pasek menu" },
+{ L"A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I).", L"Pasek menu nie jest wyświetlany, a okna zajmują górę ekranu. Aby go przywrócić, wyłącz tę opcję tutaj (otwórz Ustawienia przez Spotlight lub Win+I)." },
+{ L"Desligado (nunca aparece)", L"Wyłączony (nigdy nie pokazuj)" },

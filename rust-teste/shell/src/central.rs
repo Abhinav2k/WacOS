@@ -102,6 +102,8 @@ enum HitId {
     Output,
     Play,
     Next,
+    /// PR #186 (issue #184): o botão Anterior do Tocando Agora só era desenhado
+    Prev,
     Edit,
     Dark,
     Shot,
@@ -1054,17 +1056,24 @@ fn read_media() {
         }
     });
 }
-fn media_command(next: bool) {
+/// 0 tocar/pausar, 1 próxima, 2 anterior. PR #186: quando o app recusa (os navegadores devolvem false no TrySkip),
+/// a tecla de mídia vai para quem estiver tocando
+fn media_command(cmd: i32) {
     std::thread::spawn(move || {
-        let _ = (|| -> Result<()> {
+        let aceito = (|| -> Result<bool> {
             let s = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.get()?.GetCurrentSession()?;
-            if next {
-                s.TrySkipNextAsync()?.get()?;
-            } else {
-                s.TryTogglePlayPauseAsync()?.get()?;
-            }
-            Ok(())
-        })();
+            Ok(match cmd {
+                1 => s.TrySkipNextAsync()?.get()?,
+                2 => s.TrySkipPreviousAsync()?.get()?,
+                _ => s.TryTogglePlayPauseAsync()?.get()?,
+            })
+        })()
+        .unwrap_or(false);
+        if !aceito && cmd != 0 {
+            let vk = if cmd == 1 { VK_MEDIA_NEXT_TRACK.0 } else { VK_MEDIA_PREV_TRACK.0 };
+            key(vk, false);
+            key(vk, true);
+        }
         std::thread::sleep(std::time::Duration::from_millis(250));
         shell::na_interface(Box::new(read_media));
     });
@@ -2105,6 +2114,7 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         sym(dc, &br, "backward.fill", 0xE892, rf(mcx - 46.0, my - 7.0, mcx - 26.0, my + 7.0), ctl);
         sym(dc, &br, if st.playing { "pause.fill" } else { "play.fill" }, 0xE768, rf(mcx - 8.0, my - 9.0, mcx + 8.0, my + 9.0), ctl);
         sym(dc, &br, "forward.fill", 0xE893, rf(mcx + 26.0, my - 7.0, mcx + 46.0, my + 7.0), ctl);
+        hit(HitId::Prev, rf(mcx - 54.0, my - 18.0, mcx - 20.0, my + 18.0), -1);
         hit(HitId::Play, rf(mcx - 18.0, my - 18.0, mcx + 18.0, my + 18.0), -1);
         hit(HitId::Next, rf(mcx + 20.0, my - 18.0, mcx + 54.0, my + 18.0), -1);
     };
@@ -3233,8 +3243,9 @@ fn click(p: Ponto) {
                 let _ = SetForegroundWindow(cs.wnd);
             }
         }
-        HitId::Play => media_command(false),
-        HitId::Next => media_command(true),
+        HitId::Play => media_command(0),
+        HitId::Next => media_command(1),
+        HitId::Prev => media_command(2),
         HitId::Edit => {
             open_settings("central");
             return;

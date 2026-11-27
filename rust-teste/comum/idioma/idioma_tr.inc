@@ -29,3 +29,7 @@
 { L"Trocar para o WacOS em Rust?", L"Rust’taki WacOS’a geçilsin mi?" },
 { L"O WacOS vai fechar e a versão nova, em Rust, abre no lugar dele, com os mesmos ajustes. Ela também passa a abrir no login. Para voltar, desligue esta opção nos Ajustes dela.", L"WacOS kapanacak ve Rust’taki yeni sürüm aynı ayarlarla onun yerine açılacak. Oturum açılışında da açılır. Geri dönmek için bu seçeneği onun Ayarlar’ından kapatın." },
 { L"Versão nova do WacOS, reescrita em Rust: mais leve e em teste. Se ela não abrir direito, ou fechar sozinha duas vezes em 10 minutos, o WacOS de sempre volta sozinho.", L"WacOS’un Rust ile yeniden yazılmış yeni sürümü: daha hafif ve test aşamasında. Düzgün açılmazsa veya 10 dakika içinde iki kez kendiliğinden kapanırsa, her zamanki WacOS kendiliğinden geri gelir." },
+// PR #187 (issue #179)
+{ L"Desligar a barra de menus", L"Menü çubuğunu kapat" },
+{ L"A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I).", L"Menü çubuğu görünmez ve pencereler ekranın üst kısmını kullanır. Geri getirmek için bu seçeneği burada kapatın (Ayarlar'ı Spotlight veya Win+I ile açın)." },
+{ L"Desligado (nunca aparece)", L"Kapalı (hiç görünmez)" },

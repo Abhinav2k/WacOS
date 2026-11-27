@@ -29,3 +29,7 @@
 { L"Trocar para o WacOS em Rust?", L"Rust 버전 WacOS로 전환할까요?" },
 { L"O WacOS vai fechar e a versão nova, em Rust, abre no lugar dele, com os mesmos ajustes. Ela também passa a abrir no login. Para voltar, desligue esta opção nos Ajustes dela.", L"WacOS가 닫히고 새 Rust 버전이 같은 설정으로 대신 열립니다. 로그인할 때도 Rust 버전이 열립니다. 되돌리려면 Rust 버전의 설정에서 이 옵션을 끄세요." },
 { L"Versão nova do WacOS, reescrita em Rust: mais leve e em teste. Se ela não abrir direito, ou fechar sozinha duas vezes em 10 minutos, o WacOS de sempre volta sozinho.", L"Rust로 다시 작성한 새 WacOS: 더 가볍고 테스트 중입니다. 제대로 열리지 않거나 10분 안에 두 번 저절로 닫히면 평소의 WacOS가 자동으로 돌아옵니다." },
+// PR #187 (issue #179)
+{ L"Desligar a barra de menus", L"메뉴 막대 끄기" },
+{ L"A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I).", L"메뉴 막대가 나타나지 않고 윈도우가 화면 위쪽까지 사용합니다. 다시 표시하려면 여기에서 이 옵션을 끄십시오(Spotlight 또는 Win+I로 설정 열기)." },
+{ L"Desligado (nunca aparece)", L"끔(표시 안 함)" },

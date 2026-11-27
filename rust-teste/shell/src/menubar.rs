@@ -2581,6 +2581,18 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 tique_ocultar();
                 return LRESULT(0);
             }
+            if desligada() {
+                // issue #179 (PR #187): some a barra (e as dos outros monitores) mesmo depois de ligar a opção
+                DESLIGOU_BARRA.store(true, Ordering::Relaxed);
+                for b in todas() {
+                    if IsWindowVisible(b).as_bool() {
+                        let _ = ShowWindow(b, SW_HIDE);
+                    }
+                }
+                crate::apply_work_area();
+                return LRESULT(0);
+            }
+            barra_volta();
             refresh_status();
             assenta();
             update();
@@ -2669,7 +2681,33 @@ pub fn apply_theme() {
 fn ocultar() -> bool {
     shell::setting("barra_ocultar", "0") == "1" && !embaixo()
 }
+/// barra de menus desligada (barra_desligada=1, PR #187 / issue #179): nunca aparece e não reserva o topo
+fn desligada() -> bool {
+    shell::setting("barra_desligada", "0") == "1"
+}
+/// a barra foi escondida pelo barra_desligada (barra_volta só devolve nesse caso)
+static DESLIGOU_BARRA: AtomicBool = AtomicBool::new(false);
+/// opção desligada de novo: a barra volta. Só quando foi ela que escondeu (a barra também some por outros motivos, como
+/// a tela cheia e o ocultar automático, e esses cuidam da volta)
+fn barra_volta() {
+    if !DESLIGOU_BARRA.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    unsafe {
+        if IsWindowVisible(s().bar).as_bool() || s().fs_on || ocultar() {
+            crate::apply_work_area();
+            return;
+        }
+        for b in todas() {
+            let _ = ShowWindow(b, SW_SHOWNOACTIVATE);
+        }
+    }
+    crate::apply_work_area();
+}
 fn escondida(_b: HWND, hm: HMONITOR) -> bool {
+    if desligada() {
+        return true;
+    }
     if s().fs_on && (s().fs_mon.0.is_null() || s().fs_mon == hm) {
         return !(s().fs_revela && s().revelada);
     }
@@ -2703,6 +2741,9 @@ fn revela(on: bool) {
 /// ponteiro no topo de um monitor com barra por ~120 ms: mostra; fora dela por ~400 ms: esconde
 fn tique_ocultar() {
     static T: Global<(u32, u32)> = Global::new((0, 0));
+    if desligada() {
+        return;
+    }
     if !ocultar() && !(s().fs_on && s().fs_revela) {
         revela(true);
         unsafe {
@@ -2822,7 +2863,7 @@ fn all_monitors() -> bool {
 pub fn reserved_on(mon: HMONITOR) -> i32 {
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     let prim = unsafe { GetMonitorInfoW(mon, &mut mi).as_bool() } && mi.dwFlags & MONITORINFOF_PRIMARY != 0;
-    if embaixo() || ocultar() {
+    if desligada() || embaixo() || ocultar() {
         return 0;
     }
     if prim {

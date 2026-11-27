@@ -196,6 +196,8 @@ struct D {
     large: f32,
     magnify: bool,
     autohide: bool,
+    /// ocultar=desligado (PR #187, issue #179): o Dock nunca aparece e não reserva espaço
+    desligado: bool,
     smart: bool,
     covered: bool,
     cover_at: u32,
@@ -276,6 +278,7 @@ fn d() -> &'static mut D {
         large: 128.0,
         magnify: false,
         autohide: false,
+    desligado: false,
         smart: false,
         covered: false,
         cover_at: 0,
@@ -1654,6 +1657,17 @@ unsafe fn path(pts: &[Ponto], filled: bool) -> Option<ID2D1PathGeometry> {
 }
 pub fn paint() {
     let st = d();
+    if !st.icons.0.is_null() && st.desligado && st.foto.is_none() {
+        // Dock desligado (issue #179): tudo escondido, sem reserva na área de trabalho
+        unsafe {
+            for w in [st.icons, st.back, st.thumb_wnd] {
+                if !w.0.is_null() {
+                    let _ = ShowWindow(w, SW_HIDE);
+                }
+            }
+        }
+        return;
+    }
     if (st.icons.0.is_null() && st.foto.is_none()) || st.fullscreen {
         if !st.thumb_wnd.0.is_null() {
             unsafe {
@@ -2952,7 +2966,7 @@ pub fn posicao() -> i32 {
 }
 /// a espessura do Dock na borda dele (+ a folga, dock_folga); com ocultação, nada
 pub fn reserved_height() -> i32 {
-    if d().icons.0.is_null() || d().autohide {
+    if d().icons.0.is_null() || d().autohide || d().desligado {
         return 0;
     }
     ((d().tile + pad_top() + pad_bottom() + margin() + d().folga_pt) * sc()).round() as i32
@@ -2973,6 +2987,7 @@ fn read_settings() {
     st.magnify = shell::setting("ampliacao", "0") == "1";
     let oc = shell::setting("ocultar", "0");
     st.autohide = oc == "1" || oc == "inteligente";
+    st.desligado = oc == "desligado";
     st.smart = oc == "inteligente";
     st.tile = st.tile.clamp(16.0, 128.0);
     st.tile_want = st.tile;

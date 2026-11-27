@@ -479,7 +479,9 @@ pub fn central_controle() -> Page {
         0xE782,
         C_GRAY,
     );
-    p.groups.push(g0(vec![clock, formato, segundos, ocultar, tela_cheia, altura, logo, baixo, todos, priv_]));
+    // issue #179 (PR #187): tira a barra de menus de vez (para usar outra, como a YASB); volta desligando aqui
+    let desligar = with_icon(toggle("Desligar a barra de menus", is1("barra_desligada", "0"), flag_set("barra_desligada"), "A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I)."), 0xE8A7, C_GRAY);
+    p.groups.push(g0(vec![clock, formato, segundos, desligar, ocultar, tela_cheia, altura, logo, baixo, todos, priv_]));
     p
 }
 

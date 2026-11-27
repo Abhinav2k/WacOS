@@ -214,13 +214,16 @@ pub fn mesa_dock() -> Page {
     }, move |i| set_setting("dock_monitor", &d2[(i.max(0) as usize).min(d2.len() - 1)]));
     mon_row.enabled = devs.len() > 1;
     // Inteligente: só esconde quando uma janela encosta no Dock (pedido de um usuário no Reddit)
-    let hide = popup("Ocultar o Dock", &["Nunca", "Automaticamente", "Quando uma janela encostar nele"], || match setting("ocultar", "0").as_str() {
+    // issue #179 (PR #187): "Desligado" tira o Dock de vez (para usar outro, como o MyDockFinder), sem reservar espaço
+    let hide = popup("Ocultar o Dock", &["Nunca", "Automaticamente", "Quando uma janela encostar nele", "Desligado (nunca aparece)"], || match setting("ocultar", "0").as_str() {
         "1" => 1,
         "inteligente" => 2,
+        "desligado" => 3,
         _ => 0,
     }, |i| set_setting("ocultar", match i {
         1 => "1",
         2 => "inteligente",
+        3 => "desligado",
         _ => "0",
     }));
     // issue #8: a janela minimizada vai para o ícone do app
