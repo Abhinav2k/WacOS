@@ -579,6 +579,7 @@ pub fn attach(h: HWND, mode: i32) {
         let _ = SetPropW(h, PROP, HANDLE(1 as *mut _));
         let _ = SetPropW(h, PROP_INFO, HANDLE(ip as *mut _)); // o PrintWindow do Window Wobble acha o Info por aqui
         patch_wobble();
+        sem_fantasma(); // o programa ganhou a barra do Mac: travado, fica com ela (sem a janela-fantasma do Windows)
         if !SetWindowSubclass(h, Some(owner_proc), SUBCLASS_ID, ip as usize).as_bool() {
             let _ = RemovePropW(h, PROP);
             let _ = RemovePropW(h, PROP_INFO);

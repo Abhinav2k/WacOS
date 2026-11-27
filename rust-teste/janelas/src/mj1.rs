@@ -339,7 +339,9 @@ unsafe extern "system" fn vigia_uma(w_: HWND, _: LPARAM) -> BOOL {
             return TRUE;
         }
         let escondida = !GetPropW(w_, w!("MacTravadaOculta")).0.is_null();
-        let travado = IsWindow(dono).as_bool() && IsHungAppWindow(dono).as_bool();
+        // sem a janela-fantasma do Windows (sem_fantasma) a janela travada fica no lugar, com o nosso desenho parado por
+        // cima, igual a ela: nada a esconder (só a devolver, se estava escondida de antes)
+        let travado = !SEM_FANTASMA.load(Ordering::SeqCst) && IsWindow(dono).as_bool() && IsHungAppWindow(dono).as_bool();
         if travado && !escondida && IsWindowVisible(w_).as_bool() {
             let on: i32 = 1;
             if DwmSetWindowAttribute(w_, DWMWA_CLOAK, &on as *const _ as *const _, 4).is_ok() {
@@ -357,6 +359,15 @@ unsafe extern "system" fn vigia_uma(w_: HWND, _: LPARAM) -> BOOL {
     })
 }
 static VIGIA: AtomicBool = AtomicBool::new(false);
+/// Aba ou app travado: o Windows troca a janela pela "fantasma" (Não está respondendo), desenhada por ele com a barra do
+/// Windows, onde a DLL não entra. Pedido do usuário (27/11/2026): nos programas com a barra do Mac, sem a fantasma; a
+/// janela travada fica como estava (com a barra do Mac) até voltar. Vale para o processo inteiro, uma vez.
+pub static SEM_FANTASMA: AtomicBool = AtomicBool::new(false);
+pub fn sem_fantasma() {
+    if !SEM_FANTASMA.swap(true, Ordering::SeqCst) {
+        unsafe { DisableProcessWindowsGhosting() };
+    }
+}
 pub fn vigia_travadas() {
     if VIGIA.swap(true, Ordering::SeqCst) {
         return;
