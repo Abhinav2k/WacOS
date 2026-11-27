@@ -1031,6 +1031,38 @@ pub fn experimental() -> Page {
         "Tira a versão e a compilação do Windows do Sobre. Reabra a janela \"Sobre Este Mac\" para ver a mudança.",
     );
     p.groups.push(g(vec![shell_win, sem_win], "Sistema", ""));
+    // BETA-TEST (27/11/2026): trocar entre o WacOS do C++ e a edição em Rust (WacOSTroca.exe). Aqui é a edição em Rust:
+    // a opção aparece ligada, e desligá-la volta para o C++ (só se o C++ estiver instalado)
+    let cpp = format!("{}\\Programs\\WacOS\\bin\\WacOSShell.exe", std::env::var("LOCALAPPDATA").unwrap_or_default());
+    if std::path::Path::new(&cpp).exists() {
+        let beta = toggle(
+            "Usar a edição em Rust",
+            || true,
+            |on| {
+                if on {
+                    return;
+                }
+                let r = app2d::message_box(
+                    &tr("O WacOS em Rust vai fechar e o WacOS de sempre abre no lugar dele, com os mesmos ajustes. Ele também passa a abrir no login."),
+                    &tr("Voltar para o WacOS de sempre?"),
+                    MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2,
+                );
+                if r != IDOK {
+                    rebuild();
+                    return;
+                }
+                let troca = format!("{}\\WacOSTroca.exe", crate::paginas::bin_dir());
+                let _ = std::process::Command::new(&troca).arg("--para-cpp").spawn();
+            },
+            "Versão nova do WacOS, reescrita em Rust: mais leve e em teste. Desligue para voltar ao WacOS de sempre. Se ela não abrir direito, ou fechar sozinha duas vezes em 10 minutos, o WacOS de sempre volta sozinho.",
+        );
+        let mut linhas = vec![beta];
+        let ultima = std::fs::read_to_string(std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("Shell").join("beta.txt")).unwrap_or_default();
+        if let Some(m) = ultima.lines().find_map(|l| l.strip_prefix("ultima_volta=")).filter(|m| !m.is_empty() && *m != "pedido do usuário") {
+            linhas.push(note(&format!("{} {}.", tr("Da última vez, o WacOS voltou sozinho para a versão de sempre:"), tr(m))));
+        }
+        p.groups.push(g(linhas, "BETA-TEST", ""));
+    }
     p
 }
 

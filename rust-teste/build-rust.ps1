@@ -4,7 +4,7 @@
 # Passos: 1) ícones e VERSIONINFO pelo mesmo tools\recursos.ps1 do C++, mas numa pasta própria (target\res), e o rc
 # do Windows SDK; 2) cargo build --release (64 bits) com WACOS_RES apontando para lá; 3) a WacOSWindow32.dll (alvo
 # i686); 4) copia para dist.
-param([switch]$SemRecursos, [switch]$Debug)
+param([switch]$SemRecursos, [switch]$Debug, [switch]$Zip)
 $ErrorActionPreference = 'Stop'
 $aqui = $PSScriptRoot
 $repo = Split-Path $aqui -Parent
@@ -43,7 +43,7 @@ try {
     $pdll = if ($Debug) { @() } else { @('--profile', 'dll') }
     & cargo build @pdll -p wacos-janelas -p wacos-dialogo
     if ($LASTEXITCODE) { throw 'cargo build das DLLs (64 bits) falhou' }
-    & cargo build @pdll --target i686-pc-windows-msvc -p wacos-janelas
+    & cargo build @pdll --target i686-pc-windows-msvc -p wacos-janelas -p wacos-dialogo
     if ($LASTEXITCODE) { throw 'cargo build da WacOSWindow32.dll falhou' }
 } finally { Pop-Location }
 
@@ -58,6 +58,8 @@ Get-ChildItem $t64 -Filter 'WacOS*.exe' | Copy-Item -Destination $bin -Force
 Copy-Item (Join-Path $d64 'WacOSWindow.dll') $bin -Force
 Copy-Item (Join-Path $d64 'DialogoMac.dll') $bin -Force
 Copy-Item (Join-Path $t32 'WacOSWindow.dll') (Join-Path $bin 'WacOSWindow32.dll') -Force
+# o Abrir/Salvar do Mac nos programas de 32 bits (WOW6432Node), como a DialogoMac32.dll do C++
+Copy-Item (Join-Path $t32 'DialogoMac.dll') (Join-Path $bin 'DialogoMac32.dll') -Force
 # ferramentas de teste à parte (não vão para a instalação)
 $ferr = Join-Path $dist 'ferramentas'
 New-Item -ItemType Directory -Force $ferr | Out-Null
@@ -85,4 +87,11 @@ foreach ($d in @(@("$cpp\icones", 'icones'), @("$repo\icones", 'icones'), @("$pr
 $sha = (git -C $repo rev-parse --short HEAD).Trim()
 # bin\versao.txt como o do publicar.ps1 (versão, commit, data); a versão diz que é a edição em Rust
 Set-Content -Encoding utf8 (Join-Path $bin 'versao.txt') @("rust-$sha", $sha, (Get-Date -Format 'yyyy-MM-dd HH:mm'))
+# -Zip: o pacote como asset da release (WacOS-Rust.zip, o que o WacOSTroca --instalar baixa); as ferramentas de teste ficam de fora
+if ($Zip) {
+    $z = Join-Path (Split-Path $dist -Parent) 'WacOS-Rust.zip'
+    Remove-Item $z -ErrorAction SilentlyContinue
+    & tar.exe -a -c -f $z --exclude ferramentas -C $dist .
+    Write-Host "zip: $z ($([math]::Round((Get-Item $z).Length / 1MB)) MB)"
+}
 Write-Host "pronto: $dist"
