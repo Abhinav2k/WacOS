@@ -92,9 +92,9 @@ pub fn current() -> Style {
 pub fn liquid() -> bool {
     STYLE.get().liquid && !STYLE.get().reduce
 }
-/// vidro real ativo (não portado)
+/// vidro real ativo (captura das janelas + refração: backdrop_rg.rs)
 pub fn real() -> bool {
-    false
+    STYLE.get().real && rg::active()
 }
 // ---------------------------------------------------------------------------
 // efeitos do D2D descritos para a Composição (o que o Win2D faria)
@@ -185,6 +185,13 @@ struct Entry {
     content_surf: Option<CompositionDrawingSurface>,
     content_w: i32,
     content_h: i32,
+    /// vidro real: a superfície desenhada com o fundo capturado (rg::use_)
+    real: bool,
+    surf: Option<CompositionDrawingSurface>,
+    surf_brush: Option<CompositionSurfaceBrush>,
+    surf_w: i32,
+    surf_h: i32,
+    last_rect: RECT,
 }
 struct Estado {
     dq: Option<DispatcherQueueController>,
@@ -352,6 +359,7 @@ fn apply(e: &mut Entry) -> Result<()> {
     pecas_sem_real(e, false)?;
     if !liq {
         set_liquid_visible(e, false)?;
+        rg::use_(e, false);
         // issue #71: no fosco (Sequoia, Leopard, "Reduzir transparência") as peças também ganham o fosco e a tinta só
         // nelas; antes o fosco cobria a janela inteira (a folga do brilho da Siri virava um retângulo)
         if !e.pieces.is_empty() && !e.pieces.iter().any(|p| p.goo) {
@@ -361,6 +369,8 @@ fn apply(e: &mut Entry) -> Result<()> {
     }
     build_liquid(e)?;
     set_liquid_visible(e, true)?;
+    // vidro real (captura + refração) quando ligado; senão fica o fosco do make_frost
+    rg::use_(e, s.real);
     if !e.pieces.is_empty() {
         // várias peças: a tinta e o contorno são de cada peça (desenhados por quem pediu)
         e.tint_brush.SetColor(ucol(0.0, 0.0, 0.0, 0.0))?;
@@ -372,7 +382,7 @@ fn apply(e: &mut Entry) -> Result<()> {
         }
         e.geo.SetCornerRadius(v2(0.0, 0.0))?;
         // uma peça só do tamanho da janela (alertas, progresso): o fosco ganha os cantos e a tinta da peça
-        if e.pieces.len() == 1 && !e.pieces[0].goo {
+        if !e.real && e.pieces.len() == 1 && !e.pieces[0].goo {
             let p = e.pieces[0].clone();
             if p.r.left <= 1.0 && p.r.top <= 1.0 && p.r.right >= e.w - 1.0 && p.r.bottom >= e.h - 1.0 {
                 e.geo.SetCornerRadius(v2(p.radius, p.radius))?;
@@ -381,7 +391,7 @@ fn apply(e: &mut Entry) -> Result<()> {
             } else {
                 pecas_sem_real(e, true)?;
             }
-        } else if !e.pieces.iter().any(|p| p.goo) {
+        } else if !e.real && !e.pieces.iter().any(|p| p.goo) {
             pecas_sem_real(e, true)?;
         }
         return Ok(());
@@ -413,12 +423,29 @@ fn apply(e: &mut Entry) -> Result<()> {
                 Ok(())
             };
             // borda escura bem fina por fora (no fosco, o contorno ajuda a separar)
-            add(0.5 * px, px, &comp.CreateColorBrushWithColor(ucol(0.0, 0.0, 0.0, if dark { 0.38 } else { 0.10 }))?.cast()?)?;
+            // vidro real: a borda da Apple é só luz (sem contorno escuro); no fosco, o contorno ajuda a separar
+            let escura = if s.real {
+                if dark {
+                    0.18
+                } else {
+                    0.03
+                }
+            } else if dark {
+                0.38
+            } else {
+                0.10
+            };
+            add(0.5 * px, px, &comp.CreateColorBrushWithColor(ucol(0.0, 0.0, 0.0, escura))?.cast()?)?;
             // fio de luz: um pouco mais claro em cima e embaixo, quase some dos lados (borda do Dock do Tahoe)
             let spec = comp.CreateLinearGradientBrush()?;
             spec.SetStartPoint(v2(0.0, 0.0))?;
             spec.SetEndPoint(v2(0.0, 1.0))?;
-            let (hi, lo) = if dark { (0.24, 0.06) } else { (0.42, 0.12) };
+            let (mut hi, mut lo) = if dark { (0.24, 0.06) } else { (0.42, 0.12) };
+            if s.real {
+                // o vidro real já desenha o brilho especular
+                hi *= 0.3;
+                lo *= 0.3;
+            }
             add_stop(&comp, &spec, 0.00, ucol(1.0, 1.0, 1.0, hi))?;
             add_stop(&comp, &spec, 0.35, ucol(1.0, 1.0, 1.0, lo))?;
             add_stop(&comp, &spec, 0.65, ucol(1.0, 1.0, 1.0, lo))?;
@@ -446,6 +473,7 @@ pub fn sem_transparencia_windows() -> bool {
     }
 }
 pub fn restart() {
+    rg::reiniciar();
     reload();
 }
 pub fn reload() {
@@ -458,7 +486,13 @@ pub fn reload() {
     s.refraction = set("liquid_refracao", "0.6").parse::<f32>().unwrap_or(0.6).clamp(0.0, 1.0);
     s.reduce = set("reduzir_transparencia", "0") == "1";
     s.tint_k = set("vidro_tinta", "0.5").parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0);
-    s.real = false; // vidro real: não portado (o fosco, como no C++ quando a captura não está disponível)
+    let pedido = s.liquid && !s.reduce && set("vidro_real", "1") == "1";
+    s.real = pedido && !rg::sem_captura(); // aparece nas gravações (montado pelas janelas)
+    // modo jogo: o vidro real remontava o fundo a cada quadro do jogo atrás das peças; fica o vidro comum
+    if crate::jogo::ativo() {
+        s.real = false;
+    }
+    rg::set_sem_ritmo(set("vidro_ritmo", "1") == "0");
     {
         // issues #138 e #140: com "Efeitos de transparência" do Windows desligado, o desfoque do DWM (HostBackdropBrush)
         // vira uma cor sólida: o fosco do Dock, da barra, das notificações e dos painéis fica sólido, e parecia defeito
@@ -478,7 +512,29 @@ pub fn reload() {
             }
         }
     }
+    if crate::leve::ativo() {
+        s.real = false; // modo leve: sem o vidro real
+    }
+    {
+        // issue #31: diz quem segurou o vidro real
+        static ULTIMO: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+        let motivo = if !pedido || s.real {
+            0
+        } else if rg::sem_captura() {
+            1
+        } else if crate::jogo::ativo() {
+            2
+        } else {
+            3
+        };
+        if ULTIMO.swap(motivo, std::sync::atomic::Ordering::Relaxed) != motivo && motivo != 0 {
+            log!("vidro real: ligado nos ajustes, mas fica fosco ({})", ["", "a captura de janelas falhou nesta sessão", "modo jogo", "modo leve ligado"][motivo as usize]);
+        }
+    }
     *STYLE.get() = s;
+    if st().comp.is_some() {
+        rg::set_active(s.real);
+    }
     // menus (barra de menus, Dock, Central): o vidro dos menus de contexto
     ctxmenu::set_glass(ctxmenu::Glass { liquid: s.liquid && !s.reduce, golden: s.golden, leopard: s.leopard, alpha: Some(menu_alpha) });
     for e in st().entries.values_mut() {
@@ -580,8 +636,17 @@ pub fn attach(h: HWND) -> bool {
             content_surf: None,
             content_w: 0,
             content_h: 0,
+            real: false,
+            surf: None,
+            surf_brush: None,
+            surf_w: 0,
+            surf_h: 0,
+            last_rect: RECT::default(),
         };
         s.entries.insert(h.0 as isize, e);
+        if STYLE.get().real && !rg::active() {
+            rg::set_active(true); // o ajuste foi lido antes do primeiro vidro existir
+        }
         Ok(())
     })();
     if let Err(e) = &r {
@@ -724,6 +789,10 @@ pub fn set(h: HWND, w: f32, hgt: f32, radius: f32, tint: Cor) {
     let Some(e) = entry(h) else { return };
     let same_tint = e.tint_in.r == tint.r && e.tint_in.g == tint.g && e.tint_in.b == tint.b && e.tint_in.a == tint.a;
     if e.has_set && e.w == w && e.h == hgt && e.radius == radius && same_tint {
+        // vidro real: redesenha sempre com o fundo atual (o seletor do Alt+Tab reabre no mesmo lugar)
+        if e.real {
+            rg::redraw(e);
+        }
         return;
     }
     e.pieces.clear();
@@ -750,6 +819,9 @@ pub fn set_pieces(h: HWND, w: f32, hgt: f32, pieces: &[Piece], tint: Cor, min_fr
         && e.piece_tint.a == tint.a
         && e.pieces.iter().zip(pieces).all(|(a, b)| a.r.left == b.r.left && a.r.top == b.r.top && a.r.right == b.r.right && a.r.bottom == b.r.bottom && a.radius == b.radius && a.goo == b.goo && a.broken == b.broken && a.circ.len() == b.circ.len());
     if same {
+        if e.real {
+            rg::redraw(e);
+        }
         return;
     }
     e.w = w;
@@ -842,3 +914,5 @@ pub fn compositor() -> Option<Compositor> {
 pub fn frost() -> Option<CompositionBrush> {
     make_frost().ok()
 }
+
+include!("backdrop_rg.rs");

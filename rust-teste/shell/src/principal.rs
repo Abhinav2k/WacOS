@@ -1089,6 +1089,25 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         abrir::open(HWND(w_.0 as *mut _), HWND(l.0 as *mut _));
         return LRESULT(0);
     }
+    if m == reg_msg("ShellAmpliarFoto") {
+        // WacOSWindow.dll: a janela já mudou de tamanho
+        crate::ampliar::second_photo(HWND(w_.0 as *mut _));
+        return LRESULT(0);
+    }
+    if m == reg_msg("ShellAmpliarPronto") {
+        // a janela já reapareceu
+        crate::ampliar::shown(HWND(w_.0 as *mut _));
+        return LRESULT(0);
+    }
+    if m == reg_msg("ShellMenuVerde") {
+        // ponteiro parado no botão verde (DLL ou app nosso)
+        crate::verde::show(HWND(w_.0 as *mut _), POINT { x: (l.0 & 0xFFFF) as i16 as i32, y: ((l.0 >> 16) & 0xFFFF) as i16 as i32 });
+        return LRESULT(0);
+    }
+    if m == reg_msg("ShellJanelaFechar") {
+        // WacOSWindow.dll: a janela vai sumir agora
+        return LRESULT(crate::ampliar::fechar(HWND(w_.0 as *mut _), l.0) as isize);
+    }
     if m == reg_msg("ShellIconeMudou") {
         apps::reload_icons();
         log!("ícone próprio: Dock, Alt+Tab e Launchpad recarregados");
@@ -1135,8 +1154,23 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 }
                 return LRESULT(1);
             }
+            0x414D_504C => {
+                // 'AMPL': WacOSWindow.dll pede o ampliar animado
+                #[repr(C)]
+                struct Msg {
+                    hwnd: u64,
+                    from: RECT,
+                    to: RECT,
+                    flags: i32,
+                    cap: u32,
+                }
+                if cd.cbData as usize != std::mem::size_of::<Msg>() || cd.lpData.is_null() {
+                    return LRESULT(0);
+                }
+                let mm = &*(cd.lpData as *const Msg);
+                return LRESULT(crate::ampliar::start(HWND(mm.hwnd as usize as *mut _), mm.from, mm.to, mm.flags, mm.cap) as isize);
+            }
             _ => {
-                // 'AMPL' (ampliar animado) e os outros pedidos da MacJanela.dll: ainda não portados
                 return LRESULT(0);
             }
         }

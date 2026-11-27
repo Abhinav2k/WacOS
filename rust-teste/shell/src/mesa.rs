@@ -3412,3 +3412,96 @@ pub fn foto(tela_w: i32, tela_h: i32, escala: f32) {
     }
     ui::gpu_end(&mut st.fs);
 }
+// ---------------------------------------------------------------------------
+// O papel de parede para o vidro real (issue #31): o fundo começa por ele, em vez de preto. A mesa própria já tem o
+// bitmap; sem ela (só Dock e barra), ele é montado numa thread a partir do Registro, como a mesa faria.
+struct PapelW {
+    px: Vec<u32>,
+    w: i32,
+    h: i32,
+    ver: usize,
+    sinal: String,
+    montando: bool,
+    conferido: u32,
+}
+static PAPEL_W: Mutex<PapelW> = Mutex::new(PapelW { px: Vec::new(), w: 0, h: 0, ver: 0, sinal: String::new(), montando: false, conferido: 0 });
+fn papel_do_windows(key: &mut usize) -> Option<(RECT, Option<(i32, i32, Vec<u8>)>)> {
+    let tela = unsafe {
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), &mut mi).as_bool() {
+            return None;
+        }
+        mi.rcMonitor
+    };
+    let (ww, hh) = (tela.right - tela.left, tela.bottom - tela.top);
+    let agora = unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount() };
+    {
+        let mut p = PAPEL_W.lock().unwrap();
+        if (p.conferido == 0 || agora.wrapping_sub(p.conferido) > 3000) && !p.montando {
+            p.conferido = agora | 1;
+            p.montando = true;
+            std::thread::spawn(move || {
+                unsafe {
+                    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                }
+                let wl = read_wall(); // Registro e disco: fora da interface
+                let mut fa = WIN32_FILE_ATTRIBUTE_DATA::default();
+                unsafe {
+                    let _ = GetFileAttributesExW(pc(&wz(&wl.path)), GetFileExInfoStandard, &mut fa as *mut _ as *mut _);
+                }
+                let sinal = format!("{}|{}|{}|{}|{}|{ww}x{hh}", wl.path, wl.style, wl.tile as i32, fa.ftLastWriteTime.dwLowDateTime, wl.bg);
+                let igual = PAPEL_W.lock().unwrap().sinal == sinal;
+                let v = if igual { Vec::new() } else { build_wall_px(ww, hh, &wl).into_iter().map(|c| c | 0xFF00_0000).collect() };
+                let mut p = PAPEL_W.lock().unwrap();
+                if !v.is_empty() {
+                    p.px = v;
+                    (p.w, p.h) = (ww, hh);
+                    p.ver += 1;
+                    p.sinal = sinal;
+                }
+                p.montando = false;
+                drop(p);
+                unsafe { CoUninitialize() };
+            });
+        }
+    }
+    let p = PAPEL_W.lock().unwrap();
+    if p.px.is_empty() {
+        return None;
+    }
+    let k = 0x100_0000 + p.ver; // não colide com um HBITMAP da mesa
+    if *key == k {
+        return Some((tela, None));
+    }
+    *key = k;
+    let bytes: Vec<u8> = p.px.iter().flat_map(|c| c.to_le_bytes()).collect();
+    Some((tela, Some((p.w, p.h, bytes))))
+}
+/// mesa::Papel do C++: o papel de parede da tela principal (BGRA opaco). `key` diz qual já foi entregue: igual, só a
+/// tela volta (sem os pixels)
+pub fn papel(key: &mut usize) -> Option<(RECT, Option<(i32, i32, Vec<u8>)>)> {
+    let Some(p) = primary() else { return papel_do_windows(key) };
+    if p.wall.is_invalid() || p.wall_dc.is_invalid() {
+        return papel_do_windows(key);
+    }
+    let tela = p.r;
+    if *key == p.wall.0 as usize {
+        return Some((tela, None));
+    }
+    unsafe {
+        let mut bm = BITMAP::default();
+        if GetObjectW(p.wall, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _)) == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 {
+            return None;
+        }
+        let mut bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: bm.bmWidth, biHeight: -bm.bmHeight, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+        let mut px = vec![0u8; (bm.bmWidth * bm.bmHeight * 4) as usize];
+        if GetDIBits(p.wall_dc, p.wall, 0, bm.bmHeight as u32, Some(px.as_mut_ptr() as *mut _), &mut bi, DIB_RGB_COLORS) <= 0 {
+            return None;
+        }
+        for a in px.iter_mut().skip(3).step_by(4) {
+            *a = 255; // o papel de parede é sempre opaco
+        }
+        *key = p.wall.0 as usize;
+        Some((tela, Some((bm.bmWidth, bm.bmHeight, px))))
+    }
+}

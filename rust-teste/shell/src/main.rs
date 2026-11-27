@@ -3,6 +3,8 @@
 #![allow(dead_code)]
 
 mod abrir;
+mod ampliar;
+mod verde;
 mod ajudante;
 mod alertas;
 mod apps;
