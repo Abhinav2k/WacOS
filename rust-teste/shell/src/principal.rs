@@ -345,6 +345,22 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         eat(st);
         return LRESULT(1);
     }
+    if MAC_KEYS.load(Ordering::Relaxed) && st.win_down && down && vk == 'F' as u32 && !shift && !alt && {
+        let mut c = [0u16; 32];
+        let f = GetForegroundWindow();
+        let n = if f.0.is_null() { 0 } else { GetClassNameW(f, &mut c).max(0) as usize };
+        n > 0 && comum::from_w(&c[..n]) == "QuickTimeJanela"
+    } {
+        // issue #155: Cmd+F e Ctrl+Cmd+F (Win+F e Ctrl+Win+F) põem o QuickTime em tela cheia; antes o Windows ficava
+        // com o Win+F (Hub de Comentários) e nada acontecia. O mesmo aviso que o botão de tela cheia manda.
+        if st.mac_key_vk != vk {
+            let _ = PostMessageW(GetForegroundWindow(), WM_KEYDOWN, WPARAM('F' as usize), LPARAM(1));
+        }
+        st.mac_key_vk = vk;
+        st.win_combo = true;
+        st.win_eaten = true;
+        return LRESULT(1);
+    }
     if st.cap_key != 0 && vk == st.cap_key && !down {
         st.cap_key = 0; // fim do atalho da Captura de Tela: a tecla solta também é nossa
         return LRESULT(1);

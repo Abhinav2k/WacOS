@@ -188,6 +188,8 @@ static CTLS: &[Ctl] = &[
     Ctl { id: "cronometro", name: "Cronômetro", cat: "Relógio", w: 1, h: 1, sym: "stopwatch", fb: 0xE916 },
     Ctl { id: "temporizador", name: "Temporizador", cat: "Relógio", w: 1, h: 1, sym: "timer", fb: 0xE823 },
     Ctl { id: "luznoturna", name: "Night Shift", cat: "Tela e Brilho", w: 1, h: 1, sym: "sun.max", fb: 0xE706 },
+    Ctl { id: "hdr", name: "HDR", cat: "Tela e Brilho", w: 1, h: 1, sym: "sparkles", fb: 0xE7F8 },
+    Ctl { id: "ajustestela", name: "Ajustes de Tela", cat: "Tela e Brilho", w: 1, h: 1, sym: "display", fb: 0xE7F8 },
     Ctl { id: "bateria", name: "Modo de Baixo Consumo", cat: "Bateria", w: 1, h: 1, sym: "battery.25", fb: 0xE850 },
 ];
 fn find_ctl(id: &str) -> Option<&'static Ctl> {
@@ -2660,6 +2662,57 @@ fn toggle_ctl(id: &str) {
     paint();
     gal_paint();
 }
+/// issue #154: liga ou desliga o HDR (cor avançada do Windows) nas telas que aceitam, como o atalho do Seelen e do
+/// MyDockFinder. Se alguma está com HDR, desliga em todas; senão, liga. Sem tela HDR: false (abre os Ajustes de Tela).
+fn alterna_hdr() -> bool {
+    use comum::windows::Win32::Devices::Display::*;
+    unsafe {
+        let (mut np, mut nm) = (0u32, 0u32);
+        if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm) != ERROR_SUCCESS || np == 0 {
+            return false;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
+        if QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None) != ERROR_SUCCESS {
+            return false;
+        }
+        paths.truncate(np as usize);
+        let mut aceitam = Vec::new();
+        let mut algum_ligado = false;
+        for p in &paths {
+            let mut gi = DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO::default();
+            gi.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+            gi.header.size = std::mem::size_of::<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>() as u32;
+            gi.header.adapterId = p.targetInfo.adapterId;
+            gi.header.id = p.targetInfo.id;
+            if DisplayConfigGetDeviceInfo(&mut gi.header) != ERROR_SUCCESS.0 as i32 {
+                continue;
+            }
+            let bits = gi.Anonymous.value;
+            if bits & 1 == 0 {
+                continue; // advancedColorSupported
+            }
+            aceitam.push(p.targetInfo);
+            if bits & 2 != 0 {
+                algum_ligado = true; // advancedColorEnabled
+            }
+        }
+        if aceitam.is_empty() {
+            return false;
+        }
+        for t in &aceitam {
+            let mut ss = DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE::default();
+            ss.header.r#type = DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE;
+            ss.header.size = std::mem::size_of::<DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>() as u32;
+            ss.header.adapterId = t.adapterId;
+            ss.header.id = t.id;
+            ss.Anonymous.value = if algum_ligado { 0 } else { 1 }; // enableAdvancedColor
+            let r = DisplayConfigSetDeviceInfo(&ss.header);
+            log!("central: HDR {} na tela {} ({r})", if algum_ligado { "desligado" } else { "ligado" }, t.id);
+        }
+        true
+    }
+}
 /// controle da galeria clicado (fora da edição)
 fn run_extra(id: &str) {
     close();
@@ -2685,6 +2738,12 @@ fn run_extra(id: &str) {
             }
         }
         "luznoturna" => open("ms-settings:nightlight"),
+        "hdr" => {
+            if !alterna_hdr() {
+                open("ms-settings:display");
+            }
+        }
+        "ajustestela" => open("ms-settings:display"),
         "bateria" => open("ms-settings:batterysaver"),
         _ => {}
     }
