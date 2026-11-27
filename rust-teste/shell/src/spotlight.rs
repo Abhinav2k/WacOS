@@ -1114,9 +1114,9 @@ fn kind_of(path: &str, dir: bool) -> Kind {
         Kind::Other
     }
 }
-/// Com o índice próprio pronto (indice.rs): tudo na memória, milissegundos. Sem ele (abrindo, ou no modo foto; o do
-/// Windows Search por ADO não foi portado) a busca anda pelas pastas do usuário (Mesa, Documentos, Downloads, Imagens,
-/// Músicas, Vídeos) até 3 níveis, pelo nome, no máximo 60
+/// Com o índice próprio pronto (indice.rs): tudo na memória, milissegundos. Sem ele (abrindo): o do Windows Search por
+/// ADO, como no C++ (só pelo nome, os mais usados recentemente primeiro). Sem nenhum dos dois (modo foto, serviço parado)
+/// a busca anda pelas pastas do usuário (Mesa, Documentos, Downloads, Imagens, Músicas, Vídeos) até 3 níveis, pelo nome
 fn search_files(gen: i32, q: String) {
     let fq = fold(&q);
     let mut out: Vec<Res> = Vec::new();
@@ -1135,6 +1135,30 @@ fn search_files(gen: i32, q: String) {
             unsafe { drop(Box::from_raw(b)) };
         }
         return;
+    }
+    if !shell::foto() {
+        // índice ainda sendo feito: o do Windows Search
+        let sql = format!("SELECT TOP 60 System.ItemUrl, System.ItemNameDisplay FROM SystemIndex WHERE System.FileName LIKE '%{}%' AND System.FileExtension <> '.lnk' ORDER BY System.DateModified DESC", comum::ado::like_escape(&q));
+        let mut achou = Vec::new();
+        let r = comum::ado::consulta(&sql, &mut |p: &str| {
+            let low = p.to_lowercase();
+            if !low.contains("\\appdata\\") && !low.contains("\\$recycle.bin") {
+                if let Ok(md) = std::fs::metadata(p) {
+                    let name = p.rsplit('\\').next().unwrap_or(p).to_string();
+                    let detail = p.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or_default();
+                    achou.push(Res { kind: kind_of(p, md.is_dir()), score: score(&name, &fq), name, target: p.to_string(), detail });
+                }
+            }
+            gen == GEN.load(Ordering::Relaxed)
+        });
+        if r.is_ok() {
+            achou.sort_by(|a, b| b.score.cmp(&a.score));
+            let b = Box::into_raw(Box::new(achou));
+            if gen != GEN.load(Ordering::Relaxed) || !post(WM_SP_FILES, gen as usize, b as isize) {
+                unsafe { drop(Box::from_raw(b)) };
+            }
+            return;
+        }
     }
     let dirs = [&FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_Downloads, &FOLDERID_Pictures, &FOLDERID_Music, &FOLDERID_Videos];
     let mut stack: Vec<(String, i32)> = dirs.iter().map(|id| (menubar::known_folder(id), 0)).filter(|d| !d.0.is_empty()).collect();
@@ -3523,37 +3547,68 @@ fn set_mode(m: i32) {
     mode_changed();
     refresh();
 }
-/// botão direito num resultado: Abrir, Mostrar no Finder e (painel Apps) Ocultar do Launchpad. O menu do shell do
-/// Windows (Abrir com, Enviar para) do C++ não foi portado
+/// botão direito num resultado: o menu do shell do Windows (Abrir com, Enviar para...) no visual do Mac, com "Mostrar
+/// no Finder" e (painel Apps) "Ocultar do Launchpad" por cima
 fn row_menu(h: HWND, l: LPARAM, i: i32) {
     let st = s();
     st.sel = i;
     animate();
     paint();
     let r = st.res[st.rows[i as usize].res as usize].clone();
-    let on_disk = r.target.contains(":\\");
-    if r.kind != Kind::App && !((Kind::Doc..=Kind::Other).contains(&r.kind) && on_disk) {
-        return;
-    }
-    let mut items = vec![MItem::new(tr("Abrir"), 3)];
-    if on_disk {
-        items.push(MItem::new(tr("Mostrar no Finder"), 1).shortcut("Ctrl+Enter"));
-    }
-    if r.kind == Kind::App && st.mode == 1 {
-        items.push(MItem::new(tr("Ocultar do Launchpad"), 2));
+    let (folder, path);
+    if r.kind == Kind::App {
+        if r.target.contains(":\\") {
+            path = r.target.clone();
+            folder = path.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or_default();
+        } else {
+            // app da lista do Iniciar (Store ou atalho)
+            folder = "shell:AppsFolder".to_string();
+            path = format!("{folder}\\{}", r.target);
+        }
+    } else if (Kind::Doc..=Kind::Other).contains(&r.kind) && r.target.contains(":\\") {
+        path = r.target.clone();
+        let mut f = path.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or_else(|| path.clone());
+        if f.len() == 2 {
+            f.push('\\'); // C:
+        }
+        folder = f;
+    } else {
+        return; // conta, Google, ajustes: sem menu
     }
     let mut sp = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
     unsafe {
         let _ = comum::windows::Win32::Graphics::Gdi::ClientToScreen(h, &mut sp);
     }
-    match ctxmenu::show_items(h, sp, &items) {
+    // "Mostrar no Finder" (abrir o local do arquivo), como no menu do Spotlight do Mac
+    let on_disk = path.contains(":\\");
+    let mut extra = Vec::new();
+    if on_disk {
+        extra.push(MItem::new(tr("Mostrar no Finder"), 1).shortcut("Ctrl+Enter").icon(0xE838));
+    }
+    if r.kind == Kind::App && st.mode == 1 {
+        extra.push(MItem::new(tr("Ocultar do Launchpad"), 2).icon(0xED1A)); // painel Apps
+    }
+    if !extra.is_empty() {
+        ctxmenu::extra_next(extra);
+    }
+    let shift = unsafe { comum::windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) } < 0;
+    let res = ctxmenu::show(h, sp, &folder, &[path.clone()], shift);
+    ctxmenu::extra_next(Vec::new());
+    log!("spotlight: menu de {path}{}", if res.chosen { " (comando escolhido)" } else { "" });
+    match res.extra {
         1 => open_row(i, true),
         2 => hide_app(i),
-        3 => open_row(i, false),
+        _ if res.chosen => close(false),
         _ => {}
     }
 }
 unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LRESULT {
+    if matches!(m, WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR) {
+        // o menu do shell (Abrir com, Enviar para) precisa das mensagens do dono
+        if let Some(r) = ctxmenu::forward_owner_msg(m, w, l) {
+            return r;
+        }
+    }
     let st = s();
     match m {
         WM_PAINT => {

@@ -164,5 +164,5 @@ pub fn remove(index: usize) -> bool {
     unsafe { m.RemoveDesktop(d[index].as_raw(), fallback.as_raw()).is_ok() }
 }
 }
-#[allow(unused_imports)] // o Mission Control (ainda não portado) usa
+#[allow(unused_imports)] // nem todo uso passa por aqui
 pub use iface::{create, move_window, remove, switch};

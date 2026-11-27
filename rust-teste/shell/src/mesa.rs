@@ -4,7 +4,8 @@
 //! O vigia (--mesa-vigia) abre o Explorador se o Shell sumir, e reinicia o Shell travado (sem pulso há 20 s).
 //! Ícones no jeito do Mac: grade a partir do canto de cima à direita, nome branco com sombra, seleção azul, posição
 //! livre ("Ordenar Por > Nenhum") ou na grade, Pilhas, retângulo de seleção, arrastar (OLE), soltar, F2, Delete, Ctrl+C/X/V.
-//! O menu do shell do Windows (com as extensões) não foi portado: o botão direito num ícone tem o menu próprio.
+//! O botão direito num ícone abre o menu do shell do Windows (com as extensões) no visual do Mac (comum::ctxmenu); no
+//! vazio, o menu da mesa com "Mais Opções do Windows…".
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -1975,6 +1976,21 @@ fn item_menu(h: HWND, screen: POINT, idx: usize) {
     if paths.is_empty() {
         return;
     }
+    // o menu do shell do Windows (extensões, Abrir com, Enviar para...) no visual do Mac, como no C++
+    let shift = unsafe { comum::windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) } < 0;
+    let r = ctxmenu::show(h, screen, &folder, &paths, shift);
+    if r.chosen || r.rename {
+        if r.rename {
+            if let Some(i) = s().items.iter().position(|it| it.path == paths[0]) {
+                begin_edit_at(i as i32);
+            }
+        }
+        return;
+    }
+    if r.hr >= 0 {
+        return; // fechou sem escolher
+    }
+    // o shell não deu o menu: o menu próprio
     let items = vec![
         MItem::new(tr("Abrir"), 1),
         MItem::sep(),
@@ -2023,6 +2039,8 @@ fn background_menu(h: HWND, screen: POINT) {
     items.push(MItem::sep());
     items.push(MItem::new(tr("Configurações de Tela…"), 11));
     items.push(MItem::new(tr("Personalizar…"), 12));
+    items.push(MItem::sep());
+    items.push(MItem::new(tr("Mais Opções do Windows…"), 10));
     let id = ctxmenu::show_items(h, screen, &items);
     let p0 = primary().map(|p| (p.r.left, p.r.top)).unwrap_or((0, 0));
     let client = POINT { x: screen.x - p0.0, y: screen.y - p0.1 };
@@ -2081,6 +2099,10 @@ fn background_menu(h: HWND, screen: POINT) {
             redraw();
         }
         11 => shell::open_settings("telas"),
+        10 => {
+            // o menu da mesa do Windows (Novo, Exibir...), no visual do Mac
+            let _ = ctxmenu::show(h, screen, &desk, &[], true);
+        }
         _ => {}
     }
 }
@@ -2091,6 +2113,12 @@ fn lp_point(l: LPARAM) -> POINT {
     POINT { x: get_x_lparam(l), y: get_y_lparam(l) }
 }
 unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT {
+    if matches!(m, WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR) {
+        // o menu do shell (enviado para, novo...) precisa das mensagens do dono
+        if let Some(r) = ctxmenu::forward_owner_msg(m, wp, l) {
+            return r;
+        }
+    }
     let st = s();
     let mon = mon_of(h);
     let is_primary = mon.as_ref().is_some_and(|x| x.primary);

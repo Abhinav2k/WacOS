@@ -871,7 +871,7 @@ fn screen_pt(h: HWND, l: LPARAM) -> POINT {
     }
     sp
 }
-/// botão direito: num app, Ocultar/Alterar Ícone/Restaurar/Renomear (o menu do shell do Windows não foi portado);
+/// botão direito: num app, o menu do shell do Windows (no visual do Mac) com Ocultar/Alterar Ícone/Restaurar/Renomear;
 /// no fundo, Ocultar Apps do Sistema e Trazer de Volta
 fn right_click(h: HWND, l: LPARAM) {
     let st = s();
@@ -910,13 +910,23 @@ fn right_click(h: HWND, l: LPARAM) {
     }
     let i = st.view[hit as usize];
     let (name, exe) = (st.all[i].name.clone(), exe_de(&st.all[i].parsing));
-    let mut items = vec![MItem::new(tr("Abrir"), 1), MItem::sep(), MItem::new(tr("Ocultar do Launchpad"), 2).icon(0xED1A), MItem::new(tr("Alterar Ícone…"), 3).icon(0xEB9F)];
+    // ícone próprio (como o Obter Informações do Mac): escolher outro ou voltar ao original
+    let mut extra = vec![MItem::new(tr("Ocultar do Launchpad"), 2).icon(0xED1A), MItem::new(tr("Alterar Ícone…"), 3).icon(0xEB9F)];
     if apps::has_custom_icon(&name, &exe) {
-        items.push(MItem::new(tr("Restaurar Ícone Original"), 4).icon(0xE7A7));
+        extra.push(MItem::new(tr("Restaurar Ícone Original"), 4).icon(0xE7A7));
     }
-    items.push(MItem::new(tr("Renomear…"), 5).icon(0xE8AC));
-    match ctxmenu::show_items(h, sp, &items) {
-        1 => launch(i),
+    extra.push(MItem::new(tr("Renomear…"), 5).icon(0xE8AC)); // pedido no Discord
+    let path = format!("shell:AppsFolder\\{}", st.all[i].parsing);
+    ctxmenu::extra_next(extra);
+    let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+    let res = ctxmenu::show(h, sp, "shell:AppsFolder", &[path], shift);
+    ctxmenu::extra_next(Vec::new());
+    log!("launchpad: menu de {name}{}", if res.chosen { " (comando escolhido)" } else { "" });
+    if res.chosen && res.extra == 0 {
+        close();
+        return;
+    }
+    match res.extra {
         2 => {
             ocultar(&name);
             filter();
@@ -941,6 +951,12 @@ fn query_changed() {
     paint();
 }
 unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> LRESULT {
+    if matches!(m, WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR) {
+        // o menu do shell do app precisa das mensagens do dono
+        if let Some(r) = ctxmenu::forward_owner_msg(m, wp, l) {
+            return r;
+        }
+    }
     let st = s();
     match m {
         WM_PAINT => {

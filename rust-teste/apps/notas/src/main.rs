@@ -2,8 +2,8 @@
 //! lista de notas agrupada por data (ou galeria) e o editor de texto rico (editor.rs). Notas Matemáticas, fixar,
 //! Apagadas Recentemente, arrastar notas para pastas, busca, painel Aa, tabelas, anexos, folha de desenho e as
 //! Ferramentas de Escrita (locais e com a IA da Siri). Dados em %APPDATA%\Shell\Notas (dados.rs).
-//! Diferença do C++: desenha numa HwndRenderTarget (o C++ usa o Direct2D sobre DirectComposition do Finder, com o
-//! acrílico do DWM atrás da barra lateral e a sombra própria); aqui a lateral leva a cor do acrílico, chapada.
+//! Desenha como no C++: Direct2D sobre DirectComposition (comum::tahoe), o acrílico do DWM atrás da barra lateral e a
+//! sombra própria; na foto (--captura) numa superfície fora da tela, com a lateral na cor do acrílico.
 //!   WacOSNotes.exe [--dados=<pasta>] [--captura=<arquivo.png> --escuro|--claro --tamanho=LxA --pasta=<id> --nota=<n>
 //!                   --galeria --aa --foco-lista --acoes=a;b --larguras=L,M --sem-lateral --busca=x] [--nota-rapida]
 #![windows_subsystem = "windows"]

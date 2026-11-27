@@ -2,10 +2,9 @@
 //! (HostBackdropBrush) é recortado por uma geometria com antisserrilhado; no Liquid Glass (Tahoe), o fosco ganha o
 //! desfoque gaussiano + a vibrância (efeitos do D2D descritos para a Composição) e o contorno de luz.
 //!
-//! Diferença do C++: o "vidro real" (a tela capturada por baixo com refração, Windows.Graphics.Capture, ~1 100 linhas)
-//! ainda não foi portado: o estilo `real` fica sempre desligado e o vidro é o fosco (o mesmo do C++ no modo leve, no
-//! modo jogo e quando a captura falha). Na foto (--foto) não há Composição: `foto_vidro` desenha o papel de parede
-//! desfocado e a tinta no bitmap da foto.
+//! O "vidro real" (a tela capturada por baixo com refração e aberração cromática, Windows.Graphics.Capture) fica em
+//! backdrop_rg.rs (`rg`); sem a captura (modo leve, modo jogo, falha) o vidro é o fosco, como no C++. Na foto (--foto)
+//! não há Composição: `foto_vidro` desenha o papel de parede desfocado e a tinta no bitmap da foto.
 #![allow(dead_code, non_snake_case)]
 
 use std::collections::HashMap;
@@ -48,7 +47,7 @@ pub struct Style {
     pub reduce: bool,
     /// vidro_tinta 0..1 (0,5 = a tinta original de cada janela)
     pub tint_k: f32,
-    /// vidro_real: Liquid Glass com refração de verdade (não portado: sempre false)
+    /// vidro_real: Liquid Glass com refração de verdade (backdrop_rg.rs)
     pub real: bool,
 }
 impl Default for Style {

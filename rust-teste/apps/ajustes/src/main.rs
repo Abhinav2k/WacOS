@@ -437,11 +437,9 @@ fn half_disc(c: &Ctx, r: RectF, ink: Cor) {
         c.rt.PopAxisAlignedClip();
     }
 }
-/// o fio claro do vidro (vidro::Borda do C++, simplificado)
-fn glass_rim(c: &Ctx, r: RectF, rad: f32) {
-    unsafe {
-        stroke_rr(c, inflate(r, -0.5), rad - 0.5, if c.dark { col(1.0, 1.0, 1.0, 0.18) } else { col(1.0, 1.0, 1.0, 0.7) }, 1.0);
-    }
+/// o vidro: fio claro e brilho nos cantos (vidro::Borda do C++, a versão clara)
+fn glass_rim(c: &Ctx, r: RectF, rad: f32, k: f32) {
+    unsafe { comum::vidro::borda(&c.rt, r, rad, 1.0, c.dark, k, true, 1.0, -1.0, -1.0) }
 }
 /// quadradinho colorido com ícone branco (SF Symbol se houver)
 pub fn tile(c: &Ctx, r: RectF, glyph: u16, color: u32, symbol: &str) {
@@ -472,7 +470,7 @@ pub fn tile(c: &Ctx, r: RectF, glyph: u16, color: u32, symbol: &str) {
                 } else {
                     col(1.0, 1.0, 1.0, 0.55)
                 });
-                glass_rim(c, r, w_ * 0.24);
+                glass_rim(c, r, w_ * 0.24, 1.0);
                 if est == "transparente" && !c.dark {
                     ink = col(0.3, 0.3, 0.33, 1.0);
                 }
@@ -1178,7 +1176,7 @@ fn draw_slider(c: &Ctx, r: &Row, row: RectF, arrastando: bool) {
                 fill_rr(c, t, rad, if dark { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.09) });
                 fill_rr(c, rf(t.left, t.top, kx, t.bottom), rad, c.accent);
                 c.rt.SetTransform(&old);
-                glass_rim(c, kb, kh2);
+                glass_rim(c, kb, kh2, 1.2);
                 c.rt.PopLayer();
             }
             let box_bg = if dark { col(0.19, 0.19, 0.19, 1.0) } else { col(0.97, 0.97, 0.97, 1.0) };

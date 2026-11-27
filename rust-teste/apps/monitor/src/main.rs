@@ -1,8 +1,8 @@
 //! Monitor de Atividade (src\monitor\main.cpp): processos (NtQuerySystemInformation, todos de uma vez), CPU, memória,
 //! energia, disco, rede (IP Helper) e GPU (os contadores PDH do Gerenciador de Tarefas); tabela ordenável com busca,
 //! o painel de cada aba com gráfico, as folhas de Encerrar e Informações.
-//! Diferença do C++: desenha numa HwndRenderTarget comum (o C++ usa o Direct2D sobre DirectComposition do Finder,
-//! com o vidro, os cantos de 26 pt e a sombra própria do Tahoe); as cores do Tahoe ficam.
+//! Desenha como no C++: Direct2D sobre DirectComposition (comum::tahoe), com o vidro, os cantos de 26 pt e a sombra
+//! própria do Tahoe.
 //! Teste: --foto saida.png [--aba 0..5] tira a foto depois de duas amostras, sem mostrar a janela.
 #![windows_subsystem = "windows"]
 
