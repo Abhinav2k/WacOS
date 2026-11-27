@@ -324,9 +324,11 @@ fn gpu_init() -> Option<&'static Gpu> {
         return GPU.get().as_ref();
     }
     unsafe {
-        let mut d3d: Option<ID3D11Device> = None;
-        let mut na_tela = false;
-        if let Some(ad) = adaptador_da_tela() {
+        // o dispositivo do processo, se os menus ou o vidro real já criaram (comum::gpu: um só, ~32 MB do driver cada)
+        let mut d3d: Option<ID3D11Device> = comum::gpu::compartilhado();
+        let mut na_tela = d3d.is_some();
+        if d3d.is_some() {
+        } else if let Some(ad) = adaptador_da_tela() {
             na_tela = D3D11CreateDevice(&ad, D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None).is_ok();
         }
         if d3d.is_none() {
@@ -339,6 +341,7 @@ fn gpu_init() -> Option<&'static Gpu> {
             log!("erro: D3D11");
             return None;
         };
+        let d3d = comum::gpu::compartilhar(d3d);
         log!("GPU: interface em {}{}", nome_do_adaptador(&d3d), if na_tela { " (a placa da tela)" } else { " (padrão)" });
         let dxgi: IDXGIDevice = d3d.cast().ok()?;
         // a captura de janelas escreve quadros neste dispositivo de outras threads

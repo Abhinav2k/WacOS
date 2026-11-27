@@ -42,8 +42,39 @@ pub unsafe fn adaptador_da_tela() -> Option<IDXGIAdapter> {
     let f4: IDXGIFactory4 = CreateDXGIFactory1().ok()?;
     f4.EnumAdapterByLuid(a.luid).ok()
 }
-/// D3D11CreateDevice na placa da tela (ou no padrão, se não der), com suporte a BGRA
+/// Um dispositivo só para o processo inteiro. Cada D3D11CreateDevice reserva ~32 MB de memória do driver (NVIDIA:
+/// blocos zerados de 32 MB na memória privada, medidos no Shell em Rust em 27/11/2026), e o Shell criava três (a
+/// interface, o vidro real e os menus). Quem cria primeiro registra; os outros pegam o mesmo (protegido para várias
+/// threads: a captura de janelas escreve nele de outras threads).
+struct Compartilhado(ID3D11Device);
+unsafe impl Send for Compartilhado {}
+static COMPARTILHADO: std::sync::Mutex<Option<Compartilhado>> = std::sync::Mutex::new(None);
+/// o dispositivo já registrado, se houver
+pub fn compartilhado() -> Option<ID3D11Device> {
+    COMPARTILHADO.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|c| c.0.clone())
+}
+/// registra o dispositivo do processo (se ainda não houver um) e devolve o que ficou valendo
+pub fn compartilhar(d: ID3D11Device) -> ID3D11Device {
+    unsafe {
+        if let Ok(mt) = d.cast::<ID3D11Multithread>() {
+            let _ = mt.SetMultithreadProtected(true);
+        }
+    }
+    let mut g = COMPARTILHADO.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(c) = g.as_ref() {
+        return c.0.clone();
+    }
+    *g = Some(Compartilhado(d.clone()));
+    d
+}
+/// D3D11CreateDevice na placa da tela (ou no padrão, se não der), com suporte a BGRA; o do processo, se já houver
 pub fn criar_na_tela() -> Option<ID3D11Device> {
+    if let Some(d) = compartilhado() {
+        return Some(d);
+    }
+    criar_novo().map(compartilhar)
+}
+fn criar_novo() -> Option<ID3D11Device> {
     unsafe {
         let mut d3d: Option<ID3D11Device> = None;
         if let Some(ad) = adaptador_da_tela() {

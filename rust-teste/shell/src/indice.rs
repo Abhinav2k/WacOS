@@ -423,6 +423,16 @@ fn incremental(dirs: &[String]) -> bool {
             ix.nodes[*id as usize].mtime = *mt;
         }
     }
+    // cresce só o que entra (com ~1,5% de folga): o push/extend dobrava a capacidade na primeira atualização depois de
+    // carregar e os nomes ficavam com 147 MB para 74 usados (medido em 27/11/2026)
+    fn crescer<T>(v: &mut Vec<T>, mais: usize) {
+        if v.capacity() - v.len() < mais {
+            v.reserve_exact(mais + v.len() / 64);
+        }
+    }
+    let (na, nn) = (add.nodes.len(), add.names.len());
+    crescer(&mut ix.nodes, na);
+    crescer(&mut ix.names, nn);
     let (base, name_base) = (n_, ix.names.len() as u32);
     for mut n in add.nodes.iter().copied() {
         if n.parent != ROOT && n.parent & LOCAL != 0 {

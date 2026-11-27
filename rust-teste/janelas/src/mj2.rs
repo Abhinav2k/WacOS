@@ -344,10 +344,23 @@ pub fn toggle_zoom(i: &mut Info) {
         if i.zoomed {
             i.zoomed = false;
             let _ = RemovePropW(h, w!("MacJanelaAmpliada"));
-            let b = i.before;
+            let mut b = i.before;
+            // nunca com o topo atrás da barra de menus (uma posição antiga já gravada assim continuava voltando para lá)
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if GetMonitorInfoW(MonitorFromRect(&b, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() && b.top < mi.rcWork.top && b.bottom - b.top <= mi.rcWork.bottom - mi.rcWork.top + 64 {
+                let dy = mi.rcWork.top - b.top;
+                b.top += dy;
+                b.bottom += dy;
+                i.before = b;
+            }
             move_animated(i, b);
             return;
         }
+        // barra própria (Chrome, Electron): as bordas invisíveis lidas AGORA, ainda maximizada. Logo depois do SW_RESTORE
+        // o DWM ainda devolve a moldura da janela maximizada e a borda de cima saía com a altura da barra de menus: a
+        // janela ampliada ia para y=0, atrás da barra, e o Windows gravava isso como a posição normal (Claude, teste ao
+        // vivo de 27/11/2026). Em cima, sem a barra do Windows, a borda é 0.
+        let bordas_antes = if zoomed(h) && i.custom { Some(insets(i)) } else { None };
         if zoomed(h) {
             // maximizada pelo Windows/pelo app: vira "ampliada" (o tamanho normal guardado é o de antes)
             let mut wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
@@ -362,7 +375,14 @@ pub fn toggle_zoom(i: &mut Info) {
         } else {
             i.before = win_rect(h);
         }
-        let z = zoom_rect(i);
+        let mut z = zoom_rect(i);
+        if let Some((l, _, r, b)) = bordas_antes {
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+                let wa = mi.rcWork;
+                z = RECT { left: wa.left - l, top: wa.top, right: wa.right + r, bottom: wa.bottom + b };
+            }
+        }
         i.zoomed = true;
         let _ = SetPropW(h, w!("MacJanelaAmpliada"), HANDLE(1 as *mut _)); // o Shell sabe que Win+↓ deve desfazer
         move_animated(i, z);
