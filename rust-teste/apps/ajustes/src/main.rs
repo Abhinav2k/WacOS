@@ -2916,7 +2916,7 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                         if diff.abs() < 0.5 {
                             a().scroll = a().scroll_target;
                         } else {
-                            a().scroll += diff * (1.0 - 0.7f64.powf(dt / 15.0)) as f32;
+                            a().scroll += diff * (1.0 - 0.55f64.powf(dt / 15.0)) as f32; // issue #176: 45% do que falta a cada 15 ms (era 30%)
                         }
                         if a().scroll == a().scroll_target && a().toggle_anim.is_empty() {
                             let _ = KillTimer(h, T_ANIM);
