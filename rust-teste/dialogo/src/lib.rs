@@ -268,7 +268,9 @@ impl IModalWindow_Impl for $t {
                 let mut st = self.st.borrow_mut();
                 if code == 0 {
                     if let Ok(t) = std::fs::read_to_string(&res) {
-                        for l in t.lines() {
+                        // o Finder grava com BOM (app2d::write_lines): com ele a 1ª linha virava "\u{feff}C:\..." e o
+                        // programa não recebia o arquivo escolhido (teste ao vivo de 27/11/2026)
+                        for l in t.trim_start_matches('\u{feff}').lines() {
                             let l = l.trim_end_matches('\r');
                             if let Some(n) = l.strip_prefix("tipo=") {
                                 st.type_index = n.trim().parse::<u32>().unwrap_or(0) + 1;
