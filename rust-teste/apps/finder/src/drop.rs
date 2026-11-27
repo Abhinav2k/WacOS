@@ -43,9 +43,11 @@ pub struct DropSpot {
     pub item: i32,
     /// linha da barra lateral destacada
     pub row: i32,
+    /// trecho da barra de caminho destacado
+    pub seg: i32,
 }
 fn spot() -> DropSpot {
-    DropSpot { index: -1, item: -1, row: -1, ..Default::default() }
+    DropSpot { index: -1, item: -1, row: -1, seg: -1, ..Default::default() }
 }
 pub fn drop_spot_at(px: POINT) -> DropSpot {
     let mut d = spot();
@@ -73,6 +75,19 @@ pub fn drop_spot_at(px: POINT) -> DropSpot {
         d.path = e.path;
         return d;
     }
+    for (k, seg) in s().path_segs.iter().enumerate() {
+        // barra de caminho: soltar num trecho manda para aquela pasta (issue #152)
+        if !inr(&seg.rect, p) {
+            continue;
+        }
+        if s().own_drag && crate::base::same_path(&seg.path, &s().folder) {
+            return d; // na própria pasta de origem não faz nada
+        }
+        d.kind = SpotKind::Folder;
+        d.path = seg.path.clone();
+        d.seg = k as i32;
+        return d;
+    }
     if !inr(&content_rect(), p) {
         return d;
     }
@@ -94,9 +109,10 @@ pub fn drop_spot_at(px: POINT) -> DropSpot {
 }
 pub fn set_drop_feedback(sp: &DropSpot) {
     let insert = if sp.kind == SpotKind::SidebarInsert { sp.index } else { -1 };
-    if sp.item != s().drop_hi || sp.row != s().drop_side_row || insert != s().side_insert {
+    if sp.item != s().drop_hi || sp.row != s().drop_side_row || insert != s().side_insert || sp.seg != s().drop_seg {
         s().drop_hi = sp.item;
         s().drop_side_row = sp.row;
+        s().drop_seg = sp.seg;
         s().side_insert = insert;
         crate::invalidate();
     }

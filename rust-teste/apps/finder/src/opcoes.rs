@@ -176,7 +176,7 @@ pub fn load_options() {
             "lateralEtiquetas" => s.side_tags = v != 0.0,
             "barraCaminho" => {
                 s.path_bar = v != 0.0;
-                s.lay.footer_h = s.lay.status_h + if s.path_bar { lay::PATH_H } else { 0.0 }
+                s.lay.footer_h = s.lay.status_h + if s.path_bar || s.alt_path { lay::PATH_H } else { 0.0 }
             }
             "larguraColuna" => col_lay::set_col_w(v as f32),
             "larguraLateral" => {

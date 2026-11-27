@@ -925,7 +925,7 @@ fn handle_key(vk: u16) -> bool {
     if ctrl && alt && ch(b'P') {
         // Mostrar/Ocultar Barra de Caminho (Option+Cmd+P no Mac)
         s().path_bar = !s().path_bar;
-        s().lay.footer_h = s().lay.status_h + if s().path_bar { lay::PATH_H } else { 0.0 };
+        crate::rodape::sync_footer_h();
         opcoes::save_options();
         invalidate();
         return true;
@@ -1229,6 +1229,9 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_ERASEBKGND => return LRESULT(1),
         WM_ACTIVATE => {
             s().win_active = loword(w.0) != WA_INACTIVE;
+            if !s().win_active {
+                rodape::alt_path_up();
+            }
             if let Some(sh) = SOMBRA.get().as_mut() {
                 sh.set_active(s().win_active);
                 sh.update();
@@ -1347,8 +1350,16 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             return LRESULT(0);
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
+            if w.0 == 0x12 {
+                rodape::alt_path_down(); // VK_MENU
+            }
             if handle_key(w.0 as u16) {
                 return LRESULT(0);
+            }
+        }
+        WM_KEYUP | WM_SYSKEYUP => {
+            if w.0 == 0x12 {
+                rodape::alt_path_up();
             }
         }
         WM_CHAR => {
@@ -2108,7 +2119,7 @@ unsafe fn on_launch_request(cd: &COPYDATASTRUCT) -> LRESULT {
     let cmd = String::from_utf16_lossy(w16).trim_end_matches('\0').to_string();
     let t0 = std::time::Instant::now();
     opcoes::load_options(); // opções atuais (visão, ícones, barra lateral, janela) antes dos argumentos do pedido
-    s().lay.footer_h = s().lay.status_h + if s().path_bar { lay::PATH_H } else { 0.0 };
+    crate::rodape::sync_footer_h();
     let mut l = parse_launch(&args_da_linha(&cmd));
     let mut st = l.start.clone();
     escolher::picker_recall(&mut st);

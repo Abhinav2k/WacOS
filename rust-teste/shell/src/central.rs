@@ -3385,7 +3385,14 @@ pub fn foto(tela_w: f32, detalhe: Option<&str>, editando: bool) {
     // leituras na hora (só leitura: nada muda no PC)
     let _ = std::panic::catch_unwind(|| load_radios(0));
     read_fast_agora();
-    read_media_agora();
+    // a mídia numa thread própria, com prazo: o .get() das chamadas assíncronas do GSMTC nesta thread (STA, sem
+    // laço de mensagens no modo foto) podia esperar para sempre e a foto não saía
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        read_media_agora();
+        let _ = tx.send(());
+    });
+    let _ = rx.recv_timeout(std::time::Duration::from_secs(3));
     let b = ler_brilho();
     with_st(|s| s.bright = b);
     cs.open = true;

@@ -395,3 +395,15 @@ tela), a `BandejaTeste` (troca o `Shell_TrayWnd`) e a `WacOSWindow.dll` de 32 bi
 
 **Fica de fora**, de propósito: o modo nativo (Shell dentro do `explorer.exe`, MacBarra, `MacFinder.dll`,
 `MacDialogo.dll`), abandonado no C++ e que o `build.cmd` não compila mais.
+
+Depois, do main (be73d1e e o PR #153, e3adbf8):
+
+| Item | O que | Onde no Rust |
+|---|---|---|
+| #155 | Win+F e Ctrl+Win+F com o QuickTime na frente (`QuickTimeJanela`): o mesmo `WM_KEYDOWN 'F'` do botão de tela cheia, teclas engolidas | `shell/src/principal.rs` |
+| #154 | Controles "HDR" (liga/desliga a cor avançada em todas as telas que aceitam; sem tela HDR abre `ms-settings:display`) e "Ajustes de Tela" na galeria da Central; tradução nova | `shell/src/central.rs`, `comum/idioma/*.inc` |
+| #152 | Alt segurado revela a barra de caminho (some ao soltar ou ao perder o foco); soltar arquivos num trecho da barra move/copia para aquela pasta, com o trecho destacado | Finder `rodape.rs`, `drop.rs`, `estado.rs`, `main.rs`, `lateral.rs`, `opcoes.rs` |
+
+De quebra: a foto da Central (`--painel=central`) travava no `.get()` do GSMTC na thread principal; a leitura da mídia
+agora vai numa thread com prazo de 3 s. Sem teste de verdade: o atalho do QuickTime, o HDR (mudaria a tela) e o Alt e
+o soltar no Finder (precisam de janela e teclado de verdade).

@@ -285,7 +285,7 @@ pub fn finder_settings() {
         reload();
     } else if id == 51 {
         s().path_bar = !s().path_bar;
-        s().lay.footer_h = s().lay.status_h + if s().path_bar { lay::PATH_H } else { 0.0 };
+        crate::rodape::sync_footer_h();
         crate::opcoes::save_options();
     }
     crate::invalidate();

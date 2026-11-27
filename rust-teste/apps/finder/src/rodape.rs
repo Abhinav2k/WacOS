@@ -151,8 +151,38 @@ pub struct PathSeg {
     pub w: f32,
     pub rect: RectF,
 }
+/// a barra de caminho está à vista: ligada, ou revelada pelo Alt (issue #152)
+pub fn path_bar_on() -> bool {
+    s().path_bar || s().alt_path
+}
+/// refaz a altura do rodapé (status + barra de caminho, se à vista)
+pub fn sync_footer_h() {
+    s().lay.footer_h = s().lay.status_h + if path_bar_on() { lay::PATH_H } else { 0.0 };
+}
+/// Alt apertado: revela a barra de caminho enquanto estiver segurado
+pub fn alt_path_down() {
+    if s().alt_path || s().path_bar || s().rename_idx >= 0 {
+        return;
+    }
+    use comum::windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_SHIFT};
+    if unsafe { GetKeyState(VK_CONTROL.0 as i32) < 0 || GetKeyState(VK_SHIFT.0 as i32) < 0 } {
+        return; // AltGr manda Ctrl+Alt; combos com Alt não contam
+    }
+    s().alt_path = true;
+    sync_footer_h();
+    crate::invalidate();
+}
+/// Alt solto (ou a janela perdeu o foco): some de novo
+pub fn alt_path_up() {
+    if !s().alt_path {
+        return;
+    }
+    s().alt_path = false;
+    sync_footer_h();
+    crate::invalidate();
+}
 pub unsafe fn draw_path_bar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1SolidColorBrush) {
-    if !s().path_bar {
+    if !path_bar_on() {
         s().path_segs.clear();
         return;
     }
@@ -184,6 +214,11 @@ pub unsafe fn draw_path_bar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Soli
     let mut x = sbw + 12.0;
     let n = segs.len();
     for (i, seg) in segs.iter_mut().enumerate() {
+        if i as i32 == s().drop_seg {
+            // vai receber o que está sendo arrastado
+            b.SetColor(&pal.hover);
+            rt.FillRoundedRectangle(&rr(rf(x - 2.0, top, x + icon + gap + seg.w + 2.0, top + lay::PATH_H), 4.0, 4.0), b);
+        }
         let ir = rf(x, cy - icon / 2.0, x + icon, cy + icon / 2.0);
         if seg.path.chars().count() <= 3 {
             // disco

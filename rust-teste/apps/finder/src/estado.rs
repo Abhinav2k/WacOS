@@ -225,6 +225,8 @@ pub struct S {
     pub hover_title: bool,
     pub drop_hi: i32,
     pub drop_side_row: i32,
+    /// trecho da barra de caminho que receberá o soltar (issue #152)
+    pub drop_seg: i32,
     pub side_insert: i32,
     pub side_dragging: bool,
     pub side_press: i32,
@@ -254,6 +256,8 @@ pub struct S {
     pub pack_bmps: HashMap<String, Option<ID2D1Bitmap>>,
     pub fmt_cache: HashMap<String, IDWriteTextFormat>,
     pub path_bar: bool,
+    /// Alt segurado revela a barra de caminho por um instante (Option no Mac, issue #152)
+    pub alt_path: bool,
     pub path_bar_user: bool,
     pub path_segs: Vec<PathSeg>,
     pub view_opts: bool,
@@ -409,6 +413,7 @@ pub fn init(f: Fonts, ui_family: String, icon_family: String, body_weight: DWRIT
         hover_title: false,
         drop_hi: -1,
         drop_side_row: -1,
+        drop_seg: -1,
         side_insert: -1,
         side_dragging: false,
         side_press: -1,
@@ -438,6 +443,7 @@ pub fn init(f: Fonts, ui_family: String, icon_family: String, body_weight: DWRIT
         pack_bmps: HashMap::new(),
         fmt_cache: HashMap::new(),
         path_bar: false,
+        alt_path: false,
         path_bar_user: false,
         path_segs: Vec::new(),
         view_opts: false,
