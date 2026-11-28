@@ -382,6 +382,14 @@ fn apply_window_theme() {
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const c_void, 4);
         let border = if s().dark { app2d::colorref(88, 88, 92) } else { app2d::colorref(196, 196, 200) }; // borda fina e clara, como no Mac
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(34), &border as *const _ as *const c_void, 4);
+        // issue #235: com "Mostrar a cor de destaque nas barras de título" do Windows ligado, o DWM pintava o topo da barra
+        // lateral (atrás dos semáforos) com a cor de destaque na janela ativa. Sem cor de barra (DWMWA_COLOR_NONE); se o
+        // Windows recusar, a cor da barra lateral
+        let sem_barra = 0xFFFF_FFFEu32;
+        if DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(35), &sem_barra as *const _ as *const c_void, 4).is_err() {
+            let lateral = if s().dark { app2d::colorref(0x2D, 0x2D, 0x2F) } else { app2d::colorref(0xE9, 0xE9, 0xEA) };
+            let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(35), &lateral as *const _ as *const c_void, 4);
+        }
         if com_gfx {
             // acrílico do sistema, sem tinta extra nossa (DWMSBT_TRANSIENTWINDOW)
             let backdrop = 3i32;

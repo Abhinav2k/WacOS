@@ -35,15 +35,17 @@ unsafe fn criar(f: &IDWriteFactory) -> Option<IDWriteFontFallback> {
     let hangul = [r(0x1100, 0x11FF), r(0x3130, 0x318F), r(0xA960, 0xA97F), r(0xAC00, 0xD7AF), r(0xD7B0, 0xD7FF), r(0xFFA0, 0xFFDC)];
     let kana = [r(0x3040, 0x30FF), r(0x31F0, 0x31FF), r(0xFF66, 0xFF9F)];
     let han = [r(0x3000, 0x303F), r(0x3400, 0x4DBF), r(0x4E00, 0x9FFF), r(0xF900, 0xFAFF), r(0xFF00, 0xFF65), r(0xFFE0, 0xFFEF)];
-    let (lk, lj, lc) = (wz("ko-KR"), wz("ja-JP"), wz("zh-CN"));
-    let _ = b.AddMapping(&hangul, &ptrs(&kr), None, pc(&lk), PCWSTR::null(), 1.0);
-    let _ = b.AddMapping(&kana, &ptrs(&jp), None, pc(&lj), PCWSTR::null(), 1.0);
+    // sem idioma no mapeamento (issue #234): o DirectWrite só usa um mapeamento com idioma quando o texto tem esse mesmo
+    // idioma, e os formatos de texto são criados com "pt-br"/"": as listas daqui eram ignoradas em quase todas as janelas.
+    // A escolha do idioma já foi feita acima (qual lista vai para o han).
+    let _ = b.AddMapping(&hangul, &ptrs(&kr), None, PCWSTR::null(), PCWSTR::null(), 1.0);
+    let _ = b.AddMapping(&kana, &ptrs(&jp), None, PCWSTR::null(), PCWSTR::null(), 1.0);
     if ko {
-        let _ = b.AddMapping(&han, &ptrs(&kr), None, pc(&lk), PCWSTR::null(), 1.0);
+        let _ = b.AddMapping(&han, &ptrs(&kr), None, PCWSTR::null(), PCWSTR::null(), 1.0);
     } else if ja {
-        let _ = b.AddMapping(&han, &ptrs(&jp), None, pc(&lj), PCWSTR::null(), 1.0);
+        let _ = b.AddMapping(&han, &ptrs(&jp), None, PCWSTR::null(), PCWSTR::null(), 1.0);
     } else if zh {
-        let _ = b.AddMapping(&han, &ptrs(&cn), None, pc(&lc), PCWSTR::null(), 1.0);
+        let _ = b.AddMapping(&han, &ptrs(&cn), None, PCWSTR::null(), PCWSTR::null(), 1.0);
     }
     if let Ok(sys) = f2.GetSystemFontFallback() {
         let _ = b.AddMappings(&sys);

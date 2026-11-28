@@ -81,6 +81,10 @@ fn s() -> &'static mut S {
 
 /// jogos, launchers, anti-cheat e partes do próprio Windows: nunca recebem a DLL
 const EXCLUDED_EXE: &[&str] = &[
+    // apps Qt e de jogo cuja janela a DLL quebra (PRs #224 e #225, 28/11/2026): Premiere Pro (issue #219: atalhos e o
+    // fechar da barra paravam), VLC (issue #220: barra quebrada, duplo clique sem tela cheia), GeForce NOW (issues #195 e
+    // #197: botões do Windows na barra e o jogo numa janela pequena)
+    "adobe premiere pro.exe", "vlc.exe", "geforcenow.exe",
     "explorer.exe", "dwm.exe", "shell.exe", "arquivos.exe", "ajustes.exe", "monitoratividade.exe", "terminal.exe", "calculadora.exe", "notas.exe",
     "wacosshell.exe", "wacosfinder.exe", "wacossettings.exe", "wacosactivitymonitor.exe", "wacosterminal.exe", "wacoscalculator.exe", "wacosnotes.exe", "wacoswindow32host.exe", "searchhost.exe", "startmenuexperiencehost.exe",
     "snippingtool.exe", "screenclippinghost.exe", // Ferramenta de Captura (gravação de tela parava)

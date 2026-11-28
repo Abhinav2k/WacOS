@@ -3224,6 +3224,16 @@ pub fn run_startup_apps() {
         log!("inicialização: explorer=1 (o Explorador abre os apps)");
         return;
     }
+    // Explorador no fundo (o padrão, ajuste vazio ou "fundo"; e o nativo): o Shell abre o explorer.exe como shell do
+    // Windows logo depois (o Winlogon trocado por uns segundos), e ele mesmo roda Run e Inicializar. Rodar aqui também
+    // abria cada app duas vezes (issue #207: SuperCopier, LocalSend, AMD Software, OneDrive)
+    {
+        let ex = shell::setting("explorer", "");
+        if ex.is_empty() || ex == "fundo" || shell::NATIVO {
+            log!("inicialização: Explorador no fundo (ele abre os apps)");
+            return;
+        }
+    }
     unsafe {
         if GlobalFindAtomW(w!("SequoiaShellInicializacao")) != 0 {
             log!("inicialização: já rodou nesta sessão");

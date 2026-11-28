@@ -436,13 +436,15 @@ struct MediaShared {
     wake: bool,
     rebind: bool,
     cmds: Vec<(i32, f64)>,
+    /// a capa na tela: reconhece a da faixa anterior chegando atrasada (issue #218)
+    art_hash: u64,
 }
 static MMX: Mutex<Option<MediaShared>> = Mutex::new(None);
 static MCV: Condvar = Condvar::new();
 static M_THREAD: AtomicBool = AtomicBool::new(false);
 fn with_m<R>(f: impl FnOnce(&mut MediaShared) -> R) -> R {
     let mut g = MMX.lock().unwrap();
-    f(g.get_or_insert_with(|| MediaShared { md: Media::default(), wake: false, rebind: false, cmds: Vec::new() }))
+    f(g.get_or_insert_with(|| MediaShared { md: Media::default(), wake: false, rebind: false, cmds: Vec::new(), art_hash: 0 }))
 }
 fn media_wake(rebind: bool) {
     with_m(|m| {
@@ -450,6 +452,21 @@ fn media_wake(rebind: bool) {
         m.rebind |= rebind;
     });
     MCV.notify_all();
+}
+/// FNV-1a dos pixels: diz se a capa que o app mandou é a mesma que já está na ilha (PR #223, issue #218)
+fn hash_art(px: &[u8]) -> u64 {
+    let mut h = 14695981039346656037u64;
+    for &b in px {
+        h ^= b as u64;
+        h = h.wrapping_mul(1099511628211);
+    }
+    h
+}
+/// capa atrasada: quantas vezes já esperou a da faixa nova; e acordar em instantes para tentar de novo
+#[derive(Default)]
+struct Retentar {
+    vezes: i32,
+    logo: bool,
 }
 /// cor das barrinhas e do tempo restante: a média da capa, viva e clara o bastante para aparecer no preto
 fn art_tint(px: &[u8]) -> Cor {
@@ -511,7 +528,7 @@ where
         Ok(())
     })
 }
-fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32, f64)>, last_key: &mut String) -> Result<()> {
+fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32, f64)>, last_key: &mut String, ret: &mut Retentar) -> Result<()> {
     let start_now = with_m(|m| m.md.start);
     for (c, v) in cmds {
         let _ = match c {
@@ -554,31 +571,52 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
     out.pos = pos.clamp(0.0, out.len.max(0.0));
     out.at = anim::now();
     let key = format!("{}\x1f{}\x1f{}", out.title, out.artist, out.aumid);
-    let need_art = key != *last_key || with_m(|m| m.md.art.is_empty());
+    let new_track = key != *last_key;
+    let (art_empty, cur_hash) = with_m(|m| (m.md.art.is_empty(), m.art_hash));
+    let need_art = new_track || art_empty;
+    let mut settled = !need_art; // a capa desta faixa já está valendo
+    let mut new_hash = 0u64;
     if out.has && need_art {
         let dec = p.Thumbnail().ok().and_then(|t| t.OpenReadAsync().ok()).and_then(|a| a.get().ok()).and_then(|st| central::decode_thumb(&st));
         match dec {
             Some((w, h, px)) => {
                 let mut img = ui::Img { w, h, px };
                 ui::downscale(&mut img, 256); // capa no máximo 256 px
-                out.tint = art_tint(&img.px);
-                (out.aw, out.ah, out.art) = (img.w, img.h, img.px);
+                new_hash = hash_art(&img.px);
+                if new_track && !art_empty && new_hash == cur_hash && ret.vezes < 8 {
+                    // a faixa mudou mas o app ainda manda a capa da anterior (Apple Music, issue #218): não grava essa
+                    // nem trava a faixa; tenta de novo em ~700 ms (ou no próximo aviso)
+                    ret.vezes += 1;
+                    ret.logo = true;
+                } else {
+                    out.tint = art_tint(&img.px);
+                    (out.aw, out.ah, out.art) = (img.w, img.h, img.px);
+                    settled = true;
+                    ret.vezes = 0;
+                }
             }
-            None if key != *last_key => log!("ilha: '{}' sem capa", out.title),
-            None => {}
+            None => {
+                if new_track {
+                    log!("ilha: '{}' sem capa", out.title);
+                }
+                settled = true;
+                ret.vezes = 0;
+            }
         }
     }
     with_m(|m| {
-        if out.has && need_art && (!out.art.is_empty() || key != *last_key) {
+        if out.has && settled && need_art {
+            // faixa nova (ou a capa chegou depois)
             m.md.art = std::mem::take(&mut out.art);
             (m.md.aw, m.md.ah, m.md.tint) = (out.aw, out.ah, out.tint);
             m.md.art_gen = m.md.art_gen.wrapping_add(1);
+            m.art_hash = new_hash; // 0 quando a faixa nova não tem capa: a da anterior não vale mais
         }
         let (art, aw, ah, tint, gen) = (std::mem::take(&mut m.md.art), m.md.aw, m.md.ah, m.md.tint, m.md.art_gen);
         m.md = Media { art, aw, ah, tint, art_gen: gen, ..out.clone() };
     });
-    if out.has {
-        *last_key = key;
+    if out.has && settled {
+        *last_key = key; // só trava a faixa com a capa resolvida
     }
     Ok(())
 }
@@ -592,11 +630,16 @@ fn media_thread() {
     let mut ses: Option<GlobalSystemMediaTransportControlsSession> = None;
     let mut toks: (EventRegistrationToken, EventRegistrationToken, EventRegistrationToken) = Default::default();
     let mut last_key = String::new();
+    let mut ret = Retentar::default();
     loop {
         let (rebind, cmds) = {
             let mut g = MMX.lock().unwrap();
             let playing = g.as_ref().is_some_and(|m| m.md.playing);
-            if playing {
+            if playing && ret.logo {
+                // capa atrasada (issue #218): acorda em ~700 ms para tentar de novo
+                ret.logo = false;
+                g = MCV.wait_timeout_while(g, std::time::Duration::from_millis(700), |m| !m.as_ref().is_some_and(|m| m.wake)).unwrap().0;
+            } else if playing {
                 g = MCV.wait_while(g, |m| !m.as_ref().is_some_and(|m| m.wake)).unwrap();
             } else {
                 // nada tocando: olha de novo a cada 2 s (outro app pode ter começado sem virar a sessão "atual")
@@ -608,7 +651,7 @@ fn media_thread() {
                     }
                 }
             }
-            let m = g.get_or_insert_with(|| MediaShared { md: Media::default(), wake: false, rebind: true, cmds: Vec::new() });
+            let m = g.get_or_insert_with(|| MediaShared { md: Media::default(), wake: false, rebind: true, cmds: Vec::new(), art_hash: 0 });
             m.wake = false;
             let r = m.rebind;
             m.rebind = false;
@@ -633,7 +676,7 @@ fn media_thread() {
             }
         }
         let ok = match &ses {
-            Some(x) => read_session(x, cmds, &mut last_key).is_ok(),
+            Some(x) => read_session(x, cmds, &mut last_key, &mut ret).is_ok(),
             None => false,
         };
         if !ok {
