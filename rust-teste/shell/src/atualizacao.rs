@@ -22,9 +22,24 @@ static MSG: AtomicU32 = AtomicU32::new(0);
 /// (atual, novo, mudanças)
 static ACHADO: Mutex<(String, String, usize)> = Mutex::new((String::new(), String::new(), 0));
 
+/// a instalação que o GitHub atualiza: a edição em Rust não tem tools\, quem confere e atualiza é a instalação normal
+/// (Programs\WacOS), que traz as duas edições na mesma release (issue #238)
 fn root() -> String {
     let d = shell::dir();
-    d.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or(d)
+    let r = d.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or(d);
+    if std::path::Path::new(&format!("{r}\\tools\\atualizar-github.ps1")).exists() {
+        return r;
+    }
+    match std::env::var("LOCALAPPDATA") {
+        Ok(l) if std::path::Path::new(&format!("{l}\\Programs\\WacOS\\tools\\atualizar-github.ps1")).exists() => format!("{l}\\Programs\\WacOS"),
+        _ => r,
+    }
+}
+/// a edição em Rust (sem tools\ ao lado): o instalar.ps1 do pacote não sabe trocar de edição; o WacOSSetup --atualizar sabe
+fn sou_rust() -> bool {
+    let d = shell::dir();
+    let r = d.rsplit_once('\\').map(|x| x.0).unwrap_or("");
+    !std::path::Path::new(&format!("{r}\\tools\\atualizar-github.ps1")).exists()
 }
 /// uma conferência (≈ 2 a 10 s, rede): atual= e novo= do script
 fn checar() {
@@ -38,7 +53,7 @@ fn checar() {
     let saida = std::env::temp_dir().join(format!("wau{}.txt", std::process::id()));
     use std::os::windows::process::CommandExt;
     let Ok(mut c) = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &script, "-Verificar", "-Saida", &saida.to_string_lossy(), "-Bin", &shell::dir()])
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &script, "-Verificar", "-Saida", &saida.to_string_lossy(), "-Bin", &format!("{}\\bin", root())])
         .creation_flags(0x0800_0000 | 0x0000_4000)
         .spawn()
     else {
@@ -166,6 +181,11 @@ pub fn handle(m: u32) -> bool {
             // e abre de novo no fim; se a rede falhar, a página do Ajustes continua instalando na mão.
             let script = format!("{}\\tools\\atualizar-github.ps1", root());
             if !std::path::Path::new(&script).exists() {
+                return;
+            }
+            if sou_rust() {
+                // com a janela do instalador: ele volta para o C++, atualiza as duas edições e troca de volta para o Rust
+                let _ = std::process::Command::new(format!("{}\\WacOSSetup.exe", root())).arg("--atualizar").spawn();
                 return;
             }
             use std::os::windows::process::CommandExt;

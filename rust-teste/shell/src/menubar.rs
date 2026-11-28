@@ -249,18 +249,50 @@ fn tray_key(t: &TrayIcon) -> String {
         k
     }
 }
+/// a chave que se guarda desde o issue #237: "@programa" (mais "#{GUID}" quando o ícone tem GUID). Apps que trocam a dica
+/// enquanto rodam (Vikey: "Vikey", "Vikey – Tiếng Việt", "Vikey – English") voltavam para a setinha a cada troca, porque a
+/// chave era a dica. O uid fica de fora: alguns apps sorteiam um a cada vez que abrem (MSI Afterburner). As chaves antigas
+/// (a dica) continuam valendo até o ícone ser fixado de novo. O GUID sai no formato do StringFromGUID2 do C++ (as duas
+/// edições leem o mesmo ajustes.txt).
+fn tray_id(t: &TrayIcon) -> String {
+    let p = programa_do_icone(t.hwnd);
+    if p.is_empty() {
+        return String::new();
+    }
+    let g = &t.guid;
+    if g.data1 != 0 || g.data2 != 0 || g.data3 != 0 || g.data4 != [0u8; 8] {
+        let d = g.data4;
+        return format!(
+            "@{p}#{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
+            g.data1, g.data2, g.data3, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]
+        );
+    }
+    format!("@{p}")
+}
 fn is_shown(t: &TrayIcon) -> bool {
     if shell::setting("barra_icones_todos", "0") == "1" {
         return true; // Central de Controle: "Sempre na barra de menus"
     }
     let k = tray_key(t).to_lowercase();
-    shown().iter().any(|s| s.to_lowercase() == k)
+    let id = tray_id(t).to_lowercase();
+    shown().iter().any(|s| {
+        let s = s.to_lowercase();
+        s == k || (!id.is_empty() && s == id)
+    })
 }
 fn set_shown(t: &TrayIcon, on: bool) {
-    let k = tray_key(t);
-    let mut v: Vec<String> = shown().into_iter().filter(|x| x.to_lowercase() != k.to_lowercase()).collect();
+    let k = tray_key(t).to_lowercase();
+    let id = tray_id(t);
+    let idl = id.to_lowercase();
+    let mut v: Vec<String> = shown()
+        .into_iter()
+        .filter(|x| {
+            let x = x.to_lowercase();
+            x != k && (idl.is_empty() || x != idl)
+        })
+        .collect();
     if on {
-        v.push(k);
+        v.push(if id.is_empty() { tray_key(t) } else { id });
     }
     shell::set_setting("barra_icones", &v.join("|"));
 }

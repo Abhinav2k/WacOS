@@ -597,10 +597,22 @@ static UPD: Mutex<Option<Upd>> = Mutex::new(None);
 pub fn bin_dir() -> String {
     exe_dir().to_string_lossy().to_string()
 }
-fn upd_script() -> String {
+/// a instalação que o GitHub atualiza. A edição em Rust (Programs\WacOS-Rust) não tem tools\: quem atualiza é a
+/// instalação normal (Programs\WacOS), que traz as duas edições na mesma release; o WacOSSetup --atualizar dela volta
+/// para o C++, atualiza, atualiza o Rust e troca de volta (issue #238: aqui ficava "desconhecida" e "não deu para conferir")
+fn upd_root() -> String {
     let b = bin_dir();
     let root = b.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or(b);
-    format!("{root}\\tools\\atualizar-github.ps1")
+    if std::path::Path::new(&format!("{root}\\tools\\atualizar-github.ps1")).exists() {
+        return root;
+    }
+    match std::env::var("LOCALAPPDATA") {
+        Ok(l) if std::path::Path::new(&format!("{l}\\Programs\\WacOS\\tools\\atualizar-github.ps1")).exists() => format!("{l}\\Programs\\WacOS"),
+        _ => root,
+    }
+}
+fn upd_script() -> String {
+    format!("{}\\tools\\atualizar-github.ps1", upd_root())
 }
 /// roda escondido e espera (código de saída)
 pub fn run_hidden(cmd: &str, wait_ms: u32) -> u32 {
@@ -635,7 +647,7 @@ fn upd_check() {
         let mut u = Upd { state: 2, ..Default::default() };
         let f = std::env::temp_dir().join(format!("wac{:x}.tmp", unsafe { GetTickCount() }));
         let f = f.to_string_lossy().to_string();
-        let cmd = format!("powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{}\" -Verificar -Saida \"{f}\" -Bin \"{}\"", upd_script(), bin_dir());
+        let cmd = format!("powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{}\" -Verificar -Saida \"{f}\" -Bin \"{}\\bin\"", upd_script(), upd_root());
         run_hidden(&cmd, 45000); // rede parada: encerra o script
         match std::fs::read(&f) {
             Ok(b) => {
@@ -693,8 +705,7 @@ pub fn atualizacao() -> Page {
         let label = if u.faltam.is_empty() { tr("Há uma versão nova do WacOS.") } else { format!("{}{}", u.faltam.len(), tr(if u.faltam.len() == 1 { " mudança para instalar." } else { " mudanças para instalar." })) };
         rows.push(button(&label, "Atualizar Agora", || {
             // o instalador do WacOS (WacOSSetup.exe, na pasta da instalação): baixa, confere e instala, com janela própria
-            let b = bin_dir();
-            let setup = format!("{}\\WacOSSetup.exe", b.rsplit_once('\\').map(|x| x.0).unwrap_or(&b));
+            let setup = format!("{}\\WacOSSetup.exe", upd_root());
             if std::path::Path::new(&setup).exists() {
                 shell_open(&setup, Some("--atualizar"));
                 return;
@@ -1350,7 +1361,7 @@ pub fn aparencia_golden() -> Page {
         for k in 0..10 {
             let x = rr.right - 21.75 - (9 - k) as f32 * 36.0;
             if (p.x - x).abs() <= 15.0 && (p.y - (rr.top + 21.25)).abs() <= 15.0 {
-                set_setting("destaque", if k == 0 { "azul" } else { GG_KEYS[k] });
+                set_setting("destaque", GG_KEYS[k]); // multicor fica multicor (issue #240); a cor é o azul
                 rebuild();
             }
         }

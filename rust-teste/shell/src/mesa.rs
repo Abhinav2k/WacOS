@@ -442,9 +442,20 @@ fn close_ghost_explorers(min_age: f64, why: &str) {
         }
     }
 }
+// fundo = chamado pelo tick da thread da interface: a espera pela mesa do Explorador (até 16,5 s) vai para outra thread.
+// Antes ela ficava na thread da interface e, no login com o Shell registrado, o WacOS ficava parado 16 s inteiros quando
+// o Explorador demorava (issue #199: a sentinela pegou 16453 ms nesse sleep). Ao sair (e no vigia) continua esperando:
+// o processo pode acabar antes de uma thread devolver o valor do Winlogon.
+static TROCANDO_SHELL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn start_explorer(why: &str) {
+    start_explorer_em(why, false)
+}
+fn start_explorer_em(why: &str, fundo: bool) {
     if shell::foto() || !explorer_progman().0.is_null() {
         return;
+    }
+    if TROCANDO_SHELL.load(Ordering::SeqCst) {
+        return; // outra abertura ainda está esperando a mesa dele
     }
     close_ghost_explorers(0.0, "antes de abrir o Explorador");
     // com o WacOSShell como shell do Windows, o explorer.exe se abre só como janela de pasta: por alguns segundos o
@@ -463,15 +474,24 @@ fn start_explorer(why: &str) {
         Err(e) => log!("mesa: ERRO abrindo o Explorador ({e})"),
     }
     if swap {
-        for _ in 0..60 {
-            if !explorer_progman().0.is_null() {
-                break;
+        let espera = move || {
+            for _ in 0..60 {
+                if !explorer_progman().0.is_null() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(250));
             }
-            std::thread::sleep(std::time::Duration::from_millis(250));
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            set_winlogon_shell(&saved);
+            log!("mesa: Winlogon Shell devolvido ({saved}); Explorador {}", if explorer_progman().0.is_null() { "NÃO virou a mesa" } else { "é a mesa" });
+            TROCANDO_SHELL.store(false, Ordering::SeqCst);
+        };
+        TROCANDO_SHELL.store(true, Ordering::SeqCst);
+        if fundo {
+            std::thread::spawn(espera);
+        } else {
+            espera();
         }
-        std::thread::sleep(std::time::Duration::from_millis(1500));
-        set_winlogon_shell(&saved);
-        log!("mesa: Winlogon Shell devolvido ({saved}); Explorador {}", if explorer_progman().0.is_null() { "NÃO virou a mesa" } else { "é a mesa" });
     }
 }
 fn call_user32(name: &str, h: HWND) -> bool {
@@ -2860,7 +2880,7 @@ fn tick() {
         // estava sem o Explorador e o ajuste voltou para 1: devolve a mesa a ele
         leave_shell();
         destroy_desk();
-        start_explorer("ajuste explorer=1");
+        start_explorer_em("ajuste explorer=1", true);
         st.we_closed = false;
         return;
     }
@@ -2873,7 +2893,7 @@ fn tick() {
         if desk_exists() {
             destroy_desk();
         }
-        start_explorer("explorer=1 com o Shell registrado");
+        start_explorer_em("explorer=1 com o Shell registrado", true);
         return;
     }
     if !desk_exists() && now.wrapping_sub(st.explorer_gone_at) > 3000 {
@@ -3466,7 +3486,15 @@ pub fn watchdog(args: &[String]) -> bool {
                 let _ = SystemParametersInfoW(SPI_SETCURSORS, 0, None, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
             }
             if !done && r.0 == WAIT_OBJECT_0.0 + 1 && !saiu_direito {
-                vlog("o Shell sumiu sem sair direito");
+                // o código de saída diz o porquê (issue #233): 0xC0000409 = falha rápida (pânico com abort, estouro de
+                // buffer), 0xC0000374 = heap corrompida, 0xC00000FD = pilha cheia, 3 = abort, número pequeno = encerrado
+                // por outro programa (TerminateProcess)
+                let mut codigo = 0u32;
+                if GetExitCodeProcess(proc_, &mut codigo).is_ok() {
+                    vlog(&format!("o Shell sumiu sem sair direito (código de saída 0x{codigo:08X})"));
+                } else {
+                    vlog("o Shell sumiu sem sair direito");
+                }
                 mostra_barras(); // issue #37: sem barra de tarefas nenhuma
                 let (mut c, mut e, mut k, mut u) = Default::default();
                 let lived = if GetProcessTimes(proc_, &mut c, &mut e, &mut k, &mut u).is_ok() { (ft64(e) - ft64(c)) as f64 / 1e7 } else { 0.0 };

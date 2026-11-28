@@ -2704,6 +2704,49 @@ fn reload_theme() -> bool {
     false
 }
 
+// Posição e tamanho da janela entre uma abertura e outra (issue #236): %APPDATA%\Shell\ajustes-janela.txt com
+// "x y largura altura" em px (o mesmo arquivo do C++). Fora do ajustes.txt de propósito: o Shell relê tudo a cada gravação.
+fn janela_arq() -> Option<String> {
+    std::env::var("APPDATA").ok().map(|a| format!("{a}\\Shell\\ajustes-janela.txt"))
+}
+fn guarda_janela(h: HWND) {
+    unsafe {
+        if h.0.is_null() || IsZoomed(h).as_bool() || IsIconic(h).as_bool() || !IsWindowVisible(h).as_bool() || modo_foto() {
+            return;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(h, &mut r).is_err() {
+            return;
+        }
+        if let Some(f) = janela_arq() {
+            let _ = std::fs::write(f, format!("{} {} {} {}\n", r.left, r.top, r.right - r.left, r.bottom - r.top));
+        }
+    }
+}
+/// a guardada, se ainda cabe num monitor (o monitor pode ter saído) e não é menor que o mínimo
+fn le_janela(sc: f32) -> Option<(i32, i32, i32, i32)> {
+    let t = std::fs::read_to_string(janela_arq()?).ok()?;
+    let v: Vec<i32> = t.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+    if v.len() != 4 || v[2] < (680.0 * sc) as i32 || v[3] < (420.0 * sc) as i32 {
+        return None;
+    }
+    let r = RECT { left: v[0], top: v[1], right: v[0] + v[2], bottom: v[1] + v[3] };
+    unsafe {
+        let mon = MonitorFromRect(&r, MONITOR_DEFAULTTONULL);
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if mon.0.is_null() || !GetMonitorInfoW(mon, &mut mi).as_bool() {
+            return None;
+        }
+        let w = mi.rcWork;
+        let iw = r.right.min(w.right) - r.left.max(w.left);
+        let ih = r.bottom.min(w.bottom) - r.top.max(w.top);
+        if iw < 200 || ih < 100 {
+            return None; // quase toda fora da tela
+        }
+        Some((v[0], v[1].max(w.top), v[2].min(w.right - w.left), v[3].min(w.bottom - w.top)))
+    }
+}
+
 extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         if A.get().is_none() || a().hwnd.0.is_null() {
@@ -3086,7 +3129,9 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 invalidate();
                 return LRESULT(0);
             }
+            WM_EXITSIZEMOVE => guarda_janela(h),
             WM_CLOSE => {
+                guarda_janela(h);
                 let _ = DestroyWindow(h);
                 return LRESULT(0);
             }
@@ -3304,6 +3349,8 @@ fn main() {
         let wh = (foto_size.1.min((wa.bottom - wa.top) as f32 / sc - 60.0) * sc) as i32;
         let wx = wa.left + (wa.right - wa.left - ww) / 2;
         let wy = (wa.top + (wa.bottom - wa.top - wh) / 2 - (20.0 * sc) as i32).max(wa.top);
+        // como estava ao fechar (issue #236); a foto sempre no tamanho padrão
+        let (wx, wy, ww, wh) = if modo_foto() { None } else { le_janela(sc) }.unwrap_or((wx, wy, ww, wh));
         let titulo = wz(&tr_pick("Ajustes do Sistema", "System Settings"));
         // sem bitmap de redirecionamento: o desenho vai pela Composição (como no C++)
         let Ok(h) = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("AjustesJanela"), pc(&titulo), WS_OVERLAPPEDWINDOW, wx, wy, ww, wh, None, None, hi, None) else { std::process::exit(1) };
