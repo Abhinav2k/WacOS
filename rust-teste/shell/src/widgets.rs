@@ -1395,11 +1395,16 @@ fn menu(wd: Option<usize>, p: POINT) {
         let ft = if fg.0.is_null() { 0 } else { GetWindowThreadProcessId(fg, None) };
         let me = GetCurrentThreadId();
         let att = ft != 0 && ft != me && AttachThreadInput(me, ft, true).as_bool();
+        // visível só enquanto o menu está aberto: sempre visível, o Windows passava o foco para ela ao
+        // minimizar a janela da frente, e o teclado ia para uma janela invisível (#199)
+        let _ = ShowWindow(st.menu_owner, SW_SHOWNA);
         let _ = SetForegroundWindow(st.menu_owner);
         if att {
             let _ = AttachThreadInput(me, ft, false);
         }
-        ctxmenu::show_items(st.menu_owner, p, &items)
+        let id = ctxmenu::show_items(st.menu_owner, p, &items);
+        let _ = ShowWindow(st.menu_owner, SW_HIDE);
+        id
     };
     if id == 3 {
         let exe = format!("{}\\{}", shell::dir(), comum::nomes::EXE_WEATHER);
@@ -1693,7 +1698,7 @@ pub fn create(hi: HINSTANCE) -> bool {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(back_proc), hInstance: hi, lpszClassName: w!("ShellWidgetSombra"), ..Default::default() });
         st.ghost = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, w!("ShellWidgetSombra"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, hi, None).unwrap_or_default();
         st.ghost_s.hwnd = st.ghost;
-        st.menu_owner = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, w!("ShellWidgetsRelogio"), w!(""), WS_POPUP | WS_VISIBLE, -32000, -32000, 1, 1, None, None, hi, None).unwrap_or_default();
+        st.menu_owner = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, w!("ShellWidgetsRelogio"), w!(""), WS_POPUP, -32000, -32000, 1, 1, None, None, hi, None).unwrap_or_default();
         let _ = SetLayeredWindowAttributes(st.menu_owner, COLORREF(0), 0, LWA_ALPHA);
         apps::ours().push(st.menu_owner);
         apps::ours().push(st.ghost);

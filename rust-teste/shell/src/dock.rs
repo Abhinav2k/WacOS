@@ -2108,9 +2108,14 @@ fn show_menu(idx: usize, items: &[MItem]) -> i32 {
         p.y -= ((items.len() as f32 * 22.0 * k + 12.0 * k) / 2.0).round() as i32;
     }
     unsafe {
+        let _ = ShowWindow(d().owner, SW_SHOWNA); // escondida fora do menu: visível, recebia o foco ao minimizar a janela da frente (#199)
         let _ = SetForegroundWindow(d().owner);
     }
-    ctxmenu::show_items(d().owner, p, items)
+    let id = ctxmenu::show_items(d().owner, p, items);
+    unsafe {
+        let _ = ShowWindow(d().owner, SW_HIDE);
+    }
+    id
 }
 pub fn latest_downloads(n: usize) -> Vec<String> {
     let dir = menubar::known_folder(&FOLDERID_Downloads);
@@ -2365,6 +2370,7 @@ fn background_menu() {
     let mut c = POINT::default();
     unsafe {
         let _ = GetCursorPos(&mut c);
+        let _ = ShowWindow(d().owner, SW_SHOWNA); // escondida fora do menu: visível, recebia o foco ao minimizar a janela da frente (#199)
         let _ = SetForegroundWindow(d().owner);
     }
     if !vert() {
@@ -2385,6 +2391,9 @@ fn background_menu() {
         mi(&tr("Ajustes do Dock…"), 3),
     ];
     let id = ctxmenu::show_items(st.owner, c, &items);
+    unsafe {
+        let _ = ShowWindow(st.owner, SW_HIDE);
+    }
     if (4..=6).contains(&id) {
         shell::set_setting("tema", ["auto", "claro", "escuro"][(id - 4) as usize]);
         apply_theme();
@@ -3116,7 +3125,7 @@ pub fn create(hi: HINSTANCE) -> bool {
             }
             st.back = CreateWindowExW(ex, w!("ShellDockFundo"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, hi, None).unwrap_or_default();
         }
-        st.owner = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, w!("ShellDockDono"), w!(""), WS_POPUP | WS_VISIBLE, -32000, -32000, 1, 1, None, None, hi, None).unwrap_or_default();
+        st.owner = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, w!("ShellDockDono"), w!(""), WS_POPUP, -32000, -32000, 1, 1, None, None, hi, None).unwrap_or_default();
         st.thumb_wnd = CreateWindowExW(ex | WS_EX_NOREDIRECTIONBITMAP, w!("ShellDockMinimizadas"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, hi, None).unwrap_or_default();
         let _ = SetLayeredWindowAttributes(st.owner, COLORREF(0), 0, LWA_ALPHA);
         if st.icons.0.is_null() || st.back.0.is_null() {

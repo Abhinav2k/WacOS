@@ -2104,9 +2104,13 @@ fn show_at(hit: i32, items: &[Item]) -> i32 {
         ctxmenu::above_next();
     }
     unsafe {
+        let _ = ShowWindow(s().owner, SW_SHOWNA); // escondida fora do menu: visível, recebia o foco ao minimizar a janela da frente (#199)
         let _ = SetForegroundWindow(s().owner); // o menu fecha se a janela dona não estiver na frente
     }
     let id = ctxmenu::show_items(s().owner, p, items);
+    unsafe {
+        let _ = ShowWindow(s().owner, SW_HIDE);
+    }
     s().closed_hit = hit;
     s().closed_hit_at = unsafe { GetTickCount() };
     s().open = -1;
@@ -3046,7 +3050,7 @@ pub fn create(hi: HINSTANCE) -> bool {
         RegisterClassW(&wc);
         let oc = WNDCLASSW { lpfnWndProc: Some(def_proc), hInstance: hi, lpszClassName: w!("ShellDonoDosMenus"), ..Default::default() };
         RegisterClassW(&oc);
-        s().owner = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, w!("ShellDonoDosMenus"), w!(""), WS_POPUP | WS_VISIBLE, -32000, -32000, 1, 1, None, None, hi, None).unwrap_or_default();
+        s().owner = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, w!("ShellDonoDosMenus"), w!(""), WS_POPUP, -32000, -32000, 1, 1, None, None, hi, None).unwrap_or_default();
         let _ = SetLayeredWindowAttributes(s().owner, COLORREF(0), 0, LWA_ALPHA);
         let Ok(bar) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("ShellBarraDeMenus"), w!("Barra de menus"), WS_POPUP, 0, 0, GetSystemMetrics(SM_CXSCREEN), height(), None, None, hi, None) else { return false };
         s().bar = bar;

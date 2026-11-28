@@ -177,6 +177,18 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
             }
             let (il, it, ir, ib) = insets(i); // bordas invisíveis ficam para fora, como no ampliar
             let _ = SetWindowPos(h, None, t.left - il, t.top - it, (t.right - t.left) + il + ir, (t.bottom - t.top) + it + ib, SWP_NOZORDER | SWP_NOACTIVATE);
+            {
+                // tamanho mínimo maior que o quarto: nos cantos de baixo/direita a janela saía da tela (#205); sobe até caber
+                let now = win_rect(h);
+                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if GetMonitorInfoW(MonitorFromRect(&t, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+                    let dy = if now.bottom - ib > t.bottom && t.bottom >= mi.rcWork.bottom { t.bottom - (now.bottom - ib) } else { 0 };
+                    let dx = if now.right - ir > t.right && t.right >= mi.rcWork.right { t.right - (now.right - ir) } else { 0 };
+                    if dx != 0 || dy != 0 {
+                        let _ = SetWindowPos(h, None, now.left + dx, now.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    }
+                }
+            }
             i.tiled = true;
             update_shadow(i);
             return LRESULT(1);
@@ -611,6 +623,14 @@ pub fn attach(h: HWND, mode: i32) {
             }
             apply_colors(i);
             let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            // Firefox/Zen (Gecko): a moldura nova só vale para ele quando a janela se move; até lá o conteúdo ficava
+            // deslocado, com uma faixa branca à direita e embaixo (o "Sobre o Firefox", #246). 1 px e de volta
+            if class_name(h).starts_with("Mozilla") {
+                let wr = win_rect(h);
+                let f = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+                let _ = SetWindowPos(h, None, wr.left + 1, wr.top, 0, 0, f);
+                let _ = SetWindowPos(h, None, wr.left, wr.top, 0, 0, f);
+            }
         } else {
             i.dark = dark(); // barra própria: os botões do Mac e a faixa por cima dos botões do app
             let _ = SetPropW(h, w!("MacJanelaPropria"), HANDLE(1 as *mut _));
