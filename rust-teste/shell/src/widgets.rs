@@ -1280,6 +1280,9 @@ fn parse2(s_: &str) -> Option<(i32, i32)> {
 fn position(i: usize, reset: bool, animate_: bool) {
     let st = s();
     let g = grid_now(st.w[i].wnd);
+    // PR #291: um widget largo ocupa duas colunas reais, incluindo o espaço extra de passo_x; assim as bordas dele
+    // continuam alinhadas às de dois widgets pequenos na mesma grade
+    st.w[i].w = if cols(&st.w[i]) == 2 { SMALL + passo_x(&g) } else { SMALL };
     let saved = if reset { String::new() } else { shell::setting(&format!("widget.{}", st.w[i].id), "") };
     st.w[i].rc = -1;
     let (mut rc, mut row) = if let Some(x) = saved.strip_prefix("g:").and_then(parse2) {

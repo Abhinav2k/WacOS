@@ -133,7 +133,10 @@ pub fn init() -> bool {
         if s().d2d.is_none() || s().dw.is_none() {
             return false;
         }
-        s().family = if has_font("SF Pro Text") {
+        // issue #283: no tema Mac OS X (Leopard) o texto é em Lucida, não a SF do macOS novo
+        s().family = if crate::semaforo::leopard() && has_font("Lucida Sans Unicode") {
+            "Lucida Sans Unicode"
+        } else if has_font("SF Pro Text") {
             "SF Pro Text"
         } else if has_font("Inter") {
             "Inter"

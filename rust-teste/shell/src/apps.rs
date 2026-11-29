@@ -974,6 +974,7 @@ fn pack_icon_for(a: &App) -> String {
         ("notas", "notes"), ("sequoiacalculator", "calculator"), ("sequoiaterminal", "terminal"), ("sequoiaactivitymonitor", "activitymonitor"), ("sequoianotes", "notes"), ("sequoiasettings", "settings"),
         ("systemsettings", "settings"), ("ajustes", "settings"), ("ajustesdosistema", "settings"), ("mbam", "malwarebytes"), ("steamwebhelper", "steam"), ("ms-teams", "teams"), ("olk", "outlook"),
         ("sublime_text", "sublimetext"),
+        ("quicktime", "quicktimeplayer"),
     ];
     let mut exe_base = base_name(&a.exe).to_string();
     if exe_base.len() > 4 {
@@ -984,7 +985,10 @@ fn pack_icon_for(a: &App) -> String {
     if norm(&exe_base) == "chrome" && !lower(&a.exe).contains("\\google\\") {
         exe_base.clear();
     }
-    for k in [norm(&a.name), norm(&exe_base)] {
+    // PR #277: os nossos apps (WacOS<App>.exe) têm o nome na língua do WacOS ("Danh bạ", "Lembretes"), que não é o nome
+    // do arquivo do ícone; sem o "WacOS" o nome do .exe é o nome em inglês (WacOSContacts -> Contacts.png)
+    let nossa = norm(&exe_base).strip_prefix("wacos").map(|s| s.to_string()).unwrap_or_default();
+    for k in [norm(&a.name), norm(&exe_base), nossa] {
         if k.is_empty() {
             continue;
         }

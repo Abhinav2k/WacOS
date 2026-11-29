@@ -925,14 +925,62 @@ fn go(delta: i32) {
     a().scroll_target = 0.0;
     invalidate();
 }
+// Issue #292: a busca só olhava o nome do painel e umas palavras-chave; "gênio" não achava a opção do efeito. Agora
+// cada painel é montado uma vez (na primeira busca) e entram no texto procurado os títulos dos grupos, os rótulos, as
+// descrições e as opções de cada linha, no português do código e na língua do WacOS.
+static SIDE_TEXTO: Global<Vec<Option<String>>> = Global::new(Vec::new());
+fn texto_do_painel(i: usize) -> String {
+    let items = sidebar_items();
+    let cache = SIDE_TEXTO.get();
+    if cache.len() != items.len() {
+        *cache = vec![None; items.len()];
+    }
+    if let Some(t) = &cache[i] {
+        return t.clone();
+    }
+    let mut t = String::new();
+    let mut add = |s: &str| {
+        if s.is_empty() {
+            return;
+        }
+        t.push(' ');
+        t.push_str(s);
+        let tr_ = tr(s);
+        if tr_ != s {
+            t.push(' ');
+            t.push_str(&tr_);
+        }
+    };
+    let pg = (items[i].build)();
+    for g in &pg.groups {
+        add(&g.title);
+        add(&g.subtitle);
+        for r in &g.rows {
+            add(&r.label);
+            add(&r.detail);
+            add(&r.button);
+            for o in &r.options {
+                add(o);
+            }
+        }
+    }
+    let t = t.to_lowercase();
+    SIDE_TEXTO.get()[i] = Some(t.clone());
+    t
+}
 fn update_side_visible() {
     let q = a().search.string().to_lowercase();
-    a().side_visible = sidebar_items()
-        .iter()
-        .enumerate()
-        .filter(|(_, it)| it.id != "conta") // é o cabeçalho da conta, no topo
-        .filter(|(_, it)| q.is_empty() || format!("{} {} {}", it.name, tr(&it.name), it.keywords).to_lowercase().contains(&q))
-        .map(|(i, _)| i)
+    let n = sidebar_items().len();
+    a().side_visible = (0..n)
+        .filter(|&i| sidebar_items()[i].id != "conta") // é o cabeçalho da conta, no topo
+        .filter(|&i| {
+            if q.is_empty() {
+                return true;
+            }
+            let it = &sidebar_items()[i];
+            let base = format!("{} {} {}", it.name, tr(&it.name), it.keywords).to_lowercase();
+            base.contains(&q) || texto_do_painel(i).contains(&q)
+        })
         .collect();
 }
 

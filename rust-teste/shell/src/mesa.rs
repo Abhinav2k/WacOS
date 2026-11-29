@@ -153,6 +153,7 @@ struct S {
     force_rebuild: bool,
     rebuild_later: bool,
     shown: Vec<HWND>,
+    frente_antes: isize, // a janela que estava na frente quando a mesa apareceu (issue #297)
     last_state: i32,
     last_wall: String,
     last_wall_check: u32,
@@ -223,6 +224,7 @@ fn s() -> &'static mut S {
         force_rebuild: false,
         rebuild_later: false,
         shown: Vec::new(),
+        frente_antes: 0,
         last_state: -1,
         last_wall: String::new(),
         last_wall_check: 0,
@@ -1285,8 +1287,12 @@ fn label_on_light(lb: &D2D_RECT_F) -> bool {
     }
     static PX: Global<Option<Px>> = Global::new(None);
     unsafe {
+        if s().live {
+            // papel de parede animado: o papel de parede não está na mesa; vale a medida da tela (refresh_live_labels)
+            return LIVE_LIGHT.get().get(&label_key(lb)).copied().unwrap_or(false);
+        }
         let Some(p) = primary() else { return false };
-        if p.wall_dc.is_invalid() || p.wall.is_invalid() || s().live {
+        if p.wall_dc.is_invalid() || p.wall.is_invalid() {
             return false;
         }
         if PX.get().is_none() {
@@ -1398,10 +1404,247 @@ fn invalidate(m: &mut Mon) {
     st.live_last = now;
     paint_layered(m);
 }
+// Papel de parede animado (PRs #270 e #285): o papel de parede é uma janela de outro programa atrás da mesa
+// transparente, então o brilho é medido na tela de verdade, atrás do nome. BitBlt da tela sem CAPTUREBLT não inclui
+// janelas em camadas (a mesa transparente é uma): sai o papel de parede sem os nossos ícones. A cópia da tela espera o
+// DWM e a placa de vídeo (com o Wallpaper Engine: até 1,5 s), por isso nada disso roda na thread da interface: uma
+// thread própria copia, a cada ~2 s, só o retângulo que junta os nomes e guarda a mediana do brilho de cada nome. O
+// tick só lê o resultado e decide a cor com folga (escurece acima de 0,72, volta abaixo de 0,62).
+static LIVE_LIGHT: Global<BTreeMap<(i32, i32), bool>> = Global::new(BTreeMap::new()); // só a thread da interface
+static LS_PEDIDO: Mutex<Vec<((i32, i32), RECT)>> = Mutex::new(Vec::new()); // os nomes a medir (na tela)
+static LS_BRILHO: Mutex<BTreeMap<(i32, i32), f32>> = Mutex::new(BTreeMap::new()); // o último brilho de cada nome
+static LS_RODANDO: AtomicBool = AtomicBool::new(false);
+static LS_THREAD: AtomicBool = AtomicBool::new(false);
+fn label_key(lb: &RectF) -> (i32, i32) {
+    (lb.left.round() as i32, lb.top.round() as i32)
+}
+fn live_sampler() {
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let (mut bmp, mut bits, mut bw, mut bh) = (HBITMAP::default(), std::ptr::null_mut::<u8>(), 0i32, 0i32);
+        while LS_RODANDO.load(Ordering::SeqCst) {
+            let pedido = LS_PEDIDO.lock().map(|g| g.clone()).unwrap_or_default();
+            let mut u = RECT { left: i32::MAX, top: i32::MAX, right: i32::MIN, bottom: i32::MIN };
+            for (_, r) in &pedido {
+                u.left = u.left.min(r.left);
+                u.top = u.top.min(r.top);
+                u.right = u.right.max(r.right);
+                u.bottom = u.bottom.max(r.bottom);
+            }
+            let (w_, h) = (u.right.saturating_sub(u.left), u.bottom.saturating_sub(u.top));
+            if !dc.is_invalid() && !pedido.is_empty() && w_ > 0 && h > 0 && w_ <= 16384 && h <= 16384 {
+                if w_ != bw || h != bh {
+                    if !bmp.is_invalid() {
+                        let _ = DeleteObject(bmp);
+                        bmp = HBITMAP::default();
+                        bits = std::ptr::null_mut();
+                    }
+                    let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w_, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+                    let mut pb: *mut core::ffi::c_void = std::ptr::null_mut();
+                    if let Ok(b) = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut pb, None, 0) {
+                        if !pb.is_null() {
+                            SelectObject(dc, b);
+                            bmp = b;
+                            bits = pb as *mut u8;
+                        }
+                    }
+                    (bw, bh) = if bits.is_null() { (0, 0) } else { (w_, h) };
+                }
+                if !bits.is_null() {
+                    let scr = GetDC(None);
+                    let ok = !scr.is_invalid() && BitBlt(dc, 0, 0, w_, h, scr, u.left, u.top, SRCCOPY).is_ok(); // sem CAPTUREBLT
+                    if !scr.is_invalid() {
+                        ReleaseDC(None, scr);
+                    }
+                    if ok {
+                        let _ = GdiFlush();
+                        let px = std::slice::from_raw_parts(bits, (w_ * h * 4) as usize);
+                        let mut res = BTreeMap::new();
+                        for (k, r) in &pedido {
+                            let mut hist = [0u32; 256];
+                            let mut n = 0u32;
+                            for y in r.top.max(u.top)..r.bottom.min(u.bottom) {
+                                for x in r.left.max(u.left)..r.right.min(u.right) {
+                                    let i = (((y - u.top) * w_ + (x - u.left)) * 4) as usize; // BGRA
+                                    let l = (0.2126 * px[i + 2] as f32 + 0.7152 * px[i + 1] as f32 + 0.0722 * px[i] as f32).round() as usize;
+                                    hist[l.min(255)] += 1;
+                                    n += 1;
+                                }
+                            }
+                            if n == 0 {
+                                continue;
+                            }
+                            let (mut acc, mut med) = (0u32, 0usize);
+                            while med < 255 {
+                                acc += hist[med];
+                                if acc > n / 2 {
+                                    break;
+                                }
+                                med += 1;
+                            }
+                            res.insert(*k, med as f32 / 255.0);
+                        }
+                        if let Ok(mut g) = LS_BRILHO.lock() {
+                            *g = res;
+                        }
+                    }
+                }
+            }
+            for _ in 0..20 {
+                if !LS_RODANDO.load(Ordering::SeqCst) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        if !bmp.is_invalid() {
+            let _ = DeleteObject(bmp);
+        }
+        if !dc.is_invalid() {
+            let _ = DeleteDC(dc);
+        }
+        if let Ok(mut g) = LS_BRILHO.lock() {
+            g.clear();
+        }
+        LS_THREAD.store(false, Ordering::SeqCst);
+    }
+}
+/// a cor de cada nome sobre o papel de parede animado: passa os nomes para a thread que mede, lê o que ela já mediu e
+/// redesenha se alguma cor mudou. Nada de cópia da tela aqui (thread da interface).
+fn refresh_live_labels() {
+    let st = s();
+    let Some(p) = primary() else { return };
+    if !st.live {
+        LS_RODANDO.store(false, Ordering::SeqCst);
+        LIVE_LIGHT.get().clear();
+        if let Ok(mut g) = LS_PEDIDO.lock() {
+            g.clear();
+        }
+        return;
+    }
+    let (ml, mt) = (p.r.left, p.r.top);
+    let mut pedido = Vec::new();
+    for it in &st.items {
+        if it.col < 0 && it.row < 0 {
+            continue; // ainda sem lugar na mesa
+        }
+        let lb = label_box(it);
+        let r = RECT { left: ml + lb.left as i32, top: mt + lb.top as i32, right: ml + lb.right as i32, bottom: mt + lb.bottom as i32 };
+        if r.right > r.left && r.bottom > r.top {
+            pedido.push((label_key(&lb), r));
+        }
+    }
+    if let Ok(mut g) = LS_PEDIDO.lock() {
+        *g = pedido.clone();
+    }
+    let brilho = LS_BRILHO.lock().map(|g| g.clone()).unwrap_or_default();
+    LS_RODANDO.store(true, Ordering::SeqCst);
+    if !LS_THREAD.swap(true, Ordering::SeqCst) {
+        std::thread::spawn(live_sampler);
+    }
+    let antigo = LIVE_LIGHT.get();
+    let mut novo = BTreeMap::new();
+    let mut mudou = false;
+    for (k, _) in &pedido {
+        let antes = antigo.get(k).copied().unwrap_or(false);
+        let claro = match brilho.get(k) {
+            Some(&b) => {
+                if antes {
+                    b > 0.62
+                } else {
+                    b > 0.72
+                }
+            }
+            None => antes,
+        };
+        novo.insert(*k, claro);
+        if claro != antes {
+            mudou = true;
+        }
+    }
+    if novo.len() != antigo.len() {
+        mudou = true;
+    }
+    *antigo = novo;
+    if mudou {
+        redraw();
+    }
+}
+// Com o papel de parede animado a mesa fica transparente, e por baixo dela apareciam também os ícones da mesa do
+// Explorador (SHELLDLL_DefView, filha da Progman ou da WorkerW). Enquanto a mesa está transparente a lista de ícones
+// do Explorador fica escondida; a janela escondida leva a propriedade abaixo e só as marcadas voltam (ao sair do modo
+// animado, ao fechar a mesa e no vigia, se o Shell cair).
+const PROP_ICONES: PCWSTR = w!("WacOSEscondeuIcones");
+fn for_each_explorer_icon_view(mut f: impl FnMut(HWND)) {
+    unsafe {
+        let me = GetCurrentProcessId();
+        let mut em = |parent: HWND| {
+            if parent.0.is_null() {
+                return;
+            }
+            let mut dv = HWND::default();
+            loop {
+                dv = FindWindowExW(parent, dv, w!("SHELLDLL_DefView"), None).unwrap_or_default();
+                if dv.0.is_null() {
+                    break;
+                }
+                let pid = pid_of(dv);
+                if pid != 0 && pid != me {
+                    f(dv);
+                }
+            }
+        };
+        em(FindWindowW(w!("Progman"), None).unwrap_or_default());
+        let mut w_ = HWND::default();
+        loop {
+            w_ = FindWindowExW(None, w_, w!("WorkerW"), None).unwrap_or_default();
+            if w_.0.is_null() {
+                break;
+            }
+            em(w_);
+        }
+    }
+}
+fn hide_explorer_icons() -> i32 {
+    let mut n = 0;
+    for_each_explorer_icon_view(|dv| unsafe {
+        if !IsWindowVisible(dv).as_bool() {
+            return;
+        }
+        let _ = SetPropW(dv, PROP_ICONES, HANDLE(1 as _));
+        let _ = ShowWindow(dv, SW_HIDE);
+        n += 1;
+    });
+    n
+}
+/// também roda no vigia (outro processo): sem log
+fn restore_explorer_icons() -> i32 {
+    let mut n = 0;
+    for_each_explorer_icon_view(|dv| unsafe {
+        if GetPropW(dv, PROP_ICONES).0.is_null() {
+            return;
+        }
+        let _ = RemovePropW(dv, PROP_ICONES);
+        let _ = ShowWindow(dv, SW_SHOWNA);
+        n += 1;
+    });
+    n
+}
 fn set_live(on: bool) {
     let st = s();
     if on == st.live {
+        // o Explorador pode recriar a mesa com o modo animado ligado: a lista nova nasce visível
+        if on && hide_explorer_icons() > 0 {
+            log!("mesa: ícones da mesa do Explorador escondidos de novo (mesa recriada)");
+        }
         return;
+    }
+    if on {
+        if hide_explorer_icons() > 0 {
+            log!("mesa: ícones da mesa do Explorador escondidos (papel de parede animado)");
+        }
+    } else if restore_explorer_icons() > 0 {
+        log!("mesa: ícones da mesa do Explorador de volta");
     }
     st.live = on;
     for m in st.mons.iter_mut() {
@@ -1419,6 +1662,7 @@ fn set_live(on: bool) {
         }
     }
     log!("mesa: papel de parede animado {}", if on { "detectado: a mesa fica transparente (só os ícones)" } else { "saiu: a mesa volta a desenhar o papel de parede" });
+    refresh_live_labels(); // já em camadas: a medida da tela não pega a própria mesa (desligado: só limpa)
 }
 fn paint(m: &mut Mon) {
     unsafe {
@@ -2578,6 +2822,9 @@ fn destroy_desk() {
     if !desk_exists() {
         return;
     }
+    if s().live && restore_explorer_icons() > 0 {
+        log!("mesa: ícones da mesa do Explorador de volta");
+    }
     let st = s();
     if !st.edit.0.is_null() {
         end_edit(false);
@@ -2730,11 +2977,56 @@ fn wall_key(wl: &Wall) -> String {
     format!("{}|{}|{}|{mt}", wl.path, wl.style, wl.tile)
 }
 /// máquina de estados, a cada 500 ms
+/// PR #293: a cerca do PecoFence ficava coberta pela nossa mesa. Com pecofence_compat=1 (e o Explorador no fundo), uma
+/// cerca visível atrás da nossa mesa faz o Explorador dar a mesa até o PecoFence sair. Dock e barra seguem do WacOS.
+fn pecofence_coberto(pid: u32) -> bool {
+    unsafe {
+        for m in s().mons.iter() {
+            if !IsWindowVisible(m.h).as_bool() {
+                continue;
+            }
+            let mut h = GetWindow(m.h, GW_HWNDNEXT).unwrap_or_default();
+            while !h.0.is_null() {
+                if pid_of(h) == pid && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && class_of(h) == "PecoFence.Fence" {
+                    let mut fence = RECT::default();
+                    let mut ov = RECT::default();
+                    if GetWindowRect(h, &mut fence).is_ok() && IntersectRect(&mut ov, &fence, &m.r).as_bool() {
+                        let mut cloaked = 0u32;
+                        let ok = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok();
+                        if !ok || cloaked == 0 {
+                            return true;
+                        }
+                    }
+                }
+                h = GetWindow(h, GW_HWNDNEXT).unwrap_or_default();
+            }
+        }
+    }
+    false
+}
+fn pecofence_precisa_explorer(fundo: bool, explorer: HWND) -> bool {
+    static ACTIVE: AtomicIsize = AtomicIsize::new(0);
+    let control = if fundo && !explorer.0.is_null() && !shell::NATIVO { unsafe { FindWindowW(w!("PecoFence.Control"), None).unwrap_or_default() } } else { HWND::default() };
+    let active = ACTIVE.load(Ordering::Relaxed);
+    if active == control.0 as isize {
+        return active != 0;
+    }
+    // a cerca pode estar atrás da nossa mesa sem piscar: a compatibilidade fica enquanto a mesma instância estiver
+    // aberta, mesmo se o usuário esconder as cercas por um tempo
+    let pid = if control.0.is_null() { 0 } else { pid_of(control) };
+    let next = if pid != 0 && pecofence_coberto(pid) { control.0 as isize } else { 0 };
+    if next != active {
+        log!("mesa: compatibilidade PecoFence {}", if next != 0 { "ligada (cerca coberta)" } else { "desligada" });
+    }
+    ACTIVE.store(next, Ordering::Relaxed);
+    next != 0
+}
 fn tick() {
     let st = s();
     st.tick_n += 1;
     if st.tick_n % 4 == 0 && !st.mons.is_empty() {
         set_live(live_wallpaper_now()); // papel de parede animado entrou ou saiu (a cada ~2 s)
+        refresh_live_labels(); // com ele, a cor dos nomes acompanha o papel de parede (PR #270)
     }
     // sem o ajuste: fundo (o padrão). Sem Explorador nenhum na sessão o Windows não liga o desfoque
     let mut opt = shell::setting("explorer", "");
@@ -2743,9 +3035,11 @@ fn tick() {
     }
     let registered = winlogon_is_ours();
     let fundo = opt == "fundo" || opt.is_empty();
-    FUNDO.store(fundo, Ordering::Relaxed);
     let mut want0 = opt == "0" && !fundo;
     let ex = explorer_progman();
+    let peco = pecofence_precisa_explorer(fundo && shell::setting("pecofence_compat", "0") == "1", ex);
+    let fundo = fundo && !peco; // PR #293: o PecoFence coberto pede a mesa do Explorador
+    FUNDO.store(fundo, Ordering::Relaxed);
     let now = unsafe { GetTickCount() };
     if desk_exists() && now.wrapping_sub(st.last_wall_check) > 1000 {
         // papel de parede trocado sem aviso (o Ajustes troca pelo Explorador): confere o registro
@@ -3013,7 +3307,32 @@ fn show_desktop_toggle() {
                 }
             }
             st.shown.clear();
+            // issue #297: cada ShowWindowAsync roda na thread do próprio app e a ordem de chegada não é garantida; uma
+            // maximizada de outro app podia terminar na frente da janela pequena que estava ativa
+            let f = std::mem::take(&mut st.frente_antes);
+            if f != 0 && IsWindow(HWND(f as _)).as_bool() {
+                std::thread::spawn(move || {
+                    let h = HWND(f as _);
+                    for _ in 0..10 {
+                        if !IsIconic(h).as_bool() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    if IsWindow(h).as_bool() && !IsIconic(h).as_bool() && GetForegroundWindow() != h {
+                        let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                        crate::shell::traz_pra_frente(h);
+                    }
+                });
+            }
             return;
+        }
+        {
+            // a janela da frente (a dona, se for um diálogo): é ela que volta para a frente
+            let f = GetForegroundWindow();
+            let f = if f.0.is_null() { f } else { GetAncestor(f, GA_ROOTOWNER) };
+            st.frente_antes = if !f.0.is_null() && !apps::is_shell_window(f) { f.0 as isize } else { 0 };
         }
         unsafe extern "system" fn cb(h: HWND, _: LPARAM) -> BOOL {
             if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || apps::is_shell_window(h) {
@@ -3182,6 +3501,9 @@ pub fn no_explorer_on_exit() {
 }
 pub fn stop(restart_explorer: bool) {
     let st = s();
+    if st.live {
+        restore_explorer_icons(); // os ícones do Explorador escondidos pelo papel de parede animado voltam
+    }
     let was = standalone() || (desk_exists() && explorer_progman().0.is_null());
     if !st.ctl.0.is_null() {
         unsafe {
@@ -3496,6 +3818,10 @@ pub fn watchdog(args: &[String]) -> bool {
                     vlog("o Shell sumiu sem sair direito");
                 }
                 mostra_barras(); // issue #37: sem barra de tarefas nenhuma
+                // os ícones da mesa do Explorador que o Shell escondeu (papel de parede animado) voltam
+                if restore_explorer_icons() > 0 {
+                    vlog("ícones da mesa do Explorador devolvidos");
+                }
                 let (mut c, mut e, mut k, mut u) = Default::default();
                 let lived = if GetProcessTimes(proc_, &mut c, &mut e, &mut k, &mut u).is_ok() { (ft64(e) - ft64(c)) as f64 / 1e7 } else { 0.0 };
                 std::thread::sleep(std::time::Duration::from_millis(1500));

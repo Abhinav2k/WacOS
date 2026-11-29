@@ -36,6 +36,11 @@ pub mod rg {
     static MSG_WND: AtomicIsize = AtomicIsize::new(0);
     static SEM_RITMO: AtomicBool = AtomicBool::new(false);
     static ST_NON_DESK: AtomicBool = AtomicBool::new(true);
+    // Issue #276: com um papel de parede animado (Wallpaper Engine) a placa de vídeo fica ocupada e cada montagem do
+    // vidro real esperava por ela (travadas de mais de 1 s). Quando só o papel de parede mudou, o ritmo se ajusta: a
+    // montagem demorou, a próxima espera mais (até 1 s); voltou a ser rápida, sobe de novo até 30/s.
+    static PAPEL_GAP: Global<f64> = Global::new(33.0); // ms entre montagens quando só o papel de parede mudou
+    static POLL_SO_PAPEL: AtomicBool = AtomicBool::new(false); // a montagem pedida agora é só pelo papel de parede
     static ST_FRAMES: AtomicI32 = AtomicI32::new(0);
     static ST_SKIPPED: AtomicI32 = AtomicI32::new(0);
     static ST_FORA: AtomicI32 = AtomicI32::new(0);
@@ -281,22 +286,26 @@ pub mod rg {
             static LAST: Global<f64> = Global::new(0.0);
             // só o papel de parede animado mudando: 30 por segundo
             let so_papel = w.0 == 1 && !CAP_DIRTY.load(Ordering::SeqCst) && !ST_NON_DESK.load(Ordering::SeqCst);
-            let gap = if so_papel { 33.0 } else { 15.5 };
+            let gap = if so_papel { *PAPEL_GAP.get() } else { 15.5 };
             if crate::anim::now() - *LAST.get() >= gap {
                 *LAST.get() = crate::anim::now();
+                POLL_SO_PAPEL.store(so_papel, Ordering::SeqCst);
                 ST_NON_DESK.store(false, Ordering::SeqCst);
                 poll(w.0 != 1);
             } else {
-                SetTimer(h, T_RG + 1, if so_papel { 33 } else { 16 }, None); // cedo demais: monta no próximo tique
+                SetTimer(h, T_RG + 1, if so_papel { *PAPEL_GAP.get() as u32 } else { 16 }, None); // cedo demais: monta no próximo tique
             }
             return LRESULT(0);
         }
         if m == WM_TIMER && w.0 == T_RG + 1 {
             let _ = KillTimer(h, T_RG + 1);
+            let so = !CAP_DIRTY.load(Ordering::SeqCst) && !ST_NON_DESK.load(Ordering::SeqCst);
+            POLL_SO_PAPEL.store(so, Ordering::SeqCst);
             ST_NON_DESK.store(false, Ordering::SeqCst);
             poll(false);
             if FRAME_DIRTY.load(Ordering::SeqCst) || CAP_DIRTY.load(Ordering::SeqCst) {
-                SetTimer(h, T_RG + 1, 16, None);
+                let lento = so && !CAP_DIRTY.load(Ordering::SeqCst);
+                SetTimer(h, T_RG + 1, if lento { *PAPEL_GAP.get() as u32 } else { 16 }, None);
             }
             return LRESULT(0);
         }
@@ -1066,7 +1075,9 @@ pub mod rg {
             ALL_DIRTY.store(true, Ordering::SeqCst);
         }
         let mut go = CAP_DIRTY.swap(false, Ordering::SeqCst);
-        if !go && FRAME_DIRTY.load(Ordering::SeqCst) && crate::anim::now() - r.last_frame_compose >= 15.0 {
+        let so_papel = !go && POLL_SO_PAPEL.load(Ordering::SeqCst);
+        let lim = if so_papel { *PAPEL_GAP.get() - 1.0 } else { 15.0 };
+        if !go && FRAME_DIRTY.load(Ordering::SeqCst) && crate::anim::now() - r.last_frame_compose >= lim {
             go = true;
         }
         if go {
@@ -1093,6 +1104,24 @@ pub mod rg {
             if ms_ > 12.0 && *SLOW.get() < 20 {
                 *SLOW.get() += 1;
                 log!("vidro real: montagem lenta, {ms_:.1} ms");
+            }
+            let gap = PAPEL_GAP.get();
+            if so_papel {
+                // issue #276: o ritmo do papel de parede animado segue o tempo da montagem
+                let antes = *gap;
+                if ms_ > 25.0 {
+                    *gap = (*gap * 2.0).max(ms_ * 4.0).min(1000.0);
+                } else if ms_ < 10.0 {
+                    *gap = (*gap * 0.85).max(33.0);
+                }
+                static ULTIMO_LOG: Global<u32> = Global::new(0);
+                let agora = unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount() };
+                if (antes < 200.0) != (*gap < 200.0) && agora.wrapping_sub(*ULTIMO_LOG.get()) > 60000 {
+                    *ULTIMO_LOG.get() = agora;
+                    log!("vidro real: papel de parede animado {} (montagem {ms_:.0} ms, uma a cada {:.0} ms)", if *gap >= 200.0 { "em ritmo lento" } else { "em ritmo normal" }, *gap);
+                }
+            } else if ms_ > 250.0 {
+                *gap = gap.max(250.0); // a placa está engasgada: o papel de parede espera
             }
         }
         r.busy = false;

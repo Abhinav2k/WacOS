@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-const LINGUAS: [&str; 11] = ["en", "es", "fr", "de", "it", "ja", "zh", "ko", "ru", "pl", "tr"];
+const LINGUAS: [&str; 12] = ["en", "es", "fr", "de", "it", "ja", "zh", "ko", "ru", "pl", "tr", "vi"];
 
 /// Lê um literal L"..." do C a partir de `i` (aponta para o L). Devolve (texto, posição depois das aspas).
 fn literal(b: &[char], mut i: usize) -> (String, usize) {

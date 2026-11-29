@@ -24,7 +24,8 @@ pub const KO: usize = 8;
 pub const RU: usize = 9;
 pub const PL: usize = 10;
 pub const TR: usize = 11;
-pub const COUNT: usize = 12;
+pub const VI: usize = 12; // vietnamita (tiếng Việt), PR #277
+pub const COUNT: usize = 13;
 
 pub struct Info {
     pub code: &'static str,
@@ -44,12 +45,13 @@ pub const INFO: [Info; COUNT] = [
     Info { code: "ru", locale: "ru-RU", native: "Русский" },
     Info { code: "pl", locale: "pl-PL", native: "Polski" },
     Info { code: "tr", locale: "tr-TR", native: "Türkçe" },
+    Info { code: "vi", locale: "vi-VN", native: "Tiếng Việt" },
 ];
-pub const MENU_ORDER: [usize; COUNT] = [EN, PT, ES, FR, DE, IT, PL, RU, TR, JA, KO, ZH];
+pub const MENU_ORDER: [usize; COUNT] = [EN, PT, ES, FR, DE, IT, PL, RU, TR, VI, JA, KO, ZH];
 
 static LANG: Global<Option<usize>> = Global::new(None);
 static DICTS: Global<[Option<HashMap<&'static str, &'static str>>; COUNT]> =
-    Global::new([None, None, None, None, None, None, None, None, None, None, None, None]);
+    Global::new([None, None, None, None, None, None, None, None, None, None, None, None, None]);
 
 pub fn from_code(c: &str) -> usize {
     let c = c.to_lowercase();
@@ -101,6 +103,7 @@ fn tabela(l: usize) -> Option<&'static [(&'static str, &'static str)]> {
         RU => gen::T_RU,
         PL => gen::T_PL,
         TR => gen::T_TR,
+        VI => gen::T_VI,
         _ => return None,
     })
 }
@@ -180,6 +183,8 @@ const PADROES: [[&str; 5]; COUNT] = [
     ["dddd, d MMMM", "ddd, d MMM", "d MMMM yyyy 'г.'", "MMMM yyyy", "d MMM yyyy 'г.'"],
     ["dddd, d MMMM", "ddd, d MMM", "d MMMM yyyy", "MMMM yyyy", "d MMM yyyy"],
     ["d MMMM dddd", "d MMM ddd", "d MMMM yyyy", "MMMM yyyy", "d MMM yyyy"],
+    // vi: como o macOS em vietnamita ("Thứ Sáu, 20 tháng 11"): o mês em número, não o nome do Windows
+    ["dddd, d 'tháng' M", "ddd d 'thg' M", "d 'tháng' M, yyyy", "'tháng' M 'năm' yyyy", "d 'thg' M, yyyy"],
 ];
 
 pub fn date_pattern(kind: usize) -> &'static str {
@@ -232,6 +237,9 @@ pub fn month_name(m: i32, abrev: bool) -> String {
     if c == KO {
         return format!("{}월", m + 1);
     }
+    if c == VI {
+        return format!("{}{}", if abrev { "thg " } else { "tháng " }, m + 1); // macOS: "tháng 11", não "Tháng Mười Một"
+    }
     locale_info((if abrev { LOCALE_SABBREVMONTHNAME1 } else { LOCALE_SMONTHNAME1 }) + m as u32)
 }
 
@@ -239,6 +247,8 @@ pub fn month_name(m: i32, abrev: bool) -> String {
 pub fn day_name(d: i32, forma: i32) -> String {
     let d = ((d % 7) + 7) % 7;
     let i = ((d + 6) % 7) as u32;
+    // vi: o mais curto do Windows é ambíguo ("C, H, B, T, N, S, B": duas "B"); o macOS usa "CN, T2...T7"
+    let forma = if forma == 2 && current() == VI { 1 } else { forma };
     let base = match forma {
         0 => LOCALE_SDAYNAME1,
         1 => LOCALE_SABBREVDAYNAME1,
@@ -265,6 +275,7 @@ pub fn compass(k: usize) -> &'static str {
         ["С", "В", "Ю", "З"],
         ["N", "E", "S", "W"],
         ["K", "D", "G", "B"],
+        ["B", "Đ", "N", "T"],
     ];
     C[current()][k & 3]
 }

@@ -256,7 +256,9 @@ fn pick_family(names: &[&str]) -> String {
 }
 fn create_formats() -> (Fonts, String, String, DWRITE_FONT_WEIGHT) {
     // a SF Pro só se estiver instalada (a licença da Apple não deixa distribuí-la); sem ela, a Inter
-    let ui = pick_family(&["SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI"]);
+    // issue #283: no tema Mac OS X (Leopard), Lucida (Grande no Mac; a Lucida Sans Unicode do Windows)
+    let primeira = if comum::semaforo::leopard() { "Lucida Sans Unicode" } else { "SF Pro Text" };
+    let ui = pick_family(&[primeira, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI"]);
     let body = if ui == "SF Pro Text" { DWRITE_FONT_WEIGHT_NORMAL } else { DWRITE_FONT_WEIGHT_MEDIUM };
     let icons = pick_family(&["Segoe Fluent Icons", "Segoe MDL2 Assets"]);
     let mono = pick_family(&["SF Mono", "Cascadia Mono", "Consolas"]);
@@ -1040,6 +1042,10 @@ fn handle_key(vk: u16) -> bool {
     }
     if v == VK_DELETE || (ctrl && v == VK_BACK) {
         acoes::run_verb("delete");
+        return true;
+    }
+    if v == VK_RETURN && s().enter_abre {
+        vistas::open_selection(); // issue #302: como no Explorador
         return true;
     }
     if v == VK_RETURN || v == VK_F2 {
@@ -2382,6 +2388,7 @@ fn arrange() -> RECT {
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(mon, &mut mi);
         let wk = mi.rcWork;
+        let mut work = wk; // a área útil do monitor onde a janela fica (PR #289)
         let (mut w_, mut h) = ((1060.0 * sc) as i32, (680.0 * sc) as i32);
         let (mut x, mut y) = ((wk.left + wk.right - w_) / 2, (wk.top + wk.bottom - h) / 2);
         let on_screen = |r: &RECT| r.right - r.left > 200 && r.bottom - r.top > 150 && !MonitorFromRect(r, MONITOR_DEFAULTTONULL).0.is_null();
@@ -2400,6 +2407,11 @@ fn arrange() -> RECT {
         } else if on_screen(&s().saved_win) {
             let r = s().saved_win;
             (x, y, w_, h) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
+            let sm = MonitorFromRect(&r, MONITOR_DEFAULTTONULL);
+            let mut smi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if !sm.0.is_null() && GetMonitorInfoW(sm, &mut smi).as_bool() {
+                work = smi.rcWork;
+            }
             // outra janela do Finder já está aí: desce 22 pt
             let step = (22.0 * sc) as i32;
             for _ in 0..10 {
@@ -2418,6 +2430,13 @@ fn arrange() -> RECT {
                 x += step;
                 y += step;
             }
+        }
+        // PR #289: a posição salva ou o deslocamento da cascata pode deixar a barra de título fora da área útil
+        if !s().pick.on && work.right > work.left && work.bottom > work.top {
+            w_ = w_.min(work.right - work.left);
+            h = h.min(work.bottom - work.top);
+            x = x.clamp(work.left, work.right - w_);
+            y = y.clamp(work.top, work.bottom - h);
         }
         RECT { left: x, top: y, right: x + w_, bottom: y + h }
     }

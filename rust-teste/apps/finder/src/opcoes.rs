@@ -59,6 +59,7 @@ pub fn sort_from(n: i32) -> SortCol {
         2 => SortCol::Kind,
         3 => SortCol::Date,
         4 => SortCol::Created,
+        5 => SortCol::Letter,
         _ => SortCol::Name,
     }
 }
@@ -69,7 +70,20 @@ pub fn sort_num(c: SortCol) -> i32 {
         SortCol::Kind => 2,
         SortCol::Date => 3,
         SortCol::Created => 4,
+        SortCol::Letter => 5,
     }
+}
+/// o último item do menu "Ordenar por": a letra da unidade só em "Este Computador" (PR #294)
+pub fn last_sort() -> i32 {
+    if s().tag_view == VIEW_COMPUTER {
+        5
+    } else {
+        4
+    }
+}
+/// ordem nova escolhida: crescente para nome, tipo e letra
+pub fn sort_asc_padrao(c: SortCol) -> bool {
+    matches!(c, SortCol::Name | SortCol::Kind | SortCol::Letter)
 }
 pub fn save_options() {
     // a foto (--foto) nunca grava as opções da pessoa
@@ -104,6 +118,7 @@ pub fn save_options() {
         l.push(format!("larguraColuna={}", col_lay::col_w()));
     }
     l.push(format!("ocultos={}", b(s.show_hidden)));
+    l.push(format!("enterAbre={}", b(s.enter_abre)));
     l.push(format!("lateralNuvem={}\nlateralLocais={}\nlateralEtiquetas={}", b(s.side_cloud), b(s.side_drives), b(s.side_tags)));
     if s.group_dl >= 0 {
         l.push(format!("grupoDownloads={}", s.group_dl));
@@ -171,6 +186,7 @@ pub fn load_options() {
             "textoLista" => s.row_text_size = (v as f32).clamp(10.0, 16.0),
             "previa" => s.show_thumbs = v != 0.0,
             "ocultos" => s.show_hidden = v != 0.0,
+            "enterAbre" => s.enter_abre = v != 0.0,
             "lateralNuvem" => s.side_cloud = v != 0.0,
             "lateralLocais" => s.side_drives = v != 0.0,
             "lateralEtiquetas" => s.side_tags = v != 0.0,
@@ -202,6 +218,7 @@ pub fn sort_name(c: SortCol) -> String {
         SortCol::Kind => "Tipo",
         SortCol::Date => "Data de Modificação",
         SortCol::Created => "Data de Criação",
+        SortCol::Letter => "Letra da Unidade",
     })
 }
 pub fn group_name(g: GroupBy) -> String {
@@ -474,11 +491,11 @@ pub fn view_opts_click(p: Ponto) -> bool {
             }
         }
         OPT_SORT => {
-            let items: Vec<Item> = (0..5).map(|c| Item::new(sort_name(sort_from(c)), 100 + c).checked(sort_num(s().sort_col) == c)).collect();
+            let items: Vec<Item> = (0..=last_sort()).map(|c| Item::new(sort_name(sort_from(c)), 100 + c).checked(sort_num(s().sort_col) == c)).collect();
             let r = ctxmenu::show_items(s().hwnd, below(), &items);
             if r >= 100 {
                 s().sort_col = sort_from(r - 100);
-                s().sort_asc = matches!(s().sort_col, SortCol::Name | SortCol::Kind);
+                s().sort_asc = sort_asc_padrao(s().sort_col);
                 resort();
             }
         }

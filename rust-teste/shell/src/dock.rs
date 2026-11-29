@@ -2502,6 +2502,12 @@ fn left_click(i: usize) {
             }
             Kind::App => {
                 let a = &mut apps::list()[it.app as usize];
+                // PR #290: o ícone do Finder também agrupa o Explorador, mas ele não substitui uma janela do Finder
+                if a.finder && !a.wins.iter().any(|w| shell::class_name(w.hwnd) == "ArquivosJanela") {
+                    open_finder("");
+                    ui::frame_clock(d().icons, WM_DOCKFRAME, true);
+                    return;
+                }
                 // o app já está na frente: o clique oculta (as janelas somem e voltam no próximo clique)
                 let fg = GetForegroundWindow();
                 let fg_dono = if fg.0.is_null() { HWND::default() } else { GetAncestor(fg, GA_ROOTOWNER) };

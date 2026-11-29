@@ -421,7 +421,7 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
         items.push(i_(tr("Colar Item"), M_PASTE, 0xE77F).disabled(!can_paste));
         items.push(Item::sep());
         let mut sort = i_(tr("Ordenar Por"), 0, 0xE8CB);
-        for k in 0..5 {
+        for k in 0..=crate::opcoes::last_sort() {
             sort.sub.push(Item::new(sort_name(sort_from(k)), M_SORT0 + k).checked(sort_num(s().sort_col) == k));
         }
         items.push(sort);
@@ -465,13 +465,13 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
         let t = (id - M_TAG0) as usize;
         set_tag(paths, t as i32, !all_have(t));
     }
-    if (M_SORT0..=M_SORT0 + 4).contains(&id) {
+    if (M_SORT0..=M_SORT0 + 5).contains(&id) {
         let k = id - M_SORT0;
         if k == sort_num(s().sort_col) {
             s().sort_asc = !s().sort_asc;
         } else {
             s().sort_col = sort_from(k);
-            s().sort_asc = k == 0 || k == 2;
+            s().sort_asc = crate::opcoes::sort_asc_padrao(s().sort_col);
         }
         resort();
     }
@@ -625,6 +625,26 @@ pub fn show_context_menu(mut screen: POINT, keyboard: bool, keep_point: bool) {
             _ => {}
         }
         crate::vistas::refresh_tag_view();
+        return;
+    }
+    if folder.is_empty() && paths.is_empty() && s().tag_view == VIEW_COMPUTER {
+        // Este Computador, no fundo: só a ordem (PR #294)
+        crate::render_now();
+        let mut sort = Item::new(tr("Ordenar Por"), 0);
+        for k in 0..=5 {
+            sort.sub.push(Item::new(sort_name(sort_from(k)), 100 + k).checked(sort_num(s().sort_col) == k));
+        }
+        let id = ctxmenu::show_items(s().hwnd, screen, &[sort]);
+        if (100..=105).contains(&id) {
+            let k = sort_from(id - 100);
+            if k == s().sort_col {
+                s().sort_asc = !s().sort_asc; // de novo na mesma coluna: inverte (como no menu das pastas)
+            } else {
+                s().sort_col = k;
+                s().sort_asc = crate::opcoes::sort_asc_padrao(k);
+            }
+            resort();
+        }
         return;
     }
     if folder.is_empty() {

@@ -174,7 +174,9 @@ fn ensure_init() {
         let mut fc: Option<IDWriteFontCollection> = None;
         if app2d::dw().GetSystemFontCollection(&mut fc, false).is_ok() {
             if let Some(fc) = fc {
-                for f in ["SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI"] {
+                // issue #283: no tema Mac OS X (Leopard), Lucida (a do Windows: Lucida Sans Unicode)
+                let primeira = if crate::semaforo::leopard() { "Lucida Sans Unicode" } else { "SF Pro Text" };
+                for f in [primeira, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI"] {
                     let (mut idx, mut ex) = (0u32, BOOL(0));
                     if fc.FindFamilyName(pc(&wz(f)), &mut idx, &mut ex).is_ok() && ex.as_bool() {
                         font = f.to_string();

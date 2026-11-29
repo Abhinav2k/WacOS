@@ -239,6 +239,8 @@ pub enum SortCol {
     Kind,
     Date,
     Created,
+    /// só em "Este Computador": as unidades de A a Z (PR #294)
+    Letter,
 }
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum GroupBy {
@@ -412,7 +414,12 @@ pub fn sort_items() {
         }
         use std::cmp::Ordering::*;
         let mut c = match col {
-            SortCol::Name => {
+            SortCol::Letter if s().tag_view == VIEW_COMPUTER => {
+                let up = |p: &str| p.chars().next().map(|c| c.to_ascii_uppercase()).unwrap_or(' ');
+                up(&a.path).cmp(&up(&b.path))
+            }
+            SortCol::Name | SortCol::Letter => {
+                // fora de "Este Computador" a ordem por letra vira a por nome
                 if a.dir != b.dir && gb == GroupBy::None {
                     return if a.dir { Less } else { Greater }; // pastas primeiro (hábito do Windows)
                 }

@@ -85,6 +85,8 @@ const EXCLUDED_EXE: &[&str] = &[
     // fechar da barra paravam), VLC (issue #220: barra quebrada, duplo clique sem tela cheia), GeForce NOW (issues #195 e
     // #197: botões do Windows na barra e o jogo numa janela pequena)
     "adobe premiere pro.exe", "vlc.exe", "geforcenow.exe",
+    // PeaZip (issue #281, Lazarus/LCL): fechava com a barra do Mac
+    "peazip.exe", "pea.exe",
     "explorer.exe", "dwm.exe", "shell.exe", "arquivos.exe", "ajustes.exe", "monitoratividade.exe", "terminal.exe", "calculadora.exe", "notas.exe",
     "wacosshell.exe", "wacosfinder.exe", "wacossettings.exe", "wacosactivitymonitor.exe", "wacosterminal.exe", "wacoscalculator.exe", "wacosnotes.exe", "wacoswindow32host.exe", "searchhost.exe", "startmenuexperiencehost.exe",
     "snippingtool.exe", "screenclippinghost.exe", // Ferramenta de Captura (gravação de tela parava)

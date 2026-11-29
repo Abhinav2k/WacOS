@@ -45,6 +45,8 @@ pub struct DropSpot {
     pub row: i32,
     /// trecho da barra de caminho destacado
     pub seg: i32,
+    /// Folder sobre um programa (.exe, .bat...): ele abre com os arquivos (issue #208)
+    pub programa: bool,
 }
 fn spot() -> DropSpot {
     DropSpot { index: -1, item: -1, row: -1, seg: -1, ..Default::default() }
@@ -100,6 +102,19 @@ pub fn drop_spot_at(px: POINT) -> DropSpot {
         d.path = s().items[i as usize].path.clone();
         d.item = i;
         return d;
+    }
+    // issue #208: arquivos soltos sobre um programa ou script abrem nele (como no Explorador): o alvo de soltar do
+    // próprio Windows para o arquivo cuida disso (passa os caminhos como argumentos)
+    if i >= 0 && !s().items[i as usize].sel {
+        let path = &s().items[i as usize].path;
+        let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        if ["exe", "bat", "cmd", "com", "lnk", "ps1", "vbs", "js", "py"].contains(&ext.as_str()) {
+            d.kind = SpotKind::Folder;
+            d.path = path.clone();
+            d.item = i;
+            d.programa = true;
+            return d;
+        }
     }
     if !s().own_drag && !s().folder.is_empty() {
         d.kind = SpotKind::Folder;
@@ -253,7 +268,7 @@ impl IDropTarget_Impl for DropTarget_Impl {
         unsafe {
             let allowed = *eff;
             let mut sp = self.spot_at(pt_);
-            let over_folder = sp.kind == SpotKind::Folder && (sp.item >= 0 || sp.row >= 0) && !sp.path.is_empty();
+            let over_folder = sp.kind == SpotKind::Folder && (sp.item >= 0 || sp.row >= 0) && !sp.path.is_empty() && !sp.programa; // programa: não abre como pasta
             let mut spring: Option<String> = None;
             {
                 let mut st = self.st.borrow_mut();

@@ -331,6 +331,9 @@ fn a() -> &'static mut App {
 static OUT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static OUT_POSTED: AtomicBool = AtomicBool::new(false);
 static JANELA: AtomicIsize = AtomicIsize::new(0);
+// o próximo WM_CHAR é de um atalho Ctrl+letra que o Terminal já tratou (issue #300: o 0x16 do Ctrl+V ia ao PSReadLine,
+// que colava de novo)
+static COME_CHAR: AtomicBool = AtomicBool::new(false);
 fn janela() -> HWND {
     HWND(JANELA.load(Ordering::SeqCst) as *mut c_void)
 }
@@ -1505,6 +1508,9 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             }
             WM_CHAR => {
                 let c = w_.0 as u16;
+                if COME_CHAR.swap(false, Ordering::Relaxed) && c < 32 {
+                    return LRESULT(0);
+                }
                 if app2d::key_down(VK_CONTROL.0) && app2d::key_down(VK_SHIFT.0) && c < 32 {
                     return LRESULT(0); // atalhos já tratados
                 }
@@ -1536,7 +1542,11 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 if vk == VK_F4.0 && app2d::key_down(VK_MENU.0) {
                     return DefWindowProcW(h, m, w_, l);
                 }
+                COME_CHAR.store(false, Ordering::Relaxed);
                 if special_key(vk) {
+                    if (0x41..=0x5A).contains(&vk) && app2d::key_down(VK_CONTROL.0) {
+                        COME_CHAR.store(true, Ordering::Relaxed); // o WM_CHAR desse atalho não vai ao shell
+                    }
                     if vk != VK_PRIOR.0 && vk != VK_NEXT.0 {
                         a().view = 0;
                     }
