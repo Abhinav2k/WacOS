@@ -199,3 +199,5 @@
 { L"Zoom", L"缩放" },
 { L"Web", L"网页" },
 { L"Normal", L"常规" },
+{ L"Celsius (°C)", L"摄氏度 (°C)" },
+{ L"Fahrenheit (°F)", L"华氏度 (°F)" },

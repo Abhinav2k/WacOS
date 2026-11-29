@@ -1588,10 +1588,12 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
         }
         let sym = symbol_for(&it.name);
         a().tile_bare = true;
+        // centrado na linha (28 no Sequoia, 32 no Tahoe: o ícone ficava 2 px acima do nome, issue #259)
+        let ty = y + (m.side_row - 20.0) / 2.0;
         if tahoe && setting("estilo_icones", "padrao") == "transparente" {
-            tile_clear(c, rf(14.0, y + 4.0, 34.0, y + 24.0), it.glyph, &sym);
+            tile_clear(c, rf(14.0, ty, 34.0, ty + 20.0), it.glyph, &sym);
         } else {
-            tile(c, rf(14.0, y + 4.0, 34.0, y + 24.0), it.glyph, it.color, &sym);
+            tile(c, rf(14.0, ty, 34.0, ty + 20.0), it.glyph, it.color, &sym);
         }
         a().tile_bare = false;
         text(c, &it.name, rf(42.0, y, m.side_w - 14.0, y + m.side_row), &side_f, if sel { pal.side_sel_text } else { pal.text });

@@ -33,3 +33,5 @@
 { L"Desligar a barra de menus", L"Menüleiste ausschalten" },
 { L"A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I).", L"Die Menüleiste wird nicht angezeigt und Fenster nutzen den oberen Bildschirmrand. Um sie zurückzuholen, schalte diese Option hier aus (Einstellungen über Spotlight oder Win+I öffnen)." },
 { L"Desligado (nunca aparece)", L"Aus (nie anzeigen)" },
+{ L"Celsius (°C)", L"Celsius (°C)" },
+{ L"Fahrenheit (°F)", L"Fahrenheit (°F)" },

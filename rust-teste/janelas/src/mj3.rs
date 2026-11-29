@@ -305,6 +305,11 @@ pub fn place_overlay(i: &mut Info) {
             return; // aparecendo: a barra espera a janela pintar
         }
         let show = !(i.custom && i.recusa) && visible(i.owner) && !iconic(i.owner) && !fullscreen(i.owner) && !controles::is_alert(i.owner) && !taken_by_shell(i.owner);
+        // a faixa filha some e volta junto com a janela: minimizada, fica como está, e ao restaurar já está lá
+        // (escondê-la e mostrá-la de novo depois fazia os botões do Windows piscarem; PR #263)
+        if !show && i.filho && iconic(i.owner) && !(i.custom && i.recusa) {
+            return;
+        }
         if !show {
             let _ = ShowWindow(i.overlay, SW_HIDE);
             if !i.minis.0.is_null() {

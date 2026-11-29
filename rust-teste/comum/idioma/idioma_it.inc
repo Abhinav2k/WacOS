@@ -33,3 +33,5 @@
 { L"Desligar a barra de menus", L"Disattiva la barra dei menu" },
 { L"A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I).", L"La barra dei menu non appare e le finestre usano la parte superiore dello schermo. Per farla tornare, disattiva questa opzione qui (apri Impostazioni da Spotlight o con Win+I)." },
 { L"Desligado (nunca aparece)", L"Disattivato (non appare mai)" },
+{ L"Celsius (°C)", L"Celsius (°C)" },
+{ L"Fahrenheit (°F)", L"Fahrenheit (°F)" },

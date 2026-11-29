@@ -2987,12 +2987,7 @@ fn close() {
 fn set_volume(v: f32) {
     let v = v.clamp(0.0, 1.0);
     if !shell::foto() {
-        if let Some(e) = endpoint() {
-            unsafe {
-                let _ = e.SetMasterVolumeLevelScalar(v, std::ptr::null());
-                let _ = e.SetMute(v <= 0.001, std::ptr::null());
-            }
-        }
+        crate::som::volume_pedir(v); // numa thread, com a marca do Shell (issue #269)
     }
     with_st(|s| {
         s.volume = v;

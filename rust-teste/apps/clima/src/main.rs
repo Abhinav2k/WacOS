@@ -359,8 +359,16 @@ fn hm_of(u: f64, off: i64) -> String {
 fn wday_of(u: f64, off: i64) -> i32 {
     gm(u, off).2 as i32
 }
+/// a temperatura na unidade escolhida (lida uma vez: trocar nos Ajustes vale ao abrir o Tempo de novo; issues #247 e #264)
+fn unidade_f() -> bool {
+    static F: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *F.get_or_init(|| comum::temperatura::fahrenheit(ajustes::ler_padrao().get("temperatura").map(String::as_str).unwrap_or("auto")))
+}
+fn tf_(c: f32) -> f32 {
+    comum::temperatura::mostra(c, unidade_f())
+}
 fn graus(v: f32) -> String {
-    format!("{}°", v.round() as i32)
+    format!("{}°", tf_(v).round() as i32)
 }
 fn grad_fill(r: RectF, a_: Cor, b: Cor, p0: Ponto, p1: Ponto, rad: f32) {
     unsafe {
@@ -505,7 +513,7 @@ fn paint_golden() {
     text(&format!(" {}", graus(w.temp)), tf("tempg"), rf(x0c, oy + 118.0, sz.width, oy + 182.0), white);
     text(&cond_text(w.code), tf("condg"), rf(x0c, oy + 177.0, sz.width, oy + 195.0), white);
     if let Some(d0) = w.days.first() {
-        text(&cf!(tr("Máx.: %d°  Mín.: %d°"), d0.hi.round() as i32, d0.lo.round() as i32), tf("condg"), rf(x0c, oy + 194.0, sz.width, oy + 212.0), white);
+        text(&cf!(tr("Máx.: %d°  Mín.: %d°"), tf_(d0.hi).round() as i32, tf_(d0.lo).round() as i32), tf("condg"), rf(x0c, oy + 194.0, sz.width, oy + 212.0), white);
     }
     let mut gw = 622.0;
     let mut x0 = cx - gw / 2.0;
@@ -544,7 +552,7 @@ fn paint_golden() {
     }
     glass_card(c3);
     text(&tr("Condições"), tf("condtitle"), rf(c3.left + 14.0, c3.top + 10.0, c3.right, c3.top + 28.0), white);
-    text(&tr("Temperatura (°C)"), tf("hdr"), rf(c3.left + 14.0, c3.top + 26.0, c3.right, c3.top + 40.0), dim);
+    text(&if unidade_f() { tr("Temperatura (°C)").replace("°C", "°F") } else { tr("Temperatura (°C)") }, tf("hdr"), rf(c3.left + 14.0, c3.top + 26.0, c3.right, c3.top + 40.0), dim);
     {
         let now = now_unix();
         let start = w.hours.iter().rposition(|h| h.t <= now).unwrap_or(0);
@@ -713,7 +721,7 @@ fn paint() {
     text(&format!(" {}", graus(w.temp)), tf("temp"), rf(sb, 70.0, sz.width, 170.0), white);
     text(&cond_text(w.code), tf("cond"), rf(sb, 168.0, sz.width, 194.0), white);
     if let Some(d0) = w.days.first() {
-        text(&cf!(tr("Máx.: %d°  Mín.: %d°"), d0.hi.round() as i32, d0.lo.round() as i32), tf("cond"), rf(sb, 192.0, sz.width, 218.0), white);
+        text(&cf!(tr("Máx.: %d°  Mín.: %d°"), tf_(d0.hi).round() as i32, tf_(d0.lo).round() as i32), tf("cond"), rf(sb, 192.0, sz.width, 218.0), white);
     }
     let (pad, y0) = (20.0, 236.0);
     let hr = rf(sb + pad, y0, sz.width - pad, y0 + 124.0);

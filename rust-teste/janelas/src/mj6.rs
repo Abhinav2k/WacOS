@@ -107,6 +107,12 @@ pub unsafe extern "system" fn uncloak_shown(h: HWND, _: u32, _: usize, _: u32) {
             open_reveal(h);
             return;
         }
+        if let Some(i) = info_subclass(h) {
+            if i.custom && i.filho {
+                place_overlay(i); // a faixa antes da janela (sem piscar; PR #263)
+                let _ = DwmFlush();
+            }
+        }
         let off: i32 = 0;
         let _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, &off as *const _ as *const _, 4);
         if let Some(i) = info_subclass(h) {

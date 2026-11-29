@@ -1552,11 +1552,70 @@ pub fn pack_icon(name: &str) -> String {
     ex(dir.join(&file)).unwrap_or_default()
 }
 /// corta a margem transparente e centraliza num quadrado (todos os ícones ocupam o mesmo espaço, como no Mac)
+/// quando o app só tem ícone pequeno (32/48 px) e se pede 256, o Windows devolve o desenho do modo "Ícones extra
+/// grandes" do Explorador: uma moldura de sombra fraca colada na borda, o miolo transparente e o ícone pequeno no centro
+/// (PR #262: 7-Zip, Cheat Engine, Cloudflare WARP minúsculos dentro de um quadro). Reconhece a moldura pelo meio de cada
+/// lado (fraca na borda, vazia logo depois) e devolve a largura a pular; 0 = não é a moldura.
+fn moldura_do_windows(img: &Img) -> i32 {
+    let (w, h) = (img.w as i32, img.h as i32);
+    if w != h || w < 96 || img.px.len() < (w * h * 4) as usize {
+        return 0;
+    }
+    let n = w;
+    let t = 3.max((n as f64 * 6.0 / 256.0).round() as i32);
+    let a = |x: i32, y: i32| img.px[((y * w + x) * 4 + 3) as usize] as i32;
+    for lado in 0..4 {
+        let (mut max_borda, mut max_miolo) = (0, 0);
+        for d in 0..n / 4 {
+            let x = if lado < 2 { n / 2 } else if lado == 2 { d } else { n - 1 - d };
+            let y = if lado == 0 { d } else if lado == 1 { n - 1 - d } else { n / 2 };
+            if d < t {
+                max_borda = max_borda.max(a(x, y));
+            } else {
+                max_miolo = max_miolo.max(a(x, y));
+            }
+        }
+        if max_borda == 0 || max_borda > 100 || max_miolo > 8 {
+            return 0;
+        }
+    }
+    t + 2
+}
+/// amplia (bilinear, pixels pré-multiplicados) um quadrado pequeno
+fn amplia(img: &mut Img, alvo: u32) {
+    let s = img.w;
+    if s >= alvo || s < 2 {
+        return;
+    }
+    let mut out = vec![0u8; (alvo * alvo * 4) as usize];
+    let k = s as f32 / alvo as f32;
+    for y in 0..alvo {
+        for x in 0..alvo {
+            let sx = ((x as f32 + 0.5) * k - 0.5).clamp(0.0, s as f32 - 1.0);
+            let sy = ((y as f32 + 0.5) * k - 0.5).clamp(0.0, s as f32 - 1.0);
+            let (ix, iy) = ((sx as u32).min(s - 2), (sy as u32).min(s - 2));
+            let (fx, fy) = (sx - ix as f32, sy - iy as f32);
+            let p00 = ((iy * s + ix) * 4) as usize;
+            let (p01, p10) = (p00 + 4, p00 + (s * 4) as usize);
+            let p11 = p10 + 4;
+            let o = ((y * alvo + x) * 4) as usize;
+            for c in 0..4 {
+                let v = (img.px[p00 + c] as f32 * (1.0 - fx) + img.px[p01 + c] as f32 * fx) * (1.0 - fy)
+                    + (img.px[p10 + c] as f32 * (1.0 - fx) + img.px[p11 + c] as f32 * fx) * fy;
+                out[o + c] = v.round() as u8;
+            }
+        }
+    }
+    img.px = out;
+    img.w = alvo;
+    img.h = alvo;
+}
 pub fn trim_to_square(img: &mut Img) {
     let (w, h) = (img.w as i32, img.h as i32);
+    let m = moldura_do_windows(img); // > 0: a moldura do Windows fica de fora
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, -1, -1);
-    for y in 0..h {
-        for x in 0..w {
+    for y in m..h - m {
+        for x in m..w - m {
             if img.px[((y * w + x) * 4 + 3) as usize] > 24 {
                 x0 = x0.min(x);
                 y0 = y0.min(y);
@@ -1570,7 +1629,7 @@ pub fn trim_to_square(img: &mut Img) {
     }
     let (cw, ch) = (x1 - x0 + 1, y1 - y0 + 1);
     let s = cw.max(ch);
-    if s >= w - 1 && s >= h - 1 {
+    if m == 0 && s >= w - 1 && s >= h - 1 {
         return; // já sem margem
     }
     let mut out = vec![0u8; (s * s * 4) as usize];
@@ -1583,6 +1642,10 @@ pub fn trim_to_square(img: &mut Img) {
     img.px = out;
     img.w = s as u32;
     img.h = s as u32;
+    if m > 0 {
+        let alvo = 4 * img.w;
+        amplia(img, alvo); // o ícone pequeno de dentro da moldura (32/48 px): 4x
+    }
 }
 /// pasta azul (as cores medidas do Arquivos), com símbolo opcional
 pub unsafe fn draw_folder(rt: &ID2D1RenderTarget, bx: RectF, glyph: u16) {

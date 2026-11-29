@@ -835,7 +835,7 @@ fn troca_palco(prox: Vec<String>, mut foco: HWND, ativar: bool) {
     }
     troca(&prox);
     if ativar && !foco.0.is_null() {
-        shell::libera_frente();
+        shell::traz_pra_frente(foco);
         unsafe {
             let _ = SetForegroundWindow(foco);
         }
@@ -934,7 +934,7 @@ fn assenta_frente() {
         if agora().wrapping_sub(em) < FECHOU_MS {
             if let Some(o) = st.jan.iter().find(|o| o.h != fh && !estacionada_(o.h) && no_palco(&o.app)) {
                 st.fechou = None;
-                shell::libera_frente();
+                shell::traz_pra_frente(o.h);
                 unsafe {
                     let _ = SetForegroundWindow(o.h);
                 }

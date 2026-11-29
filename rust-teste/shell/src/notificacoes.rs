@@ -31,6 +31,7 @@ use comum::windows::Win32::System::WinRT::CreateStreamOverRandomAccessStream;
 use comum::windows::Win32::UI::Accessibility::*;
 use comum::windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
+use comum::windows::Win32::UI::Shell::{IEnumShellItems, IShellItem, IShellItem2, SHCreateItemFromParsingName, BHID_EnumItems, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING};
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::windows::UI::Color;
 use comum::windows::UI::Composition::Desktop::DesktopWindowTarget;
@@ -1441,7 +1442,15 @@ fn default_widgets() {
             w: WIDGET_S,
             h: WIDGET_S,
             paint: Box::new(|dc, w_, h, d| if liquid::leopard() { paint_calendar_leo(dc, w_, h, d) } else { paint_calendar(dc, w_, h, d) }),
-            click: Some(Rc::new(|| shell::abrir(Some("open"), "outlookcal:", "", "", SW_SHOWNORMAL))),
+            click: Some(Rc::new(|| {
+                // o Calendário do WacOS, não o Outlook (PR #262)
+                let app = format!("{}\\{}", shell::dir(), comum::nomes::EXE_CALENDAR);
+                if std::path::Path::new(&app).exists() {
+                    shell::abrir(Some("open"), &app, "", &shell::dir(), SW_SHOWNORMAL);
+                } else {
+                    shell::abrir(Some("open"), "outlookcal:", "", "", SW_SHOWNORMAL);
+                }
+            })),
         });
         st.widget_kind.push(0);
     }
@@ -1789,6 +1798,110 @@ fn frame() {
         st.running = false;
     }
 }
+// apps de desktop que mandam notificação com um AUMID só para os avisos (Thunderbird/Firefox:
+// "ThunderbirdToast-D78BF5DD33499EC2", registrado em HKCU\Software\Classes\AppUserModelId com um ativador COM). Esse
+// AUMID não existe no shell:AppsFolder: abrir "shell:AppsFolder\<AUMID do aviso>" dava a janela de erro do Windows
+// (PR #262). Aqui o aviso é ligado ao app de verdade da pasta Aplicativos: pelo fim do AUMID ou pelo nome. "" = nenhum.
+fn no_apps_folder(parsing: &str) -> bool {
+    if parsing.is_empty() {
+        return false;
+    }
+    let t = wz(&format!("shell:AppsFolder\\{parsing}"));
+    unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(pc(&t), None).is_ok() }
+}
+fn nome_registrado(aumid: &str) -> String {
+    use comum::windows::Win32::System::Registry::*;
+    let k = wz(&format!("Software\\Classes\\AppUserModelId\\{aumid}"));
+    for raiz in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        let mut b = [0u16; 512];
+        let mut cb = (b.len() * 2) as u32;
+        let ok = unsafe { RegGetValueW(raiz, pc(&k), w!("DisplayName"), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as *mut c_void), Some(&mut cb)).is_ok() };
+        if ok && b[0] != 0 {
+            return from_w(&b);
+        }
+    }
+    String::new()
+}
+fn app_do_aviso(nt: &Note) -> String {
+    if no_apps_folder(&nt.aumid) {
+        return nt.aumid.clone();
+    }
+    let nomes = [nt.app.to_lowercase(), nome_registrado(&nt.aumid).to_lowercase()];
+    let aumid_l = nt.aumid.to_lowercase();
+    let contem_palavra = |todo: &str, parte: &str| -> bool {
+        // "mozilla thunderbird" contém "thunderbird"
+        if parte.chars().count() < 4 {
+            return false;
+        }
+        let mut ini = 0;
+        while let Some(p) = todo[ini..].find(parte) {
+            let p = ini + p;
+            let antes = todo[..p].chars().last().map_or(true, |c| !c.is_alphanumeric());
+            let depois = todo[p + parte.len()..].chars().next().map_or(true, |c| !c.is_alphanumeric());
+            if antes && depois {
+                return true;
+            }
+            ini = p + parte.len().max(1);
+            if ini >= todo.len() {
+                break;
+            }
+        }
+        false
+    };
+    let (mut melhor, mut nota) = (String::new(), 0);
+    unsafe {
+        let Ok(pasta) = SHCreateItemFromParsingName::<_, _, IShellItem>(w!("shell:AppsFolder"), None) else { return melhor };
+        let Ok(en) = pasta.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return melhor };
+        let mut it = [None];
+        while nota < 3 && en.Next(&mut it, None).is_ok() {
+            let Some(item) = it[0].take() else { break };
+            let (Ok(pp), Ok(pn)) = (item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING), item.GetDisplayName(SIGDN_NORMALDISPLAY)) else { continue };
+            let (parsing, nome) = (from_w(pp.as_wide()), from_w(pn.as_wide()).to_lowercase());
+            CoTaskMemFree(Some(pp.0 as *const c_void));
+            CoTaskMemFree(Some(pn.0 as *const c_void));
+            if parsing.is_empty() {
+                continue;
+            }
+            let pl = parsing.to_lowercase();
+            let mut v = 0;
+            if pl.len() >= 4 && aumid_l.len() > pl.len() && aumid_l.ends_with(&pl) {
+                let sep = aumid_l.as_bytes()[aumid_l.len() - pl.len() - 1];
+                if b"-_.!".contains(&sep) {
+                    v = 3; // "ThunderbirdToast-D78BF5DD33499EC2" termina com o AUMID do app
+                }
+            }
+            for l in &nomes {
+                if l.is_empty() {
+                    continue;
+                }
+                if *l == nome {
+                    v = v.max(2);
+                } else if contem_palavra(l, &nome) || contem_palavra(&nome, l) {
+                    v = v.max(1);
+                }
+            }
+            if v > nota {
+                nota = v;
+                melhor = parsing;
+            }
+        }
+    }
+    melhor
+}
+fn exe_do_item(parsing: &str) -> String {
+    // o .exe por trás do item (minúsculas), "" se não souber
+    let t = wz(&format!("shell:AppsFolder\\{parsing}"));
+    unsafe {
+        if let Ok(si) = SHCreateItemFromParsingName::<_, _, IShellItem2>(pc(&t), None) {
+            if let Ok(p) = si.GetString(&comum::windows::Win32::Storage::EnhancedStorage::PKEY_Link_TargetParsingPath) {
+                let r = from_w(p.as_wide()).to_lowercase();
+                CoTaskMemFree(Some(p.0 as *const c_void));
+                return r;
+            }
+        }
+    }
+    String::new()
+}
 fn open_app(nt: &Note) {
     if nt.aumid == "WacOS.Atualizacao" {
         shell::open_settings("atualizacao");
@@ -1803,7 +1916,21 @@ fn open_app(nt: &Note) {
         apps::launch(a, "");
         return;
     }
-    let t = format!("shell:AppsFolder\\{}", nt.aumid);
+    let alvo = app_do_aviso(nt);
+    if alvo.is_empty() {
+        log!("notificação: app de {} ({}) não achado na pasta Aplicativos; nada aberto", nt.app, nt.aumid);
+        return;
+    }
+    if alvo != nt.aumid {
+        log!("notificação: {} -> app {alvo}", nt.aumid);
+        let exe = exe_do_item(&alvo);
+        let id = format!("aumid:{alvo}");
+        if let Some(a) = apps::list().iter_mut().find(|a| !a.wins.is_empty() && (a.id.eq_ignore_ascii_case(&id) || (!exe.is_empty() && a.exe.eq_ignore_ascii_case(&exe)))) {
+            apps::activate(a); // o app já está aberto: traz as janelas
+            return;
+        }
+    }
+    let t = format!("shell:AppsFolder\\{alvo}");
     if !apps::activate_packaged(&t, "") {
         shell::abrir(Some("open"), &t, "", "", SW_SHOWNORMAL);
     }

@@ -1934,6 +1934,13 @@ unsafe fn on_wheel(h: HWND, w: WPARAM, l: LPARAM) {
             invalidate();
             return;
         }
+        // issue #266: a roda sobre a coluna da pasta aberta (à direita da ativa) rolava a coluna de antes. Como no Mac
+        // (rola a coluna embaixo do ponteiro): a pasta aberta vira a coluna ativa e é ela que rola
+        let si = single_selected();
+        let rx = active_col_x() + col_lay::col_w();
+        if si >= 0 && s().items[si as usize].dir && p.x >= rx && p.x < rx + col_lay::col_w() && !vistas::child_items(&s().items[si as usize].path.clone()).is_empty() {
+            vistas::column_enter(si, false);
+        }
     }
     let notched = delta.abs() >= WHEEL_DELTA as i32 && delta.abs() % WHEEL_DELTA as i32 == 0;
     scroll_by(-notches * 90.0, notched); // touchpad: segue o dedo sem animação

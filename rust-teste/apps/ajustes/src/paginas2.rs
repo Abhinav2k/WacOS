@@ -447,6 +447,16 @@ pub fn central_controle() -> Page {
         2 => "12",
         _ => "auto",
     })), 0xE916, C_GRAY);
+    // issues #247 e #264: Celsius ou Fahrenheit (widgets, app Tempo); Automático segue a região do Windows
+    let temp = with_icon(popup("Temperatura", &["Automático", "Celsius (°C)", "Fahrenheit (°F)"], || match setting("temperatura", "auto").as_str() {
+        "c" => 1,
+        "f" => 2,
+        _ => 0,
+    }, |i| set_setting("temperatura", match i {
+        1 => "c",
+        2 => "f",
+        _ => "auto",
+    })), 0xE9CA, C_GRAY);
     let segundos = with_icon(toggle("Mostrar os segundos", is1("relogio_segundos", "0"), flag_set("relogio_segundos"), ""), 0xE916, C_GRAY);
     let todos = with_icon(toggle("Mostrar a barra de menus em todos os monitores", not0("barra_todos_monitores", "1"), flag_set("barra_todos_monitores"), "Desligado, a barra de menus fica só no monitor principal e os outros usam a tela inteira."), 0xE7F4, C_GRAY);
     let priv_ = with_icon(toggle("Mostrar o uso do microfone e da câmera", not0("barra_privacidade", "1"), flag_set("barra_privacidade"), "Uma bolinha laranja (microfone) ou verde (câmera) aparece ao lado da data enquanto um app usa um deles."), 0xE720, C_ORANGE);
@@ -481,7 +491,7 @@ pub fn central_controle() -> Page {
     );
     // issue #179 (PR #187): tira a barra de menus de vez (para usar outra, como a YASB); volta desligando aqui
     let desligar = with_icon(toggle("Desligar a barra de menus", is1("barra_desligada", "0"), flag_set("barra_desligada"), "A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I)."), 0xE8A7, C_GRAY);
-    p.groups.push(g0(vec![clock, formato, segundos, desligar, ocultar, tela_cheia, altura, logo, baixo, todos, priv_]));
+    p.groups.push(g0(vec![clock, formato, segundos, temp, desligar, ocultar, tela_cheia, altura, logo, baixo, todos, priv_]));
     p
 }
 

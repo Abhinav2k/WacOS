@@ -33,3 +33,5 @@
 { L"Desligar a barra de menus", L"メニューバーをオフにする" },
 { L"A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I).", L"メニューバーは表示されず、ウインドウは画面の上端まで使います。元に戻すには、ここでこのオプションをオフにします(設定は Spotlight または Win+I で開けます)。" },
 { L"Desligado (nunca aparece)", L"オフ(表示しない)" },
+{ L"Celsius (°C)", L"摂氏 (°C)" },
+{ L"Fahrenheit (°F)", L"華氏 (°F)" },

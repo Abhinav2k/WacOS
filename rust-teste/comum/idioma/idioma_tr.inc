@@ -33,3 +33,5 @@
 { L"Desligar a barra de menus", L"Menü çubuğunu kapat" },
 { L"A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I).", L"Menü çubuğu görünmez ve pencereler ekranın üst kısmını kullanır. Geri getirmek için bu seçeneği burada kapatın (Ayarlar'ı Spotlight veya Win+I ile açın)." },
 { L"Desligado (nunca aparece)", L"Kapalı (hiç görünmez)" },
+{ L"Celsius (°C)", L"Santigrat (°C)" },
+{ L"Fahrenheit (°F)", L"Fahrenhayt (°F)" },

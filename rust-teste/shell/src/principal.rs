@@ -1398,6 +1398,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             return LRESULT(0);
         }
         WM_APP_MONITOR => {
+            crate::apps::espera_abrir(); // a tecla foi engolida pelo gancho: o app aberto não ganhava a frente (issue #268)
             if w_.0 == 1 {
                 shell::open_force_quit(false);
             } else {

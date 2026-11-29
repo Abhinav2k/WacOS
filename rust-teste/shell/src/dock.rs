@@ -1003,8 +1003,55 @@ fn is_tile_shaped(w: u32, h: u32, px: &[u8]) -> bool {
     [(0.5, 0.06), (0.06, 0.5), (0.94, 0.5), (0.5, 0.94), (0.5, 0.5)].iter().all(|q| a(q.0, q.1) >= 200)
 }
 /// Tahoe (issue #45): o ícone fora do formato vai para dentro do quadrado arredondado cinza (dock_icones_cinza)
+/// ícone quadrado cheio de cantos vivos (Buzz, Affinity, capas de jogos): passava como "já no formato" e aparecia como
+/// um quadrado reto no meio dos ícones arredondados (PR #262). Os cantos opacos da caixa do desenho denunciam; aí recorta
+/// pelo mesmo quadrado arredondado do jail (raio 22,5%), com a borda suavizada.
+fn arredonda_cantos(w: u32, h: u32, px: &mut [u8]) {
+    let (w, h) = (w as i32, h as i32);
+    let a = |px: &[u8], x: i32, y: i32| px[((y * w + x) * 4 + 3) as usize];
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, -1, -1);
+    for y in 0..h {
+        for x in 0..w {
+            if a(px, x, y) > 40 {
+                x0 = x0.min(x);
+                x1 = x1.max(x);
+                y0 = y0.min(y);
+                y1 = y1.max(y);
+            }
+        }
+    }
+    if x1 < 0 {
+        return;
+    }
+    let (bw, bh) = ((x1 - x0 + 1) as f32, (y1 - y0 + 1) as f32);
+    let r = bw.min(bh) * 0.225;
+    let d = 1.max((bw.min(bh) * 0.02) as i32); // um pouco para dentro do canto (borda serrilhada do ícone)
+    let vivos = [(x0 + d, y0 + d), (x1 - d, y0 + d), (x0 + d, y1 - d), (x1 - d, y1 - d)].iter().filter(|&&(x, y)| a(px, x, y) > 200).count();
+    if vivos < 3 {
+        return; // já arredondado (ou de formato próprio)
+    }
+    let (cx, cy) = (x0 as f32 + bw / 2.0, y0 as f32 + bh / 2.0);
+    for y in 0..h {
+        for x in 0..w {
+            let qx = ((x as f32 + 0.5 - cx).abs() - (bw / 2.0 - r)).max(0.0);
+            let qy = ((y as f32 + 0.5 - cy).abs() - (bh / 2.0 - r)).max(0.0);
+            let cov = (0.5 - ((qx * qx + qy * qy).sqrt() - r)).clamp(0.0, 1.0);
+            if cov >= 1.0 {
+                continue;
+            }
+            let o = ((y * w + x) * 4) as usize;
+            for c in 0..4 {
+                px[o + c] = (px[o + c] as f32 * cov).round() as u8; // pré-multiplicado: tudo junto
+            }
+        }
+    }
+}
 pub fn cela(w: u32, h: u32, px: &mut Vec<u8>) {
-    if !tahoe() || shell::setting("dock_icones_cinza", "1") != "1" || is_tile_shaped(w, h, px) {
+    if !tahoe() || shell::setting("dock_icones_cinza", "1") != "1" {
+        return;
+    }
+    if is_tile_shaped(w, h, px) {
+        arredonda_cantos(w, h, px);
         return;
     }
     *px = jail(w, h, px, ui::icon_style() == "escuro");
@@ -2448,7 +2495,7 @@ fn left_click(i: usize) {
                 let from = to_screen_rect(rf(it.cx - s / 2.0, top, it.cx + s / 2.0, top + s));
                 if !genio::restore(h, from) {
                     shell::restaurar(h);
-                    shell::libera_frente();
+                    shell::traz_pra_frente(h);
                     let _ = SetForegroundWindow(h);
                 }
                 refresh_all();

@@ -218,7 +218,9 @@ fn aumid_of_window(h: HWND) -> String {
     out
 }
 /// os nossos apps aparecem só com o nome do app (como no Mac), na língua escolhida. Vazio: não é um dos nossos
-fn our_name(exe: &str) -> String {
+/// todos os apps do pacote (PR #272: antes só os 7 primeiros, e os outros apareciam na barra de menus com a descrição
+/// em inglês do .exe em qualquer idioma)
+pub fn our_name(exe: &str) -> String {
     let f = base_name(exe).to_lowercase();
     const NAMES: &[(&str, &str, &str)] = &[
         ("wacosfinder.exe", "Finder", "Finder"),
@@ -228,6 +230,18 @@ fn our_name(exe: &str) -> String {
         ("wacoscalculator.exe", "Calculadora", "Calculator"),
         ("wacosnotes.exe", "Notas", "Notes"),
         ("wacosscreenshot.exe", "Captura de Tela", "Screenshot"),
+        ("wacospreview.exe", "Pré-Visualização", "Preview"),
+        ("wacosreminders.exe", "Lembretes", "Reminders"),
+        ("wacoscalendar.exe", "Calendário", "Calendar"),
+        ("wacostextedit.exe", "TextEdit", "TextEdit"),
+        ("wacosclock.exe", "Relógio", "Clock"),
+        ("wacosweather.exe", "Clima", "Weather"),
+        ("wacoscontacts.exe", "Contatos", "Contacts"),
+        ("wacosphotos.exe", "Fotos", "Photos"),
+        ("wacostimemachine.exe", "Time Machine", "Time Machine"),
+        ("wacosmusic.exe", "Música", "Music"),
+        ("wacosquicktime.exe", "QuickTime Player", "QuickTime Player"),
+        ("wacosforcequit.exe", "Forçar Encerrar Aplicativos", "Force Quit Applications"),
     ];
     NAMES.iter().find(|n| n.0 == f).map(|n| tr_pick(n.1, n.2)).unwrap_or_default()
 }
@@ -1317,10 +1331,74 @@ fn heal(a: &mut App) -> bool {
     true
 }
 /// abrir mexe com o disco e com o ativador: tudo numa thread com uma cópia do app (issue #32)
+// espera_abrir (issues #268 e #254): o app aberto pelo Spotlight/atalho aparecia na frente por um instante e voltava
+// para trás (o Windows devolvia a frente ao app de antes quando o Spotlight sumia, ou o app nem ganhava a frente quando
+// abria por outro processo). Ao abrir: a primeira janela de app que aparecer nos próximos 8 s fica na frente por 1,5 s.
+static ABRINDO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ABRIU: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+static ABRIU_EM: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ABRINDO_EV: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+unsafe extern "system" fn vigia_abriu(_: HWND, _: u32, id: usize, _: u32) {
+    use comum::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    let h = HWND(ABRIU.load(Ordering::Relaxed) as *mut c_void);
+    let clicou = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0;
+    if h.0.is_null() || !IsWindow(h).as_bool() || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || clicou
+        || GetTickCount64() - ABRIU_EM.load(Ordering::Relaxed) > 1500
+    {
+        let _ = KillTimer(None, id);
+        ABRIU.store(0, Ordering::Relaxed);
+        return;
+    }
+    let fg = GetForegroundWindow();
+    let (mut pa, mut pf) = (0u32, 0u32);
+    GetWindowThreadProcessId(h, Some(&mut pa));
+    if !fg.0.is_null() {
+        GetWindowThreadProcessId(fg, Some(&mut pf));
+    }
+    if fg == h || pf == pa {
+        return; // na frente (ou outra janela dele, como a principal depois da de abertura)
+    }
+    let mut c = [0u16; 64];
+    let n = if fg.0.is_null() { 0 } else { GetClassNameW(fg, &mut c) };
+    let cls = String::from_utf16_lossy(&c[..n.max(0) as usize]);
+    if !fg.0.is_null() && shell::nossa(fg) && GetAncestor(fg, GA_ROOT) == fg && IsWindowVisible(fg).as_bool() && !cls.starts_with("ShellSpotlight") {
+        return; // um painel nosso aberto depois (menu, Launchpad): fica
+    }
+    log!("apps: o app aberto foi para trás (frente: {cls}); trazendo de volta");
+    let _ = KillTimer(None, id);
+    ABRIU.store(0, Ordering::Relaxed);
+    shell::traz_pra_frente(h);
+}
+unsafe extern "system" fn abriu_janela(_: comum::windows::Win32::UI::Accessibility::HWINEVENTHOOK, _: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
+    let quando = ABRINDO.load(Ordering::Relaxed);
+    if obj != OBJID_WINDOW.0 || h.0.is_null() || quando == 0 {
+        return;
+    }
+    if GetTickCount64() - quando > 8000 {
+        ABRINDO.store(0, Ordering::Relaxed);
+        return;
+    }
+    if GetAncestor(h, GA_ROOT) != h || shell::nossa(h) || !is_taskbar_window(h) {
+        return;
+    }
+    ABRINDO.store(0, Ordering::Relaxed);
+    ABRIU.store(h.0 as isize, Ordering::Relaxed);
+    ABRIU_EM.store(GetTickCount64(), Ordering::Relaxed);
+    SetTimer(None, 0, 100, Some(vigia_abriu));
+}
+pub fn espera_abrir() {
+    use comum::windows::Win32::UI::Accessibility::SetWinEventHook;
+    ABRINDO.store(unsafe { GetTickCount64() }, Ordering::Relaxed);
+    if ABRINDO_EV.load(Ordering::Relaxed) == 0 {
+        let ev = unsafe { SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(abriu_janela), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio()) };
+        ABRINDO_EV.store(ev.0 as isize, Ordering::Relaxed);
+    }
+}
 pub fn launch(a: &mut App, args: &str) {
     if shell::foto() {
         return;
     }
+    espera_abrir();
     let now = unsafe { GetTickCount() };
     a.launched_at = now;
     a.aberto_em = now;

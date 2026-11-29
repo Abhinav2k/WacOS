@@ -213,7 +213,7 @@ pub fn date_time(st: &SYSTEMTIME, kind: usize) -> String {
     format!("{}{}{:02}:{:02}", date(st, kind), sep, st.wHour, st.wMinute)
 }
 
-fn locale_info(tipo: u32) -> String {
+pub fn locale_info(tipo: u32) -> String {
     let loc = wz(locale());
     let mut b = [0u16; 80];
     unsafe {

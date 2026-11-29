@@ -33,3 +33,5 @@
 { L"Desligar a barra de menus", L"Wyłącz pasek menu" },
 { L"A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I).", L"Pasek menu nie jest wyświetlany, a okna zajmują górę ekranu. Aby go przywrócić, wyłącz tę opcję tutaj (otwórz Ustawienia przez Spotlight lub Win+I)." },
 { L"Desligado (nunca aparece)", L"Wyłączony (nigdy nie pokazuj)" },
+{ L"Celsius (°C)", L"Celsjusz (°C)" },
+{ L"Fahrenheit (°F)", L"Fahrenheit (°F)" },

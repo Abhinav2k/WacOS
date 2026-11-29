@@ -1092,6 +1092,44 @@ pub fn paint(i: &mut Info) {
             if cc.x != c.x || cc.y != c.y || cur.right - cur.left != w_ || cur.bottom - cur.top != h || GetWindow(i.owner, GW_CHILD).unwrap_or_default() != i.overlay {
                 let _ = SetWindowPos(i.overlay, HWND_TOP, c.x, c.y, w_, h, SWP_NOACTIVATE);
             }
+            // a faixa filha só onde ela desenha (PR #263). O Chromium desenha a linha das abas numa filha IRMÃ
+            // ("Intermediate D3D Window"), e o Windows corta da irmã de baixo o que a filha de cima cobre: a faixa da
+            // largura toda deixava a linha inteira escura (Edge: abas ou a barra de endereço sumidas). Agora a região é
+            // só o canto dos botões do Mac, o canto dos botões do app e as cópias (grupo, seta); o resto é do app.
+            if i.custom {
+                let f = frame_rect(i.owner);
+                let (ox, oy) = (f.left - r.left, f.top - r.top);
+                let rg = CreateRectRgn(0, 0, w_.min((patch_left(i) * sc).ceil() as i32), h);
+                let add = |l: i32, t: i32, rr: i32, bb: i32| {
+                    let (l, t, rr, bb) = (l.max(0), t.max(0), rr.min(w_), bb.min(h));
+                    if rr <= l || bb <= t {
+                        return;
+                    }
+                    let p = CreateRectRgn(l, t, rr, bb);
+                    let _ = CombineRgn(rg, rg, p, RGN_OR);
+                    let _ = DeleteObject(p);
+                };
+                add(w_ - (patch_r(i) * sc).ceil() as i32, 0, w_, if i.bar_h > 0 { h.min(i.bar_h) } else { h }); // a da direita: só a linha das abas
+                if i.chunk_w > 0 {
+                    add(ox + i.chunk_dst, oy + i.chunk_top, ox + i.chunk_dst + i.chunk_w, oy + i.chunk_top + i.chunk_h);
+                }
+                if i.seta_w > 0 {
+                    let x0 = w_ - (8.0 * sc).round() as i32 - i.seta_w;
+                    add(x0, oy + i.seta_y, x0 + i.seta_w, oy + i.seta_y + i.seta_h);
+                }
+                if i.gr_w > 0 {
+                    let x0 = w_ - (10.0 * sc).round() as i32 - i.gr_w;
+                    add(x0, oy + i.gr_top, x0 + i.gr_w, oy + i.gr_top + i.gr_h);
+                }
+                let old = CreateRectRgn(0, 0, 0, 0);
+                let same = GetWindowRgn(i.overlay, old) != GDI_REGION_TYPE(0) && EqualRgn(old, rg).as_bool();
+                let _ = DeleteObject(old);
+                if same {
+                    let _ = DeleteObject(rg);
+                } else {
+                    let _ = SetWindowRgn(i.overlay, rg, true); // o Windows fica com a região
+                }
+            }
             if !i.minis.0.is_null() {
                 let _ = SetWindowPos(i.minis, None, dst.x, dst.y, w_, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
             }

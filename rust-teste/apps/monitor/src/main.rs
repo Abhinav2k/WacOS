@@ -372,12 +372,12 @@ fn identify(p: &mut Proc) {
             let (mut pm, mut nm) = (IMAGE_FILE_MACHINE::default(), IMAGE_FILE_MACHINE::default());
             if IsWow64Process2(h, &mut pm, Some(&mut nm)).is_ok() {
                 let m = if pm == IMAGE_FILE_MACHINE_UNKNOWN { nm } else { pm };
-                p.kind = match m {
+                p.kind = tr(match m {
                     IMAGE_FILE_MACHINE_AMD64 => "64 bits",
                     IMAGE_FILE_MACHINE_ARM64 => "ARM64",
                     IMAGE_FILE_MACHINE_I386 => "32 bits",
                     _ => "—",
-                }
+                })
                 .into();
             }
             let mut tok = HANDLE::default();
@@ -403,7 +403,7 @@ fn identify(p: &mut Proc) {
         p.user = if p.session == 0 { "SYSTEM".into() } else { co.me.clone() };
     }
     if p.kind.is_empty() {
-        p.kind = "64 bits".into(); // protegidos do sistema: sempre nativos
+        p.kind = tr("64 bits").into(); // protegidos do sistema: sempre nativos
     }
     // apps (fora da pasta do Windows): nome do app; serviços do sistema: o nome do executável, como no Mac
     let mut base = p.exe.clone();
@@ -783,19 +783,37 @@ fn sample() {
 
 // ---------------------------------------------------------------------------
 // textos (unidades decimais como no Mac)
+/// separadores do idioma do WacOS, pelo Windows (PR #271): "1,234.5" em inglês, chinês, japonês e coreano, "1.234,5"
+/// em português, espanhol, alemão, italiano e turco, "1 234,5" em francês, russo e polonês. Antes eram sempre os do
+/// português, em qualquer idioma.
+fn separador(decimal: bool) -> &'static str {
+    use comum::windows::Win32::Globalization::{LOCALE_SDECIMAL, LOCALE_STHOUSAND};
+    static SEP: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+    let (dec, mil) = SEP.get_or_init(|| {
+        let virgula = comum::idioma::decimal_comma();
+        let dec = comum::idioma::locale_info(LOCALE_SDECIMAL);
+        let mil = comum::idioma::locale_info(LOCALE_STHOUSAND);
+        (
+            if dec.is_empty() { (if virgula { "," } else { "." }).to_string() } else { dec },
+            if mil.is_empty() { (if virgula { "." } else { "," }).to_string() } else { mil },
+        )
+    });
+    if decimal { dec } else { mil }
+}
 fn thousands(v: u64) -> String {
     let s = v.to_string();
     let n = s.len();
+    let mil = separador(false);
     s.chars().enumerate().fold(String::new(), |mut o, (i, ch)| {
         o.push(ch);
         if (n - 1 - i) % 3 == 0 && i + 1 < n {
-            o.push('.');
+            o.push_str(mil);
         }
         o
     })
 }
 fn comma(s: String) -> String {
-    s.replace('.', ",")
+    s.replace('.', separador(true))
 }
 fn bytes(b: f64) -> String {
     comma(if b < 1000.0 {
@@ -817,11 +835,7 @@ fn cpu_time(t: u64) -> String {
     let cs = t / 100000;
     let s = cs / 100;
     let (h, m, s, cs) = (s / 3600, (s / 60) % 60, s % 60, cs % 100);
-    if h > 0 {
-        format!("{h}:{m:02}:{s:02},{cs:02}")
-    } else {
-        format!("{m}:{s:02},{cs:02}")
-    }
+    comma(if h > 0 { format!("{h}:{m:02}:{s:02}.{cs:02}") } else { format!("{m}:{s:02}.{cs:02}") }) // os centésimos com o separador do idioma
 }
 
 // ---------------------------------------------------------------------------

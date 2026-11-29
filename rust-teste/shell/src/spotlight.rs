@@ -3293,6 +3293,7 @@ fn open_row(rowi: i32, reveal: bool) {
         });
     }
     close(false);
+    crate::apps::espera_abrir(); // o app aberto fica na frente quando o Spotlight some (issue #268)
     match r.kind {
         Kind::App => {
             let target = format!("shell:AppsFolder\\{}", r.target);

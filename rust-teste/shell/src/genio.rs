@@ -137,7 +137,7 @@ fn real_back() {
     }
     st.a.real_back = true;
     shell::restaurar(st.a.target);
-    shell::libera_frente();
+    shell::traz_pra_frente(st.a.target);
     unsafe {
         let _ = SetForegroundWindow(st.a.target);
         // Issues #142 e #143: o app só refazia o quadro (cantos arredondados, botões do semáforo, barra de rolagem do

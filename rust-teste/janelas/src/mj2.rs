@@ -230,6 +230,16 @@ pub fn zoom_show(h: HWND) {
             paint_nc(i);
         }
         let _ = RedrawWindow(h, None, None, RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW);
+        // a faixa (por cima dos botões do Windows do app) volta ANTES de a janela aparecer, já no tamanho novo, e
+        // espera um quadro da tela; antes ela voltava depois e os botões do Windows piscavam (PR #263)
+        if let Some(i) = i.as_mut() {
+            if i.transit && i.custom && i.filho {
+                i.transit = false;
+                place_overlay(i);
+                let _ = DwmFlush();
+                i.transit = true;
+            }
+        }
         let off: i32 = 0;
         let _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, &off as *const _ as *const _, 4);
         if let Some(i) = i.as_mut() {

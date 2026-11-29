@@ -196,8 +196,32 @@ fn load_extra() {
     load_list(&format!("{base}jogos.txt"), false); // a lista do Modo Jogo: jogo nunca recebe a DLL
 }
 /// um app está em tela cheia exclusiva (Direct3D) ou em modo apresentação/jogo: nenhum gancho novo agora
+/// QUNS_BUSY vem também quando a janela da frente é a NOSSA mesa ou outra janela do Shell que cobre a tela: aí o
+/// gancho nunca entrava nos apps abertos a partir da mesa (issue #248). Janela do próprio Shell na frente não conta.
+/// Quando bloqueia, o log diz (uma vez por minuto) o estado e quem está na frente.
 fn tela_cheia_exclusiva() -> bool {
-    unsafe { SHQueryUserNotificationState().is_ok_and(|q| q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_BUSY || q == QUNS_PRESENTATION_MODE) }
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static ULTIMO: AtomicU64 = AtomicU64::new(0);
+    unsafe {
+        let Ok(q) = SHQueryUserNotificationState() else { return false };
+        if !(q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_BUSY || q == QUNS_PRESENTATION_MODE) {
+            return false;
+        }
+        let fg = GetForegroundWindow();
+        let mut fpid = 0u32;
+        if !fg.is_invalid() {
+            GetWindowThreadProcessId(fg, Some(&mut fpid));
+        }
+        if q == QUNS_BUSY && (fg.is_invalid() || fpid == GetCurrentProcessId()) {
+            return false;
+        }
+        let agora = comum::windows::Win32::System::SystemInformation::GetTickCount64();
+        if agora - ULTIMO.load(Ordering::Relaxed) > 60000 {
+            ULTIMO.store(agora, Ordering::Relaxed);
+            log!("janelas: nada novo agora: tela cheia/apresentação (estado {}, frente: {}, processo {fpid})", q.0, class_of(fg));
+        }
+        true
+    }
 }
 fn cobre_monitor(h: HWND) -> bool {
     unsafe {

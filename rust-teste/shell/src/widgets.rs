@@ -223,6 +223,13 @@ fn city() -> String {
 }
 /// Para a Siri (issue #38: ela não sabia nada do PC): o tempo de agora em uma frase, em inglês (o modelo responde no
 /// idioma da pergunta), pela condição do código WMO do Open-Meteo; "" se ainda não chegou
+/// a temperatura na unidade escolhida (Ajustes > Barra de menus > Temperatura; issues #247 e #264)
+fn unidade_f() -> bool {
+    comum::temperatura::fahrenheit(&shell::setting("temperatura", "auto"))
+}
+fn tf_(c: f32) -> f32 {
+    comum::temperatura::mostra(c, unidade_f())
+}
 pub fn resumo_tempo() -> String {
     let w = wx();
     if !w.ok {
@@ -250,7 +257,8 @@ pub fn resumo_tempo() -> String {
     } else {
         "thunderstorm"
     };
-    format!("Weather now in {}: {:.0}°C, {cond}; today's high {:.0}°C, low {:.0}°C.", city(), w.temp, w.hi, w.lo)
+    let u = if unidade_f() { "°F" } else { "°C" };
+    format!("Weather now in {}: {:.0}{u}, {cond}; today's high {:.0}{u}, low {:.0}{u}.", city(), tf_(w.temp), tf_(w.hi), tf_(w.lo))
 }
 fn section(j: &str, key: &str) -> String {
     let Some(p) = j.find(&format!("\"{key}\":{{")) else { return String::new() };
@@ -758,9 +766,9 @@ unsafe fn paint_weather(dc: &Dc, br: &Br, w_: f32, h: f32, dark: bool) {
         sky(dc, w_, h, if wx.ok { wx.code } else { 0 }, if wx.ok { wx.day } else { true });
     }
     let city = city();
-    let deg = |v: f32| format!("{}°", v.round() as i64);
+    let deg = |v: f32| format!("{}°", tf_(v).round() as i64);
     let temp = if wx.ok { deg(wx.temp) } else { "--°".to_string() };
-    let maxmin = || tr("Máx.: %ld° Mín.: %ld°").replacen("%ld", &(wx.hi.round() as i64).to_string(), 1).replacen("%ld", &(wx.lo.round() as i64).to_string(), 1);
+    let maxmin = || tr("Máx.: %ld° Mín.: %ld°").replacen("%ld", &(tf_(wx.hi).round() as i64).to_string(), 1).replacen("%ld", &(tf_(wx.lo).round() as i64).to_string(), 1);
     if w_ < SMALL + 1.0 {
         // pequeno: a cidade, a temperatura grande e, embaixo, o ícone, a condição e a máxima/mínima
         dc.PushAxisAlignedClip(&rf(0.0, 0.0, w_ - 12.0, h), D2D1_ANTIALIAS_MODE_ALIASED);
@@ -1366,7 +1374,15 @@ fn click(i: usize) {
             format!("https://www.google.com/search?q=tempo+{}", city()).replace(' ', "+")
         }
         Kind::Clock | Kind::World => "ms-clock:".into(),
-        Kind::Calendar => "outlookcal:".into(),
+        Kind::Calendar => {
+            // o app Calendário do WacOS (o "outlookcal:" dá erro sem o Outlook; PR #262)
+            let app = format!("{}\\{}", shell::dir(), comum::nomes::EXE_CALENDAR);
+            if std::path::Path::new(&app).exists() {
+                shell::abrir(Some("open"), &app, "", &shell::dir(), SW_SHOWNORMAL);
+                return;
+            }
+            "outlookcal:".into()
+        }
     };
     shell::abrir(Some("open"), &target, "", "", SW_SHOWNORMAL);
 }

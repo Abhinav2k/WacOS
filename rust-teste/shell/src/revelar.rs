@@ -474,7 +474,7 @@ fn step() {
             if let Some(f) = st.moved.first() {
                 let h = HWND(f.h as *mut _);
                 if unsafe { IsWindow(h).as_bool() } {
-                    shell::libera_frente(); // a que estava na frente volta a ter o foco
+                    shell::traz_pra_frente(h); // a que estava na frente volta a ter o foco
                     unsafe {
                         let _ = SetForegroundWindow(h);
                     }

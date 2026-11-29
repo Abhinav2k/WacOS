@@ -33,3 +33,5 @@
 { L"Desligar a barra de menus", L"메뉴 막대 끄기" },
 { L"A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I).", L"메뉴 막대가 나타나지 않고 윈도우가 화면 위쪽까지 사용합니다. 다시 표시하려면 여기에서 이 옵션을 끄십시오(Spotlight 또는 Win+I로 설정 열기)." },
 { L"Desligado (nunca aparece)", L"끔(표시 안 함)" },
+{ L"Celsius (°C)", L"섭씨 (°C)" },
+{ L"Fahrenheit (°F)", L"화씨 (°F)" },

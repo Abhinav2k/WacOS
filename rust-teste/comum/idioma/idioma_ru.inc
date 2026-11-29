@@ -33,3 +33,5 @@
 { L"Desligar a barra de menus", L"Выключить строку меню" },
 { L"A barra de menus não aparece e as janelas usam o topo da tela. Para ela voltar, desligue esta opção aqui (abra o Ajustes pelo Spotlight ou por Win+I).", L"Строка меню не отображается, и окна занимают верх экрана. Чтобы вернуть её, выключите этот параметр здесь (откройте Настройки через Spotlight или Win+I)." },
 { L"Desligado (nunca aparece)", L"Выключен (никогда не показывать)" },
+{ L"Celsius (°C)", L"Цельсий (°C)" },
+{ L"Fahrenheit (°F)", L"Фаренгейт (°F)" },

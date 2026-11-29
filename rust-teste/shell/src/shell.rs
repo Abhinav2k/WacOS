@@ -144,15 +144,14 @@ pub fn espera_ajustes() {
 }
 /// o valor vale na hora; o arquivo segue logo depois, numa thread (várias mudanças seguidas viram uma gravação só)
 pub fn set_setting(key: &str, value: &str) {
-    let copia = {
-        let mut m = SETTINGS.write().unwrap();
-        m.insert(key.to_string(), value.to_string());
-        m.clone()
-    };
+    SETTINGS.write().unwrap().insert(key.to_string(), value.to_string());
     if foto() {
         return; // a foto nunca grava o ajustes.txt da pessoa
     }
-    GRAV.lock().unwrap().mapa = Some(copia);
+    // só as chaves mudadas aqui (issue #258): a gravação relê o arquivo e aplica as mudanças por cima. Gravar o mapa
+    // inteiro da memória apagava as linhas postas no arquivo depois de o Shell ler (à mão, por outro app ou por uma
+    // versão mais nova) e as que só a outra edição conhece
+    GRAV.lock().unwrap().mapa.get_or_insert_with(BTreeMap::new).insert(key.to_string(), value.to_string());
     static UMA_VEZ: std::sync::Once = std::sync::Once::new();
     UMA_VEZ.call_once(|| {
         std::thread::spawn(|| loop {
@@ -164,7 +163,9 @@ pub fn set_setting(key: &str, value: &str) {
                 g.ocupado = true;
                 g.mapa.take().unwrap()
             };
-            let _ = ajustes::gravar(&settings_path(), &m); // atômico (.tmp + troca)
+            let mut tudo = ajustes::ler(&settings_path()).unwrap_or_else(|_| SETTINGS.read().unwrap().clone());
+            tudo.extend(m);
+            let _ = ajustes::gravar(&settings_path(), &tudo); // atômico (.tmp + troca)
             GRAV.lock().unwrap().ocupado = false;
             GRAV_CV.notify_all();
         });
@@ -238,6 +239,16 @@ pub fn libera_frente() {
         keybd_event(0xE8, 0, KEYEVENTF_KEYUP, KEY_MARK);
         keybd_event(VK_MENU.0 as u8, 0, KEYEVENTF_KEYUP, KEY_MARK);
     }
+}
+/// traz h para a frente; o truque do Alt só se o Windows recusar. Issue #250: as teclas falsas chegavam ao app que
+/// acabava de ganhar o foco (o Noctty escrevia um "@" a cada vez que voltava pelo Dock)
+pub fn traz_pra_frente(h: HWND) {
+    unsafe {
+        if SetForegroundWindow(h).as_bool() && GetForegroundWindow() == h {
+            return;
+        }
+    }
+    libera_frente();
 }
 /// janelas "sempre por cima" de outros programas acima das nossas (issue #33): pegas antes de subir as nossas
 pub fn alheias_no_topo() -> Vec<HWND> {

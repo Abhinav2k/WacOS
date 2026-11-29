@@ -1151,7 +1151,7 @@ fn finish() {
         comp_reset(1.0);
     }
     if !st.pick.0.is_null() {
-        shell::libera_frente(); // permite trazer a janela para a frente
+        shell::traz_pra_frente(st.pick); // o truque do Alt só se o Windows recusar
         unsafe {
             let _ = SetForegroundWindow(st.pick);
         }

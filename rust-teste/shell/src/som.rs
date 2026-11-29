@@ -146,6 +146,11 @@ fn read(outs: bool) {
                 st.vol = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 st.mute = v.GetMute().map(|b| b.as_bool()).unwrap_or(false);
                 st.ok = true;
+                if VOL_BUSY.load(std::sync::atomic::Ordering::Relaxed) {
+                    // a thread ainda grava: a leitura não volta atrás
+                    st.vol = f32::from_bits(VOL_ULTIMO.load(std::sync::atomic::Ordering::Relaxed));
+                    st.mute = st.vol <= 0.001;
+                }
             }
         }
         if outs {
@@ -306,16 +311,52 @@ fn registra_volume() {
         r.em = GetTickCount();
     }
 }
+/// Issue #269: arrastar o volume travava e às vezes parava o WacOS por segundos. Cada movimento do mouse abria a saída
+/// de som de novo na thread da interface (o serviço de áudio pode demorar). Agora vai numa thread, só o último valor,
+/// sempre com a marca do Shell (a Central de Controle também usa esta: sem a marca, o aviso de "volume mudado fora"
+/// relia tudo a cada passo).
+static VOL_WANT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+pub(crate) static VOL_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static VOL_ULTIMO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn volume_pedir(v: f32) {
+    use std::sync::atomic::Ordering::Relaxed;
+    VOL_WANT.store(v.to_bits(), Relaxed);
+    VOL_ULTIMO.store(v.to_bits(), Relaxed);
+    if VOL_BUSY.swap(true, Relaxed) {
+        return;
+    }
+    std::thread::spawn(|| loop {
+        unsafe {
+            let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
+            if let Some(e) = endpoint() {
+                loop {
+                    let b = VOL_WANT.swap(u32::MAX, Relaxed);
+                    if b == u32::MAX {
+                        break;
+                    }
+                    let v = f32::from_bits(b);
+                    let _ = e.SetMasterVolumeLevelScalar(v, &CTX_SHELL);
+                    let _ = e.SetMute(v <= 0.001, &CTX_SHELL); // no zero, mudo (o ícone vira o alto-falante cortado)
+                }
+            } else {
+                VOL_WANT.store(u32::MAX, Relaxed);
+            }
+            if ci.is_ok() {
+                CoUninitialize();
+            }
+        }
+        VOL_BUSY.store(false, Relaxed);
+        // chegou um valor no fim: segue nesta mesma thread
+        if VOL_WANT.load(Relaxed) == u32::MAX || VOL_BUSY.swap(true, Relaxed) {
+            break;
+        }
+    });
+}
 fn set_volume(v: f32) {
     let st = s();
     let v = v.clamp(0.0, 1.0);
     if !st.foto {
-        if let Some(e) = endpoint() {
-            unsafe {
-                let _ = e.SetMasterVolumeLevelScalar(v, &CTX_SHELL);
-                let _ = e.SetMute(v <= 0.001, &CTX_SHELL); // no zero, mudo (o ícone vira o alto-falante cortado)
-            }
-        }
+        volume_pedir(v);
     }
     st.vol = v;
     st.mute = v <= 0.001;

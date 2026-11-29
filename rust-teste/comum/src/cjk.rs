@@ -64,6 +64,32 @@ pub fn apply(f: &IDWriteFactory, tf: &IDWriteTextFormat) {
     }
 }
 
+/// Issue #257: cada linha pegava a altura e a linha de base da fonte que desenha o texto (Hiragino/PingFang sobem mais
+/// e têm espaço entre linhas que o SF não tem: a 13 px o japonês ficava ~2 px mais baixo que o latim ao lado). Nos
+/// idiomas CJK, a altura e a linha de base de todo formato vêm da fonte do próprio formato. Nos outros, como antes.
+unsafe fn uniforme(tf: &IDWriteTextFormat, family: &str, weight: DWRITE_FONT_WEIGHT, style: DWRITE_FONT_STYLE, size: f32) {
+    static LANG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let lang = LANG.get_or_init(|| prefs().0);
+    if lang != "ko" && lang != "ja" && lang != "zh" {
+        return;
+    }
+    let Ok(col) = tf.GetFontCollection() else { return };
+    let fam = wz(family);
+    let (mut idx, mut existe) = (0u32, windows::Win32::Foundation::BOOL(0));
+    if col.FindFamilyName(pc(&fam), &mut idx, &mut existe).is_err() || !existe.as_bool() {
+        return;
+    }
+    let Ok(ff) = col.GetFontFamily(idx) else { return };
+    let Ok(font) = ff.GetFirstMatchingFont(weight, DWRITE_FONT_STRETCH_NORMAL, style) else { return };
+    let mut m = DWRITE_FONT_METRICS::default();
+    font.GetMetrics(&mut m);
+    if m.designUnitsPerEm == 0 {
+        return;
+    }
+    let em = size / m.designUnitsPerEm as f32;
+    let _ = tf.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, (m.ascent as f32 + m.descent as f32 + m.lineGap as f32) * em, m.ascent as f32 * em);
+}
+
 /// factory->CreateTextFormat(...) com a reserva CJK
 pub fn format(f: &IDWriteFactory, family: &str, weight: DWRITE_FONT_WEIGHT, style: DWRITE_FONT_STYLE, size: f32, locale: &str) -> Option<IDWriteTextFormat> {
     let fam = wz(family);
@@ -71,6 +97,7 @@ pub fn format(f: &IDWriteFactory, family: &str, weight: DWRITE_FONT_WEIGHT, styl
     unsafe {
         let tf = f.CreateTextFormat(pc(&fam), None, weight, style, DWRITE_FONT_STRETCH_NORMAL, size, pc(&loc)).ok()?;
         apply(f, &tf);
+        uniforme(&tf, family, weight, style, size);
         Some(tf)
     }
 }
