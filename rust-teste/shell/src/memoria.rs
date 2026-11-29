@@ -350,9 +350,55 @@ fn trim_helpers() {
         }
     }
 }
+// O Dock e a barra não travam quando outro app come a RAM (porte do C++, 29/11/2026): memória mínima garantida
+// (memoria_reservada=<MB>; padrão 200, 150 até 8 GB, 100 até 4 GB, 0 desliga), prioridade do processador um pouco
+// acima do normal fora do modo jogo, prioridade de GPU +2 nos dispositivos da interface e do vidro real, e esses
+// dispositivos não são mais descartados na limpeza (o próximo desenho refazia tudo no driver com a RAM no fim).
+fn reserva_mb() -> i32 {
+    let v = shell::setting("memoria_reservada", "");
+    if !v.is_empty() {
+        return v.trim().parse::<i32>().unwrap_or(200).clamp(0, 1024);
+    }
+    let mut ms = comum::windows::Win32::System::SystemInformation::MEMORYSTATUSEX { dwLength: std::mem::size_of::<comum::windows::Win32::System::SystemInformation::MEMORYSTATUSEX>() as u32, ..Default::default() };
+    let _ = unsafe { comum::windows::Win32::System::SystemInformation::GlobalMemoryStatusEx(&mut ms) };
+    let gb = ms.ullTotalPhys as f64 / (1024.0 * 1024.0 * 1024.0);
+    if gb <= 4.5 {
+        100
+    } else if gb <= 8.5 {
+        150
+    } else {
+        200
+    }
+}
+fn protege_shell() {
+    use comum::windows::Win32::System::Memory::*;
+    let mb = reserva_mb();
+    unsafe {
+        let me = GetCurrentProcess();
+        if mb > 0 {
+            let (mn, mx) = (mb as usize * 1024 * 1024, (mb * 4).max(2048) as usize * 1024 * 1024);
+            match SetProcessWorkingSetSizeEx(me, mn, mx, QUOTA_LIMITS_HARDWS_MIN_ENABLE | QUOTA_LIMITS_HARDWS_MAX_DISABLE) {
+                Ok(()) => log!("memoria: {mb} MB do Shell garantidos na RAM (o Windows não leva para o disco)"),
+                Err(e) => log!("memoria: não deu para garantir {mb} MB na RAM ({e})"),
+            }
+        } else {
+            let _ = SetProcessWorkingSetSizeEx(me, usize::MAX, usize::MAX, QUOTA_LIMITS_HARDWS_MIN_DISABLE | QUOTA_LIMITS_HARDWS_MAX_DISABLE);
+        }
+        let mp = MEMORY_PRIORITY_INFORMATION { MemoryPriority: MEMORY_PRIORITY_NORMAL };
+        let _ = SetProcessInformation(me, ProcessMemoryPriority, &mp as *const _ as *const _, std::mem::size_of::<MEMORY_PRIORITY_INFORMATION>() as u32);
+        if !crate::jogo::ativo() {
+            let _ = SetPriorityClass(me, ABOVE_NORMAL_PRIORITY_CLASS);
+        }
+    }
+}
+/// +2 (de -7 a 7): na fila da placa, o Dock passa na frente dos apps
+fn prioridade_gpu(d: &ID3D11Device) {
+    if let Ok(dx) = d.cast::<comum::windows::Win32::Graphics::Dxgi::IDXGIDevice>() {
+        let _ = unsafe { dx.SetGPUThreadPriority(2) };
+    }
+}
 fn purge(why: &str) {
-    trim_gpu(ui::d3d());
-    trim_gpu(crate::backdrop::rg::d3d());
+    // a placa da interface (Dock, barra) e a do vidro real ficam: descartá-las fazia o próximo desenho esperar o driver
     // porte do fe4fdb7: o conjunto de trabalho do PRÓPRIO Shell não é mais esvaziado. Com a memória oscilando (Ableton
     // com 15 GB), cada subida de pressão mandava as páginas do Shell para o disco e a interface parava ~2 s no BitBlt do
     // papel de parede da mesa (27/11/2026)
@@ -381,6 +427,20 @@ fn nome_nivel(n: i32) -> &'static str {
 unsafe extern "system" fn tick(_: HWND, _: u32, _: usize, _: u32) {
     let st = s();
     let now = GetTickCount();
+    {
+        // a prioridade de GPU depois que os dispositivos existem (o do vidro real nasce depois)
+        static FEITOS: Global<[usize; 2]> = Global::new([0, 0]);
+        let ds = [ui::d3d(), crate::backdrop::rg::d3d()];
+        for (i, d) in ds.iter().enumerate() {
+            if let Some(d) = d {
+                let k = d.as_raw() as usize;
+                if FEITOS.get()[i] != k {
+                    prioridade_gpu(d);
+                    FEITOS.get()[i] = k;
+                }
+            }
+        }
+    }
     let p = comum::pressao::medir();
     if p.nivel != st.level {
         log!("memoria: pressão {} (disponível {:.0}%, commit {:.0}%)", nome_nivel(p.nivel), p.livre * 100.0, p.commit * 100.0);
@@ -419,6 +479,7 @@ pub fn start() {
     unsafe {
         st.started_at = GetTickCount();
         st.level = comum::pressao::medir().nivel;
+        protege_shell();
         SetTimer(None, T_MEM, 2000, Some(tick));
         st.ev = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     }
