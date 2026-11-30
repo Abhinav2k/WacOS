@@ -46,6 +46,8 @@ pub struct App {
     pub name: String,
     /// .exe de destino em minúsculas (casa janelas sem AUMID com o atalho fixo)
     pub exe: String,
+    /// PR #355: o ícone composto que o Chrome fornece para o perfil (cada perfil é um app no Dock)
+    pub chrome_icon: String,
     pub pinned: bool,
     /// o Finder (sempre o primeiro)
     pub finder: bool,
@@ -314,6 +316,78 @@ fn display_name_of(parsing: &str) -> String {
     }
 }
 /// destino (.exe) e AUMID de um atalho
+/// PR #355: o Chrome da Google (cada perfil vira um app próprio no Dock)
+fn chrome_exe(exe: &str) -> bool {
+    let e = exe.to_lowercase();
+    e.ends_with("\\chrome.exe") && e.contains("\\google\\")
+}
+fn chrome_browser(id: &str, exe: &str) -> bool {
+    chrome_exe(exe) && !id.contains("._crx_") && !id.contains("._app_")
+}
+/// uma propriedade de texto da janela (AppUserModel)
+fn window_property(h: HWND, key: &PROPERTYKEY) -> String {
+    unsafe {
+        let Ok(ps) = SHGetPropertyStoreForWindow::<_, IPropertyStore>(h) else { return String::new() };
+        prop_text(&ps, key)
+    }
+}
+/// o id para o App Exposé: as janelas do Chrome (todos os perfis) juntas
+pub fn expose_id(h: HWND) -> String {
+    let (id, exe) = (id_of_window(h), lower(&exe_of_window(h)));
+    if chrome_browser(&id, &exe) {
+        return exe;
+    }
+    list().iter().find(|a| a.wins.iter().any(|w| w.hwnd == h)).map(|a| a.id.clone()).unwrap_or(id)
+}
+pub fn expose_id_of(id: &str, exe: &str) -> String {
+    if chrome_browser(id, exe) { exe.to_string() } else { id.to_string() }
+}
+/// o "Google Profile.ico" que o Chrome põe em cada janela de perfil
+fn chrome_window_icon(h: HWND) -> String {
+    let mut icon = window_property(h, &PKEY_AppUserModel_RelaunchIconResource);
+    if icon.is_empty() {
+        return String::new();
+    }
+    if let Some(i) = icon.rfind(',') {
+        icon.truncate(i);
+    }
+    let icon = icon.trim_matches('"').to_string();
+    if icon.to_lowercase().ends_with("\\google profile.ico") { icon } else { String::new() }
+}
+fn chrome_profile_icon(a: &App) -> String {
+    if !chrome_browser(&a.id, &a.exe) {
+        return String::new();
+    }
+    if !a.chrome_icon.is_empty() {
+        return a.chrome_icon.clone();
+    }
+    if a.launch.to_lowercase().ends_with(".lnk") {
+        let (_, _, icon) = read_link_icon(&a.launch);
+        if icon.to_lowercase().ends_with("\\google profile.ico") {
+            return icon;
+        }
+    }
+    String::new()
+}
+fn read_link_icon(lnk: &str) -> (String, String, String) {
+    let (t, a) = read_link(lnk);
+    let mut icon = String::new();
+    unsafe {
+        if let Ok(sl) = CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER) {
+            if let Ok(pf) = sl.cast::<IPersistFile>() {
+                let lw = wz(lnk);
+                if pf.Load(pc(&lw), STGM_READ).is_ok() {
+                    let mut p = [0u16; 260];
+                    let mut idx = 0i32;
+                    if sl.GetIconLocation(&mut p, &mut idx).is_ok() {
+                        icon = from_w(&p);
+                    }
+                }
+            }
+        }
+    }
+    (t, a, icon)
+}
 fn read_link(lnk: &str) -> (String, String) {
     let (mut target, mut aumid) = (String::new(), String::new());
     unsafe {
@@ -421,11 +495,17 @@ pub fn is_app_window(h: HWND) -> bool {
     is_taskbar_window(h)
 }
 pub fn of_window(h: HWND) -> Option<&'static mut App> {
+    if let Some(i) = list().iter().position(|a| a.wins.iter().any(|w| w.hwnd == h)) {
+        return list().get_mut(i);
+    }
     let id = id_of_window(h);
     if list().iter().any(|a| a.id == id) {
         return find_by_id(&id);
     }
     let exe = lower(&exe_of_window(h));
+    if chrome_exe(&exe) {
+        return None; // PR #355: um perfil do Chrome não cai no ícone de outro
+    }
     list().iter_mut().find(|a| !a.exe.is_empty() && a.exe == exe)
 }
 /// grava atômica (.tmp + troca); nunca no modo foto
@@ -443,7 +523,7 @@ fn gravar_texto(path: &str, s: &str) {
 pub fn save() {
     let mut s_ = String::new();
     for a in list().iter().filter(|a| a.pinned && !a.finder) {
-        s_ += &format!("{}\t{}\t{}\t{}\n", a.id, a.launch, a.name, a.exe);
+        s_ += &format!("{}\t{}\t{}\t{}{}\n", a.id, a.launch, a.name, a.exe, if a.chrome_icon.is_empty() { String::new() } else { format!("\t{}", a.chrome_icon) });
     }
     gravar_texto(&(data_dir() + "\\dock.txt"), &s_);
 }
@@ -464,6 +544,9 @@ pub fn load(finder_exe: &str) {
                 continue;
             }
             let mut x = App { id: p[0].into(), launch: p[1].into(), name: p[2].into(), exe: p.get(3).copied().unwrap_or("").into(), pinned: true, ..Default::default() };
+            if chrome_exe(&x.exe) {
+                x.chrome_icon = p.get(4).copied().unwrap_or("").into();
+            }
             let o = our_name(if x.exe.is_empty() { &x.launch } else { &x.exe });
             if !o.is_empty() {
                 x.name = o;
@@ -546,7 +629,13 @@ pub fn refresh() -> bool {
         let exe = lower(&exe_of_window(h));
         let id_fixo = list().iter().any(|a| a.id == id && a.pinned);
         if !id_fixo {
-            if let Some(a) = list().iter().find(|a| a.id != id && !a.exe.is_empty() && lower(&a.exe) == exe && (!id.starts_with("aumid:") || !a.id.starts_with("aumid:") || (a.pinned && exe_de_um_app(&exe)))) {
+            // PR #355: o Chrome só cai no ícone fixo do próprio .exe com o perfil padrão; os outros perfis ficam à parte
+            if let Some(a) = list().iter().find(|a| {
+                a.id != id
+                    && !a.exe.is_empty()
+                    && lower(&a.exe) == exe
+                    && if chrome_exe(&exe) { a.pinned && a.id == exe && id == "aumid:chrome" } else { !id.starts_with("aumid:") || !a.id.starts_with("aumid:") || (a.pinned && exe_de_um_app(&exe)) }
+            }) {
                 id = a.id.clone();
             }
         }
@@ -591,18 +680,35 @@ pub fn refresh() -> bool {
         exe_of.insert(id, exe);
     }
     let before = assinatura();
+    let (mut chrome_mudou, mut salvar_perfis) = (false, false);
+    // PR #355: o ícone do perfil do Chrome (a janela traz o "Google Profile.ico")
+    let chrome_icone = |a: &mut App, chrome_mudou: &mut bool, salvar: &mut bool| {
+        if a.wins.is_empty() || !a.chrome_icon.is_empty() || !chrome_browser(&a.id, &a.exe) {
+            return;
+        }
+        let icon = chrome_window_icon(a.wins[0].hwnd);
+        if !icon.is_empty() && icon != a.chrome_icon {
+            a.chrome_icon = icon;
+            a.icon.clear();
+            a.mac = false;
+            *chrome_mudou = true;
+            *salvar |= a.pinned;
+        }
+    };
     for a in list().iter_mut() {
         a.wins = found.get(&a.id).cloned().unwrap_or_default();
         if !a.wins.is_empty() {
             a.launched_at = 0;
             a.recent = false;
         }
+        chrome_icone(a, &mut chrome_mudou, &mut salvar_perfis);
     }
     for id in &order {
         if list().iter().any(|a| &a.id == id) {
             continue;
         }
         let mut x = App { id: id.clone(), exe: exe_of.get(id).cloned().unwrap_or_default(), wins: found[id].clone(), ..Default::default() };
+        chrome_icone(&mut x, &mut chrome_mudou, &mut salvar_perfis);
         let pacote = id.starts_with("aumid:");
         x.launch = if pacote { format!("shell:AppsFolder\\{}", aumid_of_window(x.wins[0].hwnd)) } else { exe_of_window(x.wins[0].hwnd) };
         let mut arq = our_name(if pacote { &x.exe } else { &x.launch });
@@ -615,10 +721,23 @@ pub fn refresh() -> bool {
         x.name = arq;
         // o nome bonito (descrição do .exe, nome do pacote) vem de uma thread (issue #32)
         let (id2, launch, exe, provisorio) = (id.clone(), x.launch.clone(), x.exe.clone(), x.name.clone());
+        let janela = x.wins[0].hwnd.0 as isize;
         if !shell::foto() {
             std::thread::spawn(move || unsafe {
                 let ci = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-                let mut n = if pacote { display_name_of(&launch) } else { exe_name(&launch) };
+                let mut n = String::new();
+                if chrome_browser(&id2, &exe) {
+                    // PR #355: o nome do perfil do Chrome ("Pessoa 1 - Chrome")
+                    n = window_property(HWND(janela as *mut _), &PKEY_AppUserModel_RelaunchDisplayNameResource);
+                    if n.starts_with('@') {
+                        let src = wz(&n);
+                        let mut out = [0u16; 512];
+                        n = if SHLoadIndirectString(pc(&src), &mut out, None).is_ok() { from_w(&out) } else { String::new() };
+                    }
+                }
+                if n.is_empty() {
+                    n = if pacote { display_name_of(&launch) } else { exe_name(&launch) };
+                }
                 if n.is_empty() {
                     n = exe_name(&exe);
                 }
@@ -631,6 +750,9 @@ pub fn refresh() -> bool {
                 shell::na_interface(Box::new(move || {
                     if let Some(a) = list().iter_mut().find(|a| a.id == id2 && a.name == provisorio) {
                         a.name = n;
+                        if a.pinned {
+                            save();
+                        }
                         crate::dock::update();
                     }
                 }));
@@ -646,7 +768,13 @@ pub fn refresh() -> bool {
     // ordem: fixos (na ordem do usuário), depois abertos
     let (p, o): (Vec<App>, Vec<App>) = std::mem::take(list()).into_iter().partition(|a| a.pinned);
     *list() = p.into_iter().chain(o).collect();
-    before != assinatura()
+    if salvar_perfis {
+        save();
+    }
+    if chrome_mudou {
+        crate::dock::icons_changed();
+    }
+    chrome_mudou || before != assinatura()
 }
 fn norm(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
@@ -1066,6 +1194,17 @@ pub fn pack_icon_by_name(name: &str, exe: &str) -> String {
 pub fn ensure_icon(a: &mut App, px: i32) {
     if !a.icon.is_empty() && (a.mac || a.iw.max(a.ih) as i32 >= px) {
         return;
+    }
+    if chrome_browser(&a.id, &a.exe) && custom_icon(&a.name, &a.exe).is_empty() {
+        // PR #355: o ícone do perfil do Chrome (com a foto ou a letra da pessoa)
+        let icon = chrome_profile_icon(a);
+        if !icon.is_empty() {
+            if let Some(mut i) = ui::load_png(&icon).or_else(|| ui::shell_image(&icon, px, false)) {
+                ui::trim_to_square(&mut i);
+                (a.iw, a.ih, a.icon, a.mac) = (i.w, i.h, i.px, false);
+                return;
+            }
+        }
     }
     let png = pack_icon_for(a);
     if !png.is_empty() {
@@ -1489,6 +1628,26 @@ fn launch_now(mut a: App, args: &str) {
             }));
         }
     }
+    if chrome_browser(&a.id, &a.exe) && !a.launch.to_lowercase().ends_with(".lnk") && a.chrome_icon.to_lowercase().ends_with("\\google profile.ico") {
+        // PR #355: o perfil certo do Chrome (a pasta do perfil é a do ícone)
+        let ci = &a.chrome_icon;
+        if let Some(end) = ci.rfind('\\') {
+            if let Some(start) = ci[..end].rfind('\\') {
+                let (profile, folder) = (&ci[start + 1..end], &ci[..start]);
+                if !folder.contains('"') && !profile.contains('"') {
+                    let mut flags = format!("--user-data-dir=\"{folder}\" --profile-directory=\"{profile}\"");
+                    if !args.is_empty() {
+                        flags += " ";
+                        flags += args;
+                    }
+                    if launch_no_occlusion(&a.exe, &flags, &a.exe) || shell_open(&a.exe, Some(&flags)) {
+                        log!("dock: abrindo {} (perfil {profile})", a.name);
+                        return;
+                    }
+                }
+            }
+        }
+    }
     for c in [&a.launch, &a.exe] {
         let aumid = packaged_aumid(c);
         if aumid.is_empty() {
@@ -1712,7 +1871,7 @@ pub fn pin_path(path: &str, at: i32) -> bool {
     } else {
         low.clone()
     };
-    if let Some(a) = list().iter().find(|a| !a.finder && (a.id == id || (!t.is_empty() && lower(&a.exe) == t))) {
+    if let Some(a) = list().iter().find(|a| !a.finder && (a.id == id || (!t.is_empty() && !chrome_exe(&t) && lower(&a.exe) == t))) {
         if !a.pinned {
             let i = a.id.clone();
             set_pinned(&i, true);
