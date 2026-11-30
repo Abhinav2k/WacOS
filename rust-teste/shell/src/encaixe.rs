@@ -93,26 +93,51 @@ fn visible(h: HWND, wr: &mut RECT) -> RECT {
 fn target(h: HWND, t: &mut RECT) -> i32 {
     unsafe {
         let mut c = POINT::default();
-        let _ = GetCursorPos(&mut c);
-        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if !GetMonitorInfoW(MonitorFromPoint(c, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+        if GetCursorPos(&mut c).is_err() {
             return 0;
         }
-        let (m, wa) = (mi.rcMonitor, mi.rcWork);
-        let k = ui::scale(h);
-        let (e, q) = ((4.0 * k) as i32, (60.0 * k) as i32);
-        let (l, r, top) = (c.x <= m.left + e, c.x >= m.right - 1 - e, c.y <= (m.top + e).max(wa.top));
-        let (mx, my) = ((wa.left + wa.right) / 2, (wa.top + wa.bottom) / 2);
-        if l || r {
-            *t = if l { RECT { left: wa.left, top: wa.top, right: mx, bottom: wa.bottom } } else { RECT { left: mx, top: wa.top, right: wa.right, bottom: wa.bottom } };
-            if c.y <= wa.top + q {
-                t.bottom = my;
-            } else if c.y >= wa.bottom - q {
+        let hm = MonitorFromPoint(c, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(hm, &mut mi).as_bool() {
+            return 0;
+        }
+        let m = mi.rcMonitor;
+        // PR #355: a área útil que o Shell calcula para o monitor (barra de menus e Dock dele) e o DPI do próprio
+        // monitor; zonas de canto maiores (15% do lado menor) para os quartos, como no Windows
+        let mut wa = crate::principal::work_area_for(hm);
+        if wa.right <= wa.left || wa.bottom <= wa.top {
+            wa = mi.rcWork;
+        }
+        let k = {
+            use comum::windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+            let (mut dx, mut dy) = (0u32, 0u32);
+            if GetDpiForMonitor(hm, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() && dx > 0 { dx as f32 / 96.0 } else { ui::scale(h) }
+        };
+        let edge = ((12.0 * k) as i32).max(1);
+        let available = (wa.right - wa.left).min(wa.bottom - wa.top);
+        let corner = ((available as f32 * 0.15) as i32).clamp((72.0 * k) as i32, (160.0 * k) as i32);
+        let (left, right) = (m.left.max(wa.left) + edge, m.right.min(wa.right) - 1 - edge);
+        let (top, bottom) = (m.top.max(wa.top) + edge, m.bottom.min(wa.bottom) - 1 - edge);
+        let (mx, my) = (wa.left + (wa.right - wa.left) / 2, wa.top + (wa.bottom - wa.top) / 2);
+        let (left_side, right_side) = (c.x <= left, c.x >= right);
+        let (near_top, near_bottom) = (c.y <= top + corner, c.y >= bottom - corner);
+        let left_corner = (left_side && (near_top || near_bottom)) || ((c.y <= top || c.y >= bottom) && c.x <= left + corner);
+        let right_corner = (right_side && (near_top || near_bottom)) || ((c.y <= top || c.y >= bottom) && c.x >= right - corner);
+        if left_corner || right_corner {
+            let lower = near_bottom && (!near_top || c.y > my);
+            *t = if left_corner { RECT { left: wa.left, top: wa.top, right: mx, bottom: wa.bottom } } else { RECT { left: mx, top: wa.top, right: wa.right, bottom: wa.bottom } };
+            if lower {
                 t.top = my;
+            } else {
+                t.bottom = my;
             }
             return 1;
         }
-        if top {
+        if left_side || right_side {
+            *t = if left_side { RECT { left: wa.left, top: wa.top, right: mx, bottom: wa.bottom } } else { RECT { left: mx, top: wa.top, right: wa.right, bottom: wa.bottom } };
+            return 1;
+        }
+        if c.y <= top {
             *t = wa;
             return 2;
         }

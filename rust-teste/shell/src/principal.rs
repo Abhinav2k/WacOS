@@ -941,19 +941,37 @@ fn is_fullscreen(mut fg: HWND) -> bool {
         if mesa::is_desk_class(&c) || c == "Shell_TrayWnd" {
             return false;
         }
-        if IsZoomed(fg).as_bool() && GetWindowLongW(fg, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 {
-            return false; // só maximizada
+        // PR #355: janela escondida (outra Mesa) ou "ampliada" pela nossa barra não é tela cheia; conta a área de
+        // conteúdo (a borda invisível de uma maximizada passa da tela), e uma maximizada só conta se o Windows não
+        // deixou espaço para a nossa barra e o Dock
+        let mut cloak = 0u32;
+        use comum::windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+        if DwmGetWindowAttribute(fg, DWMWA_CLOAKED, &mut cloak as *mut _ as *mut _, 4).is_ok() && cloak != 0 {
+            return false;
         }
+        if !GetPropW(fg, w!("MacJanelaAmpliada")).0.is_null() {
+            return false;
+        }
+        let hm = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if !GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+        if !GetMonitorInfoW(hm, &mut mi).as_bool() {
             return false;
         }
         let mut r = RECT::default();
-        if GetWindowRect(fg, &mut r).is_err() {
+        let mut o = POINT::default();
+        if GetClientRect(fg, &mut r).is_err() || !ClientToScreen(fg, &mut o).as_bool() {
             return false;
         }
+        r = RECT { left: r.left + o.x, top: r.top + o.y, right: r.right + o.x, bottom: r.bottom + o.y };
         let m = mi.rcMonitor;
-        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+        if !(r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom) {
+            return false;
+        }
+        if !IsZoomed(fg).as_bool() {
+            return true;
+        }
+        let u = work_area_for(hm);
+        u.right > u.left && u.bottom > u.top && u != m
     }
 }
 /// jogo/vídeo em tela cheia no monitor `mon` (ou o Windows em "não incomodar"): os banners não aparecem
