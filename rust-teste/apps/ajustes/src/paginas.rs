@@ -646,6 +646,29 @@ fn upd_check() {
     }
     std::thread::spawn(|| {
         let mut u = Upd { state: 2, ..Default::default() };
+        if !std::path::Path::new(&upd_script()).exists() {
+            // issue #326: só a edição em Rust instalada (sem a instalação normal e o script dela): a versão vem do
+            // bin\versao.txt e a mais nova direto do GitHub
+            let versao = std::fs::read_to_string(format!("{}\\versao.txt", bin_dir())).unwrap_or_default();
+            u.atual = versao.trim_start_matches('\u{feff}').lines().next().unwrap_or("").trim().to_string();
+            match comum::rede::get("api.github.com", "/repos/renzyxx/WacOS/releases/latest", "WacOS", 4 << 20) {
+                Some(b) => {
+                    let j = String::from_utf8_lossy(&b).to_string();
+                    u.novo = comum::rede::json_field(&j, "tag_name");
+                    let d = comum::rede::json_field(&j, "published_at");
+                    if d.len() >= 10 {
+                        u.data = format!("{}/{}/{}", &d[8..10], &d[5..7], &d[0..4]);
+                    }
+                }
+                None => u.erro = tr("não deu para conferir agora"),
+            }
+            if u.novo.is_empty() && u.erro.is_empty() {
+                u.erro = tr("não deu para conferir agora");
+            }
+            *UPD.lock().unwrap() = Some(u);
+            rebuild();
+            return;
+        }
         let f = std::env::temp_dir().join(format!("wac{:x}.tmp", unsafe { GetTickCount() }));
         let f = f.to_string_lossy().to_string();
         let cmd = format!("powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{}\" -Verificar -Saida \"{f}\" -Bin \"{}\\bin\"", upd_script(), upd_root());
@@ -707,6 +730,11 @@ pub fn atualizacao() -> Page {
         rows.push(button(&label, "Atualizar Agora", || {
             // o instalador do WacOS (WacOSSetup.exe, na pasta da instalação): baixa, confere e instala, com janela própria
             let setup = format!("{}\\WacOSSetup.exe", upd_root());
+            if !std::path::Path::new(&upd_script()).exists() {
+                // issue #326: sem a instalação normal, a página da versão nova (o WacOS-Rust.zip está nela)
+                shell_open("https://github.com/renzyxx/WacOS/releases/latest", None);
+                return;
+            }
             if std::path::Path::new(&setup).exists() {
                 shell_open(&setup, Some("--atualizar"));
                 return;

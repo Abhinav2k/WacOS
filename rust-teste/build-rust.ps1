@@ -4,7 +4,7 @@
 # Passos: 1) ícones e VERSIONINFO pelo mesmo tools\recursos.ps1 do C++, mas numa pasta própria (target\res), e o rc
 # do Windows SDK; 2) cargo build --release (64 bits) com WACOS_RES apontando para lá; 3) a WacOSWindow32.dll (alvo
 # i686); 4) copia para dist.
-param([switch]$SemRecursos, [switch]$Debug, [switch]$Zip)
+param([switch]$SemRecursos, [switch]$Debug, [switch]$Zip, [string]$Versao)
 $ErrorActionPreference = 'Stop'
 $aqui = $PSScriptRoot
 $repo = Split-Path $aqui -Parent
@@ -86,7 +86,9 @@ foreach ($d in @(@("$cpp\icones", 'icones'), @("$repo\icones", 'icones'), @("$pr
 }
 $sha = (git -C $repo rev-parse --short HEAD).Trim()
 # bin\versao.txt como o do publicar.ps1 (versão, commit, data); a versão diz que é a edição em Rust
-Set-Content -Encoding utf8 (Join-Path $bin 'versao.txt') @("rust-$sha", $sha, (Get-Date -Format 'yyyy-MM-dd HH:mm'))
+# -Versao build-N (a release em que o zip vai): o Ajustes da edição em Rust compara com a mais nova do GitHub (issue #326)
+$ver = if ($Versao) { $Versao } else { "rust-$sha" }
+Set-Content -Encoding utf8 (Join-Path $bin 'versao.txt') @($ver, $sha, (Get-Date -Format 'yyyy-MM-dd HH:mm'))
 # -Zip: o pacote como asset da release (WacOS-Rust.zip, o que o WacOSTroca --instalar baixa); as ferramentas de teste ficam de fora
 if ($Zip) {
     $z = Join-Path (Split-Path $dist -Parent) 'WacOS-Rust.zip'
