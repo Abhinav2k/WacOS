@@ -38,6 +38,7 @@ features = [
     "Foundation_Collections",
     "Foundation_Numerics",
     "Graphics_Capture",
+    "Security_Authorization_AppCapabilityAccess",
     "Graphics_DirectX",
     "Graphics_DirectX_Direct3D11",
     "Media",

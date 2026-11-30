@@ -41,6 +41,16 @@ pub mod rg {
     // montagem demorou, a próxima espera mais (até 1 s); voltou a ser rápida, sobe de novo até 30/s.
     static PAPEL_GAP: Global<f64> = Global::new(33.0); // ms entre montagens quando só o papel de parede mudou
     static POLL_SO_PAPEL: AtomicBool = AtomicBool::new(false); // a montagem pedida agora é só pelo papel de parede
+    // Issues #348/#350 (build-60): o ritmo que se ajusta valia também para a nossa mesa (widgets arrastados, a Central
+    // de Notificações rolando por cima dela): depois de uma montagem lenta o vidro esperava até 1 s e ficava para trás.
+    // Agora só vale com um papel de parede animado de verdade (a mesa transparente, ou quadros da mesa do Explorador).
+    static ST_DESK_EXPLORER: AtomicBool = AtomicBool::new(false);
+    fn papel_vivo() -> bool {
+        crate::mesa::papel_animado() || ST_DESK_EXPLORER.load(Ordering::Relaxed)
+    }
+    fn papel_gap() -> f64 {
+        if papel_vivo() { *PAPEL_GAP.get() } else { 33.0 }
+    }
     static ST_FRAMES: AtomicI32 = AtomicI32::new(0);
     static ST_SKIPPED: AtomicI32 = AtomicI32::new(0);
     static ST_FORA: AtomicI32 = AtomicI32::new(0);
@@ -286,14 +296,14 @@ pub mod rg {
             static LAST: Global<f64> = Global::new(0.0);
             // só o papel de parede animado mudando: 30 por segundo
             let so_papel = w.0 == 1 && !CAP_DIRTY.load(Ordering::SeqCst) && !ST_NON_DESK.load(Ordering::SeqCst);
-            let gap = if so_papel { *PAPEL_GAP.get() } else { 15.5 };
+            let gap = if so_papel { papel_gap() } else { 15.5 };
             if crate::anim::now() - *LAST.get() >= gap {
                 *LAST.get() = crate::anim::now();
                 POLL_SO_PAPEL.store(so_papel, Ordering::SeqCst);
                 ST_NON_DESK.store(false, Ordering::SeqCst);
                 poll(w.0 != 1);
             } else {
-                SetTimer(h, T_RG + 1, if so_papel { *PAPEL_GAP.get() as u32 } else { 16 }, None); // cedo demais: monta no próximo tique
+                SetTimer(h, T_RG + 1, if so_papel { papel_gap() as u32 } else { 16 }, None); // cedo demais: monta no próximo tique
             }
             return LRESULT(0);
         }
@@ -305,7 +315,7 @@ pub mod rg {
             poll(false);
             if FRAME_DIRTY.load(Ordering::SeqCst) || CAP_DIRTY.load(Ordering::SeqCst) {
                 let lento = so && !CAP_DIRTY.load(Ordering::SeqCst);
-                SetTimer(h, T_RG + 1, if lento { *PAPEL_GAP.get() as u32 } else { 16 }, None);
+                SetTimer(h, T_RG + 1, if lento { papel_gap() as u32 } else { 16 }, None);
             }
             return LRESULT(0);
         }
@@ -489,6 +499,8 @@ pub mod rg {
                     let cl = class_of(HWND(c.h as *mut _));
                     if cl != "Progman" && cl != "WorkerW" && cl != "SequoiaMesa" {
                         ST_NON_DESK.store(true, Ordering::Relaxed);
+                    } else {
+                        ST_DESK_EXPLORER.store(cl != "SequoiaMesa", Ordering::Relaxed);
                     }
                     let mut by = ST_FRAME_BY.lock().unwrap();
                     match by.iter_mut().find(|(k, _)| *k == cl) {
@@ -1076,7 +1088,7 @@ pub mod rg {
         }
         let mut go = CAP_DIRTY.swap(false, Ordering::SeqCst);
         let so_papel = !go && POLL_SO_PAPEL.load(Ordering::SeqCst);
-        let lim = if so_papel { *PAPEL_GAP.get() - 1.0 } else { 15.0 };
+        let lim = if so_papel { papel_gap() - 1.0 } else { 15.0 };
         if !go && FRAME_DIRTY.load(Ordering::SeqCst) && crate::anim::now() - r.last_frame_compose >= lim {
             go = true;
         }
@@ -1106,7 +1118,9 @@ pub mod rg {
                 log!("vidro real: montagem lenta, {ms_:.1} ms");
             }
             let gap = PAPEL_GAP.get();
-            if so_papel {
+            if !papel_vivo() {
+                *gap = 33.0; // sem papel de parede animado: nada de ritmo lento guardado
+            } else if so_papel {
                 // issue #276: o ritmo do papel de parede animado segue o tempo da montagem
                 let antes = *gap;
                 if ms_ > 25.0 {
@@ -1141,6 +1155,20 @@ pub mod rg {
             if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
                 log!("vidro real: captura de janelas indisponível");
                 return Err(E_FAIL.into());
+            }
+            // Issue #337: em alguns Windows (26H2) o SetIsBorderRequired(false) só vale depois de pedir a captura sem
+            // borda; sem o pedido aparecia a borda amarela em volta das janelas atrás do vidro. Numa thread (o get()
+            // não pode esperar na thread da interface); as capturas abertas depois já saem sem borda.
+            static PEDIU: AtomicBool = AtomicBool::new(false);
+            if !PEDIU.swap(true, Ordering::SeqCst) {
+                std::thread::spawn(|| {
+                    use comum::windows::Graphics::Capture::{GraphicsCaptureAccess, GraphicsCaptureAccessKind};
+                    use comum::windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus;
+                    match GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless).and_then(|op| op.get()) {
+                        Ok(st) => log!("vidro real: captura sem borda {}", if st == AppCapabilityAccessStatus::Allowed { "permitida" } else { "recusada pelo Windows" }),
+                        Err(_) => log!("vidro real: pedido de captura sem borda indisponível neste Windows"),
+                    }
+                });
             }
             if r.d3d.is_none() {
                 // a placa da tela: os quadros capturados vêm do DWM; noutra placa cada um seria copiado entre as duas

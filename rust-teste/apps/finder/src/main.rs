@@ -2152,6 +2152,17 @@ unsafe fn on_launch_request(cd: &COPYDATASTRUCT) -> LRESULT {
     if cd.dwData != COPY_LAUNCH || !em_reserva() || cd.lpData.is_null() {
         return LRESULT(0);
     }
+    {
+        // issue #346: a reserva nasceu antes de a pessoa trocar o idioma e abria o Finder no idioma antigo. Idioma
+        // mudou: recusa (quem pediu abre um Finder novo, já no idioma certo) e sai; o Shell prepara outra reserva
+        let antes = comum::idioma::current();
+        comum::idioma::reload();
+        if comum::idioma::current() != antes {
+            eprintln!("reserva: o idioma mudou desde que ela abriu; saindo para o Shell preparar outra");
+            PostQuitMessage(0);
+            return LRESULT(0);
+        }
+    }
     let w16 = std::slice::from_raw_parts(cd.lpData as *const u16, cd.cbData as usize / 2);
     let cmd = String::from_utf16_lossy(w16).trim_end_matches('\0').to_string();
     let t0 = std::time::Instant::now();

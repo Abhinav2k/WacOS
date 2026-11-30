@@ -1175,6 +1175,11 @@ pub fn acrylic(h: HWND, tint: u32) {
         let a = crate::backdrop::adjust_alpha((tint >> 24) as f32 / 255.0);
         let tint = (tint & 0x00FF_FFFF) | (((a.clamp(0.0, 1.0) * 255.0).round() as u32) << 24);
         let mut ap = AccentPolicy { state: 4, flags: 0, gradient: tint, anim: 0 }; // ACCENT_ENABLE_ACRYLICBLURBEHIND
+        if crate::backdrop::sem_transparencia() {
+            // issue #335: sem transparência no Windows o acrílico vira a cor da tinta, opaca (preta no escuro)
+            ap.state = 1; // ACCENT_ENABLE_GRADIENT
+            ap.gradient = if dark() { 0xFF26_2423 } else { 0xFFED_EBEB };
+        }
         let mut d = WcaData { attr: 19, data: &mut ap as *mut _ as *mut c_void, size: std::mem::size_of::<AccentPolicy>() };
         let _ = f(h, &mut d);
     }

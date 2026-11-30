@@ -22,6 +22,7 @@ use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
 use crate::modelo::*;
+static ESTILO_PASSO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 use crate::sistema as sys;
 use crate::{ask_text, bitmap_from_file, button_face, open_uri, push, rebuild, redraw, set_setting, setting, text, tile, window};
 
@@ -1382,7 +1383,14 @@ pub fn aparencia_golden() -> Page {
         let names = ["Padrão", "Escuro", "Transparente", "Tingido"];
         let v = setting("estilo_icones", "padrao");
         let cur = ESTILOS.iter().position(|e| *e == v).unwrap_or(0);
-        let (s, pitch) = (29.5, 51.5);
+        // issue #346: os nomes passavam um por cima do outro nos idiomas de palavras compridas (vietnamita): o espaço
+        // entre as miniaturas cresce com o nome mais largo
+        let mut pitch: f32 = 51.5;
+        for k in 0..4 {
+            pitch = pitch.max(crate::text_width(names[k], if k == cur { &c.note_bold_center } else { &c.note_center }) + 6.0);
+        }
+        ESTILO_PASSO.store(pitch.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        let s = 29.5;
         for k in 0..4 {
             let x = rr.right - 13.0 - s - (3 - k) as f32 * pitch;
             let t = rf(x, rr.top + 13.0, x + s, rr.top + 13.0 + s);
@@ -1408,7 +1416,7 @@ pub fn aparencia_golden() -> Page {
             if k == cur {
                 stroke_rr(c, inflate(t, 2.5), 9.0, c.accent, 3.0);
             }
-            text(c, names[k], rf(t.left - 22.0, rr.top + 46.0, t.right + 22.0, rr.top + 62.0), if k == cur { &c.note_bold_center } else { &c.note_center }, if k == cur { c.text } else { c.text2 });
+            text(c, names[k], rf((t.left + t.right) / 2.0 - pitch / 2.0, rr.top + 46.0, (t.left + t.right) / 2.0 + pitch / 2.0, rr.top + 62.0), if k == cur { &c.note_bold_center } else { &c.note_center }, if k == cur { c.text } else { c.text2 });
         }
         if cur == 1 {
             // medido: bolinhas a 123,5 e 52,5 da borda, textos a 13 delas, centro a 85,5 do alto
@@ -1428,7 +1436,7 @@ pub fn aparencia_golden() -> Page {
         }
     });
     let icons = on_click_at(icons, |p, rr| {
-        let (s, pitch) = (29.5, 51.5);
+        let (s, pitch) = (29.5, f32::from_bits(ESTILO_PASSO.load(std::sync::atomic::Ordering::Relaxed)).max(51.5));
         for k in 0..4 {
             let x = rr.right - 13.0 - s - (3 - k) as f32 * pitch;
             if p.x >= x - 10.0 && p.x <= x + s + 10.0 && p.y >= rr.top + 8.0 && p.y <= rr.top + 64.0 {

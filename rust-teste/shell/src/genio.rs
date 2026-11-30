@@ -1036,6 +1036,13 @@ fn start(h: HWND, slot: RECT, restore: bool) {
         return;
     };
     st.ov_rect = mon_info(unsafe { MonitorFromRect(&vis, MONITOR_DEFAULTTONEAREST) }).rcMonitor;
+    {
+        // issue #336: janela no segundo monitor e o Dock no principal: a camada do gênio cobria só o monitor da
+        // janela, e a animação sumia no meio do caminho. Agora cobre os dois monitores.
+        let ms = mon_info(unsafe { MonitorFromRect(&slot, MONITOR_DEFAULTTONEAREST) }).rcMonitor;
+        let o = st.ov_rect;
+        st.ov_rect = RECT { left: o.left.min(ms.left), top: o.top.min(ms.top), right: o.right.max(ms.right), bottom: o.bottom.max(ms.bottom) };
+    }
     let (inset, maxed) = (st.a.inset, st.a.maxed); // calculados pelo window_area
     st.a = Anim { target: h, win: vis, slot, src, restore, inset, maxed, n: ((vis.bottom - vis.top) / 5).clamp(24, MAX_STRIPS), ..Default::default() };
     if shell::setting("genio_motor", "composicao") == "composicao" && comp_start(h) {

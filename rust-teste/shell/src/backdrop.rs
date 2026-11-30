@@ -216,6 +216,12 @@ fn v2(x: f32, y: f32) -> Vector2 {
 fn make_frost() -> Result<CompositionBrush> {
     let s = st();
     let comp = s.comp.clone().ok_or(Error::from(E_FAIL))?;
+    // Issue #335: com a Economia de energia (notebook na bateria) ou a transparência do Windows desligada o fundo
+    // desfocado não vem e o fosco ficava preto: como o "Reduzir transparência" do Mac, vira um cinza sólido
+    if SEM_TRANSP.load(std::sync::atomic::Ordering::Relaxed) {
+        let c = if crate::ui::dark() { ucol(0.14, 0.14, 0.15, 1.0) } else { ucol(0.92, 0.92, 0.93, 1.0) };
+        return Ok(comp.CreateColorBrushWithColor(c)?.cast()?);
+    }
     if s.frost_fx.is_empty() && s.frost_ok == -1 {
         let src = || -> Result<IGraphicsEffectSource> { CompositionEffectSourceParameter::Create(&HSTRING::from("fundo"))?.cast() };
         let receitas: [Box<dyn Fn() -> Result<IGraphicsEffect>>; 3] = [Box::new(move || sat_fx(blur_fx(src()?)?.cast()?)), Box::new(move || blur_fx(src()?)), Box::new(move || sat_fx(src()?))];
@@ -464,6 +470,13 @@ fn apply(e: &mut Entry) -> Result<()> {
     Ok(())
 }
 /// HKCU\...\Themes\Personalize\EnableTransparency = 0
+static SEM_TRANSP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// "Efeitos de transparência" desligado ou Economia de energia ligada (issue #335)
+pub fn sem_transparencia() -> bool {
+    use comum::windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut ps = SYSTEM_POWER_STATUS::default();
+    sem_transparencia_windows() || unsafe { GetSystemPowerStatus(&mut ps).is_ok() && ps.SystemStatusFlag == 1 }
+}
 pub fn sem_transparencia_windows() -> bool {
     use comum::windows::Win32::System::Registry::*;
     let (mut v, mut n) = (1u32, 4u32);
@@ -502,7 +515,15 @@ pub fn reload() {
         }
     }
     crate::leve::atualizar();
-    let leve_mudou = st().leve_fosco != crate::leve::ativo();
+    let mut leve_mudou = st().leve_fosco != crate::leve::ativo();
+    {
+        // issue #335: a transparência do Windows ligou ou desligou (Economia de energia): o fosco é refeito
+        let sem = sem_transparencia();
+        if SEM_TRANSP.swap(sem, std::sync::atomic::Ordering::Relaxed) != sem {
+            leve_mudou = true;
+            log!("vidro: transparência do Windows {}", if sem { "desligada (economia de energia ou ajuste): fosco em cinza sólido" } else { "de volta" });
+        }
+    }
     st().leve_fosco = crate::leve::ativo();
     if leve_mudou && st().comp.is_some() {
         for e in st().entries.values_mut() {

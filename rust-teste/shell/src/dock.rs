@@ -1615,6 +1615,54 @@ fn badge_count(a: &App) -> i32 {
         .count() as i32;
     title.max(toasts)
 }
+// Issue #357: o ícone do Calendário mostra o dia de hoje, como no Mac (o PNG do pacote traz uma data fixa). Por cima
+// do corpo do ícone (80% do desenho do pacote): o fundo branco, o dia da semana em vermelho e o número grande.
+fn is_calendar_app(a: &App) -> bool {
+    if d().custom_icon.get(&a.id).copied().unwrap_or(false) {
+        return false; // ícone escolhido pela pessoa fica como está
+    }
+    a.exe.to_lowercase().ends_with(&comum::nomes::EXE_CALENDAR.to_lowercase())
+}
+unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, iw: RectF) {
+    thread_local! {
+        static TF: (IDWriteTextFormat, IDWriteTextFormat) = (
+            ui::format(58.0, DWRITE_FONT_WEIGHT_LIGHT, false, DWRITE_TEXT_ALIGNMENT_CENTER),
+            ui::format(17.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, DWRITE_TEXT_ALIGNMENT_CENTER),
+        );
+    }
+    use comum::windows::Win32::Globalization::GetDateFormatEx;
+    use comum::windows::Win32::System::SystemInformation::GetLocalTime;
+    let st = GetLocalTime();
+    let mut buf = [0u16; 32];
+    let fmt = wz("ddd");
+    let n = GetDateFormatEx(PCWSTR::null(), Default::default(), Some(&st), pc(&fmt), Some(&mut buf), PCWSTR::null());
+    let mut sem = String::from_utf16_lossy(&buf[..(n.max(1) - 1) as usize]).to_uppercase();
+    if let Some(i) = sem.find('.') {
+        sem.truncate(i); // "TER." -> "TER"
+    }
+    let dia = st.wDay.to_string();
+    let w_ = iw.right - iw.left;
+    let m = w_ * 0.10;
+    let b = w_ - 2.0 * m;
+    let body = rf(iw.left + m, iw.top + m, iw.right - m, iw.bottom - m);
+    br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+    rt.FillRoundedRectangle(&comum::rr(body, b * 0.225, b * 0.225), br);
+    let mut antes = Default::default();
+    rt.GetTransform(&mut antes);
+    let k = b / 100.0;
+    let t = comum::windows::Foundation::Numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: body.left, M32: body.top };
+    rt.SetTransform(&(t * antes));
+    TF.with(|(tf_dia, tf_sem)| {
+        br.SetColor(&col(0.96, 0.23, 0.21, 1.0));
+        rt.DrawText(&w_str(&sem), tf_sem, &rf(0.0, 8.0, 100.0, 30.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        br.SetColor(&col(0.16, 0.16, 0.17, 1.0));
+        rt.DrawText(&w_str(&dia), tf_dia, &rf(0.0, 22.0, 100.0, 96.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    });
+    rt.SetTransform(&antes);
+}
+fn w_str(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
 unsafe fn draw_badge(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, ib: RectF, n: i32) {
     let body = ib.right - ib.left;
     let (cx, cy) = ((ib.left + ib.right) / 2.0, (ib.top + ib.bottom) / 2.0);
@@ -1989,6 +2037,9 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
                 ui::draw_folder(rt, iw, 0xE8B7);
             } else if it.kind == Kind::Trash {
                 ui::draw_trash(rt, iw, st.trash_full);
+            }
+            if b.is_some() && mac && !leo && it.kind == Kind::App && is_calendar_app(&l[it.app as usize]) {
+                draw_calendar_date(rt, &br, iw); // issue #357
             }
             if it.kind == Kind::App {
                 let n = badge_count(&l[it.app as usize]);

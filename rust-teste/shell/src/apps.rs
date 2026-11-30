@@ -1354,7 +1354,7 @@ unsafe extern "system" fn vigia_abriu(_: HWND, _: u32, id: usize, _: u32) {
     let h = HWND(ABRIU.load(Ordering::Relaxed) as *mut c_void);
     let clicou = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0;
     if h.0.is_null() || !IsWindow(h).as_bool() || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || clicou
-        || GetTickCount64() - ABRIU_EM.load(Ordering::Relaxed) > 1500
+        || GetTickCount64() - ABRIU_EM.load(Ordering::Relaxed) > 3000
     {
         let _ = KillTimer(None, id);
         ABRIU.store(0, Ordering::Relaxed);

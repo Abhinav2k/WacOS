@@ -28,6 +28,7 @@ use crate::{anim, apps, backdrop, dock, liquid, log, menubar, shell, ui};
 
 const WM_PL_ICON: u32 = WM_APP + 81;
 const WM_PL_FRAME: u32 = WM_APP + 82;
+const WM_PL_REFOCO: u32 = WM_APP + 83;
 const COLS: usize = 6;
 const CELL_W: f32 = 78.0;
 const CELL_H: f32 = 86.0;
@@ -619,7 +620,25 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         }
         WM_ACTIVATE => {
             if loword(w_.0) == WA_INACTIVE {
+                // issue #314: logo depois de abrir, o clique no Dock às vezes ativava o Dock e a pilha fechava na hora.
+                // Perdeu o foco para uma janela nossa sem clique novo: pega de volta em vez de fechar
+                let st = s();
+                let to = if l.0 != 0 { HWND(l.0 as *mut _) } else { GetForegroundWindow() };
+                let clicou = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0;
+                if st.open && !st.closing && !to.0.is_null() && crate::apps::is_shell_window(to) && !clicou && anim::now() - st.open_at < 700.0 {
+                    log!("pilha: o foco foi para outra janela do Shell logo depois de abrir; pegando de volta");
+                    let _ = PostMessageW(h, WM_PL_REFOCO, WPARAM(0), LPARAM(0));
+                    return LRESULT(0);
+                }
                 hide(false);
+            }
+            LRESULT(0)
+        }
+        WM_PL_REFOCO => {
+            let st = s();
+            if st.open && !st.closing {
+                let _ = SetForegroundWindow(h);
+                let _ = SetFocus(h);
             }
             LRESULT(0)
         }

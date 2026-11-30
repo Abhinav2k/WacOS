@@ -29,6 +29,7 @@ use comum::*;
 
 use crate::composicao::Composicao;
 use crate::{anim, apps, dock, liquid, log, menubar, shell, spotlight, ui};
+static DESCEU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Clone, Default)]
 struct LApp {
@@ -1055,6 +1056,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
             return LRESULT(0);
         }
         WM_LBUTTONDOWN => {
+            DESCEU.store(true, std::sync::atomic::Ordering::Relaxed);
             let g = layout();
             st.press = if st.jiggle { -1 } else { hit_icon(&g, lp_pt(l)) };
             if st.press >= 0 {
@@ -1067,6 +1069,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
         WM_LBUTTONUP => {
             let _ = ReleaseCapture();
             let _ = KillTimer(h, T_LP_HOLD);
+            // issue #313: o botão desceu nesta janela? Senão o clique só a ativou, e o soltar já abre o app
+            let sem_descer = !DESCEU.swap(false, std::sync::atomic::Ordering::Relaxed);
             let g = layout();
             let p = lp_pt(l);
             if st.jiggle {
@@ -1103,7 +1107,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
                 st.cat = c as i32;
                 st.page = 0;
                 filter();
-            } else if hit >= 0 && hit == pr {
+            } else if hit >= 0 && (hit == pr || (pr < 0 && sem_descer)) {
                 launch(st.view[hit as usize]);
                 return LRESULT(0);
             } else if !(p.x >= sr.left && p.x < sr.right && p.y >= sr.top && p.y < sr.bottom) {
@@ -1266,6 +1270,7 @@ pub fn toggle() {
     take_pending();
     filter();
     st.open = true;
+    DESCEU.store(false, std::sync::atomic::Ordering::Relaxed);
     st.closing = false;
     st.opened_at = anim::now();
     if *COMP_ON.get() {
@@ -1320,6 +1325,7 @@ pub fn foto(tela_w: f32, tela_h: f32, busca: &str, tremendo: bool) {
     st.page = 0;
     filter();
     st.open = true;
+    DESCEU.store(false, std::sync::atomic::Ordering::Relaxed);
     st.jiggle = tremendo;
     st.jiggle_at = anim::now() - 130.0;
     st.s.foto_pos = (0.0, 0.0);

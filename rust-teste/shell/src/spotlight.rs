@@ -72,6 +72,9 @@ const T_SEARCH: usize = 1;
 const T_CARET: usize = 2;
 const T_ICONS: usize = 3;
 const T_REGRAB: usize = 4;
+// issue #321: clicar no campo de texto de outro app às vezes não desativa o Spotlight (o Windows não manda o
+// WM_ACTIVATE): enquanto aberto, confere a janela da frente e fecha quando ela é de outro programa
+const T_FRENTE: usize = 9;
 const T_HOLD: usize = 5;
 const T_VOZ: usize = 6;
 const WIN_PREFIXO: &str = "win:";
@@ -3239,6 +3242,7 @@ fn close(restore: bool) {
     st.cell_at.clear();
     unsafe {
         let _ = KillTimer(st.wnd, T_REGRAB);
+        let _ = KillTimer(st.wnd, T_FRENTE);
         // fechado pelo Esc ou pelo atalho: o app de antes volta para a frente
         if restore && !st.prev_fg.0.is_null() && IsWindow(st.prev_fg).as_bool() && GetForegroundWindow() == st.wnd {
             grab(st.prev_fg);
@@ -3291,6 +3295,11 @@ fn open_row(rowi: i32, reveal: bool) {
                 a.usage += 3;
             }
         });
+    }
+    // issue #311: um app já aberto (Claude, Electron de instância única) só pede a frente para a janela dele; sem
+    // permissão o Windows negava e a frente ia para outro app. Com o Spotlight ainda na frente, qualquer processo pode.
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
     }
     close(false);
     crate::apps::espera_abrir(); // o app aberto fica na frente quando o Spotlight some (issue #268)
@@ -3698,6 +3707,21 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                     let _ = KillTimer(h, T_REGRAB);
                     if st.open {
                         grab(h);
+                    }
+                }
+                T_FRENTE => {
+                    if !st.open {
+                        let _ = KillTimer(h, T_FRENTE);
+                        return LRESULT(0);
+                    }
+                    let fg = GetForegroundWindow();
+                    let mut pid = 0u32;
+                    if !fg.0.is_null() {
+                        GetWindowThreadProcessId(fg, Some(&mut pid));
+                    }
+                    if !fg.0.is_null() && fg != h && pid != 0 && pid != GetCurrentProcessId() && !st.file_drag && anim::now() - st.open_at > 1500.0 {
+                        log!("spotlight: outra janela na frente ({}) sem tirar o foco, fechando", shell::class_name(fg));
+                        close(false);
                     }
                 }
                 T_ICONS => {
@@ -4323,6 +4347,9 @@ fn open_with(mode: i32) {
     }
     st.scroll = 0.0;
     st.open_at = anim::now();
+    unsafe {
+        SetTimer(st.wnd, T_FRENTE, 300, None);
+    }
     st.key_nav = false;
     let was_visible = st.visible;
     if !st.visible {

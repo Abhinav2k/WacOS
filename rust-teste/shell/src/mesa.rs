@@ -1054,6 +1054,24 @@ fn queue_icons() {
             pasta_tema.clear();
         }
     }
+    // issue #306: no Sequoia também (antes só nos temas de vidro vinha a pasta do Mac; no resto, a amarela do Windows)
+    if pasta_tema.is_empty() {
+        pasta_tema = ui::pack_icon("folder default");
+    }
+    // o desktop.ini só conta quando ele troca o ícone (muitos só traduzem o nome)
+    fn icone_proprio(pasta: &str) -> bool {
+        let ini = format!("{pasta}\\desktop.ini");
+        let Ok(t) = std::fs::read(&ini) else { return false };
+        let s = if t.len() >= 2 && t[0] == 0xFF && t[1] == 0xFE {
+            String::from_utf16_lossy(&t[2..].chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect::<Vec<_>>())
+        } else {
+            String::from_utf8_lossy(&t).into_owned()
+        };
+        s.lines().any(|l| {
+            let l = l.trim().to_lowercase();
+            ["iconresource=", "iconfile=", "clsid="].iter().any(|k| l.starts_with(k) && l.len() > k.len())
+        })
+    }
     let job = move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -1062,7 +1080,7 @@ fn queue_icons() {
             if ICON_GEN.load(Ordering::Relaxed) != gen {
                 break;
             }
-            let is_dir_plain = !pasta_tema.is_empty() && std::path::Path::new(p).is_dir() && !std::path::Path::new(&format!("{p}\\desktop.ini")).exists();
+            let is_dir_plain = !pasta_tema.is_empty() && std::path::Path::new(p).is_dir() && !icone_proprio(p);
             let img = if is_dir_plain { ui::load_png(&pasta_tema) } else { None }.or_else(|| ui::file_image(p, px));
             if let Some(i) = img {
                 LOADED.lock().unwrap().push(Loaded { gen, key: lower(p), w: i.w, h: i.h, px: i.px });
@@ -1605,14 +1623,21 @@ fn for_each_explorer_icon_view(mut f: impl FnMut(HWND)) {
         }
     }
 }
+// Issue #352: escondendo a SHELLDLL_DefView inteira, o Lively Wallpaper achava que a mesa do Windows tinha sido refeita
+// (ele procura a WorkerW pela DefView) e reiniciava o papel de parede sem parar. Agora só a lista de ícones dentro dela
+// (SysListView32 "FolderView") some; a DefView continua como o Windows deixou.
+fn icon_list(dv: HWND) -> Option<HWND> {
+    unsafe { FindWindowExW(dv, None, w!("SysListView32"), None).ok().filter(|h| !h.0.is_null()) }
+}
 fn hide_explorer_icons() -> i32 {
     let mut n = 0;
     for_each_explorer_icon_view(|dv| unsafe {
-        if !IsWindowVisible(dv).as_bool() {
+        let Some(l) = icon_list(dv) else { return };
+        if !IsWindowVisible(l).as_bool() {
             return;
         }
-        let _ = SetPropW(dv, PROP_ICONES, HANDLE(1 as _));
-        let _ = ShowWindow(dv, SW_HIDE);
+        let _ = SetPropW(l, PROP_ICONES, HANDLE(1 as _));
+        let _ = ShowWindow(l, SW_HIDE);
         n += 1;
     });
     n
@@ -1621,12 +1646,15 @@ fn hide_explorer_icons() -> i32 {
 fn restore_explorer_icons() -> i32 {
     let mut n = 0;
     for_each_explorer_icon_view(|dv| unsafe {
-        if GetPropW(dv, PROP_ICONES).0.is_null() {
-            return;
+        for w_ in [Some(dv), icon_list(dv)].into_iter().flatten() {
+            // dv: escondida pela build-60 (a DefView inteira)
+            if GetPropW(w_, PROP_ICONES).0.is_null() {
+                continue;
+            }
+            let _ = RemovePropW(w_, PROP_ICONES);
+            let _ = ShowWindow(w_, SW_SHOWNA);
+            n += 1;
         }
-        let _ = RemovePropW(dv, PROP_ICONES);
-        let _ = ShowWindow(dv, SW_SHOWNA);
-        n += 1;
     });
     n
 }
@@ -1647,6 +1675,7 @@ fn set_live(on: bool) {
         log!("mesa: ícones da mesa do Explorador de volta");
     }
     st.live = on;
+    PAPEL_ANIMADO.store(on, std::sync::atomic::Ordering::Relaxed);
     for m in st.mons.iter_mut() {
         unsafe {
             let ex = GetWindowLongW(m.h, GWL_EXSTYLE);
@@ -2840,6 +2869,7 @@ fn destroy_desk() {
     st.mons.clear();
     log!("mesa: janelas da mesa fechadas");
     st.live = false; // as janelas novas nascem opacas; o Tick confere de novo
+    PAPEL_ANIMADO.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 fn monitor_rects() -> Vec<(RECT, bool)> {
     let mut v: Vec<(RECT, bool)> = Vec::new();
@@ -3363,6 +3393,11 @@ pub fn is_desk_class(cls: &str) -> bool {
 }
 pub fn is_desk_window(h: HWND) -> bool {
     !h.0.is_null() && is_desk_class(&class_of(unsafe { GetAncestor(h, GA_ROOT) }))
+}
+/// papel de parede animado atrás da mesa transparente (qualquer thread): o ritmo do vidro real (issues #348/#350)
+static PAPEL_ANIMADO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn papel_animado() -> bool {
+    PAPEL_ANIMADO.load(std::sync::atomic::Ordering::Relaxed)
 }
 pub fn standalone() -> bool {
     STANDALONE.load(Ordering::Relaxed)

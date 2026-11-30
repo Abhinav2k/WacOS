@@ -3014,7 +3014,9 @@ fn drag_to(x: f32) {
         with_st(|s| s.bright = v);
         bright_pedir(v);
     }
-    paint();
+    // issues #329/#269: um mouse de 1000 Hz mandava 1000 WM_MOUSEMOVE por segundo, e cada um redesenhava a Central
+    // inteira. Agora o desenho espera o próximo quadro da tela: um por quadro, com o valor mais novo
+    ui::frame_clock(cs.wnd, WM_CC_FRAME, true);
 }
 fn open_settings(page: &str) {
     close();

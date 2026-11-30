@@ -1408,6 +1408,15 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                     changed();
                 }
                 1 => {
+                    {
+                        // issue #335: a Economia de energia liga e desliga sem aviso nos ajustes: o vidro é refeito
+                        static SEM_T: AtomicI32 = AtomicI32::new(-1);
+                        let st_ = crate::backdrop::sem_transparencia() as i32;
+                        let antes = SEM_T.swap(st_, Ordering::Relaxed);
+                        if antes >= 0 && antes != st_ {
+                            crate::backdrop::reload();
+                        }
+                    }
                     if STOP_OTHER_MAPS.load(Ordering::Relaxed) && (SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed)) {
                         update_keyboard_remap();
                     }

@@ -20,15 +20,28 @@ pub unsafe fn borda(rt: &ID2D1RenderTarget, r: RectF, rad: f32, px: f32, dark: b
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let span = w.min(h) * 0.5 + w.max(h) * 0.18; // até onde o brilho de cada canto chega
     let gain = (if dark { 0.75 } else { 0.95 }) * k;
-    let corner = |x0: f32, y0: f32, x1: f32, y1: f32, a: f32| -> Option<ID2D1LinearGradientBrush> {
-        let st = [
-            D2D1_GRADIENT_STOP { position: 0.0, color: col(1.0, 1.0, 1.0, a) },
-            D2D1_GRADIENT_STOP { position: 0.45, color: col(1.0, 1.0, 1.0, a * 0.28) },
-            D2D1_GRADIENT_STOP { position: 1.0, color: col(1.0, 1.0, 1.0, 0.0) },
-        ];
-        let sc = rt.CreateGradientStopCollection(&st, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+    // Issue #304: a coleção de paradas do degradê (uma textura na placa de vídeo) era criada de novo a cada borda, duas
+    // por peça e por quadro: com os ícones de vidro dos Ajustes a rolagem engasgava. Agora é uma só por alvo de desenho
+    // (por thread), com alfa 1; a força de cada canto vai na opacidade do pincel.
+    thread_local! {
+        static CACHE: std::cell::RefCell<Option<(ID2D1RenderTarget, ID2D1GradientStopCollection)>> = const { std::cell::RefCell::new(None) };
+    }
+    let sc = CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.as_ref().map(|(r0, _)| r0 != rt).unwrap_or(true) {
+            let st = [
+                D2D1_GRADIENT_STOP { position: 0.0, color: col(1.0, 1.0, 1.0, 1.0) },
+                D2D1_GRADIENT_STOP { position: 0.45, color: col(1.0, 1.0, 1.0, 0.28) },
+                D2D1_GRADIENT_STOP { position: 1.0, color: col(1.0, 1.0, 1.0, 0.0) },
+            ];
+            *c = rt.CreateGradientStopCollection(&st, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok().map(|s| (rt.clone(), s));
+        }
+        c.as_ref().map(|(_, s)| s.clone())
+    });
+    let corner = |x0: f32, y0: f32, x1: f32, y1: f32, a: f32| -> Option<(ID2D1LinearGradientBrush, f32)> {
+        let sc = sc.as_ref()?;
         let lp = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(x0, y0), endPoint: pt(x1, y1) };
-        rt.CreateLinearGradientBrush(&lp, None, &sc).ok()
+        rt.CreateLinearGradientBrush(&lp, None, sc).ok().map(|b| (b, a))
     };
     let d = span / std::f32::consts::SQRT_2;
     // de onde a luz vem: o canto de cima à esquerda, ou o lado do ponteiro (a de preenchimento fica no oposto)
@@ -60,12 +73,12 @@ pub unsafe fn borda(rt: &ID2D1RenderTarget, r: RectF, rad: f32, px: f32, dark: b
         let inn = (1.0 + i as f32) * px;
         let a = if i == 0 { 0.85 } else { 0.10 };
         let rr_ = rrect(inn);
-        if let Some(l) = &lit {
-            l.SetOpacity(a);
+        if let Some((l, la)) = &lit {
+            l.SetOpacity((a * la).min(1.0));
             rt.DrawRoundedRectangle(&rr_, l, px, None);
         }
-        if let Some(b) = &back {
-            b.SetOpacity(a);
+        if let Some((b, ba)) = &back {
+            b.SetOpacity((a * ba).min(1.0));
             rt.DrawRoundedRectangle(&rr_, b, px, None);
         }
     }

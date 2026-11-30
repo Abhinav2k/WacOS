@@ -14,7 +14,19 @@ pub fn fahrenheit(ajuste: &str) -> bool {
             if GetLocaleInfoEx(windows::core::PCWSTR::null(), LOCALE_IMEASURE | LOCALE_RETURN_NUMBER, Some(&mut b)) == 0 {
                 return false;
             }
-            (b[0] as u32 | (b[1] as u32) << 16) == 1
+            if (b[0] as u32 | (b[1] as u32) << 16) != 1 {
+                return false;
+            }
+            // Issue #328: muita gente fora dos EUA usa o formato "Inglês (Estados Unidos)" no Windows, e o Automático
+            // mostrava Fahrenheit na Eslováquia e no Vietnã. Com o local do Windows fora dos países que usam Fahrenheit,
+            // fica em Celsius; sem local conhecido, segue o sistema de medidas como antes.
+            let mut geo = [0u16; 8];
+            let n = windows::Win32::Globalization::GetUserDefaultGeoName(&mut geo);
+            if n > 1 {
+                let g = String::from_utf16_lossy(&geo[..(n - 1) as usize]).to_uppercase();
+                return ["US", "PR", "GU", "VI", "AS", "MP", "UM", "LR", "BS", "BZ", "KY", "PW", "FM", "MH"].contains(&g.as_str());
+            }
+            true
         },
     }
 }
