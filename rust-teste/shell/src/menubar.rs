@@ -102,6 +102,7 @@ enum Kind {
     Spot,
     Cc,
     Clock,
+    Letra,
     More,
     Batt,
     Sound,
@@ -1454,6 +1455,28 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         txt(rt, &t, &tf_n, rf(r - w_ + padd, 0.0, r, hh), &br);
         r -= w_;
     }
+    // #342: a letra da música à esquerda do relógio (a linha que está tocando, cortada se for longa). Sem faixa ou sem
+    // letra nada ocupa o lugar; barra_letra=0 tira
+    if shell::setting("barra_letra", "1") != "0" {
+        let mut t = ilha::letra_texto();
+        if !t.is_empty() {
+            const MAX_W: f32 = 260.0;
+            if ui::text_width(&tf_n, &t) > MAX_W {
+                let mut corte: Vec<char> = t.chars().collect();
+                while !corte.is_empty() && ui::text_width(&tf_n, &format!("{}…", corte.iter().collect::<String>())) > MAX_W {
+                    corte.pop();
+                }
+                t = format!("{}…", corte.iter().collect::<String>());
+            }
+            let w_ = ui::text_width(&tf_n, &t).min(MAX_W) + 2.0 * padd;
+            if r - w_ > lim_d {
+                add(rf(r - w_, 0.0, r, hh), Kind::Letra, 0);
+                br.SetColor(&fg_or_lit());
+                txt(rt, &t, &tf_n, rf(r - w_ + padd, 0.0, r - padd, hh), &br);
+                r -= w_;
+            }
+        }
+    }
     // microfone/câmera em uso (issue #8): a bolinha laranja (microfone) ou verde (câmera) no vão antes da data/hora
     if shell::setting("barra_privacidade", "1") != "0" {
         let pv = ilha::privacidade();
@@ -2321,6 +2344,7 @@ fn click(p: Ponto, right: bool) {
             refresh_status();
             render();
         },
+        Kind::Letra => ilha::letra_toggle(), // #342: liga/desliga a letra (na ilha e aqui em cima)
         Kind::Clock => {
             if !right {
                 notificacoes::toggle(); // clique: Central de Notificações; botão direito: data e ajustes

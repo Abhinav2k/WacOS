@@ -226,6 +226,7 @@ struct Fonts {
     chip: IDWriteTextFormat,
     icon_s: IDWriteTextFormat,
     icon_l: IDWriteTextFormat,
+    sub_c: IDWriteTextFormat, // #342: a letra centrada, no mesmo tipo e tamanho do resto do painel
 }
 struct S {
     wnd: HWND,
@@ -236,6 +237,9 @@ struct S {
     full_pendente: bool,
     s: ui::GpuSurface,
     on: bool,
+    letra_on: bool,
+    letra_t: String,
+    letra_a: String,
     notes_on: bool,
     vol_on: bool,
     hover_open: bool,
@@ -329,6 +333,9 @@ fn s() -> &'static mut S {
         full_pendente: false,
         s: ui::GpuSurface::default(),
         on: false,
+        letra_on: false,
+        letra_t: String::new(),
+        letra_a: String::new(),
         notes_on: true,
         vol_on: true,
         hover_open: true,
@@ -568,10 +575,29 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
             pos += age;
         }
     }
-    out.pos = pos.clamp(0.0, out.len.max(0.0));
-    out.at = anim::now();
     let key = format!("{}\x1f{}\x1f{}", out.title, out.artist, out.aumid);
     let new_track = key != *last_key;
+    let agora = anim::now();
+    if out.len <= 1.0 {
+        // #342: o KuGou manda o TimelineProperties zerado (nem duração, nem posição): o relógio da faixa passa a ser o
+        // nosso, contando desde que ela começou e zerando ao trocar de faixa; apps que informam o tempo não entram aqui
+        static EST: Global<(String, f64, f64, bool)> = Global::new((String::new(), 0.0, 0.0, false));
+        let e = EST.get();
+        if key != e.0 {
+            *e = (key.clone(), 0.0, agora, false);
+        }
+        if e.3 && out.playing {
+            let d = (agora - e.2) / 1000.0;
+            if d > 0.0 && d < 6.0 * 3600.0 {
+                e.1 += d;
+            }
+        }
+        e.2 = agora;
+        e.3 = out.playing;
+        pos = e.1;
+    }
+    out.pos = if pos < 0.0 { 0.0 } else if out.len > 1.0 { pos.min(out.len) } else { pos };
+    out.at = agora;
     let (art_empty, cur_hash) = with_m(|m| (m.md.art.is_empty(), m.art_hash));
     let need_art = new_track || art_empty;
     let mut settled = !need_art; // a capa desta faixa já está valendo
@@ -1363,7 +1389,7 @@ fn size_of(m: Mode) -> Size {
                 Mode::Media | Mode::Timer => sz(NOTCH_W + 2.0 * WING_ACT + pv, h, 0.0, 6.0),
                 Mode::Hud => sz(NOTCH_W + 2.0 * WING_HUD, h, 0.0, 6.0),
                 Mode::Peek => sz(320.0, h + 50.0, 0.0, 10.0),
-                Mode::Open => sz(OPEN_W, h + BODY_H, 0.0, 10.0),
+                Mode::Open => sz(OPEN_W, h + BODY_H + letra_h(), 0.0, 10.0),
                 Mode::Hidden => sz(NOTCH_W * 0.7, h * 0.5, 0.0, 4.0),
             };
         }
@@ -1372,7 +1398,7 @@ fn size_of(m: Mode) -> Size {
             Mode::Media | Mode::Timer => sz(NOTCH_W + 2.0 * WING_ACT + pv, h, 6.0, 9.0),
             Mode::Hud => sz(NOTCH_W + 2.0 * WING_HUD, h, 6.0, 9.0),
             Mode::Peek => sz(320.0 + 24.0, h + 50.0, 12.0, 20.0),
-            Mode::Open => sz(OPEN_W + 38.0, h + BODY_H, 19.0, 24.0), // com as orelhas (19 em cima, 24 embaixo)
+            Mode::Open => sz(OPEN_W + 38.0, h + BODY_H + letra_h(), 19.0, 24.0), // com as orelhas (19 em cima, 24 embaixo)
             Mode::Hidden => sz(NOTCH_W * 0.7, h * 0.5, 4.0, 6.0),
         };
     }
@@ -1389,7 +1415,7 @@ fn size_of(m: Mode) -> Size {
             } else {
                 24.0
             };
-            sz(OPEN_W, 28.0 + BODY_H, r, r)
+            sz(OPEN_W, 28.0 + BODY_H + letra_h(), r, r)
         }
         Mode::Hidden => sz(90.0, 14.0, 7.0, 7.0),
     }
@@ -1816,9 +1842,10 @@ unsafe fn draw_home(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
         draw_bars(dc, br, rf(r - 16.0, y0 + 6.0, r, y0 + 18.0));
     }
     let ty = y0 + 54.0;
-    let len = st.m.len;
+    // #342: apps como o KuGou nunca informam o tempo da faixa: a duração que a letra conhece entra no lugar
+    let len = if st.m.len > 1.0 { st.m.len } else { crate::letra::duracao() };
     let tl = has && len > 1.0;
-    let pos = if tl { (st.m.pos + if st.m.playing && st.foto.is_none() { (anim::now() - st.m.at) / 1000.0 } else { 0.0 }).clamp(0.0, len) } else { 0.0 };
+    let pos = if has { (st.m.pos + if st.m.playing && st.foto.is_none() { (anim::now() - st.m.at) / 1000.0 } else { 0.0 }).clamp(0.0, len.max(0.0)) } else { 0.0 };
     let trk = rf(l + 36.0, ty - 1.5, r - 38.0, ty + 1.5);
     if tl {
         text(dc, br, &clock_floor(pos), &f.small, rf(l, ty - 7.0, trk.left - 4.0, ty + 7.0), WHITE);
@@ -1830,6 +1857,11 @@ unsafe fn draw_home(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
     }
     let (cy, cx) = (y0 + 82.0, (b.left + b.right) / 2.0);
     let ink = if has { WHITE } else { GRAY2 };
+    if letra_h() > 0.0 {
+        // #342: a linha da letra embaixo dos botões (na introdução já mostra a primeira frase)
+        let lc = if st.theme == Theme::Leopard { accent() } else { WHITE };
+        text(dc, br, &crate::letra::texto(pos), &f.sub_c, rf(l + 4.0, cy + 9.0, r - 4.0, cy + 29.0), D2D1_COLOR_F { a: 0.86, ..lc });
+    }
     for (id, x) in [(HitId::Shuf, cx - 100.0), (HitId::Prev, cx - 50.0), (HitId::Play, cx), (HitId::Next, cx + 50.0), (HitId::Out, cx + 100.0)] {
         let k = if id == HitId::Play { 32.0 } else { 28.0 };
         let rr_ = around(x, cy, k, k);
@@ -1839,18 +1871,23 @@ unsafe fn draw_home(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
         }
         match id {
             HitId::Shuf => {
-                let c = if has && st.m.shuffle {
+                // #342: no lugar do "aleatório" (vários apps não deixam trocar o modo por fora), o botão da letra,
+                // aceso quando a letra desta faixa está carregada
+                let c = if has && st.letra_on && crate::letra::tem() {
                     if st.theme == Theme::Sequoia {
                         st.m.tint
                     } else {
                         accent()
                     }
-                } else if has && st.m.can_shuffle {
+                } else if has {
                     WHITE
                 } else {
                     GRAY2
                 };
-                glyph(dc, br, 0xE8B1, &f.icon_s, rr_, c);
+                br.SetColor(&c);
+                if !simbolo::draw(&dc.cast().unwrap(), "text.alignleft", rr_, &br.cast().unwrap()) {
+                    glyph(dc, br, 0xE8D2, &f.icon_s, rr_, c);
+                }
             }
             HitId::Out => glyph(dc, br, 0xE7F4, &f.icon_s, rr_, WHITE), // a saída de som (o menu Som)
             HitId::Play => {
@@ -2603,10 +2640,7 @@ fn click_hit(h: Hit, p: Ponto) {
         }
         HitId::Next => media_cmd(2, 0.0),
         HitId::Prev => media_cmd(3, 0.0),
-        HitId::Shuf if st.m.can_shuffle => {
-            st.m.shuffle = !st.m.shuffle;
-            media_cmd(4, st.m.shuffle as i32 as f64);
-        }
+        HitId::Shuf => letra_toggle(), // #342: liga/desliga a letra na ilha e na barra
         HitId::Out => {
             close();
             match menubar::sound_icon() {
@@ -2732,6 +2766,12 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             }
             let _ = KillTimer(h, TM_GONE);
             st.m = md;
+            // #342: faixa nova, letra nova. Só com a letra ligada: a busca manda o título e o artista para o NetEase
+            if st.letra_on && (st.m.title != st.letra_t || st.m.artist != st.letra_a) {
+                st.letra_t = st.m.title.clone();
+                st.letra_a = st.m.artist.clone();
+                crate::letra::pedir(&st.m.title, &st.m.artist, if st.m.len > 1.0 { st.m.len } else { 0.0 });
+            }
             if was && !st.m.playing && st.m.has {
                 st.pause_hold = true;
                 SetTimer(h, TM_PAUSE, 5000, None);
@@ -3161,6 +3201,7 @@ fn make_fonts() {
         chip: fmt(12.0, SB, C, false),
         icon_s: fmt(12.0, N, C, true),
         icon_l: fmt(20.0, N, C, true),
+        sub_c: fmt(11.0, N, C, false),
     });
 }
 unsafe extern "system" fn def_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -3211,6 +3252,7 @@ pub fn reload() {
     }
     let was = st.on;
     st.on = shell::setting("ilha", "0") == "1";
+    st.letra_on = shell::setting("ilha_letra", "0") == "1"; // desligada até a pessoa pedir (a busca usa a internet)
     let est = shell::setting("ilha_estilo", "notch");
     let ns = match est.as_str() {
         "ilha" => Style::Ilha,
@@ -3424,6 +3466,38 @@ pub fn captura(copiada: bool) {
 }
 pub fn on() -> bool {
     s().on
+}
+/// #342: a letra — o botão da ilha e o item da barra de menus usam estes
+fn letra_h() -> f32 {
+    let st = s();
+    if st.letra_on && st.m.has && crate::letra::tem() { 24.0 } else { 0.0 }
+}
+pub fn letra_toggle() {
+    let st = s();
+    st.letra_on = !st.letra_on;
+    shell::set_setting("ilha_letra", if st.letra_on { "1" } else { "0" });
+    st.letra_t.clear(); // ligada agora: procura a letra da música que já está tocando
+    st.letra_a.clear();
+    if st.letra_on && st.m.has {
+        st.letra_t = st.m.title.clone();
+        st.letra_a = st.m.artist.clone();
+        crate::letra::pedir(&st.m.title, &st.m.artist, if st.m.len > 1.0 { st.m.len } else { 0.0 });
+    }
+    update();
+    menubar::update();
+    if !st.running && st.shown {
+        paint();
+    }
+}
+/// a linha da letra agora (vazio: sem faixa, sem letra ou desligada)
+pub fn letra_texto() -> String {
+    let st = s();
+    if !st.m.has || !st.letra_on || !crate::letra::tem() {
+        return String::new();
+    }
+    let len = if st.m.len > 1.0 { st.m.len } else { crate::letra::duracao() };
+    let pos = (st.m.pos + if st.m.playing { (anim::now() - st.m.at) / 1000.0 } else { 0.0 }).clamp(0.0, len.max(0.0));
+    crate::letra::texto(pos)
 }
 /// microfone/câmera em uso (1 microfone, 2 câmera) para a barra de menus; a 1ª chamada começa a vigiar o registro
 pub fn privacidade() -> i32 {

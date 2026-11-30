@@ -27,6 +27,7 @@ mod janelas;
 mod jogo;
 mod jogos;
 mod launchpad;
+mod letra;
 mod menubar;
 mod menus;
 mod mesa;
