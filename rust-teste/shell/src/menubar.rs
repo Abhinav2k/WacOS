@@ -475,11 +475,26 @@ fn manda_comando(target: HWND, nosso: i32) {
         let mut mi = MENUINFO { cbSize: std::mem::size_of::<MENUINFO>() as u32, fMask: MIM_STYLE, ..Default::default() };
         let por_pos = IsMenu(menu).as_bool() && GetMenuInfo(menu, &mut mi).is_ok() && (mi.dwStyle.0 & MNS_NOTIFYBYPOS.0) != 0;
         let mut r = 0usize;
-        if IsMenu(menu).as_bool() {
-            let sel = if por_pos { it.pos as u32 } else { it.id } & 0xFFFF;
-            SendMessageTimeoutW(target, WM_MENUSELECT, WPARAM(sel as usize), LPARAM(it.menu), SMTO_ABORTIFHUNG, 200, Some(&mut r));
+        // issue #359 (After Effects): o app só aceita o comando dentro do "laço do menu", como quando o menu dele é
+        // aberto de verdade: entra no laço, abre a barra e o submenu, destaca o item, fecha e sai; o comando por último
+        let mut envia = |m: u32, w: usize, l: isize| {
+            SendMessageTimeoutW(target, m, WPARAM(w), LPARAM(l), SMTO_ABORTIFHUNG, 200, Some(&mut r));
+        };
+        let barra = GetMenu(target);
+        envia(WM_ENTERMENULOOP, 0, 0);
+        if IsMenu(barra).as_bool() {
+            envia(WM_INITMENU, barra.0 as usize, 0);
         }
-        SendMessageTimeoutW(target, WM_MENUSELECT, WPARAM(0xFFFF << 16), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut r)); // o menu fechou
+        if IsMenu(menu).as_bool() {
+            envia(WM_INITMENUPOPUP, it.menu as usize, 0);
+            let sel = if por_pos { it.pos as u32 } else { it.id } & 0xFFFF;
+            envia(WM_MENUSELECT, sel as usize, it.menu);
+        }
+        envia(WM_MENUSELECT, 0xFFFF << 16, 0); // o menu fechou
+        if IsMenu(menu).as_bool() {
+            envia(WM_UNINITMENUPOPUP, it.menu as usize, 0);
+        }
+        envia(WM_EXITMENULOOP, 0, 0);
         if por_pos {
             let _ = PostMessageW(target, WM_MENUCOMMAND, WPARAM(it.pos as usize), LPARAM(it.menu));
         } else {
