@@ -268,8 +268,27 @@ pub fn picker_accept(clicked: i32) {
             beep();
             return;
         }
-        if !s().pick.ext.is_empty() && std::path::Path::new(&name).extension().is_none() {
-            name = format!("{name}.{}", s().pick.ext);
+        // A extensão vem do tipo escolhido (como no Windows). O Ableton manda a extensão padrão "alp" até ao exportar WAV
+        // ou salvar o .als: o arquivo virava "Nome.alp" e o Ableton ainda somava ".wav" ("Nome.alp.wav"). A extensão
+        // padrão só vale com tipo sem extensão única.
+        let padroes: Vec<String> = if s().pick.types.is_empty() {
+            Vec::new()
+        } else {
+            let i = (s().pick.type_.max(0) as usize).min(s().pick.types.len() - 1);
+            s().pick.types[i].1.split(';').map(|p| p.trim().to_string()).collect()
+        };
+        let tipo_ext = padroes.iter().find(|p| p.len() > 2 && p.starts_with("*.") && !p[2..].contains(['*', '?'])).map(|p| p[2..].to_string()).unwrap_or_default();
+        let padrao = s().pick.ext.clone();
+        let quer = if tipo_ext.is_empty() { padrao.clone() } else { tipo_ext.clone() };
+        // a extensão digitada (como o PathFindExtension do Windows: depois do último ponto do nome)
+        let atual = name.rfind('.').filter(|&i| !name[i..].contains(['\\', '/', ' '])).map(|i| name[i..].to_string()).unwrap_or_default();
+        let do_tipo = |e: &str| e.len() >= 2 && padroes.iter().any(|p| p == "*.*" || p == "*" || (p.len() > 2 && p[1..].eq_ignore_ascii_case(e)));
+        if !quer.is_empty() {
+            if !tipo_ext.is_empty() && !atual.is_empty() && !padrao.is_empty() && atual[1..].eq_ignore_ascii_case(&padrao) && !do_tipo(&atual) {
+                name = format!("{}.{tipo_ext}", &name[..name.len() - atual.len()]); // "Nome.alp" com o tipo WAV: "Nome.wav"
+            } else if atual.is_empty() || (!tipo_ext.is_empty() && !do_tipo(&atual)) {
+                name = format!("{name}.{quer}");
+            }
         }
         let path = join(&s().folder, &name);
         if s().pick.overwrite && std::path::Path::new(&path).exists() {
