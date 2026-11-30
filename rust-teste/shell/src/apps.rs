@@ -960,6 +960,13 @@ fn pack_icon_for(a: &App) -> String {
                     pack.entry(norm(&n[..n.len() - 4])).or_insert(format!("{d}\\{n}")); // o primeiro vence
                 }
             }
+            // PR #333: no Golden Gate, o app Apple Music do Windows também usa o ícone do Música do macOS
+            if *sub == "\\goldengate" {
+                let music = format!("{d}\\Music.png");
+                if std::path::Path::new(&music).is_file() {
+                    pack.entry("applemusic".to_string()).or_insert(music);
+                }
+            }
         }
     }
     if pack.is_empty() {

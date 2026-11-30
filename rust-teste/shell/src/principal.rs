@@ -70,6 +70,124 @@ static SPOT_ATALHO: AtomicI32 = AtomicI32::new(0);
 static FULL_HOOK: AtomicBool = AtomicBool::new(true);
 static VOLUME_KEYS: AtomicBool = AtomicBool::new(true);
 static CAPTURA_EXE: AtomicBool = AtomicBool::new(false);
+// PR #339: mapeamento do teclado ao estilo Mac (Alt e Ctrl esquerdos trocados, atalhos de Espaço)
+static SWAP_LEFT_MODS: AtomicBool = AtomicBool::new(false);
+static MAC_SPACE_KEYS: AtomicBool = AtomicBool::new(false);
+static STOP_OTHER_MAPS: AtomicBool = AtomicBool::new(false);
+static REMAP_BLOCKED: AtomicBool = AtomicBool::new(false);
+static SWAPPED_ALT: AtomicBool = AtomicBool::new(false);
+static SWAPPED_CTRL: AtomicBool = AtomicBool::new(false);
+static REMAP_SPACE_HELD: AtomicBool = AtomicBool::new(false);
+static KEY_THREAD_ON: AtomicBool = AtomicBool::new(false);
+fn update_keyboard_remap() {
+    SWAP_LEFT_MODS.store(shell::setting("trocar_alt_ctrl_esquerdos", "0") == "1", Ordering::Relaxed);
+    MAC_SPACE_KEYS.store(shell::setting("atalhos_espaco_mac", "0") == "1", Ordering::Relaxed);
+    let stop = shell::setting("parar_mapeamentos_externos", "0") == "1";
+    STOP_OTHER_MAPS.store(stop, Ordering::Relaxed);
+    if !stop {
+        REMAP_BLOCKED.store(false, Ordering::Relaxed);
+        return;
+    }
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    unsafe {
+        let mut minha = 0u32;
+        if ProcessIdToSessionId(GetCurrentProcessId(), &mut minha).is_err() {
+            REMAP_BLOCKED.store(true, Ordering::Relaxed);
+            return;
+        }
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            REMAP_BLOCKED.store(true, Ordering::Relaxed);
+            return;
+        };
+        let mut bloqueado = false;
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        if Process32FirstW(snap, &mut e).is_ok() {
+            loop {
+                let n = String::from_utf16_lossy(&e.szExeFile[..e.szExeFile.iter().position(|&c| c == 0).unwrap_or(0)]).to_lowercase();
+                let kbm = n == "powertoys.keyboardmanagerengine.exe";
+                if kbm || n.starts_with("autohotkey") {
+                    let mut outra = 0u32;
+                    if ProcessIdToSessionId(e.th32ProcessID, &mut outra).is_ok() && outra == minha {
+                        bloqueado = true;
+                        if kbm {
+                            // o evento de saída do próprio módulo: os outros PowerToys continuam
+                            use windows::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+                            if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, w!("Local\\TerminateKBMSharedEvent-a787c967-55b6-47de-94d9-56f39fed839e")) {
+                                let _ = SetEvent(ev);
+                                let _ = CloseHandle(ev);
+                            }
+                        }
+                    }
+                }
+                if Process32NextW(snap, &mut e).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+        REMAP_BLOCKED.store(bloqueado, Ordering::Relaxed);
+    }
+}
+/// true = a tecla foi trocada aqui (o gancho engole a original)
+fn remap_mac_keyboard(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
+    if (k.flags.0 & LLKHF_INJECTED.0) != 0 || k.dwExtraInfo == KEY_MARK {
+        return false;
+    }
+    let active = !REMAP_BLOCKED.load(Ordering::Relaxed) && !bloqueio::active();
+    if k.vkCode == VK_SPACE.0 as u32 {
+        if REMAP_SPACE_HELD.load(Ordering::Relaxed) {
+            if !down {
+                REMAP_SPACE_HELD.store(false, Ordering::Relaxed);
+            }
+            return true;
+        }
+        if !down || !active || !MAC_SPACE_KEYS.load(Ordering::Relaxed) || down_now(VK_SHIFT) || down_now(VK_RMENU) || down_now(VK_RCONTROL) || down_now(VK_LWIN) || down_now(VK_RWIN) {
+            return false;
+        }
+        let held_ctrl = down_now(VK_LCONTROL);
+        let held_alt = down_now(VK_LMENU);
+        let (sa, sc) = (SWAPPED_ALT.load(Ordering::Relaxed), SWAPPED_CTRL.load(Ordering::Relaxed));
+        let physical_ctrl = sc || (held_ctrl && !sa);
+        let physical_alt = sa || (held_alt && !sc);
+        if physical_ctrl == physical_alt {
+            return false;
+        }
+        REMAP_SPACE_HELD.store(true, Ordering::Relaxed);
+        if physical_alt {
+            if held_alt {
+                inject(0xE8, false);
+                inject(0xE8, true);
+            }
+            post(WM_APP_SPOTLIGHT, 0, 0);
+        } else {
+            let modk = if sc { VK_LMENU.0 as u32 } else { VK_LCONTROL.0 as u32 };
+            inject(modk, true);
+            inject(VK_LWIN.0 as u32, false);
+            inject(VK_SPACE.0 as u32, false);
+            inject(VK_SPACE.0 as u32, true);
+            inject(VK_LWIN.0 as u32, true);
+            inject(modk, false);
+        }
+        return true;
+    }
+    if k.vkCode != VK_LMENU.0 as u32 && k.vkCode != VK_LCONTROL.0 as u32 {
+        return false;
+    }
+    let is_alt = k.vkCode == VK_LMENU.0 as u32;
+    let swapped = if is_alt { &SWAPPED_ALT } else { &SWAPPED_CTRL };
+    if !swapped.load(Ordering::Relaxed) && (!down || !active || !SWAP_LEFT_MODS.load(Ordering::Relaxed)) {
+        return false;
+    }
+    inject(if is_alt { VK_LCONTROL.0 as u32 } else { VK_LMENU.0 as u32 }, !down);
+    swapped.store(down, Ordering::Relaxed);
+    true
+}
+fn ensure_key_thread(needed: bool) {
+    if needed && !KEY_THREAD_ON.swap(true, Ordering::Relaxed) {
+        std::thread::spawn(key_thread);
+    }
+}
 #[derive(Default)]
 struct Kb {
     win_down: bool,
@@ -121,6 +239,9 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     let vk = k.vkCode;
     let down = w.0 == WM_KEYDOWN as usize || w.0 == WM_SYSKEYDOWN as usize;
     let ours = k.dwExtraInfo == KEY_MARK;
+    if remap_mac_keyboard(k, down) {
+        return LRESULT(1); // PR #339
+    }
     let st = kb();
     if w.0 == WM_KEYDOWN as usize && vk == VK_CAPITAL.0 as u32 {
         ilha::caps_lock(); // Ilha Dinâmica: aviso do Caps Lock
@@ -959,6 +1080,8 @@ fn ajustes_mudaram() {
     WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
     SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
+    update_keyboard_remap();
+    ensure_key_thread(SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed));
     let u = ULT.get().get_or_insert_with(|| Ultimos { liquid: theme_now(), theme: theme_now(), all: "?".into(), baixo: "?".into(), ocultar: "?".into(), altura: "?".into(), logo: "?".into(), lang: idioma::current() as i32 });
     shell::load_settings();
     backdrop::reload();
@@ -1285,6 +1408,9 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                     changed();
                 }
                 1 => {
+                    if STOP_OTHER_MAPS.load(Ordering::Relaxed) && (SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed)) {
+                        update_keyboard_remap();
+                    }
                     static TICKS: AtomicU32 = AtomicU32::new(0);
                     if TICKS.fetch_add(1, Ordering::Relaxed) % 60 == 0 {
                         auto_appearance();
@@ -1619,14 +1745,13 @@ pub fn rodar(args: &[String]) -> i32 {
         WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
         SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
+        update_keyboard_remap();
         CAPTURA_EXE.store(!so_dock && std::path::Path::new(&format!("{dir}\\{}", nomes::EXE_SCREENSHOT)).exists(), Ordering::Relaxed);
         if !so_dock {
             ensure_screenshot();
         }
         VOLUME_KEYS.store(shell::setting("volume_mac", "1") == "1", Ordering::Relaxed);
-        if FULL_HOOK.load(Ordering::Relaxed) || VOLUME_KEYS.load(Ordering::Relaxed) || (!so_dock && shell::setting("bloqueio", "1") != "0") {
-            std::thread::spawn(key_thread);
-        }
+        ensure_key_thread(FULL_HOOK.load(Ordering::Relaxed) || VOLUME_KEYS.load(Ordering::Relaxed) || SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed) || (!so_dock && shell::setting("bloqueio", "1") != "0"));
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
         jogo::gancho_posicao(on_win_event, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         SetTimer(g_msg, 1, 1000, None);

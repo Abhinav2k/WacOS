@@ -515,6 +515,7 @@ unsafe fn render_gfx(dc: &ID2D1DeviceContext) {
     }
     draw_toolbar(&rt, &pal, &b);
     rodape::draw_scrollbar(&rt, &pal, &b);
+    draw_separators(&rt, &b, w_, h, tahoe || leo);
     rodape::draw_rename_field(&rt, &pal, &b);
     if s().pick.on {
         escolher::draw_picker(&rt, &pal, &b);
@@ -541,6 +542,20 @@ unsafe fn render_gfx(dc: &ID2D1DeviceContext) {
         dc.PopLayer();
         comum::tahoe::window_rim(&rt, &b, w_, h, win_r, dark);
     }
+}
+/// PR #345: divisas finas, alinhadas ao pixel, embaixo da barra de ferramentas (Tahoe e Leopard) e em cima do rodapé
+unsafe fn draw_separators(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, w_: f32, h: f32, topo: bool) {
+    let px = 1.0 / s().scale.max(0.5);
+    let sw = s().lay.sidebar_w;
+    let line = |y: f32| {
+        let top = (y * s().scale).round() * px - px;
+        rt.FillRectangle(&rf(sw, top, w_, top + px), b);
+    };
+    b.SetColor(&if s().dark { col(1.0, 1.0, 1.0, 0.13) } else { col(0.0, 0.0, 0.0, 0.12) });
+    if topo {
+        line(s().lay.toolbar_h);
+    }
+    line(h - s().lay.footer_h);
 }
 unsafe fn render(rt: &ID2D1RenderTarget) {
     quicklook::ql_sync_media();
@@ -609,6 +624,7 @@ unsafe fn render(rt: &ID2D1RenderTarget) {
     }
     draw_toolbar(rt, &pal, &b);
     rodape::draw_scrollbar(rt, &pal, &b);
+    draw_separators(rt, &b, w_, h, s().tahoe || leo);
     rodape::draw_rename_field(rt, &pal, &b);
     if s().pick.on {
         escolher::draw_picker(rt, &pal, &b);

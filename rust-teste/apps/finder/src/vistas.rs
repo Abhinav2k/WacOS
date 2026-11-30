@@ -322,6 +322,14 @@ pub fn record_trash(paths: &[String]) {
     let gone: Vec<String> = paths.iter().filter(|p| !std::path::Path::new(p).exists()).cloned().collect();
     if !gone.is_empty() {
         push_undo(UndoOp::Trash(gone));
+        // PR #338: o som do Mac ao mover para o Lixo (uma vez por operação; o apagar definitivo sai acima)
+        if let Some(root) = exe_dir().parent() {
+            let p = wz(&root.join("sons").join("mac").join("move_to_trash.wav").to_string_lossy());
+            use comum::windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
+            unsafe {
+                let _ = PlaySoundW(pc(&p), None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+            }
+        }
     }
 }
 /// Procura na Lixeira os itens que vieram de `originals` (o mais recente de cada) e usa o "Restaurar" do Windows neles

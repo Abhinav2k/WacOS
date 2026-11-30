@@ -54,6 +54,8 @@ pub struct SideEntry {
     pub tag: i32,
     /// favorito: posição em favs (editável)
     pub fav: i32,
+    /// PR #343: serviço de nuvem (0 nenhum, 1 OneDrive, 2 iCloud Drive, 3 Google Drive): o ícone da marca
+    pub cloud: u8,
 }
 
 pub mod lay {

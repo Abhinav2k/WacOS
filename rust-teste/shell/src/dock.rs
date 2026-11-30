@@ -2074,17 +2074,28 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
             br.SetColor(&col(1.0, 1.0, 1.0, 0.97));
             rt.DrawText(&t, tfl, &r, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         } else {
-            br.SetColor(&if dark { col(0.17, 0.17, 0.18, 0.92) } else { col(0.94, 0.94, 0.95, 0.95) });
-            rt.FillRoundedRectangle(&comum::rr(r, 6.0, 6.0), &br);
+            // PR #345: a caixa e a setinha numa forma só, para o contorno seguir por fora sem emenda na junção
             let tp = lb.tri;
-            let n = pt(lb.inn.x * 0.5, lb.inn.y * 0.5);
-            if let Some(tri) = path(&tp, true) {
-                rt.FillGeometry(&tri, &br, None);
+            let bolha: Option<ID2D1PathGeometry> = (|| {
+                let f = ui::d2d();
+                let caixa = f.CreateRoundedRectangleGeometry(&comum::rr(r, 6.0, 6.0)).ok()?;
+                let seta = path(&tp, true)?;
+                let g = f.CreatePathGeometry().ok()?;
+                let sk = g.Open().ok()?;
+                caixa.CombineWithGeometry(&seta, D2D1_COMBINE_MODE_UNION, None, 0.25, &sk).ok()?;
+                sk.Close().ok()?;
+                Some(g)
+            })();
+            br.SetColor(&if dark { col(0.17, 0.17, 0.18, 0.92) } else { col(0.94, 0.94, 0.95, 0.95) });
+            match &bolha {
+                Some(g) => rt.FillGeometry(g, &br, None),
+                None => rt.FillRoundedRectangle(&comum::rr(r, 6.0, 6.0), &br),
             }
             br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.14) } else { col(0.0, 0.0, 0.0, 0.10) });
-            rt.DrawRoundedRectangle(&comum::rr(r, 6.0, 6.0), &br, 0.8, None);
-            rt.DrawLine(pt(tp[0].x + n.x, tp[0].y + n.y), tp[1], &br, 0.8, None);
-            rt.DrawLine(tp[1], pt(tp[2].x + n.x, tp[2].y + n.y), &br, 0.8, None);
+            match &bolha {
+                Some(g) => rt.DrawGeometry(g, &br, 0.8, None),
+                None => rt.DrawRoundedRectangle(&comum::rr(r, 6.0, 6.0), &br, 0.8, None),
+            }
             br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.92) } else { col(0.0, 0.0, 0.0, 0.85) });
             rt.DrawText(&t, tfl, &r, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }

@@ -300,6 +300,7 @@ fn show_now() {
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 }
+static CURSOR_REF: Global<POINT> = Global::new(POINT { x: 0, y: 0 });
 fn show() {
     let st = s();
     if st.visible || !st.active {
@@ -309,6 +310,7 @@ fn show() {
     unsafe {
         let mut c = POINT::default();
         let _ = GetCursorPos(&mut c);
+        *CURSOR_REF.get() = c; // issue #324: só mexer o mouse muda a seleção
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(MonitorFromPoint(c, MONITOR_DEFAULTTOPRIMARY), &mut mi);
         let mon = mi.rcMonitor;
@@ -396,6 +398,15 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             return LRESULT(0);
         }
         WM_MOUSEMOVE => {
+            // issue #324: o Windows manda WM_MOUSEMOVE para a janela que aparece debaixo de um cursor parado (jogo que
+            // prende o mouse no centro): sem mexer o mouse, a seleção do teclado não é trocada pelo ícone embaixo dele
+            let mut p = POINT::default();
+            let _ = GetCursorPos(&mut p);
+            let r = CURSOR_REF.get();
+            if p.x == r.x && p.y == r.y {
+                return LRESULT(0);
+            }
+            *r = p;
             if let Some(i) = hit_icon(l) {
                 if i != st.sel {
                     st.sel = i;

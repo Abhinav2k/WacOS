@@ -621,6 +621,45 @@ pub fn side_panel_rect() -> RectF {
 pub fn side_panel_r() -> f32 {
     19.0
 }
+/// PR #343: os ícones do Google Drive e do OneDrive (traço fino, como os outros da barra lateral), em SVG
+unsafe fn draw_cloud_brand(rt: &ID2D1RenderTarget, cloud: u8, cx: f32, cy: f32) -> bool {
+    const GOOGLE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3897FF" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M 8.28,5.03 Q 8.90,3.95 10.15,3.95 L 13.85,3.95 Q 15.10,3.95 15.72,5.03 L 20.68,13.61 Q 21.30,14.69 20.68,15.77 L 18.82,18.98 Q 18.20,20.06 16.95,20.06 L 7.05,20.06 Q 5.80,20.06 5.18,18.98 L 3.32,15.77 Q 2.70,14.69 3.32,13.61 Z"/><path d="M 9.06,4.22 L 15.10,14.69"/><path d="M 5.96,19.79 L 12.00,9.32"/><path d="M 20.99,14.69 L 8.90,14.69"/></svg>"##;
+    const ONEDRIVE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3897FF" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M 6.45,18.40 A 4.45,4.45 0 1,1 6.69,9.51 A 5.75,5.75 0 0,1 17.83,11.02 A 3.70,3.70 0 1,1 18.25,18.40 Z"/><path d="M 6.69,9.51 Q 8.19,9.59 21.32,16.77"/><path d="M 2.94,16.69 Q 16.34,11.19 17.83,11.02"/></svg>"##;
+    if cloud != 1 && cloud != 3 {
+        return false;
+    }
+    let Ok(dc5) = rt.cast::<ID2D1DeviceContext5>() else { return false };
+    let Ok(dev) = dc5.GetDevice() else { return false };
+    thread_local! {
+        static CACHE: std::cell::RefCell<(Option<ID2D1Device>, Option<ID2D1SvgDocument>, Option<ID2D1SvgDocument>)> = const { std::cell::RefCell::new((None, None, None)) };
+    }
+    let google = cloud == 3;
+    let doc = CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.0.as_ref() != Some(&dev) {
+            *c = (Some(dev.clone()), None, None);
+        }
+        let slot = if google { &mut c.1 } else { &mut c.2 };
+        if slot.is_none() {
+            let txt = if google { GOOGLE } else { ONEDRIVE };
+            if let Some(stream) = comum::windows::Win32::UI::Shell::SHCreateMemStream(Some(txt.as_bytes())) {
+                *slot = dc5.CreateSvgDocument(&stream, D2D_SIZE_F { width: 24.0, height: 24.0 }).ok();
+            }
+        }
+        slot.clone()
+    });
+    let Some(doc) = doc else { return false };
+    let mut old = Default::default();
+    rt.GetTransform(&mut old);
+    // a largura visível dos dois SVGs igual à dos outros símbolos da barra lateral
+    let k = if google { 0.72 } else { 0.67 };
+    let half = 12.0 * k;
+    let m = comum::windows::Foundation::Numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: cx - half, M32: cy - half };
+    rt.SetTransform(&(m * old));
+    dc5.DrawSvgDocument(&doc);
+    rt.SetTransform(&old);
+    true
+}
 pub unsafe fn draw_sidebar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1SolidColorBrush) {
     let tahoe = s().tahoe;
     let dx = if tahoe { 4.0 } else { 0.0 }; // Tahoe: conteúdo um pouco para dentro do painel
@@ -761,7 +800,8 @@ pub unsafe fn draw_sidebar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Solid
                 None
             };
             let ib = rf(16.7 + dx, cy - 8.0, 32.7 + dx, cy + 8.0);
-            if leo_icon.map(|n| draw_leo_png(rt, n, ib)).unwrap_or(false) {
+            if draw_cloud_brand(rt, e.cloud, 24.7 + dx, cy) {
+            } else if leo_icon.map(|n| draw_leo_png(rt, n, ib)).unwrap_or(false) {
             } else if leo_side && pasta {
                 draw_folder(rt, ib, if e.glyph == 0xE8B7 { 0 } else { e.glyph }, b);
             } else {

@@ -70,11 +70,83 @@ pub fn load_favorites() {
 fn side(label: &str, path: &str, glyph: u16, header: bool) -> SideEntry {
     SideEntry { label: label.into(), path: path.into(), glyph, header, tag: -1, fav: -1, ..Default::default() }
 }
-fn drives(out: &mut Vec<SideEntry>, title: &str) {
+// PR #343: os serviços de nuvem instalados (iCloud Drive, Google Drive para computador e OneDrive) juntos num título
+// só. (rótulo, caminho, serviço: 1 OneDrive, 2 iCloud, 3 Google Drive)
+fn icloud() -> Vec<(String, String, u8)> {
+    let home = known_folder(&FOLDERID_Profile);
+    if home.is_empty() {
+        return vec![];
+    }
+    let root = format!("{home}\\iCloudDrive");
+    if !is_dir(&root) {
+        return vec![];
+    }
+    // a versão da Microsoft Store não instala o iCloudDrive.exe no caminho do cliente clássico
+    let mut instalado = unsafe {
+        use comum::windows::Win32::Storage::Packaging::Appx::GetPackagesByPackageFamily;
+        let (mut n, mut len) = (0u32, 0u32);
+        let fam = wz("AppleInc.iCloud_nzyj5cx40ttqa");
+        GetPackagesByPackageFamily(pc(&fam), &mut n, None, &mut len, PWSTR::null()) == comum::windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER && n > 0
+    };
+    if !instalado {
+        instalado = ["C:\\Program Files\\Common Files\\Apple\\Internet Services\\iCloudDrive.exe", "C:\\Program Files (x86)\\Common Files\\Apple\\Internet Services\\iCloudDrive.exe"]
+            .iter()
+            .any(|p| std::path::Path::new(p).exists());
+    }
+    if instalado { vec![("iCloud Drive".into(), root, 2)] } else { vec![] }
+}
+fn google_drive() -> Vec<(String, String, u8)> {
+    // o Drive para computador oferece o modo streaming como unidade (rótulo "Google Drive")
+    use comum::windows::Win32::System::Registry::*;
+    let mut k = HKEY::default();
+    let ok = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\Google\\DriveFS"), 0, KEY_READ, &mut k).is_ok() };
+    if !ok {
+        return vec![];
+    }
+    unsafe {
+        let _ = RegCloseKey(k);
+    }
+    let mut out = vec![];
+    let mask = unsafe { GetLogicalDrives() };
+    for d in 0..26u8 {
+        if mask & (1 << d) == 0 {
+            continue;
+        }
+        let root = format!("{}:\\", (b'A' + d) as char);
+        let rw = wz(&root);
+        if unsafe { GetDriveTypeW(pc(&rw)) } != DRIVE_FIXED {
+            continue;
+        }
+        let mut label = [0u16; 260];
+        if unsafe { GetVolumeInformationW(pc(&rw), Some(&mut label), None, None, None, None).is_ok() } {
+            let l = String::from_utf16_lossy(&label[..label.iter().position(|&c| c == 0).unwrap_or(0)]);
+            if l.eq_ignore_ascii_case("Google Drive") {
+                out.push(("Google Drive".to_string(), root, 3));
+            }
+        }
+    }
+    out
+}
+pub fn pastas_nuvem() -> Vec<(String, String, u8)> {
+    let mut v = icloud();
+    v.extend(google_drive());
+    let od = known_folder(&FOLDERID_SkyDrive);
+    if !od.is_empty() && std::path::Path::new(&od).exists() {
+        v.push(("OneDrive".to_string(), od, 1));
+    }
+    v
+}
+fn cloud_side(label: &str, path: &str, cloud: u8) -> SideEntry {
+    let mut e = side(label, path, 0xE753, false);
+    e.cloud = cloud;
+    e
+}
+fn drives(out: &mut Vec<SideEntry>, title: &str, clouds: &[(String, String, u8)]) {
     out.push(side(title, "", 0, true));
     let mut pc_ = side(&tr("Este Computador"), "", 0xE7F4, false);
     pc_.tag = VIEW_COMPUTER;
     out.push(pc_);
+    let mut remotos: Vec<SideEntry> = Vec::new();
     let mask = unsafe { GetLogicalDrives() };
     for d in 0..26u8 {
         if mask & (1 << d) == 0 {
@@ -86,8 +158,38 @@ fn drives(out: &mut Vec<SideEntry>, title: &str) {
         if t != DRIVE_FIXED && t != DRIVE_REMOVABLE && t != DRIVE_REMOTE {
             continue;
         }
+        if s().side_cloud && clouds.iter().any(|c| same_path(&c.1, &root)) {
+            continue; // PR #343: a unidade do Google Drive aparece na nuvem
+        }
         let label = sh_display_name(&root);
-        out.push(side(if label.is_empty() { &root } else { &label }, &root, if t == DRIVE_REMOVABLE { 0xE88E } else { 0xEDA2 }, false));
+        let e = side(if label.is_empty() { &root } else { &label }, &root, if t == DRIVE_REMOTE { 0xE968 } else if t == DRIVE_REMOVABLE { 0xE88E } else { 0xEDA2 }, false);
+        if t == DRIVE_REMOTE { remotos.push(e) } else { out.push(e) }
+    }
+    // PR #343: os locais de rede salvos no Explorador (atalhos .lnk, inclusive as pastas do NetHood)
+    let net = known_folder(&FOLDERID_NetHood);
+    if !net.is_empty() {
+        if let Ok(rd) = std::fs::read_dir(&net) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let p = format!("{net}\\{name}");
+                let (lnk, label) = if e.path().is_dir() {
+                    (format!("{p}\\target.lnk"), name.clone())
+                } else if name.to_lowercase().ends_with(".lnk") {
+                    (p.clone(), name[..name.len() - 4].to_string())
+                } else {
+                    continue;
+                };
+                let alvo = crate::thumbs::link_target(&lnk);
+                if !alvo.starts_with("\\\\") || remotos.iter().any(|r| same_path(&r.path, &alvo)) {
+                    continue;
+                }
+                remotos.push(side(&label, &alvo, 0xE968, false));
+            }
+        }
+    }
+    if !remotos.is_empty() {
+        out.push(side(&tr("Locais Remotos"), "", 0, true));
+        out.extend(remotos);
     }
 }
 pub fn build_sidebar() {
@@ -116,11 +218,13 @@ pub fn build_sidebar() {
     if !s().tahoe && crate::leopard_theme() {
         // Leopard: FAVORITOS, DISPOSITIVOS, COMPARTILHADO e BUSCAR POR (o do Finder do 10.5), sem Etiquetas
         favs(&mut out);
-        drives(&mut out, &tr("Dispositivos"));
-        let cl = known_folder(&FOLDERID_SkyDrive);
-        if !cl.is_empty() && std::path::Path::new(&cl).exists() {
+        let clouds = pastas_nuvem();
+        drives(&mut out, &tr("Dispositivos"), &clouds);
+        if !clouds.is_empty() {
             out.push(side(&tr("Compartilhado"), "", 0, true));
-            out.push(side("OneDrive", &cl, 0xE753, false));
+            for (l, p, c) in &clouds {
+                out.push(cloud_side(l, p, *c));
+            }
         }
         out.push(side(&tr("Buscar Por"), "", 0, true));
         const SMART_GLYPH: [u16; 6] = [0xE823, 0xE823, 0xE823, 0xE91B, 0xE714, 0xE8A5]; // relógio ×3, imagem, filme, documento
@@ -131,14 +235,16 @@ pub fn build_sidebar() {
         }
     } else {
         favs(&mut out);
-        // OneDrive faz o papel do iCloud Drive
-        let cloud = if s().side_cloud { known_folder(&FOLDERID_SkyDrive) } else { String::new() };
-        if !cloud.is_empty() && std::path::Path::new(&cloud).exists() {
-            out.push(side("OneDrive", "", 0, true));
-            out.push(side("OneDrive", &cloud, 0xE753, false));
+        // PR #343: os serviços de nuvem instalados juntos sob um título comum
+        let clouds = pastas_nuvem();
+        if s().side_cloud && !clouds.is_empty() {
+            out.push(side(&tr("Armazenamento na Nuvem"), "", 0, true));
+            for (l, p, c) in &clouds {
+                out.push(cloud_side(l, p, *c));
+            }
         }
         if s().side_drives {
-            drives(&mut out, &tr("Locais"));
+            drives(&mut out, &tr("Locais"), &clouds);
         }
         if s().side_tags {
             out.push(side(&tr("Etiquetas"), "", 0, true));
@@ -236,7 +342,7 @@ pub fn finder_settings() {
     items.push(Item::sep());
     let cl = known_folder(&FOLDERID_SkyDrive);
     if !cl.is_empty() && std::path::Path::new(&cl).exists() {
-        items.push(Item::new("OneDrive", 40).checked(s().side_cloud).icon(0xE753));
+        items.push(Item::new(&tr("Armazenamento na Nuvem"), 40).checked(s().side_cloud).icon(0xE753));
     }
     items.push(Item::new(tr("Locais"), 41).checked(s().side_drives).icon(0xEDA2));
     items.push(Item::new(tr("Etiquetas"), 42).checked(s().side_tags).icon(0xE8EC));

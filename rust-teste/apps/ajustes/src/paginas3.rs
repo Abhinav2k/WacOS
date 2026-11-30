@@ -960,6 +960,14 @@ pub fn teclado() -> Page {
         popup("Win+H", &["Ocultar o app", "Digitação por voz do Windows"], || (setting("atalho_win_h", "ocultar") == "voz") as i32, |i| set_setting("atalho_win_h", if i == 1 { "voz" } else { "ocultar" })),
         note("Win+Q encerra o app, Win+H oculta o app e Win+W fecha a janela, como Command no Mac. Desligado, esses atalhos voltam ao Windows."),
     ], "Atalhos", ""));
+    // PR #339: mapeamento do teclado ao estilo Mac
+    p.groups.push(g(vec![
+        flag1("Trocar Alt e Ctrl esquerdos", "trocar_alt_ctrl_esquerdos", "0"),
+        flag1("Atalhos de Espaço do Mac", "atalhos_espaco_mac", "0"),
+        note("Alt esquerdo + Espaço abre o Spotlight. Ctrl esquerdo + Espaço alterna o idioma de entrada."),
+        flag1("Evitar conflitos com outros mapeadores", "parar_mapeamentos_externos", "0"),
+        note("Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do WacOS está ativo. Para reativá-lo, desligue esta opção e reative o módulo no PowerToys. Saia dos scripts do AutoHotkey antes de usar o mapeamento do WacOS."),
+    ], "Mapeamento do Teclado", ""));
     p
 }
 pub fn mouse() -> Page {

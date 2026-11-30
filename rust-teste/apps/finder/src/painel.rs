@@ -337,7 +337,39 @@ pub fn go_open(on: bool) {
     }
     crate::invalidate();
 }
+/// PR #332: o nosso Terminal na pasta `dir` (cmd = Prompt de Comando, senão PowerShell); sem ele, o cmd ou o PowerShell
+/// do Windows. A barra no fim é dobrada para o argumento entre aspas manter a aspa final ("C:\\").
+fn open_terminal_here(dir: &str, cmd: bool) {
+    let dir = if dir.is_empty() { std::env::var("USERPROFILE").unwrap_or_default() } else { dir.to_string() };
+    let term = exe_dir().join("WacOSTerminal.exe");
+    let mut arg = dir.clone();
+    if arg.len() > 1 && arg.ends_with('\\') {
+        arg.push('\\');
+    }
+    if term.exists() {
+        shell_open(&term.to_string_lossy(), Some(&format!("{}--pasta \"{arg}\"", if cmd { "--cmd " } else { "" })));
+    } else {
+        use comum::windows::Win32::UI::Shell::ShellExecuteW;
+        let d = wz(&dir);
+        let (f, a) = if cmd { (wz("cmd.exe"), None) } else { (wz("powershell.exe"), Some(wz("-NoExit"))) };
+        unsafe {
+            ShellExecuteW(None, comum::windows::core::w!("open"), pc(&f), a.as_ref().map(|v| pc(v)).unwrap_or(comum::windows::core::PCWSTR::null()), pc(&d), SW_SHOWNORMAL);
+        }
+    }
+}
 fn go_accept() {
+    {
+        // PR #332: digitar cmd, powershell, pwsh ou wt (como na barra do Explorador) abre o terminal na pasta atual
+        let t = s().go.string().trim().to_lowercase();
+        let cmd = t == "cmd" || t == "cmd.exe";
+        let ps = ["powershell", "powershell.exe", "pwsh", "pwsh.exe", "wt", "wt.exe"].contains(&t.as_str());
+        if cmd || ps {
+            go_open(false);
+            let f = s().folder.clone();
+            open_terminal_here(&f, cmd);
+            return;
+        }
+    }
     let sel = s().go_sel;
     let mut target = if sel >= 0 && (sel as usize) < s().go_sugg.len() { s().go_sugg[sel as usize].clone() } else { go_expand(&s().go.string()) };
     while target.chars().count() > 3 && target.ends_with('\\') {
