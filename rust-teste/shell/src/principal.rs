@@ -1489,7 +1489,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             let a = if !root.0.is_null() && !apps::is_shell_window(root) { apps::of_window(root) } else { None };
             match a {
                 Some(a) => {
-                    let (id, name) = (a.id.clone(), a.name.clone());
+                    let (id, name) = (apps::expose_id_of(&a.id, &a.exe), a.name.clone());
                     if launchpad::is_open() {
                         launchpad::toggle();
                     }

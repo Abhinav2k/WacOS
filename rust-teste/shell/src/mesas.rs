@@ -86,7 +86,9 @@ fn open() -> Option<(IVDMI, Vec<IVD>)> {
         let mut n = 0u32;
         let mut desks = Vec::new();
         let mut arr: *mut c_void = std::ptr::null_mut();
-        let mut ok = m.GetCount(&mut n).is_ok() && n as usize == reg.len() && n > 0 && m.GetDesktops(&mut arr).is_ok() && !arr.is_null();
+        // PR #355: com uma Mesa só o Windows ainda não gravou a lista no registro (vazia): vale a que existe
+        let primeira = reg.is_empty();
+        let mut ok = m.GetCount(&mut n).is_ok() && n > 0 && n as usize == if primeira { 1 } else { reg.len() } && m.GetDesktops(&mut arr).is_ok() && !arr.is_null();
         if ok {
             let arr = IObjectArray::from_raw(arr);
             ok = arr.GetCount().ok() == Some(n);
@@ -99,7 +101,7 @@ fn open() -> Option<(IVDMI, Vec<IVD>)> {
                     break;
                 };
                 let mut g = GUID::zeroed();
-                if d.GetID(&mut g).is_err() || g != reg[i as usize] {
+                if d.GetID(&mut g).is_err() || g == GUID::zeroed() || (!primeira && g != reg[i as usize]) {
                     ok = false;
                 }
                 desks.push(d);
@@ -111,6 +113,19 @@ fn open() -> Option<(IVDMI, Vec<IVD>)> {
         }
         Some((m, desks))
     }
+}
+/// PR #355: vai para a Mesa onde a janela está (Exposé do app escolhendo uma janela de outra Mesa)
+pub fn switch_to_window(h: HWND) -> bool {
+    let id = unsafe { CoCreateInstance::<_, IVirtualDesktopManager>(&VirtualDesktopManager, None, CLSCTX_ALL).ok().and_then(|v| v.GetWindowDesktopId(h).ok()) };
+    let Some(id) = id.filter(|g| *g != GUID::zeroed()) else { return false };
+    let Some((m, d)) = open() else { return false };
+    for dk in &d {
+        let mut g = GUID::zeroed();
+        if unsafe { dk.GetID(&mut g).is_ok() } && g == id {
+            return unsafe { m.SwitchDesktop(dk.as_raw()).is_ok() };
+        }
+    }
+    false
 }
 pub fn switch(index: usize) -> bool {
     let Some((m, d)) = open() else { return false };
@@ -165,4 +180,4 @@ pub fn remove(index: usize) -> bool {
 }
 }
 #[allow(unused_imports)] // nem todo uso passa por aqui
-pub use iface::{create, move_window, remove, switch};
+pub use iface::{create, move_window, remove, switch, switch_to_window};

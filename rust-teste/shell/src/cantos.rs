@@ -48,7 +48,7 @@ fn run(c: usize) {
             apps::refresh();
             if !root.0.is_null() && !apps::is_shell_window(root) {
                 if let Some(ap) = apps::of_window(root) {
-                    missioncontrol::toggle_app(&ap.id.clone(), &ap.name.clone());
+                    missioncontrol::toggle_app(&apps::expose_id_of(&ap.id, &ap.exe), &ap.name.clone());
                 }
             }
         },

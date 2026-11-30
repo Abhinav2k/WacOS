@@ -2446,7 +2446,7 @@ fn context_menu(i: usize) {
             reload_settings();
         }
         19 => apps::restore_icon(&icon_name(ap), &icon_exe(ap)),
-        13 => missioncontrol::toggle_app(&ap.id, &ap.name),
+        13 => missioncontrol::toggle_app(&apps::expose_id_of(&ap.id, &ap.exe), &ap.name), // como no Mac: o Exposé do app
         14 => apps::hide(ap),
         15 => apps::quit(ap),
         16 => {

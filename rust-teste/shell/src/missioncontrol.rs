@@ -46,6 +46,8 @@ const WM_MOUSELEAVE_: u32 = 0x02A3;
 #[derive(Clone, Default)]
 struct Win {
     h: HWND,
+    /// PR #355: minimizada ou noutra Mesa (sem miniatura viva): um cartão com o título
+    placeholder: bool,
     th: isize,
     /// miniatura dentro da Mesa atual, na barra aberta
     mini: isize,
@@ -192,8 +194,12 @@ fn frame_f(w: &Win) -> RectF {
     rf((w.frame.left - m.left) as f32, (w.frame.top - m.top) as f32, (w.frame.right - m.left) as f32, (w.frame.bottom - m.top) as f32)
 }
 /// a faixa de Mesas (no Exposé do app ela não existe; no Leopard também não: o Exposé do 10.5 só espalha as janelas)
+/// PR #355: o Exposé de um app só (Dock, canto ativo, atalho)
+fn app_expose() -> bool {
+    !s().app_id.is_empty()
+}
 fn bar() -> bool {
-    s().app_id.is_empty() && !liquid::leopard()
+    !app_expose() && !liquid::leopard()
 }
 // ---- Mesas (áreas de trabalho virtuais): lidas do registro do Explorer
 fn load_desks() {
@@ -260,7 +266,8 @@ fn efb(h: HWND) -> Option<RECT> {
 }
 fn wanted(h: HWND, vdm: Option<&IVirtualDesktopManager>) -> bool {
     unsafe {
-        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || apps::is_shell_window(h) {
+        // PR #355: no Exposé do app as minimizadas e as das outras Mesas também entram (como cartões)
+        if !IsWindowVisible(h).as_bool() || apps::is_shell_window(h) || (IsIconic(h).as_bool() && !app_expose()) {
             return false;
         }
         let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
@@ -274,7 +281,7 @@ fn wanted(h: HWND, vdm: Option<&IVirtualDesktopManager>) -> bool {
         }
         let mut cloaked = 0u32;
         let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4);
-        if cloaked != 0 {
+        if cloaked != 0 && (!app_expose() || cloaked & !DWM_CLOAKED_SHELL != 0) {
             return false;
         }
         if GetWindowTextLengthW(h) == 0 && !lone {
@@ -284,7 +291,19 @@ fn wanted(h: HWND, vdm: Option<&IVirtualDesktopManager>) -> bool {
         if mesa::is_desk_class(&cls) || cls == "Shell_TrayWnd" {
             return false;
         }
-        if let Some(v) = vdm {
+        if app_expose() {
+            if apps::expose_id(h) != s().app_id {
+                return false;
+            }
+            if IsIconic(h).as_bool() {
+                // minimizada: conta no monitor de onde ela estava
+                let mut p = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+                if GetWindowPlacement(h, &mut p).is_err() {
+                    return false;
+                }
+                return MonitorFromRect(&p.rcNormalPosition, MONITOR_DEFAULTTONEAREST) == MonitorFromRect(&s().mon, MONITOR_DEFAULTTONEAREST);
+            }
+        } else if let Some(v) = vdm {
             if v.IsWindowOnCurrentVirtualDesktop(h).is_ok_and(|on| !on.as_bool()) {
                 return false;
             }
@@ -324,7 +343,7 @@ fn collect() {
     unsafe {
         let mut h = GetTopWindow(None).unwrap_or_default();
         while !h.0.is_null() {
-            if wanted(h, vdm.as_ref()) && (bar() || apps::id_of_window(h) == st.app_id) {
+            if wanted(h, vdm.as_ref()) {
                 hs.push(h);
             }
             h = GetWindow(h, GW_HWNDNEXT).unwrap_or_default();
@@ -339,9 +358,26 @@ fn collect() {
             let mut t = [0u16; 256];
             let n = GetWindowTextW(h, &mut t);
             w.title = String::from_utf16_lossy(&t[..n.max(0) as usize]);
-            let Ok(th) = DwmRegisterThumbnail(st.wnd, h) else { continue };
-            w.th = th;
-            w.mini = DwmRegisterThumbnail(st.wnd, h).unwrap_or(0);
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4);
+            w.placeholder = IsIconic(h).as_bool() || cloaked != 0;
+            if w.placeholder {
+                let mut p = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+                if GetWindowPlacement(h, &mut p).is_ok() {
+                    w.frame = p.rcNormalPosition;
+                }
+                if w.frame.right - w.frame.left < 60 || w.frame.bottom - w.frame.top < 40 {
+                    w.frame = RECT { left: st.mon.left, top: st.mon.top, right: st.mon.left + 640, bottom: st.mon.top + 400 };
+                }
+            } else {
+                match DwmRegisterThumbnail(st.wnd, h) {
+                    Ok(th) => w.th = th,
+                    Err(_) => w.placeholder = true,
+                }
+            }
+            if bar() && !w.placeholder {
+                w.mini = DwmRegisterThumbnail(st.wnd, h).unwrap_or(0);
+            }
             log!("mission control: janela \"{}\" ({}) {}x{} ex={:08X}", w.title, class_of(h), w.frame.right - w.frame.left, w.frame.bottom - w.frame.top, GetWindowLongW(h, GWL_EXSTYLE) as u32);
             st.wins.push(w);
         }
@@ -683,8 +719,37 @@ unsafe fn draw(dc: &ID2D1DeviceContext, k: f32) {
         dc.DrawLine(pt(px, py - 9.0), pt(px, py + 9.0), &br, 2.0, None);
         dc.PopLayer();
     }
+    // PR #355: as minimizadas e as de outra Mesa (sem miniatura viva) viram cartões com o título; no Exposé do app,
+    // todas as janelas têm o título embaixo
+    for (i, wn) in st.wins.iter().enumerate() {
+        let card = wn.placeholder || IsIconic(wn.h).as_bool();
+        if !card && (!app_expose() || i as i32 == st.hover || st.closing) {
+            continue;
+        }
+        let c = current(wn);
+        let r = rf(c.left / k, c.top / k, c.right / k, c.bottom / k);
+        let mut title = rf(r.left, r.bottom + 5.0, r.right, r.bottom + 24.0);
+        if card {
+            let dark = ui::dark();
+            br.SetColor(&if dark { col(0.12, 0.13, 0.15, 0.98) } else { col(0.92, 0.93, 0.95, 0.98) });
+            dc.FillRoundedRectangle(&rr(r, 10.0, 10.0), &br);
+            br.SetColor(&if dark { col(0.63, 0.64, 0.67, 0.75) } else { col(0.32, 0.35, 0.39, 0.75) });
+            dc.DrawRoundedRectangle(&rr(r, 10.0, 10.0), &br, 1.0, None);
+            let cy = (r.top + r.bottom) / 2.0;
+            title = rf(r.left + 10.0, cy - 10.0, r.right - 10.0, cy + 10.0);
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 1.0) } else { col(0.10, 0.11, 0.13, 1.0) });
+        } else {
+            br.SetColor(&col(1.0, 1.0, 1.0, 0.90));
+        }
+        text(dc, &wn.title, &st.tf_title, title, &br);
+    }
     // janela sob o mouse: contorno azul e o título embaixo
-    if st.hover >= 0 && (st.hover as usize) < st.wins.len() && !st.closing && !st.comp_anim {
+    let hover_card = st.hover >= 0 && (st.hover as usize) < st.wins.len() && { let w = &st.wins[st.hover as usize]; w.placeholder || IsIconic(w.h).as_bool() };
+    if hover_card && !st.closing && !st.comp_anim {
+        let c = current(&st.wins[st.hover as usize]);
+        br.SetColor(&col(0.04, 0.52, 1.0, 1.0));
+        dc.DrawRoundedRectangle(&rr(rf(c.left / k, c.top / k, c.right / k, c.bottom / k), 10.0, 10.0), &br, 3.0, None);
+    } else if st.hover >= 0 && (st.hover as usize) < st.wins.len() && !st.closing && !st.comp_anim {
         let wn = &st.wins[st.hover as usize];
         let c = current(wn);
         let d = rf(c.left / k, c.top / k, c.right / k, c.bottom / k);
@@ -1150,7 +1215,17 @@ fn finish() {
     if st.cd.is_some() && st.cwins.is_some() {
         comp_reset(1.0);
     }
-    if !st.pick.0.is_null() {
+    if !st.pick.0.is_null() && unsafe { IsWindow(st.pick).as_bool() } {
+        unsafe {
+            // PR #355: a janela escolhida está noutra Mesa: vai para lá; minimizada: volta
+            let mut cloak = 0u32;
+            if app_expose() && DwmGetWindowAttribute(st.pick, DWMWA_CLOAKED, &mut cloak as *mut _ as *mut _, 4).is_ok() && cloak & DWM_CLOAKED_SHELL != 0 {
+                crate::mesas::switch_to_window(st.pick);
+            }
+            if IsIconic(st.pick).as_bool() {
+                let _ = ShowWindowAsync(st.pick, SW_RESTORE);
+            }
+        }
         shell::traz_pra_frente(st.pick); // o truque do Alt só se o Windows recusar
         unsafe {
             let _ = SetForegroundWindow(st.pick);
@@ -1704,15 +1779,17 @@ pub fn toggle() {
     let path = wallpaper_path();
     st.wall = None;
     load_desk_wall(&path);
-    st.comp = shell::setting("mc_motor", "composicao") == "composicao" && comp_init();
-    if !st.comp {
-        st.wall = load_wall_bitmap(&path);
-    }
     load_desks();
     unsafe {
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, st.mon.left, st.mon.top, ww() as i32, hh() as i32, SWP_NOACTIVATE);
     }
     collect();
+    // PR #355: com cartões (ou no Exposé do app) fica o desenho comum, sem o compositor
+    let tem_cartoes = st.wins.iter().any(|w| w.placeholder);
+    st.comp = !tem_cartoes && !app_expose() && shell::setting("mc_motor", "composicao") == "composicao" && comp_init();
+    if !st.comp {
+        st.wall = load_wall_bitmap(&path);
+    }
     for i in 0..st.wins.len() {
         st.wins[i].from = frame_f(&st.wins[i]);
     }
