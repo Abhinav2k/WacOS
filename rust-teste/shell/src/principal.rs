@@ -694,8 +694,8 @@ pub fn work_area_for(hm: HMONITOR) -> RECT {
         }
         let mut want = mi.rcMonitor;
         want.top += menubar::reserved_on(hm);
-        if hm == dock::monitor_handle() {
-            let r = dock::reserved_height();
+        if dock::on_monitor(hm) {
+            let r = dock::reserved_on(hm); // PR #355: o Dock de cada monitor
             match dock::posicao() {
                 1 => want.left += r,
                 2 => want.right -= r,
@@ -1019,7 +1019,7 @@ fn check_fullscreen() {
             log!("tela cheia: janela {:?} classe '{}' título '{}'", fg.0, shell::class_name(fg), shell::window_text(fg));
         }
         VISTO.store(if fs { fg.0 as isize } else { 0 }, Ordering::Relaxed);
-        dock::set_fullscreen(locked || (fs && fm == dock::monitor_handle()));
+        dock::set_fullscreen_mon(locked, fs, fm); // PR #355: some só o Dock do monitor da tela cheia
         menubar::set_fullscreen(locked || fs, fm, if fs { fg } else { HWND::default() });
         ilha::set_fullscreen(locked);
     }

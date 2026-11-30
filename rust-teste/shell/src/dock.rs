@@ -252,10 +252,75 @@ struct D {
     stack_style: String,
     /// modo foto: a tela inteira (px) e a escala
     foto: Option<(RECT, f32)>,
+    /// PR #355: o monitor deste Dock (0 = o do ajuste dock_monitor, o principal)
+    mon: isize,
 }
 static ST: Global<Option<D>> = Global::new(None);
+// PR #355: o Dock em todos os monitores (Ajustes > Mesa e Dock > Monitor do Dock = Todos os monitores). Cada monitor
+// além do principal tem o seu estado (EXTRA); d() devolve o do Dock em que se está mexendo agora (CUR, 0 = o
+// principal). As janelas de cada Dock escolhem o estado delas ao receber uma mensagem; as funções públicas passam
+// por todos.
+static EXTRA: Global<Vec<Box<D>>> = Global::new(Vec::new());
+static CUR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static FUNDO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); // > 0: dentro de um Dock só
+fn primary() -> &'static mut D {
+    ST.get().get_or_insert_with(new_d)
+}
 fn d() -> &'static mut D {
-    ST.get().get_or_insert_with(|| D {
+    let c = CUR.load(Ordering::Relaxed);
+    if c != 0 {
+        unsafe { &mut *(c as *mut D) }
+    } else {
+        primary()
+    }
+}
+/// troca o Dock atual enquanto vive (volta ao anterior no fim)
+struct UseView(usize);
+impl UseView {
+    fn new(v: usize) -> UseView {
+        FUNDO.fetch_add(1, Ordering::Relaxed);
+        UseView(CUR.swap(v, Ordering::Relaxed))
+    }
+}
+impl Drop for UseView {
+    fn drop(&mut self) {
+        CUR.store(self.0, Ordering::Relaxed);
+        FUNDO.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+/// cada Dock (o principal e os dos outros monitores)
+fn views() -> Vec<usize> {
+    let mut v = vec![0usize];
+    v.extend(EXTRA.get().iter_mut().map(|b| &mut **b as *mut D as usize));
+    v
+}
+/// chamada de fora (outro módulo): passa por todos os Docks; de dentro de um Dock, só por ele
+fn each(f: impl Fn()) {
+    if FUNDO.load(Ordering::Relaxed) > 0 {
+        f();
+        return;
+    }
+    for v in views() {
+        let _g = UseView::new(v);
+        f();
+    }
+}
+fn view_of_hwnd(h: HWND) -> usize {
+    for b in EXTRA.get().iter_mut() {
+        if b.icons == h || b.back == h || b.thumb_wnd == h {
+            return &mut **b as *mut D as usize;
+        }
+    }
+    0
+}
+fn view_of_monitor(hm: HMONITOR) -> Option<usize> {
+    if hm == { let _g = UseView::new(0); dock_mon() } {
+        return Some(0);
+    }
+    EXTRA.get().iter_mut().find(|b| b.mon == hm.0 as isize).map(|b| &mut **b as *mut D as usize)
+}
+fn new_d() -> D {
+    D {
         tile: 48.0,
         tile_want: 48.0,
         espaco: 0.0,
@@ -332,7 +397,8 @@ fn d() -> &'static mut D {
         stack_rt: 0,
         stack_style: String::new(),
         foto: None,
-    })
+        mon: 0,
+    }
 }
 // ---- medidas (vídeo e capturas do Sequoia; Tahoe pelo guia macOS26-Theme-Reference; Leopard pelas fotos do 10.5)
 fn tahoe() -> bool {
@@ -473,6 +539,9 @@ fn win_h() -> f32 {
 }
 /// o monitor do Dock (dock_monitor = \\.\DISPLAY2; vazio = o principal), guardado por 2 s
 fn dock_mon() -> HMONITOR {
+    if d().mon != 0 {
+        return HMONITOR(d().mon as *mut c_void);
+    }
     static C: Global<(String, isize, u32)> = Global::new((String::new(), 0, 0));
     let c = C.get();
     let want = shell::setting("dock_monitor", "");
@@ -1687,6 +1756,9 @@ fn w_(s: &str) -> Vec<u16> {
     comum::w(s)
 }
 unsafe extern "system" fn fg_event(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
+    each(|| fg_event_v(h, obj));
+}
+unsafe fn fg_event_v(h: HWND, obj: i32) {
     if obj != OBJID_WINDOW.0 || h.0.is_null() {
         return;
     }
@@ -1751,6 +1823,9 @@ unsafe fn path(pts: &[Ponto], filled: bool) -> Option<ID2D1PathGeometry> {
     Some(g)
 }
 pub fn paint() {
+    each(paint_v); // PR #355: em todos os Docks
+}
+fn paint_v() {
     let st = d();
     if !st.icons.0.is_null() && st.desligado && st.foto.is_none() {
         // Dock desligado (issue #179): tudo escondido, sem reserva na área de trabalho
@@ -2627,6 +2702,8 @@ fn left_click(i: usize) {
 #[implement(IDropTarget)]
 struct DockDrop {
     programs: std::cell::Cell<bool>,
+    /// PR #355: o Dock desta janela (0 = o principal)
+    view: usize,
 }
 pub(crate) fn files_of(dobj: Option<&IDataObject>) -> Vec<String> {
     let mut files = Vec::new();
@@ -2671,11 +2748,13 @@ impl DockDrop {
 }
 impl IDropTarget_Impl for DockDrop_Impl {
     fn DragEnter(&self, d_: Option<&IDataObject>, _: MODIFIERKEYS_FLAGS, p: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
+        let _g = UseView::new(self.view);
         let files = files_of(d_);
         self.programs.set(!files.is_empty() && files.iter().all(|f| apps::is_program_file(f)));
         self.DragOver(MODIFIERKEYS_FLAGS(0), p, e)
     }
     fn DragOver(&self, _: MODIFIERKEYS_FLAGS, p: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
+        let _g = UseView::new(self.view);
         let i = self.at(p);
         let ef = self.effect(i);
         unsafe { *e = ef };
@@ -2687,11 +2766,13 @@ impl IDropTarget_Impl for DockDrop_Impl {
         Ok(())
     }
     fn DragLeave(&self) -> Result<()> {
+        let _g = UseView::new(self.view);
         d().drop_hit = -1;
         paint();
         Ok(())
     }
     fn Drop(&self, d_: Option<&IDataObject>, _: MODIFIERKEYS_FLAGS, p: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
+        let _g = UseView::new(self.view);
         let i = self.at(p);
         let ef = self.effect(i);
         unsafe { *e = ef };
@@ -2779,6 +2860,10 @@ fn local_of(l: LPARAM) -> Ponto {
     to_local(get_x_lparam(l) as f32 / k, get_y_lparam(l) as f32 / k)
 }
 unsafe extern "system" fn icons_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let _g = UseView::new(view_of_hwnd(h));
+    icons_proc_v(h, m, w, l)
+}
+unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let k = sc();
     let st = d();
     // teste (clicar no ícone sem mexer no mouse do PC): wParam = uma janela; devolve o meio do ícone do app dela
@@ -2985,6 +3070,13 @@ unsafe extern "system" fn icons_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
             paint();
             return LRESULT(0);
         }
+        WM_TIMER if w.0 == TIMER_DISPLAYS => {
+            if CUR.load(Ordering::Relaxed) == 0 {
+
+                sync_displays();
+            }
+            return LRESULT(0);
+        }
         WM_TIMER if w.0 == TIMER_HIDECHECK => {
             if !st.autohide {
                 let _ = KillTimer(h, TIMER_HIDECHECK);
@@ -3032,6 +3124,10 @@ unsafe extern "system" fn icons_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
     DefWindowProcW(h, m, w, l)
 }
 unsafe extern "system" fn back_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let _g = UseView::new(view_of_hwnd(h));
+    back_proc_v(h, m, w, l)
+}
+unsafe fn back_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_PAINT => {
@@ -3044,6 +3140,10 @@ unsafe extern "system" fn back_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
     }
 }
 unsafe extern "system" fn thumb_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let _g = UseView::new(view_of_hwnd(h));
+    thumb_proc_v(h, m, w, l)
+}
+unsafe fn thumb_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
@@ -3153,6 +3253,9 @@ fn read_settings() {
 }
 /// chegou ou saiu notificação: redesenha os badges (o número subiu: o ícone dá um pulo)
 pub fn badges_changed() {
+    each(badges_changed_v); // PR #355: em todos os Docks
+}
+fn badges_changed_v() {
     let mut any = false;
     for a in apps::list().iter() {
         let n = badge_count(a);
@@ -3172,6 +3275,9 @@ pub fn badges_changed() {
     }
 }
 pub fn icons_changed() {
+    each(icons_changed_v); // PR #355: em todos os Docks
+}
+fn icons_changed_v() {
     d().bmps.clear();
     d().custom_icon.clear();
     if !d().icons.0.is_null() {
@@ -3179,6 +3285,9 @@ pub fn icons_changed() {
     }
 }
 pub fn reload_settings() {
+    each(reload_settings_v); // PR #355: em todos os Docks
+}
+fn reload_settings_v() {
     let (hide, smart, pos0, reserva) = (d().autohide, d().smart, d().pos, reserved_height());
     read_settings();
     if d().icons.0.is_null() {
@@ -3219,16 +3328,9 @@ pub fn reload_settings() {
         crate::apply_work_area();
     }
 }
-pub fn create(hi: HINSTANCE) -> bool {
-    read_settings();
+/// as janelas do Dock atual (o principal na criação; os outros monitores em sync_displays)
+unsafe fn create_windows(hi: HINSTANCE) -> bool {
     let st = d();
-    st.shell_start = now_ft();
-    unsafe {
-        let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(fg_event), 0, 0, WINEVENT_OUTOFCONTEXT);
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(back_proc), hInstance: hi, lpszClassName: w!("ShellDockFundo"), ..Default::default() });
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(icons_proc), hInstance: hi, lpszClassName: w!("ShellDock"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() });
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(def_proc), hInstance: hi, lpszClassName: w!("ShellDockDono"), ..Default::default() });
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(thumb_proc), hInstance: hi, lpszClassName: w!("ShellDockMinimizadas"), ..Default::default() });
         let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         st.icons = CreateWindowExW(ex | WS_EX_NOREDIRECTIONBITMAP, w!("ShellDock"), w!("Dock"), WS_POPUP, 0, 0, 10, 10, None, None, hi, None).unwrap_or_default();
         // fundo: vidro da Composição (curva suave de qualquer raio); se não der, o acrílico antigo
@@ -3261,11 +3363,108 @@ pub fn create(hi: HINSTANCE) -> bool {
             ui::acrylic(st.back, if ui::dark() { ACR_DARK } else { ACR_LIGHT });
         }
         st.tf_label = Some(ui::format(13.0, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER));
-        let dt: IDropTarget = DockDrop { programs: std::cell::Cell::new(false) }.into();
+        let dt: IDropTarget = DockDrop { programs: std::cell::Cell::new(false), view: CUR.load(Ordering::Relaxed) }.into();
         let _ = RegisterDragDrop(st.icons, &dt);
         std::mem::forget(dt);
         build_items();
         let _ = ShowWindow(st.icons, SW_SHOWNOACTIVATE);
+    true
+}
+const TIMER_DISPLAYS: usize = 7102;
+/// PR #355: com "Todos os monitores", um Dock em cada monitor além do principal; sem, só o principal
+fn sync_displays() {
+    if primary().icons.0.is_null() || ctxmenu::is_open() || shell::foto() {
+        return;
+    }
+    let todos = shell::setting("dock_monitor", "") == "todos";
+    let mut mons: Vec<isize> = Vec::new();
+    if todos {
+        unsafe extern "system" fn cb(hm: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> BOOL {
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if GetMonitorInfoW(hm, &mut mi).as_bool() && mi.dwFlags & MONITORINFOF_PRIMARY == 0 {
+                (*(l.0 as *mut Vec<isize>)).push(hm.0 as isize);
+            }
+            TRUE
+        }
+        unsafe {
+            let _ = EnumDisplayMonitors(None, None, Some(cb), LPARAM(&mut mons as *mut _ as isize));
+        }
+        let principal = { let _g = UseView::new(0); dock_mon().0 as isize };
+        mons.retain(|&m| m != principal);
+    }
+    let mut mudou = false;
+    // os que saíram (monitor desligado ou a opção desligada)
+    let ex = EXTRA.get();
+    let mut i = 0;
+    while i < ex.len() {
+        if mons.contains(&ex[i].mon) {
+            i += 1;
+            continue;
+        }
+        let v = ex.remove(i);
+        unsafe {
+            let _ = RevokeDragDrop(v.icons);
+            for w in [v.icons, v.back, v.thumb_wnd, v.owner] {
+                if !w.0.is_null() {
+                    let _ = DestroyWindow(w);
+                }
+            }
+        }
+        log!("Dock: saiu do monitor {:x}", v.mon);
+        mudou = true;
+    }
+    // os novos
+    for m in mons {
+        if EXTRA.get().iter().any(|b| b.mon == m) {
+            continue;
+        }
+        let mut v = Box::new(new_d());
+        v.mon = m;
+        v.shell_start = primary().shell_start;
+        let ptr = &mut *v as *mut D as usize;
+        EXTRA.get().push(v);
+        let _g = UseView::new(ptr);
+        read_settings();
+        let hi = unsafe { HINSTANCE(comum::windows::Win32::System::LibraryLoader::GetModuleHandleW(None).map(|x| x.0).unwrap_or_default()) };
+        if unsafe { create_windows(hi) } {
+            log!("Dock: também no monitor {m:x}");
+            paint_v();
+        }
+        mudou = true;
+    }
+    if mudou {
+        crate::apply_work_area();
+    }
+}
+/// PR #355: o Dock deste monitor existe (o principal ou o de "Todos os monitores")
+pub fn on_monitor(hm: HMONITOR) -> bool {
+    view_of_monitor(hm).is_some()
+}
+/// o espaço que o Dock deste monitor reserva na borda (px)
+pub fn reserved_on(hm: HMONITOR) -> i32 {
+    match view_of_monitor(hm) {
+        Some(v) => {
+            let _g = UseView::new(v);
+            reserved_height()
+        }
+        None => 0,
+    }
+}
+pub fn create(hi: HINSTANCE) -> bool {
+    read_settings();
+    let st = d();
+    st.shell_start = now_ft();
+    unsafe {
+        let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(fg_event), 0, 0, WINEVENT_OUTOFCONTEXT);
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(back_proc), hInstance: hi, lpszClassName: w!("ShellDockFundo"), ..Default::default() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(icons_proc), hInstance: hi, lpszClassName: w!("ShellDock"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(def_proc), hInstance: hi, lpszClassName: w!("ShellDockDono"), ..Default::default() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(thumb_proc), hInstance: hi, lpszClassName: w!("ShellDockMinimizadas"), ..Default::default() });
+        if !create_windows(hi) {
+            return false;
+        }
+        // PR #355: confere os monitores a cada meio segundo (Dock em todos: um Dock por monitor)
+        SetTimer(st.icons, TIMER_DISPLAYS, 500, None);
     }
     paint();
     if d().autohide {
@@ -3275,6 +3474,13 @@ pub fn create(hi: HINSTANCE) -> bool {
 }
 /// tela: onde a janela minimizada vai parar (no ícone do app com dock_minimizar_no_icone)
 pub fn minimize_target(h: HWND) -> RECT {
+    // PR #355: com um Dock em cada monitor, o do monitor da janela
+    if FUNDO.load(Ordering::Relaxed) == 0 && !EXTRA.get().is_empty() && !h.0.is_null() {
+        if let Some(v) = view_of_monitor(unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }) {
+            let _g = UseView::new(v);
+            return minimize_target(h);
+        }
+    }
     if d().min_no_icone && !h.0.is_null() {
         let r = app_icon_target(h);
         if r.right > r.left {
@@ -3289,6 +3495,13 @@ pub fn minimize_target(h: HWND) -> RECT {
 }
 /// tela: o ícone do app dono da janela (vazio se não está no Dock)
 pub fn app_icon_target(h: HWND) -> RECT {
+    // PR #355: com um Dock em cada monitor, o do monitor da janela
+    if FUNDO.load(Ordering::Relaxed) == 0 && !EXTRA.get().is_empty() && !h.0.is_null() {
+        if let Some(v) = view_of_monitor(unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }) {
+            let _g = UseView::new(v);
+            return app_icon_target(h);
+        }
+    }
     if h.0.is_null() {
         return RECT::default();
     }
@@ -3302,6 +3515,9 @@ pub fn app_icon_target(h: HWND) -> RECT {
 }
 /// apps mudaram
 pub fn update() {
+    each(update_v); // PR #355: em todos os Docks
+}
+fn update_v() {
     build_items();
     d().last_frame = 0.0;
     if animating() {
@@ -3310,7 +3526,14 @@ pub fn update() {
     paint();
 }
 /// app em tela cheia na frente: some (as miniaturas das minimizadas também)
+/// PR #355: tela cheia no monitor `fm` (ou tela travada): some o Dock daquele monitor
+pub fn set_fullscreen_mon(locked: bool, fs: bool, fm: HMONITOR) {
+    each(|| set_fullscreen_v(locked || (fs && fm == dock_mon())));
+}
 pub fn set_fullscreen(on: bool) {
+    each(|| set_fullscreen_v(on));
+}
+fn set_fullscreen_v(on: bool) {
     let st = d();
     if st.icons.0.is_null() || on == st.fullscreen {
         return;
@@ -3331,6 +3554,9 @@ pub fn set_fullscreen(on: bool) {
     paint();
 }
 pub fn apply_theme() {
+    each(apply_theme_v); // PR #355: em todos os Docks
+}
+fn apply_theme_v() {
     if d().icons.0.is_null() {
         return;
     }
@@ -3353,6 +3579,9 @@ pub fn open_downloads_stack() {
 }
 /// por cima de janelas de tela inteira nossas (Launchpad)
 pub fn raise() {
+    each(raise_v); // PR #355: em todos os Docks
+}
+fn raise_v() {
     let st = d();
     if st.icons.0.is_null() {
         return;

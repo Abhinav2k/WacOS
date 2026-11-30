@@ -202,7 +202,8 @@ pub fn mesa_dock() -> Page {
         _ => "baixo",
     }));
     // Monitor do Dock (dock_monitor = nome do monitor, ex. \\.\DISPLAY2; vazio = o principal)
-    let mut mons: Vec<(String, String)> = vec![(String::new(), "Tela principal".into())];
+    // PR #355: "todos" = um Dock em cada monitor
+    let mut mons: Vec<(String, String)> = vec![(String::new(), "Tela principal".into()), ("todos".into(), "Todos os monitores".into())];
     unsafe {
         let _ = EnumDisplayMonitors(None, None, Some(mon_cb), LPARAM(&mut mons as *mut _ as isize));
     }
@@ -212,7 +213,7 @@ pub fn mesa_dock() -> Page {
         let v = setting("dock_monitor", "");
         d1.iter().position(|d| d.eq_ignore_ascii_case(&v)).unwrap_or(0) as i32
     }, move |i| set_setting("dock_monitor", &d2[(i.max(0) as usize).min(d2.len() - 1)]));
-    mon_row.enabled = devs.len() > 1;
+    mon_row.enabled = devs.len() > 2;
     // Inteligente: só esconde quando uma janela encosta no Dock (pedido de um usuário no Reddit)
     // issue #179 (PR #187): "Desligado" tira o Dock de vez (para usar outro, como o MyDockFinder), sem reservar espaço
     let hide = popup("Ocultar o Dock", &["Nunca", "Automaticamente", "Quando uma janela encostar nele", "Desligado (nunca aparece)"], || match setting("ocultar", "0").as_str() {
