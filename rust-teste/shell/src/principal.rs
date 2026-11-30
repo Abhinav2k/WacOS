@@ -1076,6 +1076,7 @@ struct Ultimos {
 static ULT: Global<Option<Ultimos>> = Global::new(None);
 /// o Ajustes do Sistema gravou ajustes.txt
 fn ajustes_mudaram() {
+    crate::barraicones::icons_changed(); // PR #358: estilo dos ícones da barra de menus
     MAC_KEYS.store(!shell::so_dock() && shell::setting("atalhos_mac", "1") == "1", Ordering::Relaxed);
     WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
@@ -1278,7 +1279,8 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     }
     if m == reg_msg("ShellIconeMudou") {
         apps::reload_icons();
-        log!("ícone próprio: Dock, Alt+Tab e Launchpad recarregados");
+        crate::barraicones::icons_changed();
+        log!("ícone próprio: Dock, Alt+Tab, Launchpad e barra de menus recarregados");
         return LRESULT(0);
     }
     if m == WM_COPYDATA && l.0 != 0 {

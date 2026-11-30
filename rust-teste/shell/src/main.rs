@@ -47,6 +47,7 @@ mod quicklook;
 mod tray;
 mod anim;
 mod backdrop;
+mod barraicones;
 mod barras;
 mod boot;
 mod brilho;

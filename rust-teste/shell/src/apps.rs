@@ -753,7 +753,7 @@ pub fn has_custom_icon(name: &str, exe: &str) -> bool {
     !custom_icon(name, exe).is_empty()
 }
 /// PNG (BGRA pré-multiplicado na memória; o arquivo vai com alfa normal)
-fn save_png(path: &str, w_: u32, h: u32, pbgra: &[u8]) -> bool {
+pub fn save_png(path: &str, w_: u32, h: u32, pbgra: &[u8]) -> bool {
     let mut px = pbgra.to_vec();
     for p in px.chunks_exact_mut(4) {
         let a = p[3] as u32;
@@ -833,12 +833,61 @@ fn save_custom_icon(name: &str, exe: &str, src: &str) -> bool {
     log!("ícone próprio: {name} <- {src} ({}x{}, {})", img.w, img.h, if any { "gravado" } else { "ERRO ao gravar" });
     any
 }
-fn avisar_icone_mudou() {
+pub fn avisar_icone_mudou() {
     unsafe {
         let s_ = FindWindowW(w!("ShellMensagens"), PCWSTR::null()).unwrap_or_default();
         if !s_.0.is_null() {
             let _ = PostMessageW(s_, RegisterWindowMessageW(w!("ShellIconeMudou")), WPARAM(0), LPARAM(0));
         }
+    }
+}
+/// escolhe um arquivo (para quem já está numa thread): o Finder em modo escolher, ou a janela de Abrir do Windows.
+/// tipos: "Nome|*.a;*.b||Outro|*.c" (o formato do --tipos do Finder). PR #358: o ícone próprio da barra de menus
+pub fn pick_file(name: &str, tipos: &str) -> Option<String> {
+    unsafe {
+        let finder = format!("{}\\{}", shell::dir(), nomes::EXE_FINDER);
+        if std::path::Path::new(&finder).exists() {
+            let res = std::env::temp_dir().join(format!("mbi{}.tmp", GetTickCount()));
+            let res = res.to_string_lossy().into_owned();
+            let start = crate::menubar::known_folder(&FOLDERID_Pictures);
+            let q = |s: &str| format!("\"{s}\"");
+            let args = format!("{} --escolher abrir --tipos {} --tipo 0 --ok {} --resultado {}", q(&start), q(tipos), q(&tr("Escolher")), q(&res));
+            if let Ok(mut ch) = std::process::Command::new(&finder).raw_arg(args).spawn() {
+                let _ = AllowSetForegroundWindow(ch.id());
+                let code = ch.wait().ok().and_then(|s| s.code()).unwrap_or(1);
+                let mut path = String::new();
+                if code == 0 {
+                    if let Some(t) = ler_texto(&res) {
+                        path = t.lines().find(|l| !l.is_empty() && !l.starts_with("tipo=")).unwrap_or("").to_string();
+                    }
+                }
+                let _ = std::fs::remove_file(&res);
+                return (!path.is_empty()).then_some(path);
+            }
+        }
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let mut out = None;
+        if let Ok(dlg) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) {
+            let partes: Vec<&str> = tipos.split("||").collect();
+            let ws: Vec<(Vec<u16>, Vec<u16>)> = partes.iter().filter_map(|p| p.split_once('|')).map(|(n, sp)| (wz(n), wz(sp))).collect();
+            let f: Vec<COMDLG_FILTERSPEC> = ws.iter().map(|(n, sp)| COMDLG_FILTERSPEC { pszName: pc(n), pszSpec: pc(sp) }).collect();
+            let _ = dlg.SetFileTypes(&f);
+            let t = wz(&tr("Escolha o novo ícone de “%ls”").replace("%ls", name));
+            let _ = dlg.SetTitle(pc(&t));
+            if let Ok(o) = dlg.GetOptions() {
+                let _ = dlg.SetOptions(o | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+            }
+            if dlg.Show(None).is_ok() {
+                if let Ok(it) = dlg.GetResult() {
+                    if let Ok(p) = it.GetDisplayName(SIGDN_FILESYSPATH) {
+                        out = Some(from_w(p.as_wide()));
+                        CoTaskMemFree(Some(p.0 as *const c_void));
+                    }
+                }
+            }
+        }
+        CoUninitialize();
+        out
     }
 }
 /// Dock/Launchpad > Alterar Ícone…: o Finder em modo escolher (ou a janela de Abrir do Windows), numa thread

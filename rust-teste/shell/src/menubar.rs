@@ -216,7 +216,7 @@ fn shown() -> Vec<String> {
     shell::setting("barra_icones", "").split('|').filter(|x| !x.is_empty()).map(String::from).collect()
 }
 /// sem dica, o nome do programa dono (Discord.exe -> Discord; issue #30)
-fn programa_do_icone(h: HWND) -> String {
+pub fn programa_do_icone(h: HWND) -> String {
     static NOMES: Global<Option<HashMap<(isize, u32), String>>> = Global::new(None);
     let mut pid = 0;
     if h.0.is_null() || unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) } == 0 || pid == 0 {
@@ -242,7 +242,7 @@ fn programa_do_icone(h: HWND) -> String {
     nome
 }
 /// nome estável: a dica até a primeira quebra de linha ou ":"; sem dica, o programa
-fn tray_key(t: &TrayIcon) -> String {
+pub fn tray_key(t: &TrayIcon) -> String {
     let k: String = t.tip.split(['\r', '\n', ':']).next().unwrap_or("").trim_end().to_string();
     if k.is_empty() {
         programa_do_icone(t.hwnd)
@@ -270,7 +270,7 @@ fn tray_id(t: &TrayIcon) -> String {
     }
     format!("@{p}")
 }
-fn is_shown(t: &TrayIcon) -> bool {
+pub fn is_shown(t: &TrayIcon) -> bool {
     if shell::setting("barra_icones_todos", "0") == "1" {
         return true; // Central de Controle: "Sempre na barra de menus"
     }
@@ -979,7 +979,7 @@ fn clock_text() -> String {
     }
 }
 /// ícones de status: HICON → BGRA pré-multiplicado (desenhado sobre preto e sobre branco, 4× maior e reduzido)
-fn icon_pixels(ic: HICON, px: u32) -> Vec<u8> {
+pub fn icon_pixels(ic: HICON, px: u32) -> Vec<u8> {
     if let Some(c) = s().icon_cache.iter().find(|c| c.0 == ic.0 as isize && c.1 == px) {
         return c.2.clone();
     }
@@ -1683,46 +1683,24 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     }
     let px = (17.0 * sc).round() as u32;
     let icons = tray::icons();
-    for i in (0..icons.len()).rev() {
+    let vis_tray = crate::barraicones::ordered_visible(&icons); // PR #358: a ordem do Ctrl + arrastar
+    for &i in vis_tray.iter().rev() {
         let t = icons[i].clone();
-        if t.hidden || t.icon.0.is_null() || !is_shown(&t) || tray::is_privacy(&t) {
-            continue; // o do Windows: vira a bolinha
-        }
         if r - 37.0 < if lim_d > 0.0 { lim_d + 34.0 } else { left_end + 60.0 } {
             s().overflow = true; // sem espaço: some, como no Mac (macOS 27: aparece a »)
             break;
         }
         let bx = slot(17.0, Kind::Tray, i as i32, &mut r);
-        let mut mono = icon_pixels(t.icon, px);
-        // como os ícones-modelo do Mac: uma cor só, a do texto da barra; o desenho de dentro sai pela transparência
-        let (mut lmin, mut lmax) = (1f32, 0f32);
-        for p in mono.chunks_exact(4) {
-            let a = p[3] as f32 / 255.0;
-            if a < 0.5 {
-                continue;
-            }
-            let l = ((0.2126 * p[2] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[0] as f32) / 255.0 / a).clamp(0.0, 1.0);
-            lmin = lmin.min(l);
-            lmax = lmax.max(l);
+        if i as i32 == DRAG.get().0 {
+            // PR #358: o ícone sendo arrastado (Ctrl + arrastar) ganha um fundo
+            let (dcx, dcy, dsz) = ((bx.left + bx.right) * 0.5, hh * 0.5, (hh - 6.0).min(22.0));
+            let antes = br.GetColor();
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.24) } else { col(0.0, 0.0, 0.0, 0.16) });
+            rt.FillRoundedRectangle(&comum::rr(rf(dcx - dsz * 0.5, dcy - dsz * 0.5, dcx + dsz * 0.5, dcy + dsz * 0.5), 5.0, 5.0), &br);
+            br.SetColor(&antes);
         }
-        let detail = lmax - lmin > 0.25;
-        let ink = if dark { 255.0 } else { 0.0 };
-        for p in mono.chunks_exact_mut(4) {
-            let a = p[3] as f32 / 255.0;
-            if a <= 0.004 {
-                p.copy_from_slice(&[0, 0, 0, 0]);
-                continue;
-            }
-            let mut oa = a;
-            if detail {
-                let l = ((0.2126 * p[2] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[0] as f32) / 255.0 / a).clamp(0.0, 1.0);
-                let t = ((l - lmin) / (lmax - lmin)).clamp(0.0, 1.0);
-                oa = a * if dark { 0.30 + 0.70 * t } else { 1.0 - 0.70 * t };
-            }
-            oa *= if dark { 0.96 } else { 0.88 };
-            let c = (ink * oa).round() as u8;
-            p.copy_from_slice(&[c, c, c, (oa * 255.0).round() as u8]);
-        }
+        // PR #358: o ícone mínimo embutido, o escolhido pela pessoa ou o original (com o filtro cinza, se ligado)
+        let mono = crate::barraicones::resolve(&t, px, dark, false);
         if let Some(bmp) = ui::bitmap(rt, px, px, &mono) {
             // no pixel inteiro (1:1 com o bitmap)
             let (cxp, cyp) = ((bx.left + bx.right) / 2.0 * sc, hh / 2.0 * sc);
@@ -2230,39 +2208,34 @@ fn click(p: Ponto, right: bool) {
                 let mut item = it(&name, 0);
                 // o ícone do app na linha; os de uma cor só saem na cor do texto do menu
                 item.img = 32;
-                item.img_px = icon_pixels(t.icon, 32);
-                let p = &mut item.img_px;
-                let (mut branco, mut preto) = (true, true);
-                for q in p.chunks_exact(4) {
-                    if q[3] < 128 {
-                        continue;
-                    }
-                    for c in 0..3 {
-                        branco &= q[c] as f32 >= q[3] as f32 * 0.85;
-                        preto &= q[c] as f32 <= q[3] as f32 * 0.15;
-                    }
-                }
-                if branco || preto {
-                    let claro = ui::dark() && !liquid::leopard();
-                    for q in p.chunks_exact_mut(4) {
-                        let v = if claro { q[3] } else { 0 };
-                        q[0] = v;
-                        q[1] = v;
-                        q[2] = v;
-                    }
-                }
+                item.img_px = crate::barraicones::resolve(t, 32, ui::dark() && !liquid::leopard(), true);
                 let i = i as i32;
-                item.sub = vec![it(&tr("Abrir"), 1000 + i * 4), it(&tr("Menu do App"), 1001 + i * 4), sep(), it(&tr("Mostrar na barra de menus"), 1002 + i * 4).checked(is_shown(t))];
+                // PR #358: também o ícone estilizado, um ícone próprio e voltar ao padrão
+                let (embutido, estilizado, restaurar) = crate::barraicones::menu_flags(t);
+                item.sub = vec![it(&tr("Abrir"), 1000 + i * 8), it(&tr("Menu do App"), 1001 + i * 8), sep(), it(&tr("Mostrar na barra de menus"), 1002 + i * 8).checked(is_shown(t)), sep()];
+                if embutido {
+                    item.sub.push(it(&tr("Usar Ícone Estilizado"), 1003 + i * 8).checked(estilizado));
+                }
+                item.sub.push(it(&tr("Alterar Ícone…"), 1004 + i * 8));
+                item.sub.push(it(&tr("Restaurar Ícone Padrão"), 1005 + i * 8).disabled(!restaurar));
                 items.push(item);
             }
             let id = show_at(hit, &items);
             if id >= 1000 {
-                let (i, op) = (((id - 1000) / 4) as usize, (id - 1000) % 4);
+                let (i, op) = (((id - 1000) / 8) as usize, (id - 1000) % 8);
                 if let Some(t) = tray::icons().get(i).cloned() {
-                    if op == 2 {
-                        set_shown(&t, !is_shown(&t));
-                    } else {
-                        tray::click(i, if op == 1 { WM_RBUTTONUP } else { WM_LBUTTONUP }, spt);
+                    match op {
+                        2 => set_shown(&t, !is_shown(&t)),
+                        3 => crate::barraicones::toggle_stylized(&t),
+                        4 => {
+                            let mut name = tray_key(&t);
+                            if name.is_empty() {
+                                name = tr("(sem nome)");
+                            }
+                            crate::barraicones::choose(&name, &crate::barraicones::file_key(&t));
+                        }
+                        5 => crate::barraicones::restore(&t),
+                        _ => tray::click(i, if op == 1 { WM_RBUTTONUP } else { WM_LBUTTONUP }, spt),
                     }
                 }
             }
@@ -2365,7 +2338,9 @@ fn click(p: Ponto, right: bool) {
     }
 }
 /// desenha todas as barras (a principal por último)
-fn render_all() {
+/// PR #358: o ícone da bandeja sendo arrastado com Ctrl (índice, barra); -1 = nenhum
+static DRAG: Global<(i32, isize)> = Global::new((-1, 0));
+pub fn render_all() {
     let keep = s().cur;
     for b in s().extras.clone() {
         if unsafe { IsWindowVisible(b).as_bool() } {
@@ -2385,6 +2360,7 @@ fn render_if_changed() {
     for t in tray::icons() {
         sig += &format!("|{}{}{}", t.icon.0 as isize, t.hidden as i32, is_shown(&t) as i32);
     }
+    sig += &format!("|{}|{}", crate::barraicones::assinatura(), DRAG.get().0);
     let mut rc = RECT::default();
     unsafe {
         let _ = GetClientRect(s().bar, &mut rc);
@@ -2584,8 +2560,47 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         WM_LBUTTONDOWN | WM_RBUTTONUP => {
             let keep = s().cur;
             s().cur = h; // os menus abrem embaixo da barra clicada (no monitor dela)
-            click(lp_dip(h, l), m == WM_RBUTTONUP);
+            let p = lp_dip(h, l);
+            if m == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 {
+                // PR #358: Ctrl + arrastar muda a ordem dos ícones da bandeja
+                let hits = s().state.get(&(h.0 as isize)).map(|b| b.hits.clone()).unwrap_or_default();
+                if let Some(t) = hits.iter().find(|t| t.kind == Kind::Tray && p.x >= t.r.left && p.x < t.r.right && p.y >= t.r.top && p.y < t.r.bottom) {
+                    *DRAG.get() = (t.index, h.0 as isize);
+                    SetCapture(h);
+                    render_all();
+                    s().cur = keep;
+                    return LRESULT(0);
+                }
+            }
+            click(p, m == WM_RBUTTONUP);
             s().cur = keep;
+            return LRESULT(0);
+        }
+        WM_LBUTTONUP | WM_CAPTURECHANGED if DRAG.get().0 >= 0 => {
+            if m == WM_LBUTTONUP && GetCapture() == h {
+                let _ = ReleaseCapture();
+            }
+            *DRAG.get() = (-1, 0);
+            render_all();
+            return LRESULT(0);
+        }
+        WM_MOUSEMOVE if DRAG.get().0 >= 0 && DRAG.get().1 == h.0 as isize => {
+            let px_ = lp_dip(h, l).x;
+            let drag = DRAG.get().0;
+            let hits = s().state.get(&(h.0 as isize)).map(|b| b.hits.clone()).unwrap_or_default();
+            let alvo = hits.iter().find(|t| t.kind == Kind::Tray && t.index != drag && px_ >= t.r.left && px_ < t.r.right).map(|t| t.index);
+            if let Some(alvo) = alvo {
+                let icons = tray::icons();
+                let orig = crate::barraicones::ordered_visible(&icons);
+                let (Some(pd), Some(pa)) = (orig.iter().position(|&x| x as i32 == drag), orig.iter().position(|&x| x as i32 == alvo)) else { return LRESULT(0) };
+                let mut v = orig.clone();
+                let val = v.remove(pd);
+                let pa2 = v.iter().position(|&x| x as i32 == alvo).unwrap_or(0);
+                // a barra desenha da direita para a esquerda: a posição na lista segue a direção do arrasto
+                v.insert(if pd < pa { pa2 + 1 } else { pa2 }, val);
+                crate::barraicones::save_order(&v.iter().map(|&k| crate::barraicones::file_key(&icons[k])).collect::<Vec<_>>());
+                render_all();
+            }
             return LRESULT(0);
         }
         WM_MOUSEMOVE => {
