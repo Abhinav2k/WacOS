@@ -270,7 +270,18 @@ impl IMFPMediaPlayerCallback_Impl for MediaCb_Impl {
         unsafe {
             let Some(e) = e.as_ref() else { return };
             let w_ = FindWindowW(w!("ShellQuickLook"), None).unwrap_or_default();
-            if e.eEventType == MFP_EVENT_TYPE_MEDIAITEM_SET {
+            if e.eEventType == MFP_EVENT_TYPE_MEDIAITEM_CREATED {
+                // o arquivo abriu fora da thread da interface (CreateMediaItemFromURL assíncrono): entra no player agora
+                let c = &*(e as *const MFP_EVENT_HEADER as *const MFP_MEDIAITEM_CREATED_EVENT);
+                let ok = e.hrEvent.is_ok()
+                    && match (e.pMediaPlayer.as_ref(), c.pMediaItem.as_ref()) {
+                        (Some(mp), Some(item)) => mp.SetMediaItem(item).is_ok(),
+                        _ => false,
+                    };
+                if !ok {
+                    let _ = PostMessageW(w_, WM_QL_MEDIA, WPARAM(3), LPARAM(if e.hrEvent.is_err() { e.hrEvent.0 } else { E_FAIL.0 } as isize));
+                }
+            } else if e.eEventType == MFP_EVENT_TYPE_MEDIAITEM_SET {
                 let _ = PostMessageW(w_, WM_QL_MEDIA, WPARAM(1), LPARAM(e.hrEvent.is_err() as isize));
             } else if e.eEventType == MFP_EVENT_TYPE_PLAYBACK_ENDED {
                 let _ = PostMessageW(w_, WM_QL_MEDIA, WPARAM(2), LPARAM(0));
@@ -1724,12 +1735,18 @@ fn media_start(path: &str) {
         if st.mcb.is_none() {
             st.mcb = Some(MediaCb.into());
         }
+        // O player nasce vazio e o arquivo abre em segundo plano: com o caminho direto no MFPCreateMediaPlayer o Media
+        // Foundation abria o arquivo na thread da interface e o Dock e a barra de menus paravam ~1 s a cada vídeo
         let p = wz(path);
         let mut mp: Option<IMFPMediaPlayer> = None;
-        if MFPCreateMediaPlayer(pc(&p), false, MFP_CREATION_OPTIONS(0), st.mcb.as_ref(), st.vid, Some(&mut mp)).is_err() {
+        if MFPCreateMediaPlayer(PCWSTR::null(), false, MFP_CREATION_OPTIONS(0), st.mcb.as_ref(), st.vid, Some(&mut mp)).is_err() {
             return;
         }
         let Some(mp) = mp else { return };
+        if mp.CreateMediaItemFromURL(pc(&p), false, 0, None).is_err() {
+            let _ = mp.Shutdown();
+            return;
+        }
         let _ = mp.SetVolume(st.vol);
         let _ = mp.SetBorderColor(COLORREF(0));
         st.mp = Some(mp);
