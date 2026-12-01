@@ -48,6 +48,8 @@ pub struct Dados {
     pub habitos: Vec<Habito>,
     pub memoria: Vec<String>,
     pub rotinas: Vec<Rotina>,
+    /// os pontos do mascote (nível)
+    pub xp: i32,
 }
 static D: Global<Option<Dados>> = Global::new(None);
 /// as listas (lidas do arquivo na primeira vez)
@@ -172,6 +174,7 @@ fn carrega(d: &mut Dados) {
             ("H", n) if n >= 2 => d.habitos.push(Habito { nome: c[1].into(), dias: c.get(2).map(|x| x.split(',').filter(|s| !s.is_empty()).map(String::from).collect()).unwrap_or_default() }),
             ("M", n) if n >= 2 => d.memoria.push(c[1].into()),
             ("R", n) if n >= 3 => d.rotinas.push(Rotina { gatilho: c[1].into(), acao: c[2].into() }),
+            ("X", n) if n >= 2 => d.xp = c[1].trim().parse().unwrap_or(0),
             _ => {}
         }
     }
@@ -196,6 +199,9 @@ pub fn salva() {
     for x in &d.rotinas {
         t += &format!("R\t{}\t{}\n", limpo(&x.gatilho), limpo(&x.acao));
     }
+    if d.xp > 0 {
+        t += &format!("X\t{}\n", d.xp);
+    }
     let f = arquivo();
     if t.is_empty() {
         let _ = std::fs::remove_file(&f);
@@ -219,6 +225,11 @@ pub fn salva() {
 pub fn contexto() -> String {
     let d = dados();
     let mut s = String::new();
+    let nome = primeiro_nome();
+    if !nome.is_empty() {
+        s += &format!("\nThe user's first name: {nome}.");
+    }
+    s += &agenda();
     if !d.memoria.is_empty() {
         s += "\nThings the user asked you to remember:";
         for m in &d.memoria {
@@ -259,10 +270,11 @@ pub const COMANDOS: &str = "@task add <text> | @task done <number or text> | @ta
 @remind remove <text>\n\
 @habit add <name> | @habit done <name> | @habit remove <name>\n\
 @remember <fact about the user>   |   @forget <part of the fact>\n\
-@routine <trigger phrase> => <what to do>   |   @routine remove <trigger>\n";
+@routine <trigger phrase> => <what to do>   |   @routine remove <trigger>\n\
+@event <YYYY-MM-DD HH:MM> <title>   or   @event <YYYY-MM-DD> <title> (all day)   (adds it to the WacOS Calendar)\n";
 
 pub fn eh_comando(cmd: &str) -> bool {
-    matches!(cmd, "task" | "remind" | "habit" | "remember" | "forget" | "routine")
+    matches!(cmd, "task" | "remind" | "habit" | "remember" | "forget" | "routine" | "event")
 }
 
 /// faz um comando @ destas listas; devolve o resumo para a ilha ("Tarefa anotada"); vazio = não deu
@@ -392,9 +404,17 @@ pub fn executa(cmd: &str, arg_bruto: &str) -> String {
                 }
             }
         }
+        "event" => r = cria_evento(&arg),
         _ => {}
     }
     if !r.is_empty() {
+        // os pontos do mascote
+        d.xp += match (cmd, sub.as_str()) {
+            ("task", "done") => 10,
+            ("habit", "done") => 8,
+            ("routine", _) | ("event", _) => 3,
+            _ => 2,
+        };
         salva();
     }
     r
@@ -421,4 +441,222 @@ pub fn vencidos() -> Vec<String> {
 }
 pub fn tem_pendentes() -> bool {
     dados().lembretes.iter().any(|l| !l.avisado)
+}
+
+// ---------------------------------------------------------------- nível (XP), agenda, resumo e o PC (o mesmo do C++)
+// O mascote sobe de nível com o uso: conversa +3, tarefa feita +10, hábito +8, o resto +2/+3. Nível n começa em 25·(n−1)².
+pub fn xp() -> i32 {
+    dados().xp
+}
+pub fn nivel(xp: i32) -> i32 {
+    1 + (xp.max(0) as f64 / 25.0).sqrt() as i32
+}
+pub fn progresso_nivel(xp: i32) -> f32 {
+    let n = nivel(xp);
+    let (a, b) = (25 * (n - 1) * (n - 1), 25 * n * n);
+    ((xp - a) as f32 / (b - a).max(1) as f32).clamp(0.0, 1.0)
+}
+/// true = subiu de nível
+pub fn ganha_xp(n: i32) -> bool {
+    let d = dados();
+    let antes = nivel(d.xp);
+    d.xp += n;
+    salva();
+    nivel(dados().xp) > antes
+}
+/// o nome da conta do Windows (o primeiro), como o "Olá, ..." do app do vídeo
+pub fn primeiro_nome() -> String {
+    static N: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    N.get_or_init(|| unsafe {
+        use comum::windows::Win32::NetworkManagement::NetManagement::*;
+        let mut u = [0u16; 256];
+        let mut n = 256u32;
+        let _ = comum::windows::Win32::System::WindowsProgramming::GetUserNameW(PWSTR(u.as_mut_ptr()), &mut n);
+        let mut nome = String::from_utf16_lossy(&u[..(n as usize).saturating_sub(1)]);
+        let mut p: *mut u8 = std::ptr::null_mut();
+        if NetUserGetInfo(PCWSTR::null(), PCWSTR(u.as_ptr()), 2, &mut p) == 0 && !p.is_null() {
+            let ui = &*(p as *const USER_INFO_2);
+            if !ui.usri2_full_name.is_null() {
+                let f = ui.usri2_full_name.to_string().unwrap_or_default();
+                if !f.is_empty() {
+                    nome = f;
+                }
+            }
+            let _ = NetApiBufferFree(Some(p as *const c_void));
+        }
+        nome.split(' ').next().unwrap_or("").to_string()
+    })
+    .clone()
+}
+fn arquivo_shell(nome: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("Shell").join(nome)
+}
+/// as linhas do Calendário/Lembretes do WacOS (UTF-8, campos por tabulação; \t e \n escapados viram espaço)
+fn le_tsv(nome: &str) -> Vec<Vec<String>> {
+    let Ok(t) = std::fs::read_to_string(arquivo_shell(nome)) else { return Vec::new() };
+    t.trim_start_matches('\u{feff}')
+        .lines()
+        .map(|l| l.split('\t').map(|c| c.replace("\\t", " ").replace("\\n", " ").replace("\\\\", "\\")).collect())
+        .collect()
+}
+fn epoch_min() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64 / 60).unwrap_or(0)
+}
+/// a diferença local − UTC em minutos agora (fuso e horário de verão)
+fn fuso_min() -> i64 {
+    unsafe {
+        let l = GetLocalTime();
+        let u = comum::windows::Win32::System::SystemInformation::GetSystemTime();
+        let ml = dias_de(l.wYear as i64, l.wMonth as i64, l.wDay as i64) * 1440 + l.wHour as i64 * 60 + l.wMinute as i64;
+        let mu = dias_de(u.wYear as i64, u.wMonth as i64, u.wDay as i64) * 1440 + u.wHour as i64 * 60 + u.wMinute as i64;
+        ml - mu
+    }
+}
+/// minutos desde 1970 (UTC) da meia-noite local de hoje + dias
+fn meia_noite(dias_depois: i64) -> i64 {
+    let st = unsafe { GetLocalTime() };
+    (dias_de(st.wYear as i64, st.wMonth as i64, st.wDay as i64) + dias_depois) * 1440 - fuso_min()
+}
+fn hm(minutos: i64) -> String {
+    let m = (minutos + fuso_min()).rem_euclid(1440);
+    format!("{:02}:{:02}", m / 60, m % 60)
+}
+struct Ev {
+    ini: i64,
+    dia: bool,
+    titulo: String,
+}
+fn eventos(de: i64, ate: i64) -> Vec<Ev> {
+    let mut v: Vec<Ev> = le_tsv("calendario.txt")
+        .into_iter()
+        .filter(|c| c.len() >= 6 && c[0] == "E")
+        .filter_map(|c| {
+            let s = c[2].parse::<i64>().ok()?;
+            (s >= de && s < ate).then(|| Ev { ini: s, dia: c[4] == "1", titulo: c[5].clone() })
+        })
+        .collect();
+    v.sort_by_key(|e| e.ini);
+    v
+}
+#[derive(Default)]
+pub struct ResumoDia {
+    pub eventos_hoje: usize,
+    pub tarefas_abertas: usize,
+    pub habitos: usize,
+    pub habitos_hoje: usize,
+    pub proximo_evento: String,
+    pub proximo_lembrete: String,
+}
+pub fn resumo() -> ResumoDia {
+    let d = dados();
+    let mut r = ResumoDia::default();
+    let agora = epoch_min();
+    let hj = eventos(meia_noite(0), meia_noite(1));
+    r.eventos_hoje = hj.len();
+    if let Some(e) = hj.iter().find(|e| e.dia || e.ini >= agora) {
+        r.proximo_evento = format!("{} {}", if e.dia { tr("o dia todo") } else { hm(e.ini) }, e.titulo);
+    }
+    r.tarefas_abertas = d.tarefas.iter().filter(|t| !t.feita).count();
+    r.habitos = d.habitos.len();
+    let h0 = hoje();
+    r.habitos_hoje = d.habitos.iter().filter(|x| x.dias.contains(&h0)).count();
+    if let Some(l) = d.lembretes.iter().find(|l| !l.avisado) {
+        r.proximo_lembrete = format!("{} {}", if l.quando.get(..10) == Some(h0.as_str()) { l.quando[11..].to_string() } else { format!("{}/{}", &l.quando[8..10], &l.quando[5..7]) }, l.texto);
+    }
+    r
+}
+/// a agenda de hoje e de amanhã (Calendário do WacOS) e os lembretes do app Lembretes que vencem hoje (para as instruções)
+pub fn agenda() -> String {
+    let mut s = String::new();
+    for (titulo, de, ate) in [("Today's calendar:", meia_noite(0), meia_noite(1)), ("Tomorrow's calendar:", meia_noite(1), meia_noite(2))] {
+        let v = eventos(de, ate);
+        if !v.is_empty() {
+            s += &format!("\n{titulo}");
+            for e in v.iter().take(8) {
+                s += &format!("\n- {} {}", if e.dia { "all day".to_string() } else { hm(e.ini) }, e.titulo);
+            }
+        }
+    }
+    let fim = meia_noite(1);
+    let mut n = 0;
+    for c in le_tsv("lembretes.txt") {
+        // R id lista feito data título notas sinal
+        if c.len() >= 6 && c[0] == "R" && c[3] != "1" {
+            let d = c[4].parse::<i64>().unwrap_or(0);
+            if d != 0 && d < fim {
+                if n == 0 {
+                    s += "\nReminders app, due today or overdue:";
+                }
+                s += &format!("\n- {} {}", hm(d), c[5]);
+                n += 1;
+                if n >= 8 {
+                    break;
+                }
+            }
+        }
+    }
+    s
+}
+/// @event: um evento no Calendário do WacOS (calendario.txt: E id início fim diaInteiro título cor notas calendário)
+fn cria_evento(arg: &str) -> String {
+    let b: Vec<char> = arg.chars().collect();
+    if b.len() < 11 || b[4] != '-' || b[7] != '-' {
+        return String::new();
+    }
+    let num = |a: usize, z: usize| b[a..z].iter().collect::<String>().parse::<i64>().unwrap_or(0);
+    let dia = !(b.len() >= 16 && b[13] == ':');
+    let (hh, mm, titulo) = if dia { (0, 0, limpo(&b[10..].iter().collect::<String>())) } else { (num(11, 13), num(14, 16), limpo(&b[16..].iter().collect::<String>())) };
+    if titulo.is_empty() {
+        return String::new();
+    }
+    let ini = dias_de(num(0, 4), num(5, 7), num(8, 10)) * 1440 + hh * 60 + mm - fuso_min();
+    let f = arquivo_shell("calendario.txt");
+    let txt = std::fs::read_to_string(&f).unwrap_or_default();
+    let mut linhas: Vec<String> = txt.trim_start_matches('\u{feff}').lines().map(String::from).collect();
+    let mut id = 1;
+    for l in &linhas {
+        let c: Vec<&str> = l.split('\t').collect();
+        if c.len() >= 2 && (c[0] == "E" || c[0] == "C") {
+            id = id.max(c[1].parse::<i32>().unwrap_or(0) + 1);
+        }
+    }
+    if linhas.is_empty() {
+        linhas.push("# Calendário do WacOS (E = evento: id, início, fim em minutos desde 1970, dia inteiro, título, cor, notas)".into());
+    }
+    linhas.push(format!("E\t{id}\t{ini}\t{}\t{}\t{titulo}\t0\t\t1", ini + if dia { 1440 } else { 60 }, if dia { 1 } else { 0 }));
+    let tmp = f.with_extension("txt.tmp");
+    let mut corpo = String::from("\u{feff}");
+    for l in &linhas {
+        corpo += l;
+        corpo.push('\n');
+    }
+    if std::fs::write(&tmp, corpo).is_err() || std::fs::rename(&tmp, &f).is_err() {
+        return String::new();
+    }
+    log!("assistente: evento criado no Calendário (id {id})");
+    let data: String = format!("{}/{}", b[8..10].iter().collect::<String>(), b[5..7].iter().collect::<String>());
+    format!("{} {}", tr("Evento"), if dia { data } else { format!("{data} {}", b[11..16].iter().collect::<String>()) })
+}
+/// o estado do PC (memória, bateria, disco, tempo ligado), quando a pergunta é sobre ele
+pub fn estado_do_pc() -> String {
+    use comum::windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use comum::windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    use comum::windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, GetTickCount64, MEMORYSTATUSEX};
+    let mut s = String::from("PC status:");
+    unsafe {
+        let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+        if GlobalMemoryStatusEx(&mut m).is_ok() {
+            s += &format!(" RAM {}% used of {} GB;", m.dwMemoryLoad, (m.ullTotalPhys as f64 / 1073741824.0).round());
+        }
+        let mut ps = SYSTEM_POWER_STATUS::default();
+        if GetSystemPowerStatus(&mut ps).is_ok() && ps.BatteryFlag & 128 == 0 && ps.BatteryLifePercent <= 100 {
+            s += &format!(" battery {}%{};", ps.BatteryLifePercent, if ps.ACLineStatus == 1 { " (charging)" } else { "" });
+        }
+        let (mut livre, mut total) = (0u64, 0u64);
+        if GetDiskFreeSpaceExW(w!("C:\\"), Some(&mut livre), Some(&mut total), None).is_ok() {
+            s += &format!(" disk C: {} GB free of {} GB;", livre / 1073741824, total / 1073741824);
+        }
+        s += &format!(" up for {} h.", GetTickCount64() / 3600000);
+    }
+    s
 }
