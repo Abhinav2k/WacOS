@@ -23,7 +23,7 @@ mod fotojanela;
 mod genio;
 mod ilha;
 mod espectro; // o espectro da música para o visualizador da Ilha
-mod spotify; // o volume do próprio Spotify pelo painel da Ilha (Web API)
+mod spotify; // o volume do próprio Spotify pelo painel da Ilha (UI Automation)
 mod assistente;
 mod indice;
 mod instalados;
@@ -112,6 +112,9 @@ fn main() {
     if let Some(q) = args.iter().find_map(|a| a.strip_prefix("--teste-indice=")) {
         indice::teste(q); // só lê o indice.db salvo
         return;
+    }
+    if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--teste-spotify=")) {
+        std::process::exit(spotify::teste(out));
     }
     if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--foto=")) {
         std::process::exit(match foto::rodar(out, &args) {

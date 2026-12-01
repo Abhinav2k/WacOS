@@ -4747,7 +4747,7 @@ fn app_vol_le() {
         a.tem = true;
     });
 }
-/// o Spotify tocando e conectado pela Web API (Ajustes > Ilha Dinâmica > Spotify): o volume vai para o próprio app
+/// o Spotify tocando com o slider de volume dele achado pela UI Automation: o volume vai para o próprio app
 fn spotify_no_comando() -> bool {
     s().m.has && s().m.aumid.to_lowercase().contains("spotify") && crate::spotify::ativo()
 }
