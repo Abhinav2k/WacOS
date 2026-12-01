@@ -241,3 +241,5 @@
 { L"nenhum compromisso pela frente", L"nothing coming up" },
 { L"em", L"in" },
 { L"Nada tocando", L"Nothing playing" },
+{ L"Sempre Abrir Com", L"Always Open With" },
+{ L"Padrão do Windows", L"Windows Default" },

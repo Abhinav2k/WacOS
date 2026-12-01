@@ -68,6 +68,8 @@ struct App {
     sel_row: i32,
     rows: Vec<usize>,
     queue: Vec<usize>,
+    /// a fila na ordem de antes do aleatório (para voltar a ela ao desligar)
+    orig: Vec<usize>,
     pos: i32,
     shuffle: bool,
     repeat: i32,
@@ -242,24 +244,49 @@ fn play_index(pos: i32) {
     }
     invalidate();
 }
+/// embaralha (Fisher-Yates com a semente do relógio) e põe `first` na frente
+fn embaralha(q: &mut [usize], first: usize) {
+    let mut x = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64) | 1;
+    for i in (1..q.len()).rev() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        q.swap(i, (x % (i as u64 + 1)) as usize);
+    }
+    if let Some(k) = q.iter().position(|&v| v == first) {
+        q.swap(0, k);
+    }
+}
 fn play_from(list: &[usize], mut start: usize) {
     a().queue = list.to_vec();
+    a().orig = list.to_vec();
     if a().shuffle && !list.is_empty() {
         let first = list[start];
-        // embaralha (Fisher-Yates com a semente do relógio)
-        let mut x = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64) | 1;
-        let q = &mut a().queue;
-        for i in (1..q.len()).rev() {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            q.swap(i, (x % (i as u64 + 1)) as usize);
-        }
-        let k = q.iter().position(|&v| v == first).unwrap_or(0);
-        q.swap(0, k);
+        embaralha(&mut a().queue, first);
         start = 0;
     }
     play_index(start as i32);
+}
+/// issue #477: o aleatório vale na hora. Antes só mudava a opção, que só contava ao começar a tocar uma lista nova (por
+/// isso "depois de uma busca funciona"). Ligado: o resto da fila é embaralhado e a música atual continua; desligado: a
+/// ordem de antes volta, a partir da música atual.
+fn alterna_aleatorio() {
+    let ap = a();
+    ap.shuffle = !ap.shuffle;
+    if ap.pos < 0 || ap.pos as usize >= ap.queue.len() {
+        return;
+    }
+    let atual = ap.queue[ap.pos as usize];
+    if ap.shuffle {
+        if ap.orig.len() != ap.queue.len() {
+            ap.orig = ap.queue.clone();
+        }
+        embaralha(&mut ap.queue, atual);
+        ap.pos = 0;
+    } else if !ap.orig.is_empty() {
+        ap.queue = ap.orig.clone();
+        ap.pos = ap.queue.iter().position(|&v| v == atual).unwrap_or(0) as i32;
+    }
 }
 fn playing() -> bool {
     a().player.as_ref().and_then(|p| p.PlaybackSession().ok()).and_then(|s| s.PlaybackState().ok()).map(|s| s == MediaPlaybackState::Playing).unwrap_or(false)
@@ -860,7 +887,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                             build_rows();
                         }
                         5 => match ht.arg {
-                            0 => a.shuffle = !a.shuffle,
+                            0 => alterna_aleatorio(),
                             1 => {
                                 if pos_secs() > 3.0 {
                                     seek(0.0)

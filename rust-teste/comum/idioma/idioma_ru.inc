@@ -45,3 +45,5 @@
 { L"Manter as janelas entre a barra de menus e o Dock", L"Держать окна между строкой меню и Dock" },
 { L"Fundo de vidro", L"Стеклянный фон" },
 { L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"Фон острова становится полупрозрачным с размытием вместо чёрного." },
+{ L"Sempre Abrir Com", L"Всегда открывать в" },
+{ L"Padrão do Windows", L"По умолчанию Windows" },

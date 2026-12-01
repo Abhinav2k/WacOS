@@ -302,6 +302,8 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
     const M_WALLPAPER: i32 = 22;
     const M_DOCK: i32 = 23; // Adicionar ao Dock (pastas, issue #469)
     const M_NEWFILE0: i32 = 300; // Novo Arquivo › tipos (issue #454)
+    const M_ALWAYS0: i32 = 150; // Abrir Com › Sempre Abrir Com › app (issue #478)
+    const M_DEFOPEN: i32 = 170; // Abrir Com › Sempre Abrir Com › o padrão do Windows
     const M_TAG0: i32 = 40;
     const M_SORT0: i32 = 60;
     const M_OTHER: i32 = 99;
@@ -370,6 +372,18 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
                 }
             }
             if !with.sub.is_empty() {
+                // issue #478: "Sempre Abrir Com" guarda o app para a extensão no próprio WacOS (o duplo clique no Finder usa ele)
+                let atual = crate::abrircom::escolhido(&ext).unwrap_or_default();
+                let mut sempre = Item::new(tr("Sempre Abrir Com"), 0);
+                for (k, h) in handlers.iter().enumerate() {
+                    let nome = with.sub[k].label.clone();
+                    let marcado = !atual.is_empty() && crate::abrircom::nome_de(h).eq_ignore_ascii_case(&atual);
+                    sempre.sub.push(Item::new(nome, M_ALWAYS0 + k as i32).checked(marcado));
+                }
+                sempre.sub.push(Item::sep());
+                sempre.sub.push(Item::new(tr("Padrão do Windows"), M_DEFOPEN).checked(atual.is_empty()));
+                with.sub.push(Item::sep());
+                with.sub.push(sempre);
                 with.sub.push(Item::sep());
             }
             with.sub.push(Item::new(tr("Outro…"), M_OTHER));
@@ -447,6 +461,18 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
     }
     let id = ctxmenu::show_items(s().hwnd, screen, &items);
     let base = if folder.is_empty() && !paths.is_empty() { parent(&paths[0]) } else { folder.to_string() };
+    if id >= M_ALWAYS0 && ((id - M_ALWAYS0) as usize) < handlers.len() && !paths.is_empty() {
+        let h = &handlers[(id - M_ALWAYS0) as usize];
+        crate::abrircom::guardar(&ext_lower(&paths[0]), &crate::abrircom::nome_de(h));
+        if let Ok(d) = shellmenu::get_ui_object::<IDataObject>(s().hwnd, paths) {
+            unsafe {
+                let _ = h.Invoke(&d);
+            }
+        }
+    }
+    if id == M_DEFOPEN && !paths.is_empty() {
+        crate::abrircom::esquecer(&ext_lower(&paths[0]));
+    }
     if id >= M_WITH0 && ((id - M_WITH0) as usize) < handlers.len() {
         if let Ok(d) = shellmenu::get_ui_object::<IDataObject>(s().hwnd, paths) {
             unsafe {

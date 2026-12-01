@@ -210,3 +210,5 @@
 { L"Manter as janelas entre a barra de menus e o Dock", L"将窗口保持在菜单栏和程序坞之间" },
 { L"Fundo de vidro", L"玻璃背景" },
 { L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"岛的背景变为半透明并模糊后方内容，而不是黑色。" },
+{ L"Sempre Abrir Com", L"始终打开方式" },
+{ L"Padrão do Windows", L"Windows 默认" },

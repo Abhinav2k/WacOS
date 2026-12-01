@@ -45,3 +45,5 @@
 { L"Manter as janelas entre a barra de menus e o Dock", L"ウインドウをメニューバーとDockの間に収める" },
 { L"Fundo de vidro", L"ガラスの背景" },
 { L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"アイランドの背景が黒ではなく、背後をぼかした半透明になります。" },
+{ L"Sempre Abrir Com", L"常にこのアプリケーションで開く" },
+{ L"Padrão do Windows", L"Windowsの既定" },

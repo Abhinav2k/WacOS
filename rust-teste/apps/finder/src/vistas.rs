@@ -256,6 +256,11 @@ pub fn open(i: i32) {
     if crate::modo_foto() {
         return;
     }
+    // issue #478: o app do "Sempre Abrir Com" (guardado pelo WacOS) vem antes de tudo
+    let ext = format!(".{}", thumbs::ext(&e.path));
+    if crate::abrircom::abrir(s().hwnd, &e.path, &ext) {
+        return;
+    }
     // áudio: no Música (como no Mac), não no Media Player
     let x = thumbs::ext(&e.path);
     if ["mp3", "m4a", "flac", "wav", "aac", "ogg", "wma", "aif", "aiff"].contains(&x.as_str()) {

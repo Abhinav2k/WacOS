@@ -45,3 +45,5 @@
 { L"Manter as janelas entre a barra de menus e o Dock", L"윈도우를 메뉴 막대와 Dock 사이에 유지" },
 { L"Fundo de vidro", L"유리 배경" },
 { L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"아일랜드 배경이 검은색 대신 뒤쪽이 흐리게 비치는 반투명이 됩니다." },
+{ L"Sempre Abrir Com", L"항상 다음으로 열기" },
+{ L"Padrão do Windows", L"Windows 기본값" },

@@ -45,3 +45,5 @@
 { L"Manter as janelas entre a barra de menus e o Dock", L"Trzymaj okna między paskiem menu a Dockiem" },
 { L"Fundo de vidro", L"Szklane tło" },
 { L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"Tło wyspy staje się półprzezroczyste, z rozmytym tłem zamiast czerni." },
+{ L"Sempre Abrir Com", L"Zawsze otwieraj za pomocą" },
+{ L"Padrão do Windows", L"Domyślna z Windows" },

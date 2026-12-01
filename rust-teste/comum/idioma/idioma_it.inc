@@ -45,3 +45,5 @@
 { L"Manter as janelas entre a barra de menus e o Dock", L"Mantieni le finestre tra la barra dei menu e il Dock" },
 { L"Fundo de vidro", L"Sfondo in vetro" },
 { L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"Lo sfondo dell’isola diventa traslucido, con ciò che sta dietro sfocato, invece che nero." },
+{ L"Sempre Abrir Com", L"Apri sempre con" },
+{ L"Padrão do Windows", L"Predefinito di Windows" },

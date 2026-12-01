@@ -45,3 +45,5 @@
 { L"Manter as janelas entre a barra de menus e o Dock", L"Pencereleri menü çubuğu ile Dock arasında tut" },
 { L"Fundo de vidro", L"Cam arka plan" },
 { L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"Adanın arka planı siyah yerine arkasını bulanıklaştıran yarı saydam olur." },
+{ L"Sempre Abrir Com", L"Her zaman şununla aç" },
+{ L"Padrão do Windows", L"Windows varsayılanı" },

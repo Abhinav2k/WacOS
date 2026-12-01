@@ -45,3 +45,5 @@
 { L"Manter as janelas entre a barra de menus e o Dock", L"Fenster zwischen Menüleiste und Dock halten" },
 { L"Fundo de vidro", L"Glashintergrund" },
 { L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"Der Hintergrund der Insel wird durchscheinend und zeigt das Dahinterliegende unscharf statt Schwarz." },
+{ L"Sempre Abrir Com", L"Immer öffnen mit" },
+{ L"Padrão do Windows", L"Windows-Standard" },

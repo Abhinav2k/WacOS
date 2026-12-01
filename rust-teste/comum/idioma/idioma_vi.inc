@@ -9,3 +9,5 @@
 { L"Manter as janelas entre a barra de menus e o Dock", L"Giữ cửa sổ giữa thanh menu và Dock" },
 { L"Fundo de vidro", L"Nền kính" },
 { L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"Nền của đảo trở nên mờ trong suốt, làm nhòe phía sau thay vì màu đen." },
+{ L"Sempre Abrir Com", L"Luôn mở bằng" },
+{ L"Padrão do Windows", L"Mặc định của Windows" },

@@ -356,7 +356,17 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         st.win_combo = true;
         st.win_eaten = true;
     };
-    // issue #360: com um jogo na frente (modo jogo), o Alt+Tab fica com o Windows, que sabe tirar o jogo da tela cheia
+    // issue #360: com um jogo na frente (modo jogo), o Alt+Tab fica com o Windows, que sabe tirar o jogo da tela cheia.
+    // issue #474: e fica com ele até soltar o Alt. O seletor do Windows vira a janela da frente, o jogo "sai da frente" e,
+    // no Tab seguinte, o nosso abria também (os dois juntos)
+    static ALT_TAB_WIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !down && (is(VK_LMENU) || is(VK_RMENU) || is(VK_MENU)) {
+        ALT_TAB_WIN.store(false, Ordering::Relaxed);
+    }
+    if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && alt && !ctrl && !ALT_TAB.load(Ordering::Relaxed) && (ALT_TAB_WIN.load(Ordering::Relaxed) || crate::jogo::na_frente()) {
+        ALT_TAB_WIN.store(true, Ordering::Relaxed);
+        return next();
+    }
     if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && alt && !ctrl && (ALT_TAB.load(Ordering::Relaxed) || !crate::jogo::na_frente()) {
         // Alt+Tab: o seletor de apps do Mac. A tecla muda evita que o app da frente veja um Alt sozinho ao soltar
         if !ALT_TAB.load(Ordering::Relaxed) {

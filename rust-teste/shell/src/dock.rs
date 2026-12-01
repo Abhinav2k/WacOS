@@ -2705,6 +2705,20 @@ fn left_click(i: usize) {
                         }
                     }
                 }
+                // issue #472: todas as janelas do app minimizadas (na direita do Dock): o clique no ícone do app traz a
+                // janela pelo gênio, saindo da miniatura dela, como o clique na própria miniatura (antes ela "pulava" na tela)
+                if !d().min_no_icone && !a.wins.is_empty() && !a.wins.iter().any(|w| !w.minimized && !apps::is_hidden(w.hwnd)) {
+                    let mins: Vec<HWND> = a.wins.iter().filter(|w| w.minimized).map(|w| w.hwnd).collect();
+                    if let Some(mw) = d().items.iter().rev().find(|x| x.kind == Kind::MinWin && mins.contains(&x.win)).copied() {
+                        let (sz, top) = (mw.size, d().bg.top + pad_top() + d().tile - mw.size);
+                        let from = to_screen_rect(rf(mw.cx - sz / 2.0, top, mw.cx + sz / 2.0, top + sz));
+                        if genio::restore(mw.win, from) {
+                            log!("dock: {} volta pelo gênio da miniatura", a.name);
+                            refresh_all();
+                            return;
+                        }
+                    }
+                }
                 apps::activate(a);
                 ui::frame_clock(d().icons, WM_DOCKFRAME, true);
             }

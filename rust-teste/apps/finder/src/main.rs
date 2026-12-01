@@ -17,6 +17,7 @@
 #![windows_subsystem = "windows"]
 #![allow(dead_code)]
 
+mod abrircom; // Sempre Abrir Com (issue #478)
 mod acoes;
 mod base;
 mod busca;
