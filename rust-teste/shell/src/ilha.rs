@@ -4880,9 +4880,10 @@ unsafe fn draw_manchas(dc: &ID2D1DeviceContext, b: RectF) {
     dc.PushAxisAlignedClip(&b, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     if s().tab == TAB_HOME && s().m.has {
         let tc = cor_da_capa_suave();
-        mancha(dc, pt(x0 + 326.0, y0 + 74.0), 237.0, 207.0, col(tc.r, tc.g, tc.b, 0.45));
-        mancha(dc, pt(x0 + 593.0, y0 + 319.0), 178.0, 155.0, col(clarear(tc, 0.3).r, clarear(tc, 0.3).g, clarear(tc, 0.3).b, 0.26));
-        mancha(dc, pt(x0 + 81.0, y0 + 356.0), 155.0, 133.0, col(tc.r * 0.55, tc.g * 0.55, tc.b * 0.55, 0.40));
+        let quente = clarear(col((tc.r * 1.1).min(1.0), tc.g * 0.85, tc.b * 0.7, 1.0), 0.15); // o tom mais quente da capa
+        mancha(dc, pt(x0 + 326.0, y0 + 74.0), 237.0, 207.0, col(tc.r, tc.g, tc.b, 0.58));
+        mancha(dc, pt(x0 + 593.0, y0 + 319.0), 178.0, 155.0, col(quente.r, quente.g, quente.b, 0.32));
+        mancha(dc, pt(x0 + 81.0, y0 + 356.0), 155.0, 133.0, col(tc.r * 0.5, tc.g * 0.5, tc.b * 0.5, 0.48));
     } else {
         let mc = if ia().mascote { masc_cor() } else { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
         mancha(dc, pt(x0 + 415.0, y0 + 37.0), 193.0, 155.0, col(mc.r, mc.g, mc.b, 0.28));
@@ -4891,60 +4892,80 @@ unsafe fn draw_manchas(dc: &ID2D1DeviceContext, b: RectF) {
     dc.PopAxisAlignedClip();
 }
 
-// ---- o visualizador: o espectro de verdade (espectro.rs) em barras arredondadas no degradê escuro→claro da cor da capa,
-// tampinhas que caem devagar e o reflexo espelhado a 25% sumindo para baixo; sem dados, as barrinhas da ilha balançam
+// ---- o visualizador (como o artboard "Música" aprovado): 24 barras largas com o topo arredondado, cada uma no degradê da
+// cor escura da capa embaixo para uma versão clara em cima (mais clara nas barras altas), subida rápida e queda lenta,
+// e o reflexo espelhado de ~26 px a 22% sumindo para baixo; o espectro de verdade (espectro.rs) ou, sem ele, as
+// barrinhas da ilha balançando
 unsafe fn draw_visualizer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF) {
-    const N: usize = crate::espectro::N;
-    static PICO: Global<([f32; N], [f32; N])> = Global::new(([0.0; N], [0.0; N]));
+    const N: usize = 24;
+    static SUAVE: Global<[f32; N]> = Global::new([0.0; N]);
     let st = s();
-    let mut b = [0.0f32; N];
-    let vivo = crate::espectro::bandas(&mut b);
+    let mut e = [0.0f32; crate::espectro::N];
+    let vivo = crate::espectro::bandas(&mut e);
     let t = (anim::now() / 1000.0) as f32;
-    if !vivo {
-        for (k, x) in b.iter_mut().enumerate() {
-            *x = if st.m.playing { (st.bars[k % 4] * (0.55 + 0.45 * (t * 3.1 + k as f32 * 0.7).sin()) * (1.0 - k as f32 * 0.008)).clamp(0.0, 1.0) } else { 0.0 };
-        }
+    let suave = SUAVE.get();
+    for k in 0..N {
+        // as 48 faixas viram 24 (o maior de cada par)
+        let alvo = if vivo {
+            e[k * 2].max(e[k * 2 + 1])
+        } else if st.m.playing {
+            (st.bars[k % 4] * (0.55 + 0.45 * (t * 3.1 + k as f32 * 0.7).sin()) * (1.0 - k as f32 * 0.015)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let v = &mut suave[k];
+        *v = if anim::reduce_motion() || st.foto.is_some() {
+            alvo
+        } else if alvo > *v {
+            *v + (alvo - *v) * 0.55
+        } else {
+            *v + (alvo - *v) * 0.12
+        };
     }
     let tc = cor_da_capa_suave();
-    let (topo, fundo) = (clarear(tc, 0.45), col(tc.r * 0.62, tc.g * 0.62, tc.b * 0.62, 1.0));
-    let w = r.right - r.left;
-    let chao = r.top + (r.bottom - r.top) * 0.78;
-    let max_h = chao - r.top - 4.0;
-    let gap = 3.0;
-    let bw = (w - gap * (N as f32 - 1.0)) / N as f32;
-    let lg = degrade(dc, pt(0.0, chao), pt(0.0, chao - max_h), &[(0.0, fundo), (1.0, topo)]);
-    let barra: ID2D1Brush = match &lg {
-        Some(g) => g.cast().unwrap(),
-        None => {
-            br.SetColor(&tc);
-            br.cast().unwrap()
+    let escuro = col(tc.r * 0.7, tc.g * 0.7, tc.b * 0.7, 1.0);
+    let refl = 19.0; // ~26 px na tela
+    let chao = r.bottom - refl - 2.0;
+    let max_h = (chao - r.top).clamp(10.0, 86.0); // ~96 px no artboard; o painel tem mais altura, as barras crescem um pouco
+    let gap = 3.0; // ~4 px
+    let bw = ((r.right - r.left) - gap * (N as f32 - 1.0)) / N as f32;
+    let raio = 3.0f32.min(bw / 2.0);
+    // uma barra: topo arredondado (raio 3) e pé quase reto
+    let barra = |x: f32, y0: f32, y1: f32, b: &ID2D1Brush, cima: bool| {
+        let h = y1 - y0;
+        if h <= 0.0 {
+            return;
+        }
+        dc.FillRoundedRectangle(&comum::rr(rf(x, y0, x + bw, y1), raio.min(h / 2.0), raio.min(h / 2.0)), b);
+        // o lado reto: cobre o arredondado de baixo (barras) ou de cima (reflexo)
+        let q = raio.min(h / 2.0);
+        if h > 2.0 * q {
+            let faixa = if cima { rf(x, y1 - q, x + bw, y1) } else { rf(x, y0, x + bw, y0 + q) };
+            dc.FillRectangle(&faixa, b);
         }
     };
-    let (pico, pico_v) = PICO.get();
-    let rr = (bw / 2.0).min(3.0);
+    let mut alturas = [0.0f32; N];
     for k in 0..N {
+        let v = suave[k];
+        let h = (v * max_h).max(3.0);
+        alturas[k] = h;
         let x = r.left + k as f32 * (bw + gap);
-        let h = (b[k] * max_h).max(bw * 0.6);
-        dc.FillRoundedRectangle(&comum::rr(rf(x, chao - h, x + bw, chao), rr, rr), &barra);
-        // a tampinha: sobe com a barra e cai devagar
-        if b[k] >= pico[k] {
-            pico[k] = b[k];
-            pico_v[k] = 0.0;
-        } else {
-            pico_v[k] += 0.0009;
-            pico[k] = b[k].max(pico[k] - pico_v[k]);
+        let claro = clarear(tc, 0.25 + 0.35 * v); // mais clara nas barras altas (até ~45-60% de branco)
+        match degrade(dc, pt(0.0, chao), pt(0.0, chao - h), &[(0.0, escuro), (1.0, claro)]) {
+            Some(g) => barra(x, chao - h, chao, &g.cast().unwrap(), true),
+            None => {
+                br.SetColor(&claro);
+                barra(x, chao - h, chao, &br.cast().unwrap(), true);
+            }
         }
-        let py = chao - (pico[k] * max_h).max(bw * 0.6) - 4.0;
-        br.SetColor(&col(topo.r, topo.g, topo.b, 0.6));
-        dc.FillRoundedRectangle(&comum::rr(rf(x, py - 2.0, x + bw, py), 1.0, 1.0), br);
     }
-    // o reflexo espelhado, 25% de opacidade, sumindo para baixo
-    if let Some(mask) = degrade(dc, pt(0.0, chao + 2.0), pt(0.0, r.bottom), &[(0.0, col(1.0, 1.0, 1.0, 0.25)), (1.0, col(1.0, 1.0, 1.0, 0.0))]) {
-        layer_op(dc, 1.0, None, Some(mask.cast().unwrap()), rf(r.left, chao + 2.0, r.right, r.bottom));
+    // o reflexo espelhado, 22% de opacidade, sumindo para baixo
+    if let Some(mask) = degrade(dc, pt(0.0, chao + 2.0), pt(0.0, chao + 2.0 + refl), &[(0.0, col(1.0, 1.0, 1.0, 0.22)), (1.0, col(1.0, 1.0, 1.0, 0.0))]) {
+        layer_op(dc, 1.0, None, Some(mask.cast().unwrap()), rf(r.left, chao + 2.0, r.right, chao + 2.0 + refl));
+        br.SetColor(&clarear(tc, 0.3));
         for k in 0..N {
             let x = r.left + k as f32 * (bw + gap);
-            let h = (b[k] * max_h).max(bw * 0.6) * 0.45;
-            dc.FillRoundedRectangle(&comum::rr(rf(x, chao + 2.0, x + bw, chao + 2.0 + h), rr, rr), &barra);
+            barra(x, chao + 2.0, chao + 2.0 + alturas[k] / max_h * refl, &br.cast().unwrap(), false);
         }
         dc.PopLayer();
     }
@@ -4976,7 +4997,7 @@ unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     // a capa e a sombra colorida embaixo dela
     let art = rf(l, tp + 4.0, l + 148.0, tp + 152.0);
     if has {
-        mancha(dc, pt((art.left + art.right) / 2.0, art.bottom + 4.0), 70.0, 24.0, col(tc.r, tc.g, tc.b, 0.6));
+        mancha(dc, pt((art.left + art.right) / 2.0, art.bottom - 2.0), 84.0, 34.0, col(tc.r, tc.g, tc.b, 0.62));
     }
     draw_art(dc, br, art, 16.0);
     if has {
@@ -4986,17 +5007,18 @@ unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     // a etiqueta em pílula
     if has {
         let et = format!("{} {}", tr("Tocando no"), nome_do_app_tocando()).to_uppercase();
-        let ew = largura_texto(&et, &f.small) + 16.0;
+        let fe = fonte_painel(9.0, DWRITE_FONT_WEIGHT_BOLD);
+        let ew = largura_texto(&et, &fe) + 16.0;
         let pr = rf(x, tp + 10.0, (x + ew).min(r), tp + 27.0);
         br.SetColor(&col(1.0, 1.0, 1.0, 0.10));
         dc.FillRoundedRectangle(&comum::rr(pr, 7.5, 7.5), br);
         br.SetColor(&col(1.0, 1.0, 1.0, 0.12));
         dc.DrawRoundedRectangle(&comum::rr(pr, 7.5, 7.5), br, 0.8, None);
-        text(dc, br, &et, &f.small, rf(pr.left + 8.0, pr.top, pr.right - 4.0, pr.bottom), clarear(tc, 0.8));
+        text(dc, br, &et, &fe, rf(pr.left + 8.0, pr.top, pr.right - 4.0, pr.bottom), clarear(tc, 0.8));
     }
     text(dc, br, &if has { st.m.title.clone() } else { tr("Nada tocando") }, &fonte_painel(22.0, DWRITE_FONT_WEIGHT_EXTRA_BOLD), rf(x, tp + 32.0, r, tp + 62.0), WHITE);
     if has {
-        text(dc, br, &st.m.artist.clone(), &f.sub, rf(x, tp + 63.0, r, tp + 80.0), claro);
+        text(dc, br, &st.m.artist.clone(), &fonte_painel(12.0, DWRITE_FONT_WEIGHT_NORMAL), rf(x, tp + 63.0, r, tp + 81.0), claro);
     }
     // a linha do tempo com a bolinha brilhante
     let len = if st.m.len > 1.0 { st.m.len } else { crate::letra::duracao() };
