@@ -22,6 +22,7 @@ mod foto;
 mod fotojanela;
 mod genio;
 mod ilha;
+mod espectro; // o espectro da música para o visualizador da Ilha
 mod assistente;
 mod indice;
 mod instalados;

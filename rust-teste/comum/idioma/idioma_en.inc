@@ -221,3 +221,6 @@
 { L"Já está no Dock", L"Already in the Dock" },
 { L"Não foi possível criar o arquivo", L"Couldn't create the file" },
 { L"Mostrar a prévia das janelas ao parar o ponteiro", L"Show window previews when hovering" },
+{ L"Tocando no", L"Playing on" },
+{ L"Buscar a capa na internet", L"Find the cover online" },
+{ L"Quando o app não manda a capa da música, a ilha procura pelo nome da faixa e do artista na busca do iTunes.", L"When the app doesn't send the song's cover, the island looks it up by track and artist name in the iTunes search." },

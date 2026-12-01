@@ -236,6 +236,8 @@ enum HitId {
     Entrada,
     Enviar,
     MTipo,
+    AppVol,
+    AppMute,
 }
 #[derive(Clone, Copy)]
 struct Hit {
@@ -575,6 +577,58 @@ where
         Ok(())
     })
 }
+/// a capa pela internet (01/12/2026: o Spotify às vezes não manda a capa para o Windows): quando o app não manda nenhuma,
+/// procura a faixa na busca do iTunes (sem chave; vai só "artista título") e baixa a capa de 600 px. Ajuste
+/// ilha_capa_busca (Ajustes > Ilha Dinâmica), ligado por padrão. Os pedidos vão pelo curl.exe do Windows.
+static CAPA_BUSCA: AtomicBool = AtomicBool::new(true);
+fn http_get(url: &str) -> Option<Vec<u8>> {
+    use std::os::windows::process::CommandExt;
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let o = std::process::Command::new(format!("{sys}\\System32\\curl.exe"))
+        .args(["-s", "-f", "-L", "--max-time", "8", url])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output()
+        .ok()?;
+    (o.status.success() && !o.stdout.is_empty()).then_some(o.stdout)
+}
+fn decode_bytes(b: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    use comum::windows::Win32::Graphics::Imaging::*;
+    unsafe {
+        let is = SHCreateMemStream(Some(b))?;
+        let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let dec = f.CreateDecoderFromStream(&is, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
+        let fr = dec.GetFrame(0).ok()?;
+        let cv = f.CreateFormatConverter().ok()?;
+        cv.Initialize(&fr, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
+        let (mut w, mut h) = (0, 0);
+        cv.GetSize(&mut w, &mut h).ok()?;
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        cv.CopyPixels(std::ptr::null(), w * 4, &mut px).ok()?;
+        Some((w, h, px))
+    }
+}
+fn capa_da_internet(titulo: &str, artista: &str) -> Option<(u32, u32, Vec<u8>)> {
+    let mut t = titulo.to_string();
+    for corte in [" (feat", " (Feat", " [", " - "] {
+        if let Some(i) = t.find(corte).filter(|&i| i > 0) {
+            t.truncate(i);
+        }
+    }
+    let termo: String = format!("{artista} {t}")
+        .bytes()
+        .map(|c| match c {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' => (c as char).to_string(),
+            b' ' => "+".to_string(),
+            _ => format!("%{c:02X}"),
+        })
+        .collect();
+    let j = String::from_utf8_lossy(&http_get(&format!("https://itunes.apple.com/search?entity=song&limit=1&term={termo}"))?).to_string();
+    let k = j.find("\"artworkUrl100\"")?;
+    let a = k + j[k..].find("https://")?;
+    let z = a + j[a..].find('"')?;
+    let url = j[a..z].replace("100x100bb", "600x600bb");
+    decode_bytes(&http_get(&url)?)
+}
 fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32, f64)>, last_key: &mut String, ret: &mut Retentar) -> Result<()> {
     let start_now = with_m(|m| m.md.start);
     for (c, v) in cmds {
@@ -661,9 +715,24 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
                     ret.vezes = 0;
                 }
             }
+            None if new_track && p.Thumbnail().is_err() && ret.vezes < 5 => {
+                // o Spotify às vezes manda o título antes da capa: espera mais um pouco (5 x 0,7 s) antes de desistir
+                ret.vezes += 1;
+                ret.logo = true;
+            }
             None => {
-                if new_track {
-                    log!("ilha: '{}' sem capa", out.title);
+                let net = if new_track && CAPA_BUSCA.load(Ordering::Relaxed) { capa_da_internet(&out.title, &out.artist) } else { None };
+                match net {
+                    Some((w, h, px)) => {
+                        let mut img = ui::Img { w, h, px };
+                        ui::downscale(&mut img, 256);
+                        new_hash = hash_art(&img.px);
+                        out.tint = art_tint(&img.px);
+                        (out.aw, out.ah, out.art) = (img.w, img.h, img.px);
+                        log!("ilha: '{}' sem capa do app; capa da internet", out.title);
+                    }
+                    None if new_track => log!("ilha: '{}' sem capa", out.title),
+                    None => {}
                 }
                 settled = true;
                 ret.vezes = 0;
@@ -1518,6 +1587,7 @@ fn update_timers() {
         // a prévia das expressões, o cursor piscando e a conversa no painel
         tick = tick || (st.shown && st.mode == Mode::Open && st.tab == TAB_IA && a.mascote && a.sub == SUB_PERSONALIZAR);
         tick = tick || (st.shown && st.mode == Mode::Open && (a.digitando || (a.no_painel && a.fase != IaFase::Nada)));
+        crate::espectro::liga(st.shown && st.mode == Mode::Open && a.grande && st.tab == TAB_HOME && st.m.has && st.m.playing);
         if tick {
             SetTimer(st.wnd, TM_IA, 33, None);
         } else {
@@ -4601,6 +4671,322 @@ unsafe fn draw_memoria(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Re
     }
 }
 
+// ---- o volume do app que está tocando (pedido de 01/12/2026: "diminuir o volume do Spotify diretamente"): as sessões de
+// áudio do Windows (o mesmo do Mixer de Volume) cujo processo tem o nome no AUMID da mídia ("Spotify.exe",
+// "SpotifyAB.SpotifyMusic_...!Spotify", "Chrome", "MSEdge"...). Lido no máximo 1x por segundo. (O mesmo do C++.)
+#[derive(Default)]
+struct AppVolume {
+    aumid: String,
+    nome: String,
+    v: f32,
+    tem: bool,
+    mudo: bool,
+    at: u64,
+}
+static APPVOL: Global<Option<AppVolume>> = Global::new(None);
+fn av() -> &'static mut AppVolume {
+    APPVOL.get().get_or_insert_with(AppVolume::default)
+}
+fn sessoes_do_app(aumid: &str, mut f: impl FnMut(&ISimpleAudioVolume, &str)) -> usize {
+    let alvo = aumid.to_lowercase();
+    let mut achou = 0;
+    if alvo.is_empty() {
+        return 0;
+    }
+    unsafe {
+        let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return 0 };
+        let Ok(dev) = en.GetDefaultAudioEndpoint(eRender, eConsole) else { return 0 };
+        let Ok(mg) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { return 0 };
+        let Ok(se) = mg.GetSessionEnumerator() else { return 0 };
+        for i in 0..se.GetCount().unwrap_or(0) {
+            let Ok(c) = se.GetSession(i) else { continue };
+            let Ok(c2) = c.cast::<IAudioSessionControl2>() else { continue };
+            let pid = c2.GetProcessId().unwrap_or(0);
+            let mut nome = String::new();
+            if pid != 0 {
+                if let Ok(ph) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                    let mut b = [0u16; 260];
+                    let mut n = b.len() as u32;
+                    if QueryFullProcessImageNameW(ph, PROCESS_NAME_WIN32, PWSTR(b.as_mut_ptr()), &mut n).is_ok() {
+                        let full = String::from_utf16_lossy(&b[..n as usize]);
+                        nome = full.rsplit('\\').next().unwrap_or("").to_string();
+                        if nome.to_lowercase().ends_with(".exe") {
+                            nome.truncate(nome.len() - 4);
+                        }
+                    }
+                    let _ = CloseHandle(ph);
+                }
+            }
+            if nome.chars().count() >= 3 && alvo.contains(&nome.to_lowercase()) {
+                if let Ok(sv) = c.cast::<ISimpleAudioVolume>() {
+                    f(&sv, &nome);
+                    achou += 1;
+                }
+            }
+        }
+    }
+    achou
+}
+fn app_vol_le() {
+    let aumid = s().m.aumid.clone();
+    let a = av();
+    let agora = unsafe { GetTickCount64() };
+    if a.aumid == aumid && agora - a.at < 1000 {
+        return;
+    }
+    *a = AppVolume { aumid: aumid.clone(), at: agora, ..Default::default() };
+    sessoes_do_app(&aumid, |sv, nome| unsafe {
+        let a = av();
+        if a.tem {
+            return;
+        }
+        a.v = sv.GetMasterVolume().unwrap_or(1.0);
+        a.mudo = sv.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+        a.nome = nome.to_string();
+        a.tem = true;
+    });
+}
+fn app_vol_poe(v: f32) {
+    let v = v.clamp(0.0, 1.0);
+    let n = sessoes_do_app(&s().m.aumid.clone(), |sv, _| unsafe {
+        let _ = sv.SetMasterVolume(v, std::ptr::null());
+        if v > 0.0 {
+            let _ = sv.SetMute(false, std::ptr::null());
+        }
+    });
+    if n > 0 {
+        let a = av();
+        a.v = v;
+        a.mudo = false;
+        a.at = unsafe { GetTickCount64() };
+    }
+}
+fn app_vol_mudo() {
+    let m = !av().mudo;
+    if sessoes_do_app(&s().m.aumid.clone(), |sv, _| unsafe {
+        let _ = sv.SetMute(m, std::ptr::null());
+    }) > 0
+    {
+        av().mudo = m;
+        av().at = unsafe { GetTickCount64() };
+    }
+}
+/// o clique ou o arrasto na barra do volume
+fn app_vol_do_ponto(p: Ponto) {
+    if let Some(h) = s().hits.iter().find(|h| h.id == HitId::AppVol && h.r.right > h.r.left).copied() {
+        app_vol_poe((p.x - h.r.left) / (h.r.right - h.r.left));
+    }
+}
+
+// ---- o visualizador: o espectro de verdade (espectro.rs) em barras arredondadas com degradê na cor da capa, tampinhas que
+// caem devagar, um brilho embaixo e o reflexo esmaecendo; sem dados (captura fechada), as barrinhas da ilha balançam
+unsafe fn draw_visualizer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF) {
+    const N: usize = crate::espectro::N;
+    static PICO: Global<([f32; N], [f32; N])> = Global::new(([0.0; N], [0.0; N]));
+    let st = s();
+    let mut b = [0.0f32; N];
+    let vivo = crate::espectro::bandas(&mut b);
+    let t = (anim::now() / 1000.0) as f32;
+    if !vivo {
+        for (k, x) in b.iter_mut().enumerate() {
+            *x = if st.m.playing { (st.bars[k % 4] * (0.55 + 0.45 * (t * 3.1 + k as f32 * 0.7).sin()) * (1.0 - k as f32 * 0.008)).clamp(0.0, 1.0) } else { 0.0 };
+        }
+    }
+    let claro = |c: Cor, k: f32| col(c.r + (1.0 - c.r) * k, c.g + (1.0 - c.g) * k, c.b + (1.0 - c.b) * k, 1.0);
+    let mut tc = st.m.tint;
+    let sat = tc.r.max(tc.g).max(tc.b) - tc.r.min(tc.g).min(tc.b);
+    if sat < 0.12 {
+        // capa sem cor (preto e branco): mistura a cor de destaque do WacOS
+        let ac = ui::accent();
+        tc = col(tc.r * 0.4 + ac.r * 0.6, tc.g * 0.4 + ac.g * 0.6, tc.b * 0.4 + ac.b * 0.6, 1.0);
+    }
+    let lum = tc.r * 0.3 + tc.g * 0.59 + tc.b * 0.11;
+    if lum < 0.35 {
+        tc = claro(tc, 0.35 - lum); // capa escura: o degradê precisa aparecer no preto
+    }
+    let (topo, meio, fundo) = (claro(tc, 0.55), tc, col(tc.r * 0.55, tc.g * 0.55, tc.b * 0.55, 1.0));
+    let w = r.right - r.left;
+    let chao = r.top + (r.bottom - r.top) * 0.74;
+    let max_h = chao - r.top - 4.0;
+    let gap = 3.0;
+    let bw = (w - gap * (N as f32 - 1.0)) / N as f32;
+    let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    // o brilho na cor da capa, mais forte quanto mais alto o som
+    let media = b.iter().sum::<f32>() / N as f32;
+    let st1 = [D2D1_GRADIENT_STOP { position: 0.0, color: col(tc.r, tc.g, tc.b, 0.05 + 0.22 * media) }, D2D1_GRADIENT_STOP { position: 1.0, color: col(tc.r, tc.g, tc.b, 0.0) }];
+    if let Ok(gs) = rt.CreateGradientStopCollection(&st1, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
+        let pr = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: pt((r.left + r.right) / 2.0, chao), gradientOriginOffset: pt(0.0, 0.0), radiusX: w * 0.55, radiusY: (r.bottom - r.top) * 0.7 };
+        if let Ok(rg) = rt.CreateRadialGradientBrush(&pr, None, &gs) {
+            dc.FillRectangle(&r, &rg);
+        }
+    }
+    let st2 = [D2D1_GRADIENT_STOP { position: 0.0, color: topo }, D2D1_GRADIENT_STOP { position: 0.5, color: meio }, D2D1_GRADIENT_STOP { position: 1.0, color: fundo }];
+    let lg = rt
+        .CreateGradientStopCollection(&st2, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+        .ok()
+        .and_then(|gs| rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(0.0, chao - max_h), endPoint: pt(0.0, chao) }, None, &gs).ok());
+    let barra: ID2D1Brush = match &lg {
+        Some(g) => g.cast().unwrap(),
+        None => {
+            br.SetColor(&meio);
+            br.cast().unwrap()
+        }
+    };
+    let (pico, pico_v) = PICO.get();
+    for k in 0..N {
+        let x = r.left + k as f32 * (bw + gap);
+        let h = (b[k] * max_h).max(bw * 0.6);
+        let rr = (bw / 2.0).min(3.0);
+        dc.FillRoundedRectangle(&comum::rr(rf(x, chao - h, x + bw, chao), rr, rr), &barra);
+        // a tampinha: sobe com a barra e cai devagar
+        if b[k] >= pico[k] {
+            pico[k] = b[k];
+            pico_v[k] = 0.0;
+        } else {
+            pico_v[k] += 0.0009;
+            pico[k] = b[k].max(pico[k] - pico_v[k]);
+        }
+        let py = chao - (pico[k] * max_h).max(bw * 0.6) - 4.0;
+        br.SetColor(&col(topo.r, topo.g, topo.b, 0.85));
+        dc.FillRoundedRectangle(&comum::rr(rf(x, py - 2.0, x + bw, py), 1.0, 1.0), br);
+    }
+    // o reflexo embaixo do chão, sumindo
+    let st3 = [D2D1_GRADIENT_STOP { position: 0.0, color: col(1.0, 1.0, 1.0, 0.22) }, D2D1_GRADIENT_STOP { position: 1.0, color: col(1.0, 1.0, 1.0, 0.0) }];
+    if let Some(mask) = rt
+        .CreateGradientStopCollection(&st3, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+        .ok()
+        .and_then(|gs| rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(0.0, chao + 2.0), endPoint: pt(0.0, r.bottom) }, None, &gs).ok())
+    {
+        layer_op(dc, 1.0, None, Some(mask.cast().unwrap()), rf(r.left, chao + 2.0, r.right, r.bottom));
+        for k in 0..N {
+            let x = r.left + k as f32 * (bw + gap);
+            let h = (b[k] * max_h).max(bw * 0.6) * 0.45;
+            dc.FillRoundedRectangle(&comum::rr(rf(x, chao + 2.0, x + bw, chao + 2.0 + h), 2.0, 2.0), &barra);
+        }
+        dc.PopLayer();
+    }
+}
+
+// ---- a Música do painel (pedido de 01/12/2026: "mais premium"): a capa grande com um brilho da cor dela, título e
+// artista, a linha do tempo, os botões, o volume do próprio app que está tocando e o visualizador embaixo
+unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
+    let st = s();
+    let f = fonts();
+    let (l, r, tp) = (ca.left, ca.right, ca.top);
+    let has = st.m.has;
+    let tc = st.m.tint;
+    // a capa, 150 pt, com o brilho dela por trás
+    let aa = 150.0;
+    let art = rf(l, tp, l + aa, tp + aa);
+    if has && st.art.is_some() {
+        for i in (1..=6).rev() {
+            let e = i as f32 * 3.0;
+            br.SetColor(&col(tc.r, tc.g, tc.b, 0.045));
+            dc.FillRoundedRectangle(&comum::rr(rf(art.left - e, art.top - e + 5.0, art.right + e, art.bottom + e + 5.0), 14.0 + e, 14.0 + e), br);
+        }
+    }
+    draw_art(dc, br, art, 14.0);
+    if has {
+        add_hit(HitId::Art, art, 0);
+    }
+    let x = art.right + 22.0;
+    text(dc, br, &if has { st.m.title.clone() } else { tr("Nada tocando") }, &f.val, rf(x, tp + 4.0, r, tp + 28.0), WHITE);
+    if has {
+        text(dc, br, &st.m.artist.clone(), &f.title, rf(x, tp + 29.0, r, tp + 47.0), GRAY);
+        app_vol_le();
+    }
+    let a = av();
+    if has && !a.nome.is_empty() {
+        let mut nome = a.nome.clone();
+        if let Some(c) = nome.get(..1) {
+            nome = c.to_uppercase() + &nome[1..];
+        }
+        text(dc, br, &format!("{} {nome}", tr("Tocando no")), &f.small, rf(x, tp + 48.0, r, tp + 62.0), GRAY2);
+    }
+    // a linha do tempo
+    let len = if st.m.len > 1.0 { st.m.len } else { crate::letra::duracao() };
+    let tl = has && len > 1.0;
+    let pos = if has { (st.m.pos + if st.m.playing { (anim::now() - st.m.at) / 1000.0 } else { 0.0 }).clamp(0.0, len.max(0.0)) } else { 0.0 };
+    let ty = tp + 76.0;
+    let trr = rf(x, ty - 2.0, r, ty + 2.0);
+    draw_progress(dc, br, if hover(HitId::Seek, 0) { rf(trr.left, ty - 3.0, trr.right, ty + 3.0) } else { trr }, if tl { (pos / len) as f32 } else { 0.0 });
+    if tl {
+        add_hit(HitId::Seek, rf(trr.left, ty - 8.0, trr.right, ty + 8.0), 0);
+        text(dc, br, &clock_floor(pos), &f.small, rf(x, ty + 5.0, x + 80.0, ty + 19.0), GRAY);
+        text(dc, br, &format!("-{}", clock_floor(len - pos)), &f.small_r, rf(r - 80.0, ty + 5.0, r, ty + 19.0), GRAY);
+    }
+    // os botões: o play num círculo branco
+    let (cy, cx) = (tp + 116.0, (x + r) / 2.0);
+    let ink = if has { WHITE } else { GRAY2 };
+    for (id, bx) in [(HitId::Shuf, cx - 118.0), (HitId::Prev, cx - 58.0), (HitId::Play, cx), (HitId::Next, cx + 58.0), (HitId::Out, cx + 118.0)] {
+        let play = id == HitId::Play;
+        let live = has || id == HitId::Out;
+        let sz_ = if play { 38.0 } else { 30.0 };
+        let rr = around(bx, cy, sz_, sz_);
+        if play {
+            br.SetColor(&if has { col(1.0, 1.0, 1.0, if hover(id, 0) || st.press_hit == id { 0.85 } else { 1.0 }) } else { col(1.0, 1.0, 1.0, 0.25) });
+            dc.FillEllipse(&ell(pt(bx, cy), sz_ / 2.0, sz_ / 2.0), br);
+            let escuro = col(0.06, 0.06, 0.08, 1.0);
+            if st.m.playing {
+                sym(dc, br, "pause.fill", around(bx, cy, 14.0, 17.0), escuro);
+            } else {
+                sym(dc, br, "play.fill", around(bx + 1.5, cy, 15.0, 17.0), escuro);
+            }
+        } else {
+            if live && (hover(id, 0) || st.press_hit == id) {
+                chip(dc, br, rr, sz_ / 2.0, if st.press_hit == id { 2.0 } else { 1.0 });
+            }
+            match id {
+                HitId::Shuf => sym(dc, br, "captions.bubble.fill", around(bx, cy, 14.0, 13.0), if has && st.letra_on && crate::letra::tem() { tc } else { ink }),
+                HitId::Out => sym(dc, br, "airplay.audio", around(bx, cy, 14.0, 14.0), WHITE),
+                _ => {
+                    let sr = around(bx, cy, 23.0, 13.0);
+                    if id == HitId::Prev {
+                        let mut old = Default::default();
+                        dc.GetTransform(&mut old);
+                        dc.SetTransform(&mat::mul(&mat::scale(-1.0, 1.0, bx, cy), &old));
+                        sym(dc, br, "forward.fill", sr, ink);
+                        dc.SetTransform(&old);
+                    } else {
+                        sym(dc, br, "forward.fill", sr, ink);
+                    }
+                }
+            }
+        }
+        if live {
+            add_hit(id, rr, 0);
+        }
+    }
+    // o volume do app (o Spotify, o navegador...): o alto-falante liga/desliga o som, a barra arrasta
+    let vy = tp + 150.0;
+    if has && a.tem {
+        let v = if a.mudo { 0.0 } else { a.v };
+        let ic = rf(x - 2.0, vy - 9.0, x + 18.0, vy + 9.0);
+        if hover(HitId::AppMute, 0) {
+            chip(dc, br, ic, 6.0, 1.0);
+        }
+        let s_ = if a.mudo || v < 0.01 { "speaker.slash.fill" } else if v < 0.34 { "speaker.wave.1.fill" } else if v < 0.67 { "speaker.wave.2.fill" } else { "speaker.wave.3.fill" };
+        sym(dc, br, s_, around((ic.left + ic.right) / 2.0, vy, 14.0, 11.0), GRAY);
+        add_hit(HitId::AppMute, ic, 0);
+        let vr = rf(x + 26.0, vy - 2.0, r - 44.0, vy + 2.0);
+        let ativo = hover(HitId::AppVol, 0) || st.press_hit == HitId::AppVol;
+        draw_progress(dc, br, if ativo { rf(vr.left, vy - 3.0, vr.right, vy + 3.0) } else { vr }, v);
+        let kx = vr.left + (vr.right - vr.left) * v;
+        br.SetColor(&WHITE);
+        let kr = if ativo { 6.5 } else { 5.0 };
+        dc.FillEllipse(&ell(pt(kx, vy), kr, kr), br);
+        add_hit(HitId::AppVol, rf(vr.left - 6.0, vy - 9.0, vr.right + 6.0, vy + 9.0), 0);
+        text(dc, br, &format!("{}%", (v * 100.0).round() as i32), &f.small_r, rf(r - 40.0, vy - 7.0, r, vy + 7.0), GRAY);
+    }
+    // a letra (se ligada) e o visualizador embaixo
+    let mut vt = tp + 172.0;
+    if has && letra_h() > 0.0 {
+        text(dc, br, &crate::letra::texto(pos), &f.sub_c, rf(l, vt, r, vt + 18.0), col(1.0, 1.0, 1.0, 0.86));
+        vt += 20.0;
+    }
+    draw_visualizer(dc, br, rf(l, vt + 6.0, r, ca.bottom));
+}
+
 // ---- o painel (ilha_tamanho=grande, pedido de 01/12/2026: "a ilha se expanda igual à do vídeo"): a ilha aberta vira o
 // app do assistente, com a barra lateral (mascote, nome, estado, nível e as seções) e a seção escolhida à direita. Cada
 // seção é uma aba ou lista que já existe, desenhada maior (hitxf leva os cliques junto com a escala).
@@ -5063,7 +5449,7 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
         escalado(dc, k, ca.left + (cw - OPEN_W * k) / 2.0, ca.top, || fun(dc, br, rf(0.0, -head_h(), OPEN_W, altura), 0.0));
     };
     match st.tab {
-        TAB_HOME => aba(draw_home, BODY_H + letra_h()),
+        TAB_HOME => draw_musica_grande(dc, br, ca),
         TAB_TIMER => aba(draw_timer, BODY_H),
         TAB_CLIP => aba(draw_clip, BODY_H),
         TAB_SHELF => aba(draw_shelf, BODY_H),
@@ -5733,6 +6119,8 @@ fn click_hit(h: Hit, p: Ponto) {
             update_timers();
         }
         HitId::Entrada => escrita_comeca(),
+        HitId::AppVol => app_vol_do_ponto(p),
+        HitId::AppMute => app_vol_mudo(),
         HitId::Enviar => {
             let q = ia().escrito.trim().to_string();
             if q.is_empty() {
@@ -6327,6 +6715,14 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 }
             }
             let _ = KillTimer(h, TM_LEAVE);
+            if st.press_hit == HitId::AppVol && wp.0 & 1 != 0 {
+                // arrastando o volume do app
+                app_vol_do_ponto(p);
+                if !st.running {
+                    paint();
+                }
+                return LRESULT(0);
+            }
             // arrastar um arquivo da Estante para fora
             if st.press_hit == HitId::Shelf && wp.0 & 1 != 0 && ((get_x_lparam(l) - st.press_pt.x).abs() > 5 || (get_y_lparam(l) - st.press_pt.y).abs() > 5) {
                 let i = st.press_arg as usize;
@@ -6377,6 +6773,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             st.press_hit = ht.map(|x| x.id).unwrap_or(HitId::None);
             st.press_arg = ht.map(|x| x.arg).unwrap_or(-1);
             st.press_pt = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
+            if st.press_hit == HitId::AppVol {
+                app_vol_do_ponto(lp(l));
+            }
             if st.press_hit != HitId::None {
                 SetCapture(h);
                 if !st.running {
@@ -6582,6 +6981,7 @@ pub fn reload() {
         a.m_tipo = indice("ilha_mascote_tipo", &MASC_TIPO);
         // o tamanho da ilha aberta: a de sempre ou o painel do assistente (a janela cresce junto, no place() abaixo)
         a.grande = shell::setting("ilha_tamanho", "normal") == "grande";
+        CAPA_BUSCA.store(shell::setting("ilha_capa_busca", "1") != "0", Ordering::Relaxed);
     }
     if st.foto.is_none() {
         if !ia().on {
