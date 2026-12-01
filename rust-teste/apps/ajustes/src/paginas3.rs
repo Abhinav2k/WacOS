@@ -1048,6 +1048,39 @@ pub fn experimental() -> Page {
         "Tira a versão e a compilação do Windows do Sobre. Reabra a janela \"Sobre Este Mac\" para ver a mudança.",
     );
     p.groups.push(g(vec![shell_win, sem_win], "Sistema", ""));
+    // build-63: a tela de bloqueio e de login do Mac (AuthUX), EXPERIMENTAL e desligada por padrão. Só aparece com a pasta
+    // tools\authux do pacote; ligar roda o instalar.ps1 dela como administrador (com as proteções do AuthUX), desligar o
+    // desinstalar.ps1, que devolve a tela do Windows
+    let pasta_authux = {
+        let b = crate::paginas::bin_dir();
+        let raiz = b.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or(b);
+        format!("{raiz}\\tools\\authux")
+    };
+    if std::path::Path::new(&format!("{pasta_authux}\\instalar.ps1")).exists() {
+        let pa = pasta_authux.clone();
+        let lock = toggle(
+            "Tela de bloqueio e de login do Mac (AuthUX)",
+            authux_instalado,
+            move |on| {
+                let (q, t) = if on {
+                    (tr("A tela de bloqueio e de login do Windows será trocada pela do Mac. É experimental: o Windows pede permissão de administrador, um ponto de restauração é criado antes e, se a tela falhar 3 vezes seguidas, a do Windows volta sozinha. Continuar?"), tr("Instalar a tela de bloqueio do Mac?"))
+                } else {
+                    (tr("A tela de bloqueio e de login do Windows volta. O Windows pede permissão de administrador."), tr("Voltar à tela do Windows?"))
+                };
+                if app2d::message_box(&q, &t, MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK {
+                    rebuild();
+                    return;
+                }
+                let script = format!("{pa}\\{}", if on { "instalar.ps1" } else { "desinstalar.ps1" });
+                let args = wz(&format!("-NoProfile -ExecutionPolicy Bypass -File \"{script}\""));
+                unsafe {
+                    let _ = comum::windows::Win32::UI::Shell::ShellExecuteW(None, w!("runas"), w!("powershell.exe"), pc(&args), None, SW_SHOWNORMAL);
+                }
+            },
+            "Experimental. Troca a tela de bloqueio e de login do Windows pela do Mac. Precisa de administrador e só funciona nas versões do Windows testadas.",
+        );
+        p.groups.push(g(vec![lock], "Tela de Bloqueio", ""));
+    }
     // BETA-TEST (27/11/2026): trocar entre o WacOS do C++ e a edição em Rust (WacOSTroca.exe). Aqui é a edição em Rust:
     // a opção aparece ligada, e desligá-la volta para o C++ (só se o C++ estiver instalado)
     let cpp = format!("{}\\Programs\\WacOS\\bin\\WacOSShell.exe", std::env::var("LOCALAPPDATA").unwrap_or_default());
@@ -1197,4 +1230,15 @@ pub fn sidebar_index_for(id_or_uri: &str) -> i32 {
 #[allow(unused)]
 fn _uso() {
     let _ = push;
+}
+
+/// o AuthUX está instalado: a tela de logon do Windows aponta para ele (HKLM ... LogonUX, DllPath)
+fn authux_instalado() -> bool {
+    use comum::windows::Win32::System::Registry::*;
+    let mut b = [0u16; 520];
+    let mut n = (b.len() * 2) as u32;
+    let ok = unsafe {
+        RegGetValueW(HKEY_LOCAL_MACHINE, w!("SOFTWARE\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Internal.UI.Logon.Controller.LogonUX"), w!("DllPath"), RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, None, Some(b.as_mut_ptr() as *mut _), Some(&mut n)).is_ok()
+    };
+    ok && from_w(&b).to_lowercase().contains("authux")
 }
