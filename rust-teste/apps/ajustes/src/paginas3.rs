@@ -1092,7 +1092,8 @@ pub fn experimental() -> Page {
             "Experimental. Troca a tela de bloqueio e de login do Windows pela do Mac. Precisa de administrador e só funciona nas versões do Windows testadas.",
         );
         // as saídas sempre à vista, para lembrar como desativar
-        p.groups.push(g(vec![lock, note(&atalhos_authux())], "Tela de Bloqueio", ""));
+        // crédito aos autores do AuthUX (GPL-3.0), pedido do usuário
+        p.groups.push(g(vec![lock, note(&atalhos_authux()), note(&tr("Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitHub."))], "Tela de Bloqueio", ""));
     }
     // BETA-TEST (27/11/2026): trocar entre o WacOS do C++ e a edição em Rust (WacOSTroca.exe). Aqui é a edição em Rust:
     // a opção aparece ligada, e desligá-la volta para o C++ (só se o C++ estiver instalado)

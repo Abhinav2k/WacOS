@@ -228,3 +228,4 @@
 { L"• Com o Windows funcionando: Menu Iniciar > AuthUX > Tela de logon padrão do Windows, ou desligue esta opção.", L"• Windows 正常时：开始菜单 > AuthUX > Windows 默认登录屏幕，或关闭此选项。" },
 { L"• Sem conseguir entrar: Shift + Reiniciar na tela de login > Solução de problemas > Prompt de Comando > C:\\AuthUX-backup\\restaurar.cmd", L"• 无法登录时：在登录屏幕上按 Shift + 重启 > 疑难解答 > 命令提示符 > C:\\AuthUX-backup\\restaurar.cmd" },
 { L"Só funciona no Windows 11 24H2/25H2 (64 bits); uma atualização grande do Windows pode quebrar. Se o PC usa BitLocker, tenha a chave de recuperação à mão antes.", L"仅适用于 Windows 11 24H2/25H2（64 位）；Windows 大版本更新可能使其失效。如果电脑使用 BitLocker，请先准备好恢复密钥。" },
+{ L"Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitHub.", L"基于 AuthUX——World Windows Federation 及其贡献者的开源项目（GPL-3.0，基于 ConsoleLogon）。源代码随 GitHub 上的每个 WacOS 版本一起提供。" },
