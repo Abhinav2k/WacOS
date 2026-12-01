@@ -62,3 +62,4 @@
 { L"• Se a tela ficar preta ou travada: espere 10 minutos, a tela do Windows volta sozinha (e o PC reinicia).", L"• 화면이 검거나 멈추면: 10분 기다리면 Windows 화면이 자동으로 돌아옵니다(PC가 다시 시작됨)." },
 { L"• Com o Windows funcionando: Menu Iniciar > AuthUX > Tela de logon padrão do Windows, ou desligue esta opção.", L"• Windows가 작동하면: 시작 메뉴 > AuthUX > Windows 기본 로그온 화면, 또는 이 옵션을 끕니다." },
 { L"• Sem conseguir entrar: Shift + Reiniciar na tela de login > Solução de problemas > Prompt de Comando > C:\\AuthUX-backup\\restaurar.cmd", L"• 로그인할 수 없으면: 로그인 화면에서 Shift + 다시 시작 > 문제 해결 > 명령 프롬프트 > C:\\AuthUX-backup\\restaurar.cmd" },
+{ L"Só funciona no Windows 11 24H2/25H2 (64 bits); uma atualização grande do Windows pode quebrar. Se o PC usa BitLocker, tenha a chave de recuperação à mão antes.", L"Windows 11 24H2/25H2(64비트)에서만 작동하며, 큰 Windows 업데이트 후 고장 날 수 있습니다. PC에서 BitLocker를 쓰면 먼저 복구 키를 준비하세요." },

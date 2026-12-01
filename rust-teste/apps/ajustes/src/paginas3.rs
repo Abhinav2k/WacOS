@@ -1065,8 +1065,9 @@ pub fn experimental() -> Page {
                 if on {
                     // dois avisos antes de ativar (pedido do usuário): pode dar problema no login, e como desfazer
                     let aviso1 = format!(
-                        "{}\n\n{}",
+                        "{}\n\n{}\n\n{}",
                         tr("ATENÇÃO: isto é experimental e pode dar problema na tela de login do Windows (tela preta, login travado, não aparecer a senha). Use por sua conta e risco."),
+                        tr("Só funciona no Windows 11 24H2/25H2 (64 bits); uma atualização grande do Windows pode quebrar. Se o PC usa BitLocker, tenha a chave de recuperação à mão antes."),
                         atalhos_authux()
                     );
                     if app2d::message_box(&aviso1, &tr("Tela de bloqueio do Mac (experimental)"), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK {
