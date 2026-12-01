@@ -1362,10 +1362,14 @@ fn open_level(items: *mut Vec<MItem>, anchor: POINT, parent_win: Option<RECT>, i
                 let mut x = RECT::default();
                 if IntersectRect(&mut x, &d, &mi.rcMonitor).as_bool() && x == d {
                     let gap = (4.0 * sc) as i32;
+                    // issue #362: menu da barra de menus (raiz logo abaixo do topo da tela) fica embaixo do título, como
+                    // no Mac, por cima do Dock do lado. Andando para o lado do Dock, a maçã abria longe do ícone
+                    let da_barra = parent_win.is_none() && anchor.y - mi.rcMonitor.top < (60.0 * sc) as i32;
                     if d.right - d.left >= d.bottom - d.top {
                         if d.top > (mi.rcMonitor.top + mi.rcMonitor.bottom) / 2 {
                             wa.bottom = wa.bottom.min(d.top - gap);
                         }
+                    } else if da_barra {
                     } else if d.left < (mi.rcMonitor.left + mi.rcMonitor.right) / 2 {
                         wa.left = wa.left.max(d.right + gap);
                     } else {

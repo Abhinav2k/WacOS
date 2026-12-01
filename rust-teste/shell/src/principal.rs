@@ -356,7 +356,8 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         st.win_combo = true;
         st.win_eaten = true;
     };
-    if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && alt && !ctrl {
+    // issue #360: com um jogo na frente (modo jogo), o Alt+Tab fica com o Windows, que sabe tirar o jogo da tela cheia
+    if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && alt && !ctrl && (ALT_TAB.load(Ordering::Relaxed) || !crate::jogo::na_frente()) {
         // Alt+Tab: o seletor de apps do Mac. A tecla muda evita que o app da frente veja um Alt sozinho ao soltar
         if !ALT_TAB.load(Ordering::Relaxed) {
             inject(0xE8, false);
@@ -1393,9 +1394,15 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 if w_.0 as u32 & 0x7FFF == HSHELL_REDRAW && w_.0 & 0x8000 != 0 {
                     // HSHELL_FLASH: app pedindo atenção
                     apps::refresh();
+                    // issue #361: o pulo segue "Pular quando chega uma notificação" (pulo_notificacao) e vale uma vez por
+                    // pedido. O app que pisca repete o HSHELL_FLASH até ir para a frente; cada um recomeçava o pulo, e
+                    // enquanto pula a faixa inteira do Dock fica com o mouse
                     if let Some(a) = apps::of_window(HWND(l.0 as *mut _)) {
-                        a.attention_at = GetTickCount();
-                        dock::update();
+                        let agora = GetTickCount();
+                        if shell::setting("pulo_notificacao", "1") == "1" && (a.attention_at == 0 || agora.wrapping_sub(a.attention_at) > 30000) {
+                            a.attention_at = agora;
+                            dock::update();
+                        }
                     }
                 }
             }

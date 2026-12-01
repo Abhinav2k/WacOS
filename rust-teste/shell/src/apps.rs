@@ -354,8 +354,13 @@ fn chrome_window_icon(h: HWND) -> String {
     let icon = icon.trim_matches('"').to_string();
     if icon.to_lowercase().ends_with("\\google profile.ico") { icon } else { String::new() }
 }
+/// issue #368: o ícone do perfil do Chrome ("Google Profile.ico", o do Windows) só vale com dois perfis ou mais no
+/// Dock, para dar para diferenciar. Com um só, o Chrome usa o ícone do tema, como os outros apps
+fn chrome_perfis() -> usize {
+    list().iter().filter(|x| chrome_browser(&x.id, &x.exe)).count()
+}
 fn chrome_profile_icon(a: &App) -> String {
-    if !chrome_browser(&a.id, &a.exe) {
+    if !chrome_browser(&a.id, &a.exe) || chrome_perfis() < 2 {
         return String::new();
     }
     if !a.chrome_icon.is_empty() {
@@ -768,6 +773,17 @@ pub fn refresh() -> bool {
     // ordem: fixos (na ordem do usuário), depois abertos
     let (p, o): (Vec<App>, Vec<App>) = std::mem::take(list()).into_iter().partition(|a| a.pinned);
     *list() = p.into_iter().chain(o).collect();
+    // issue #368: entrou ou saiu um perfil do Chrome (um só <-> dois ou mais): os ícones do Chrome trocam de estilo
+    static PERFIS_ANTES: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+    let perfis = chrome_perfis() as i32;
+    let antes = PERFIS_ANTES.swap(perfis, Ordering::Relaxed);
+    if antes >= 0 && (antes >= 2) != (perfis >= 2) {
+        for a in list().iter_mut().filter(|a| chrome_browser(&a.id, &a.exe)) {
+            a.icon.clear();
+            a.mac = false;
+        }
+        chrome_mudou = true;
+    }
     if salvar_perfis {
         save();
     }

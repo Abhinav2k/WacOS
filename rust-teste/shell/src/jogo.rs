@@ -273,3 +273,12 @@ pub fn ativo() -> bool {
 pub fn vidro_pausado() -> bool {
     ON.load(Ordering::Relaxed) && FRENTE.load(Ordering::Relaxed)
 }
+/// a janela da frente agora é do jogo detectado (issue #360: o Alt+Tab vai ao Windows)
+pub fn na_frente() -> bool {
+    if !ON.load(Ordering::Relaxed) {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    pid != 0 && pid == s().pid
+}
