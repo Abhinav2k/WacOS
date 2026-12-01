@@ -1046,7 +1046,7 @@ pub fn experimental() -> Page {
     // BETA-TEST (27/11/2026): trocar entre o WacOS do C++ e a edição em Rust (WacOSTroca.exe). Aqui é a edição em Rust:
     // a opção aparece ligada, e desligá-la volta para o C++ (só se o C++ estiver instalado)
     let cpp = format!("{}\\Programs\\WacOS\\bin\\WacOSShell.exe", std::env::var("LOCALAPPDATA").unwrap_or_default());
-    if std::path::Path::new(&cpp).exists() {
+    if !comum::edicao::UNICA && std::path::Path::new(&cpp).exists() {  // na edição única não há outra para onde voltar
         let beta = toggle(
             "Usar a edição em Rust",
             || true,

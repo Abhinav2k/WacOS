@@ -575,8 +575,8 @@ struct Assoc {
 }
 // nomes em inglês (aparecem em Configurações > Aplicativos padrão e no "Abrir com"; issue #2)
 const ASSOC: [Assoc; 2] = [
-    Assoc { exe_name: "WacOSMusic.exe", prog: "WacOSRust.Music.Audio", type_name: "Audio File", app: "Music", cap_key: "Software\\WacOS-Rust\\Musica\\Capabilities", reg_name: "WacOS (Rust) Music", exts: &[".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".aif", ".aiff", ".opus"] },
-    Assoc { exe_name: "WacOSQuickTime.exe", prog: "WacOSRust.QuickTime.Video", type_name: "Movie", app: "QuickTime Player", cap_key: "Software\\WacOS-Rust\\QuickTime\\Capabilities", reg_name: "WacOS (Rust) QuickTime Player", exts: &[".mp4", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".webm", ".mpg", ".mpeg", ".3gp"] },
+    Assoc { exe_name: "WacOSMusic.exe", prog: comum::edicao::PROG_MUSICA, type_name: "Audio File", app: "Music", cap_key: comum::edicao::CAP_MUSICA, reg_name: comum::edicao::REG_MUSICA, exts: &[".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".aif", ".aiff", ".opus"] },
+    Assoc { exe_name: "WacOSQuickTime.exe", prog: comum::edicao::PROG_QUICKTIME, type_name: "Movie", app: "QuickTime Player", cap_key: comum::edicao::CAP_QUICKTIME, reg_name: comum::edicao::REG_QUICKTIME, exts: &[".mp4", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".webm", ".mpg", ".mpeg", ".3gp"] },
 ];
 const ANTIGOS_REG: [&str; 2] = ["Música (Sequoia)", "QuickTime Player (Sequoia)"];
 /// o mesmo que tools\musica-registrar.ps1 / quicktime-registrar.ps1 (HKCU; o padrão quem escolhe é o usuário)
@@ -623,7 +623,7 @@ fn assoc_undo(a_: &Assoc) {
     }
     reg_del_tree(hk, &parent(a_.cap_key));
 }
-const UNINST_KEY: &str = concat!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\", "WacOS-Rust"); // comum::edicao::CHAVE_DESINSTALAR
+const UNINST_KEY: &str = if comum::edicao::UNICA { "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WacOS" } else { "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WacOS-Rust" }; // comum::edicao::CHAVE_DESINSTALAR
 fn register_uninstall() {
     let hk = HKEY_CURRENT_USER;
     let dest = p().dest.clone();
@@ -794,8 +794,8 @@ fn do_install(update: bool) {
         }
         let _ = std::fs::remove_dir(format!("{progs}\\{}", comum::edicao::NOME));
         if ch.autostart {
-            if task_logon(comum::edicao::TAREFA, &exe, "Starts WacOS (Rust) at sign-in (WacOSSetup removes it)") {
-                anota("tarefa agendada: WacOS-Rust (ao entrar)");
+            if task_logon(comum::edicao::TAREFA, &exe, &format!("Starts {} at sign-in (WacOSSetup removes it)", comum::edicao::NOME)) {
+                anota(&format!("tarefa agendada: {} (ao entrar)", comum::edicao::TAREFA));
             }
         } else {
             task_delete(comum::edicao::TAREFA);
@@ -1073,8 +1073,8 @@ fn do_uninstall() {
         }
         launch("explorer.exe", "");
         launch(&format!("{}\\System32\\ie4uinit.exe", env("WINDIR")), "-show");
-        for k in ["Software\\WacOS-Rust", "Software\\Classes\\WacOSRust.Music.Audio", "Software\\Classes\\WacOSRust.QuickTime.Video"] {
-            reg_del_tree(hk, k);
+        for k in [comum::edicao::CHAVE_SOFTWARE.to_string(), format!("Software\\Classes\\{}", comum::edicao::PROG_MUSICA), format!("Software\\Classes\\{}", comum::edicao::PROG_QUICKTIME)] {
+            reg_del_tree(hk, &k);
         }
     }
     if !running("explorer.exe") {
@@ -2486,7 +2486,7 @@ fn main() {
         let ch = &mut a().ch;
         ch.autostart = task_exists(comum::edicao::TAREFA) || task_exists(comum::edicao::TAREFA_BARRAS) || !installed;
         let mut k = HKEY::default();
-        ch.assoc = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\Classes\\WacOSRust.Music.Audio"), 0, KEY_READ, &mut k).is_ok() };
+        ch.assoc = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(wz(&format!("Software\\Classes\\{}", comum::edicao::PROG_MUSICA)).as_ptr()), 0, KEY_READ, &mut k).is_ok() };
         if ch.assoc {
             unsafe {
                 let _ = RegCloseKey(k);

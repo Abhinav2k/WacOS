@@ -4,13 +4,19 @@
 # Passos: 1) ícones e VERSIONINFO pelo mesmo tools\recursos.ps1 do C++, mas numa pasta própria (target\res), e o rc
 # do Windows SDK; 2) cargo build --release (64 bits) com WACOS_RES apontando para lá; 3) a WacOSWindow32.dll (alvo
 # i686); 4) copia para dist.
-param([switch]$SemRecursos, [switch]$Debug, [switch]$Zip, [string]$Versao)
+# -Unica (01/12/2026, o usuário decidiu publicar só o Rust): compila como a edição única (comum::edicao::UNICA:
+# Programs\WacOS, tarefa "WacOS", atualiza pelo GitHub), numa pasta de compilação à parte (target-unica, para não
+# misturar com o beta), saída em dist\WacOS-Unica\bin, sem o WacOSTroca. O tools\publicar.ps1 -SoRust empacota daqui.
+param([switch]$SemRecursos, [switch]$Debug, [switch]$Zip, [string]$Versao, [switch]$Unica)
 $ErrorActionPreference = 'Stop'
 $aqui = $PSScriptRoot
 $repo = Split-Path $aqui -Parent
 $res = Join-Path $aqui 'target\res'
-$dist = Join-Path $aqui 'dist\WacOS-Rust'
+$dist = Join-Path $aqui $(if ($Unica) { 'dist\WacOS-Unica' } else { 'dist\WacOS-Rust' })
+$tgt = Join-Path $aqui $(if ($Unica) { 'target-unica' } else { 'target' })
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+if ($Unica) { $env:WACOS_EDICAO_UNICA = '1'; $env:CARGO_TARGET_DIR = $tgt }
+else { Remove-Item Env:WACOS_EDICAO_UNICA -ErrorAction SilentlyContinue; Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue }
 
 if (-not $SemRecursos) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\recursos.ps1') -Out $res | Out-Null
@@ -49,12 +55,12 @@ try {
 
 $sai = if ($Debug) { 'debug' } else { 'release' }
 $sdll = if ($Debug) { 'debug' } else { 'dll' }
-$t64 = Join-Path $aqui "target\$sai"
-$d64 = Join-Path $aqui "target\$sdll"
-$t32 = Join-Path $aqui "target\i686-pc-windows-msvc\$sdll"
+$t64 = Join-Path $tgt $sai
+$d64 = Join-Path $tgt $sdll
+$t32 = Join-Path $tgt "i686-pc-windows-msvc\$sdll"
 $bin = Join-Path $dist 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
-Get-ChildItem $t64 -Filter 'WacOS*.exe' | Copy-Item -Destination $bin -Force
+Get-ChildItem $t64 -Filter 'WacOS*.exe' | Where-Object { -not ($Unica -and $_.Name -eq 'WacOSTroca.exe') } | Copy-Item -Destination $bin -Force  # na única não há outra edição para trocar
 Copy-Item (Join-Path $d64 'WacOSWindow.dll') $bin -Force
 Copy-Item (Join-Path $d64 'DialogoMac.dll') $bin -Force
 Copy-Item (Join-Path $t32 'WacOSWindow.dll') (Join-Path $bin 'WacOSWindow32.dll') -Force
