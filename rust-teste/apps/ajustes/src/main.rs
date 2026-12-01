@@ -59,6 +59,33 @@ const WM_APP_BITMAP: u32 = WM_APP + 2;
 const WM_APP_NA_INTERFACE: u32 = WM_APP + 3;
 const T_REFRESH: usize = 1;
 const T_ANIM: usize = 2;
+/// issue #369: rolagem no ritmo da tela, como no C++ (LigaRelogio). O SetTimer de 15 ms chega a ~64 Hz, fora do
+/// compasso da tela (60, 120, 144 Hz), e a rolagem do lado direito dava trancos. Uma thread espera cada quadro do
+/// compositor (DwmFlush) e pede um passo; ela para quando a rolagem chega ao destino.
+const WM_QUADRO: u32 = WM_APP + 77;
+static RELOGIO: AtomicBool = AtomicBool::new(false);
+static QUADRO_PENDENTE: AtomicBool = AtomicBool::new(false);
+fn liga_relogio(h: HWND) {
+    if RELOGIO.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let hv = h.0 as isize;
+    std::thread::spawn(move || {
+        let h = HWND(hv as *mut c_void);
+        while RELOGIO.load(Ordering::SeqCst) {
+            unsafe {
+                let _ = DwmFlush();
+                if !RELOGIO.load(Ordering::SeqCst) || !IsWindow(h).as_bool() {
+                    break;
+                }
+                if !QUADRO_PENDENTE.swap(true, Ordering::SeqCst) {
+                    let _ = PostMessageW(h, WM_QUADRO, WPARAM(0), LPARAM(0));
+                }
+            }
+        }
+        RELOGIO.store(false, Ordering::SeqCst);
+    });
+}
 const T_CARET: usize = 3;
 const T_FRENTE: usize = 4;
 const T_BARRA: usize = 5;
@@ -2585,6 +2612,7 @@ fn rola_para(y: f32, suave: bool) {
         SetTimer(a().hwnd, T_BARRA, 950, None);
         if suave {
             SetTimer(a().hwnd, T_ANIM, 15, None);
+            liga_relogio(a().hwnd);
         }
     }
     invalidate();
@@ -2804,6 +2832,18 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
         }
         let s = a().scale;
         let pcli = || pt(get_x_lparam(l) as f32 / s, get_y_lparam(l) as f32 / s);
+        if m == WM_QUADRO {
+            QUADRO_PENDENTE.store(false, Ordering::SeqCst);
+            if !RELOGIO.load(Ordering::SeqCst) {
+                return LRESULT(0);
+            }
+            wnd_proc(h, WM_TIMER, WPARAM(T_ANIM), LPARAM(0)); // o mesmo passo do temporizador
+            if GetUpdateRect(h, None, false).as_bool() {
+                paint(); // desenha já, neste quadro
+                let _ = ValidateRect(h, None);
+            }
+            return LRESULT(0);
+        }
         match m {
             WM_NCCALCSIZE if w_.0 != 0 => {
                 if IsZoomed(h).as_bool() {
@@ -2972,6 +3012,7 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     a().barra_ate = GetTickCount() + 900;
                     SetTimer(h, T_BARRA, 950, None);
                     SetTimer(h, T_ANIM, 15, None);
+                    liga_relogio(h);
                 }
                 invalidate();
                 return LRESULT(0);
@@ -3008,14 +3049,19 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     }
                     T_ANIM => {
                         // passo pelo tempo real
-                        let now = GetTickCount();
-                        let dt = (now.wrapping_sub(a().last_anim) as f64).clamp(1.0, 60.0);
-                        a().last_anim = now;
+                        // relógio fino (o GetTickCount anda de 15,6 em 15,6 ms: com um passo por quadro a 144 Hz, o
+                        // tempo vinha 0 ou 16 e a rolagem andava aos saltos)
+                        thread_local!(static ULT: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) });
+                        let agora = std::time::Instant::now();
+                        let dt = ULT.with(|u| u.replace(Some(agora))).map(|t| agora.duration_since(t).as_secs_f64() * 1000.0).unwrap_or(15.0).clamp(1.0, 60.0);
                         let diff = a().scroll_target - a().scroll;
                         if diff.abs() < 0.5 {
                             a().scroll = a().scroll_target;
                         } else {
                             a().scroll += diff * (1.0 - 0.55f64.powf(dt / 15.0)) as f32; // issue #176: 45% do que falta a cada 15 ms (era 30%)
+                        }
+                        if a().scroll == a().scroll_target {
+                            RELOGIO.store(false, Ordering::SeqCst); // chegou: a thread do ritmo para
                         }
                         if a().scroll == a().scroll_target && a().toggle_anim.is_empty() {
                             let _ = KillTimer(h, T_ANIM);

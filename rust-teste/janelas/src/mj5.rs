@@ -480,6 +480,10 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 if i.custom {
                     return r;
                 }
+                // issue #378: jogo/emulador que tira a barra de título e maximiza para a tela cheia sem borda: monitor inteiro
+                if (GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0) != WS_CAPTION.0 {
+                    return r;
+                }
                 let mm = &mut *(l.0 as *mut MINMAXINFO);
                 let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
                 if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {

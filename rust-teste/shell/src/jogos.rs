@@ -42,6 +42,7 @@ fn marcas_de_jogo(pasta: &str) -> bool {
         "UnityPlayer.dll", "GameAssembly.dll", "steam_api64.dll", "steam_api.dll", "steamclient64.dll", "EOSSDK-Win64-Shipping.dll", "EOSSDK-Win32-Shipping.dll", "galaxy64.dll", "Galaxy.dll", "BEClient_x64.dll",
         "BEClient.dll", "EasyAntiCheat", "BattlEye", "EasyAntiCheat_EOS_Setup.exe", "start_protected_game.exe", "discord_game_sdk.dll", "bink2w64.dll", "PhysX3_x64.dll", "PhysX_64.dll", "fmodstudio.dll", "fmod.dll",
         "amd_ags_x64.dll", "nvngx_dlss.dll", "sl.interposer.dll", "xess.dll", "libxess.dll",
+        "SDL2.dll", "SDL3.dll", // jogos, portes e emuladores feitos com o SDL (issue #378)
     ];
     F.iter().any(|f| existe(&format!("{pasta}\\{f}")))
 }
