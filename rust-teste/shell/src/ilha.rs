@@ -1669,6 +1669,7 @@ struct Ia {
     palavra: bool,
     nome: String,
     voz_nome: String,
+    motor: String,
     pal_atual: String,
     fase: IaFase,
     ouvido: String,
@@ -1697,7 +1698,7 @@ struct IaFim {
 }
 static IA_ST: Global<Option<Ia>> = Global::new(None);
 fn ia() -> &'static mut Ia {
-    IA_ST.get().get_or_insert_with(|| Ia { voz: true, nome: "Sexta-feira".into(), ..Default::default() })
+    IA_ST.get().get_or_insert_with(|| Ia { voz: true, nome: "Hey Siri".into(), motor: "windows".into(), ..Default::default() })
 }
 fn mic_peak() -> f32 {
     let a = ia();
@@ -1845,7 +1846,7 @@ fn ia_resposta(texto: String, erro: bool, falar: bool) {
     }
     if falar && !texto.is_empty() {
         a.fim_marcado = false;
-        crate::voz::falar(&texto, &a.voz_nome);
+        crate::voz::falar(&texto, &a.motor, &a.voz_nome);
     } else {
         // sem voz: o tempo de ler
         a.fim_marcado = true;
@@ -1859,6 +1860,16 @@ fn ia_resposta(texto: String, erro: bool, falar: bool) {
 fn ia_sistema() -> String {
     let st = s();
     let a = ia();
+    // "Hey Siri" -> Siri: como a IA se apresenta
+    let mut quem = a.nome.as_str();
+    for pre in ["Hey ", "hey ", "Ei ", "ei ", "Ok ", "OK ", "ok ", "Oi ", "oi "] {
+        if let Some(r) = quem.strip_prefix(pre) {
+            if !r.is_empty() {
+                quem = r;
+                break;
+            }
+        }
+    }
     let mut t = format!(
         "You are {}, a voice assistant that lives in the Dynamic Island at the top of the screen of WacOS (a macOS-style desktop for Windows), \
          in the spirit of JARVIS from Iron Man: quick, warm, a little witty, always helpful. Your reply is read aloud: answer in the same language \
@@ -1873,7 +1884,7 @@ fn ia_sistema() -> String {
          @timer <minutes>\n\
          Use only these commands, never invent others, and never say you did something without its command. If you cannot do it, say so \
          briefly. The user's words come from speech recognition and may have small mistakes: understand the intent.",
-        a.nome
+        quem
     );
     if st.m.has && !st.m.title.is_empty() {
         let por = if st.m.artist.is_empty() { String::new() } else { format!(" by {}", st.m.artist) };
@@ -2124,7 +2135,7 @@ fn ia_pergunta(q: String) {
     if !a.hist.is_empty() {
         prompt += "Conversation so far:\n";
         for (u, r) in &a.hist {
-            prompt += &format!("User: {u}\n{}: {r}\n", a.nome);
+            prompt += &format!("User: {u}\nAssistant: {r}\n");
         }
         prompt += "\nUser now says: ";
     }
@@ -4024,18 +4035,14 @@ pub fn reload() {
         a.on = shell::setting("ilha_ia", "0") == "1";
         a.voz = shell::setting("ilha_ia_voz", "1") != "0";
         a.palavra = shell::setting("ilha_ia_palavra", "0") == "1";
-        a.voz_nome = shell::setting("ilha_ia_voz_nome", "");
         // o nome na língua do WacOS (a gramática da palavra de ativação é a dessa língua): sexta | jarvis | computador
-        if a.on {
-            // a língua do reconhecimento (não a da interface): o nome tem que ser dito nela
-            let lg = crate::voz::lingua_da_palavra().to_lowercase();
-            let (pt, en) = (lg.starts_with("pt"), lg.starts_with("en"));
-            a.nome = match shell::setting("ilha_ia_nome", "sexta").as_str() {
-                "jarvis" => "Jarvis".into(),
-                "computador" => if pt { "Computador".into() } else if en { "Computer".into() } else { tr("Computador") },
-                _ => if pt { "Sexta-feira".into() } else if en { "Friday".into() } else { tr("Sexta-feira") },
-            };
+        // o nome que a pessoa escolheu para chamar a IA (Ajustes: "Nome do assistente"); padrão "Hey Siri"
+        a.nome = shell::setting("ilha_ia_nome", "Hey Siri");
+        if !(2..=40).contains(&a.nome.chars().count()) {
+            a.nome = "Hey Siri".into();
         }
+        a.motor = shell::setting("ilha_ia_motor", "windows");
+        a.voz_nome = if a.motor == "windows" { shell::setting("ilha_ia_voz_nome", "") } else { shell::setting(&format!("ilha_ia_voz_{}", a.motor), "") };
     }
     let est = shell::setting("ilha_estilo", "notch");
     let ns = match est.as_str() {

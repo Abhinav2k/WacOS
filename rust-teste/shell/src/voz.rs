@@ -14,7 +14,9 @@ use comum::windows::Globalization::Language;
 use comum::windows::Media::SpeechRecognition::*;
 use comum::windows::Media::SpeechSynthesis::SpeechSynthesizer;
 use comum::windows::Storage::Streams::DataReader;
-use comum::windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FLAGS, SND_MEMORY, SND_NODEFAULT};
+use comum::siri;
+use comum::windows::Win32::Media::Audio::*;
+use comum::windows::Win32::Media::MMSYSERR_NOERROR;
 use comum::windows::Win32::System::SystemInformation::GetTickCount64;
 use comum::windows::Win32::Foundation::*;
 use comum::windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -188,17 +190,70 @@ pub fn ouvir(to: HWND, msg: u32) {
 }
 
 // ---------------------------------------------------------------- fala (a resposta da IA da Ilha em voz alta)
-// As vozes do próprio Windows (Windows.Media.SpeechSynthesis), no PC, sem internet e sem custo. O texto vira um WAV na
-// memória (numa thread) e toca pelo PlaySound assíncrono; `falando` diz se ainda toca pela duração do WAV.
+// Motor "windows": as vozes do próprio Windows (Windows.Media.SpeechSynthesis), no PC, sem internet e sem custo; o texto
+// vira um WAV na memória e toca pelo PlaySound. Motores "gemini" e "openai" (pedido de 01/12/2026: "voz mais realista, em
+// tempo real"): um pedido só, com a chave já colada para a Siri, lido aos pedaços (Gemini por SSE, OpenAI pelo corpo em
+// partes); o PCM (16 bits, 24 kHz, mono) vai para o waveOut assim que chega. Falhou antes de tocar: a voz do Windows lê.
 static FALA_MX: Mutex<Vec<u8>> = Mutex::new(Vec::new()); // o som tocando agora (o PlaySound lê daqui até acabar)
 static FALA_FIM: AtomicU64 = AtomicU64::new(0); // quando termina (GetTickCount64); 0 = calada
 static FALA_GEN: AtomicI32 = AtomicI32::new(0);
+/// o waveOut das vozes da nuvem: o aparelho, os buffers na fila e quando a fila termina de tocar
+struct Wo {
+    h: isize,
+    bufs: Vec<(Box<WAVEHDR>, Vec<u8>)>,
+    fim: u64,
+}
+unsafe impl Send for Wo {}
+static WO: Mutex<Wo> = Mutex::new(Wo { h: 0, bufs: Vec::new(), fim: 0 });
 
 fn agora() -> u64 {
     unsafe { GetTickCount64() }
 }
 pub fn falando() -> bool {
     agora() < FALA_FIM.load(Ordering::SeqCst)
+}
+fn wo_fecha(w: &mut Wo) {
+    if w.h == 0 {
+        return;
+    }
+    let h = HWAVEOUT(w.h as *mut _);
+    unsafe {
+        let _ = waveOutReset(h);
+        for (hdr, _) in w.bufs.iter_mut() {
+            let _ = waveOutUnprepareHeader(h, &mut **hdr, std::mem::size_of::<WAVEHDR>() as u32);
+        }
+        w.bufs.clear();
+        let _ = waveOutClose(h);
+    }
+    w.h = 0;
+}
+fn wo_toca(pcm: &[u8], gen: i32) -> bool {
+    let mut w = WO.lock().unwrap();
+    if gen != FALA_GEN.load(Ordering::SeqCst) || pcm.len() < 2 {
+        return false;
+    }
+    unsafe {
+        if w.h == 0 {
+            let f = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: 24000, nAvgBytesPerSec: 48000, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+            let mut h = HWAVEOUT::default();
+            if waveOutOpen(Some(&mut h), WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR {
+                return false;
+            }
+            w.h = h.0 as isize;
+            w.fim = 0;
+        }
+        let h = HWAVEOUT(w.h as *mut _);
+        let mut dados = pcm[..pcm.len() & !1].to_vec();
+        let mut hdr = Box::new(WAVEHDR { lpData: PSTR(dados.as_mut_ptr()), dwBufferLength: dados.len() as u32, ..Default::default() });
+        let tam = std::mem::size_of::<WAVEHDR>() as u32;
+        if waveOutPrepareHeader(h, &mut *hdr, tam) != MMSYSERR_NOERROR || waveOutWrite(h, &mut *hdr, tam) != MMSYSERR_NOERROR {
+            return false;
+        }
+        let ms = dados.len() as u64 * 1000 / 48000;
+        w.bufs.push((hdr, dados)); // o Vec não muda de lugar ao entrar na lista: o ponteiro do cabeçalho continua valendo
+        w.fim = w.fim.max(agora()) + ms;
+    }
+    true
 }
 pub fn calar() {
     FALA_GEN.fetch_add(1, Ordering::SeqCst);
@@ -208,6 +263,7 @@ pub fn calar() {
             let _ = PlaySoundW(PCWSTR::null(), None, SND_FLAGS(0));
         }
     }
+    wo_fecha(&mut WO.lock().unwrap());
     FALA_FIM.store(0, Ordering::SeqCst);
 }
 fn sintetiza(texto: &str, nome_voz: &str) -> Result<(Vec<u8>, String)> {
@@ -233,53 +289,258 @@ fn sintetiza(texto: &str, nome_voz: &str) -> Result<(Vec<u8>, String)> {
     rd.ReadBytes(&mut b)?;
     Ok((b, s.Voice()?.DisplayName()?.to_string()))
 }
-/// lê o texto em voz alta (nome_voz vazio: a voz padrão do Windows)
-pub fn falar(texto: &str, nome_voz: &str) {
+fn fala_windows(texto: &str, nome_voz: &str, gen: i32) {
+    match sintetiza(texto, nome_voz) {
+        Ok((mut b, voz)) => {
+            // a duração pelo cabeçalho do WAV: bytes por segundo (offset 28) e o tamanho do bloco "data"
+            let rd32 = |b: &[u8], i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+            let por_seg = rd32(&b, 28);
+            let mut dados = b.len() as u32 - 44;
+            let mut i = 12usize;
+            while i + 8 <= b.len() {
+                let tam = rd32(&b, i + 4);
+                if &b[i..i + 4] == b"data" {
+                    dados = tam;
+                    break;
+                }
+                i += 8 + tam as usize + (tam & 1) as usize;
+            }
+            let ms = if por_seg > 0 { dados as u64 * 1000 / por_seg as u64 } else { 0 };
+            let mut g = FALA_MX.lock().unwrap();
+            if gen != FALA_GEN.load(Ordering::SeqCst) {
+                return; // calada (ou outra fala) enquanto preparava
+            }
+            unsafe {
+                let _ = PlaySoundW(PCWSTR::null(), None, SND_FLAGS(0));
+            }
+            std::mem::swap(&mut *g, &mut b);
+            let ok = unsafe { PlaySoundW(PCWSTR(g.as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT).as_bool() };
+            FALA_FIM.store(if ok { agora() + ms + 150 } else { 0 }, Ordering::SeqCst);
+            log!("voz: falando {ms} ms ({voz})");
+        }
+        Err(e) => {
+            log!("voz: não falou (0x{:08X} {})", e.code().0 as u32, e.message());
+            if gen == FALA_GEN.load(Ordering::SeqCst) {
+                FALA_FIM.store(0, Ordering::SeqCst);
+            }
+        }
+    }
+}
+fn de_base64(t: &str) -> Vec<u8> {
+    let mut o = Vec::with_capacity(t.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in t.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => continue,
+        } as u32;
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            o.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    o
+}
+/// o pedido com a resposta lida aos pedaços: `cada(pedaço)` assim que chega. Devolve o status (0 = sem conexão)
+fn http_aos_pedacos(pv: &siri::Provedor, caminho: &str, cab: &str, corpo: &[u8], cada: &mut dyn FnMut(&[u8]) -> bool, erro_corpo: &mut Vec<u8>) -> u32 {
+    use comum::windows::Win32::Networking::WinHttp::*;
+    let mut status = 0u32;
+    unsafe {
+        let s = WinHttpOpen(w!("WacOS-Voz/1.0"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
+        let hz = wz(pv.host);
+        let c = if s.is_null() { std::ptr::null_mut() } else { WinHttpConnect(s, pc(&hz), pv.porta, 0) };
+        let cz = wz(caminho);
+        let q = if c.is_null() { std::ptr::null_mut() } else { WinHttpOpenRequest(c, w!("POST"), pc(&cz), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE) };
+        if !s.is_null() {
+            let _ = WinHttpSetTimeouts(s, 10000, 10000, 15000, 45000);
+        }
+        let cabw: Vec<u16> = cab.encode_utf16().collect();
+        let ok = !q.is_null()
+            && WinHttpSendRequest(q, Some(&cabw), Some(corpo.as_ptr() as *const std::ffi::c_void), corpo.len() as u32, corpo.len() as u32, 0).is_ok()
+            && WinHttpReceiveResponse(q, std::ptr::null_mut()).is_ok();
+        if ok {
+            let mut sz = 4u32;
+            let _ = WinHttpQueryHeaders(q, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut status as *mut _ as *mut std::ffi::c_void), &mut sz, std::ptr::null_mut());
+            let mut b = vec![0u8; 64 * 1024];
+            loop {
+                let mut n = 0u32;
+                if WinHttpQueryDataAvailable(q, &mut n).is_err() || n == 0 {
+                    break;
+                }
+                let mut lido = 0u32;
+                if WinHttpReadData(q, b.as_mut_ptr() as *mut std::ffi::c_void, n.min(b.len() as u32), &mut lido).is_err() || lido == 0 {
+                    break;
+                }
+                let pedaco = &b[..lido as usize];
+                if status != 200 {
+                    if erro_corpo.len() < 65536 {
+                        erro_corpo.extend_from_slice(pedaco);
+                    }
+                    continue;
+                }
+                if !cada(pedaco) {
+                    break; // calada no meio: para de ler
+                }
+            }
+        }
+        for h in [q, c, s] {
+            if !h.is_null() {
+                let _ = WinHttpCloseHandle(h);
+            }
+        }
+    }
+    status
+}
+/// o modelo de voz do Gemini desta conta (da lista do serviço: o "flash lite" de voz mais novo; 01/12/2026: começou a falar
+/// em 0,6 s, o flash em 1,8 s); guardado até reiniciar. ilha_ia_gemini_modelo escolhe um à mão
+fn modelo_tts_gemini(pv: &siri::Provedor, cab: &str) -> String {
+    let mao = shell::setting("ilha_ia_gemini_modelo", "");
+    if !mao.is_empty() {
+        return mao;
+    }
+    static ACHADO: Mutex<String> = Mutex::new(String::new());
+    let mut a = ACHADO.lock().unwrap();
+    if !a.is_empty() {
+        return a.clone();
+    }
+    let r = siri::http(pv, "GET", pv.caminho_modelos, cab, b"", 20000);
+    let mut v = Vec::new();
+    let mut at = 0;
+    while let Some((n, fim)) = siri::jle(&r.corpo, "name", at) {
+        at = fim + 1;
+        if let Some(m) = n.strip_prefix("models/") {
+            if m.contains("tts") && !m.contains("pro") {
+                v.push(m.to_string());
+            }
+        }
+    }
+    let peso = |m: &str| (if m.contains("preview") { 2 } else { 0 }) + (if m.contains("lite") { 0 } else { 1 });
+    v.sort_by(|a, b| peso(a).cmp(&peso(b)).then(b.cmp(a)));
+    *a = v.first().cloned().unwrap_or_else(|| "gemini-2.5-flash-preview-tts".into());
+    log!("voz: modelo de voz do Gemini {} (lista: {})", a, v.join(", "));
+    a.clone()
+}
+/// a voz realista: um pedido só, tocando cada pedaço de áudio assim que chega. true = falou (mesmo que só uma parte)
+fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
+    let gemini = motor == "gemini";
+    let p = if gemini { 1 } else { 3 }; // os índices de PROVEDORES: Google Gemini e OpenAI
+    let pv = &siri::PROVEDORES[p];
+    let chave = siri::le_chave(p);
+    if chave.is_empty() {
+        log!("voz: {motor} sem a chave do {}; voz do Windows", pv.nome);
+        return false;
+    }
+    let cab = siri::cabecalhos(pv, &chave);
+    drop(chave);
+    let t0 = agora();
+    let mut pend: Vec<u8> = Vec::new();
+    let mut sse = String::new();
+    let mut tocou = false;
+    let mut parar = false;
+    // o primeiro pedaço sai com 0,15 s (começar logo); os outros com 0,4 s (menos buffers no waveOut)
+    let solta = |pend: &mut Vec<u8>, fim: bool, tocou: &mut bool, parar: &mut bool| {
+        let min = if *tocou { 19200 } else { 7200 };
+        if pend.len() < 2 || (!fim && pend.len() < min) {
+            return;
+        }
+        let n = pend.len() & !1;
+        if !wo_toca(&pend[..n], gen) {
+            *parar = true;
+            return;
+        }
+        if !*tocou {
+            log!("voz: {motor} começou a falar em {} ms", agora() - t0);
+        }
+        *tocou = true;
+        pend.drain(..n);
+        let fim_wo = WO.lock().unwrap().fim;
+        FALA_FIM.store(fim_wo.max(agora() + 30000), Ordering::SeqCst); // ainda vem mais
+    };
+    let voz = |padrao: &str| if nome_voz.is_empty() { padrao.to_string() } else { nome_voz.to_string() };
+    let mut erro_corpo = Vec::new();
+    let st = if gemini {
+        let caminho = format!("/v1beta/models/{}:streamGenerateContent?alt=sse", modelo_tts_gemini(pv, &cab));
+        let body = format!(
+            "{{\"contents\":[{{\"parts\":[{{\"text\":{}}}]}}],\"generationConfig\":{{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{{\"voiceConfig\":{{\"prebuiltVoiceConfig\":{{\"voiceName\":{}}}}}}}}}}}",
+            siri::jstr(texto),
+            siri::jstr(&voz("Kore"))
+        );
+        http_aos_pedacos(pv, &caminho, &cab, body.as_bytes(), &mut |d: &[u8]| {
+            sse.push_str(&String::from_utf8_lossy(d));
+            loop {
+                let (e, pulo) = match (sse.find("\r\n\r\n"), sse.find("\n\n")) {
+                    (Some(a), Some(b)) if a <= b => (a, 4),
+                    (_, Some(b)) => (b, 2),
+                    (Some(a), None) => (a, 4),
+                    (None, None) => break,
+                };
+                let ev: String = sse.drain(..e + pulo).collect();
+                let mut at = 0;
+                while let Some(i) = ev[at..].find("\"inlineData\"") {
+                    match siri::jle(&ev, "data", at + i) {
+                        Some((b64, fim)) => {
+                            pend.extend(de_base64(&b64));
+                            at = fim + 1;
+                        }
+                        None => break,
+                    }
+                }
+                solta(&mut pend, false, &mut tocou, &mut parar);
+            }
+            !parar && gen == FALA_GEN.load(Ordering::SeqCst)
+        }, &mut erro_corpo)
+    } else {
+        let body = format!(
+            "{{\"model\":\"gpt-4o-mini-tts\",\"voice\":{},\"input\":{},\"response_format\":\"pcm\",\"instructions\":\"Speak naturally and warmly, at a lively conversational pace, like a helpful voice assistant.\"}}",
+            siri::jstr(&voz("marin")),
+            siri::jstr(texto)
+        );
+        http_aos_pedacos(pv, "/v1/audio/speech", &cab, body.as_bytes(), &mut |d: &[u8]| {
+            pend.extend_from_slice(d);
+            solta(&mut pend, false, &mut tocou, &mut parar);
+            !parar && gen == FALA_GEN.load(Ordering::SeqCst)
+        }, &mut erro_corpo)
+    };
+    drop(cab);
+    if gen != FALA_GEN.load(Ordering::SeqCst) {
+        return true;
+    }
+    solta(&mut pend, true, &mut tocou, &mut parar);
+    if !tocou {
+        let e = if st == 0 { "sem conexão".to_string() } else { format!("HTTP {st} {}", siri::erro_do_servico(&String::from_utf8_lossy(&erro_corpo)).chars().take(160).collect::<String>()) };
+        log!("voz: {motor} não falou ({e}); voz do Windows");
+        return false;
+    }
+    FALA_FIM.store(WO.lock().unwrap().fim + 250, Ordering::SeqCst);
+    log!("voz: {motor} terminou de receber em {} ms", agora() - t0);
+    true
+}
+/// lê o texto em voz alta. motor: "windows" (no PC), "gemini" ou "openai" (realistas, com a chave da Siri; falhou: lê com
+/// a do Windows). nome_voz vazio = a padrão do motor (Windows: a padrão do Windows; Gemini: Kore; OpenAI: marin)
+pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
     calar();
     if texto.is_empty() {
         return;
     }
     let gen = FALA_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     FALA_FIM.store(agora() + 30000, Ordering::SeqCst); // "falando" já enquanto prepara
-    let (texto, nome_voz) = (texto.to_string(), nome_voz.to_string());
+    let (texto, motor, nome_voz) = (texto.to_string(), motor.to_string(), nome_voz.to_string());
     std::thread::spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        match sintetiza(&texto, &nome_voz) {
-            Ok((mut b, voz)) => {
-                // a duração pelo cabeçalho do WAV: bytes por segundo (offset 28) e o tamanho do bloco "data"
-                let rd32 = |b: &[u8], i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-                let por_seg = rd32(&b, 28);
-                let mut dados = b.len() as u32 - 44;
-                let mut i = 12usize;
-                while i + 8 <= b.len() {
-                    let tam = rd32(&b, i + 4);
-                    if &b[i..i + 4] == b"data" {
-                        dados = tam;
-                        break;
-                    }
-                    i += 8 + tam as usize + (tam & 1) as usize;
-                }
-                let ms = if por_seg > 0 { dados as u64 * 1000 / por_seg as u64 } else { 0 };
-                let mut g = FALA_MX.lock().unwrap();
-                if gen != FALA_GEN.load(Ordering::SeqCst) {
-                    return; // calada (ou outra fala) enquanto preparava
-                }
-                unsafe {
-                    let _ = PlaySoundW(PCWSTR::null(), None, SND_FLAGS(0));
-                }
-                std::mem::swap(&mut *g, &mut b);
-                let ok = unsafe { PlaySoundW(PCWSTR(g.as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT).as_bool() };
-                FALA_FIM.store(if ok { agora() + ms + 150 } else { 0 }, Ordering::SeqCst);
-                log!("voz: falando {ms} ms ({voz})");
-            }
-            Err(e) => {
-                log!("voz: não falou (0x{:08X} {})", e.code().0 as u32, e.message());
-                if gen == FALA_GEN.load(Ordering::SeqCst) {
-                    FALA_FIM.store(0, Ordering::SeqCst);
-                }
-            }
+        if (motor == "gemini" || motor == "openai") && fala_nuvem(&texto, &motor, &nome_voz, gen) {
+            return;
+        }
+        if gen == FALA_GEN.load(Ordering::SeqCst) {
+            fala_windows(&texto, if motor == "windows" { &nome_voz } else { "" }, gen);
         }
     });
 }
@@ -302,19 +563,6 @@ fn idioma_de_gramatica() -> String {
     }
     String::new()
 }
-/// a língua em que a palavra de ativação é ouvida (a do WacOS, se houver gramática; senão a de fala do Windows):
-/// o nome do assistente segue ela ("Sexta-feira" num reconhecedor em inglês nunca seria ouvido)
-pub fn lingua_da_palavra() -> String {
-    static T: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    T.get_or_init(|| {
-        let t = idioma_de_gramatica();
-        if !t.is_empty() {
-            return t;
-        }
-        SpeechRecognizer::new().and_then(|r| r.CurrentLanguage()).and_then(|l| l.LanguageTag()).map(|x| x.to_string()).unwrap_or_default()
-    })
-    .clone()
-}
 pub fn palavra_parar() {
     *PAL_PEDIDO.lock().unwrap() = None;
     PAL_GEN.fetch_add(1, Ordering::SeqCst);
@@ -322,8 +570,23 @@ pub fn palavra_parar() {
 fn escuta_palavra(to: isize, msg: u32, nome: &str, gen: i32) -> Result<u32> {
     let tag = idioma_de_gramatica();
     let rec = if tag.is_empty() { SpeechRecognizer::new()? } else { SpeechRecognizer::Create(&Language::CreateLanguage(&HSTRING::from(&tag))?)? };
+    // o nome que a pessoa escolheu ("Hey Siri" por padrão) e as variações com "hey", "ei" e "ok" na frente
     let baixo = nome.to_lowercase();
-    let frases: Vec<HSTRING> = [baixo.clone(), format!("ei {baixo}"), format!("ok {baixo}"), format!("hey {baixo}")].iter().map(HSTRING::from).collect();
+    let mut base = baixo.as_str();
+    for pre in ["hey ", "ei ", "ok ", "oi "] {
+        if let Some(r) = base.strip_prefix(pre) {
+            if !r.is_empty() {
+                base = r;
+                break;
+            }
+        }
+    }
+    let mut frases: Vec<HSTRING> = Vec::new();
+    for f in [baixo.clone(), format!("hey {base}"), format!("ei {base}"), format!("ok {base}"), if base.chars().count() >= 6 { base.to_string() } else { String::new() }] {
+        if !f.is_empty() && !frases.iter().any(|x| x.to_string() == f) {
+            frases.push(HSTRING::from(f));
+        }
+    }
     let lista: comum::windows::Foundation::Collections::IIterable<HSTRING> = comum::windows::Foundation::Collections::IIterable::<HSTRING>::try_from(frases)?;
     rec.Constraints()?.Append(&SpeechRecognitionListConstraint::CreateWithTag(&lista, &HSTRING::from("palavra"))?)?;
     let c = rec.CompileConstraintsAsync()?.get()?;

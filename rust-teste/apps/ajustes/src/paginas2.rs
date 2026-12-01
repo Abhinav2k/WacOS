@@ -531,26 +531,76 @@ pub fn ilha_dinamica() -> Page {
         if setting("ilha_ia", "0") == "1" {
             ia.push(toggle("Ler a resposta em voz alta", is1("ilha_ia_voz", "1"), flag_set_rb("ilha_ia_voz"), ""));
             if setting("ilha_ia_voz", "1") == "1" {
-                let vozes = vozes_do_windows();
-                let mut opts = vec![tr("Automática")];
-                opts.extend(vozes.iter().cloned());
-                let nome_de = |v: &str| -> String { v.rsplit_once(" (").map(|(a, _)| a.to_string()).unwrap_or_else(|| v.to_string()) };
-                let (v1, v2) = (vozes.clone(), vozes);
-                ia.push(popup_v(
-                    "Voz",
-                    opts,
-                    move || {
-                        let n = setting("ilha_ia_voz_nome", "");
-                        v1.iter().position(|v| nome_de(v) == n).map(|i| i as i32 + 1).unwrap_or(0)
-                    },
-                    move |i| set_setting("ilha_ia_voz_nome", &if i <= 0 || i as usize > v2.len() { String::new() } else { nome_de(&v2[i as usize - 1]) }),
-                ));
+                // o motor da voz: a do Windows (no PC) ou uma realista na nuvem com a chave já colada para a Siri
+                const MOTORES: [&str; 3] = ["windows", "gemini", "openai"];
+                ia.push(popup("Voz", &["Windows (no PC, grátis)", "Gemini (realista)", "OpenAI (realista)"], || {
+                    let v = setting("ilha_ia_motor", "windows");
+                    MOTORES.iter().position(|x| *x == v).unwrap_or(0) as i32
+                }, |i| {
+                    set_setting("ilha_ia_motor", MOTORES[(i.max(0) as usize).min(2)]);
+                    rebuild();
+                }));
+                let motor = setting("ilha_ia_motor", "windows");
+                if motor == "gemini" || motor == "openai" {
+                    let gem = motor == "gemini";
+                    // as vozes prontas de cada serviço (a primeira é a padrão)
+                    let vozes: Vec<String> = if gem {
+                        ["Kore", "Aoede", "Leda", "Zephyr", "Sulafat", "Puck", "Charon", "Fenrir", "Orus", "Enceladus"].iter().map(|s| s.to_string()).collect()
+                    } else {
+                        ["marin", "cedar", "coral", "sage", "shimmer", "alloy", "ash", "ballad", "echo", "verse", "nova", "onyx", "fable"].iter().map(|s| s.to_string()).collect()
+                    };
+                    let chave_aj: &'static str = if gem { "ilha_ia_voz_gemini" } else { "ilha_ia_voz_openai" };
+                    let (v1, v2) = (vozes.clone(), vozes.clone());
+                    ia.push(popup_v(
+                        if gem { "Voz do Gemini" } else { "Voz da OpenAI" },
+                        vozes,
+                        move || {
+                            let n = setting(chave_aj, "");
+                            v1.iter().position(|v| *v == n).unwrap_or(0) as i32
+                        },
+                        move |i| set_setting(chave_aj, &v2[(i.max(0) as usize).min(v2.len() - 1)]),
+                    ));
+                    let tem_chave = !comum::siri::le_chave(if gem { 1 } else { 3 }).is_empty();
+                    ia.push(note(match (gem, tem_chave) {
+                        (true, false) => "Falta a chave do Google Gemini: cole em Apple Intelligence e Siri (escolha o Gemini, cole a chave e volte ao serviço de antes, se quiser). Sem a chave, a voz do Windows lê.",
+                        (false, false) => "Falta a chave da OpenAI: cole em Apple Intelligence e Siri (escolha a OpenAI, cole a chave e volte ao serviço de antes, se quiser). Sem a chave, a voz do Windows lê.",
+                        (true, true) => "A voz é gerada pelo Gemini com a sua chave. O plano grátis do AI Studio tem um limite de pedidos por dia; passou dele, a voz do Windows lê. A primeira frase começa a tocar enquanto o resto é gerado.",
+                        (false, true) => "A voz é gerada pela OpenAI (gpt-4o-mini-tts) com a sua chave e é cobrada por uso, alguns centavos por resposta. A primeira frase começa a tocar enquanto o resto é gerado.",
+                    }));
+                } else {
+                    let vozes = vozes_do_windows();
+                    let mut opts = vec![tr("Automática")];
+                    opts.extend(vozes.iter().cloned());
+                    let nome_de = |v: &str| -> String { v.rsplit_once(" (").map(|(a, _)| a.to_string()).unwrap_or_else(|| v.to_string()) };
+                    let (v1, v2) = (vozes.clone(), vozes);
+                    ia.push(popup_v(
+                        "Voz do Windows",
+                        opts,
+                        move || {
+                            let n = setting("ilha_ia_voz_nome", "");
+                            v1.iter().position(|v| nome_de(v) == n).map(|i| i as i32 + 1).unwrap_or(0)
+                        },
+                        move |i| set_setting("ilha_ia_voz_nome", &if i <= 0 || i as usize > v2.len() { String::new() } else { nome_de(&v2[i as usize - 1]) }),
+                    ));
+                }
             }
-            const NOMES: [&str; 3] = ["sexta", "jarvis", "computador"];
-            ia.push(popup("Nome do assistente", &["Sexta-feira", "Jarvis", "Computador"], || {
-                let v = setting("ilha_ia_nome", "sexta");
-                NOMES.iter().position(|x| *x == v).unwrap_or(0) as i32
-            }, |i| set_setting("ilha_ia_nome", NOMES[(i.max(0) as usize).min(2)])));
+            // o nome é livre (pedido de 01/12/2026): é o que aparece na ilha, o que ela escuta e como a IA se apresenta
+            let nome_ia = setting("ilha_ia_nome", "Hey Siri");
+            let n2 = nome_ia.clone();
+            ia.push(button("Nome do assistente", "Mudar", move || {
+                crate::ask_text(
+                    &tr("Nome do assistente"),
+                    &tr("Como você quer chamar a sua IA (ex.: Hey Siri, Jarvis, Sexta-feira). Com \"Chamar pelo nome\" ligado, é o que ela escuta."),
+                    "Salvar",
+                    false,
+                    Rc::new(|t: String| {
+                        let n = t.trim();
+                        set_setting("ilha_ia_nome", if (2..=40).contains(&n.chars().count()) { n } else { "Hey Siri" });
+                        rebuild();
+                    }),
+                    &n2,
+                );
+            }, &nome_ia));
             ia.push(toggle("Chamar pelo nome", is1("ilha_ia_palavra", "0"), flag_set_rb("ilha_ia_palavra"), "Diga o nome do assistente, espere a ilha abrir e fale o pedido. O microfone fica ligado o tempo todo (a bolinha laranja acende); o nome é reconhecido no próprio PC."));
             ia.push(note("O que você fala é transcrito pelo reconhecimento de fala do Windows e enviado ao serviço de IA escolhido em Apple Intelligence e Siri (Gemini e Groq têm uso grátis; Ollama fica só no PC). A conversa não é guardada."));
         }
