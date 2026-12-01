@@ -101,10 +101,16 @@ fn janelas_do_spotify() -> Vec<HWND> {
     }
     v
 }
+/// a janela do Spotify está na tela (nem na bandeja nem minimizada): só então a UIA mexe nela. O "SetValue" do Chromium
+/// nesse slider anda de 0,1 em 0,1 como as setas do teclado e foca o slider; escondida, a janela vinha para a tela (pedido
+/// de 01/12/2026: "fazer ele parar de abrir na tela") e o valor chegava atrasado. Escondida, o volume vai pelo mixer.
+pub fn a_vista(h: HWND) -> bool {
+    unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() }
+}
 /// o slider de volume do Spotify: um Slider com "volume" no nome e faixa até 1 (o de progresso vai em milissegundos)
-unsafe fn acha_slider(uia: &IUIAutomation) -> Option<IUIAutomationRangeValuePattern> {
+unsafe fn acha_slider(uia: &IUIAutomation) -> Option<(HWND, IUIAutomationRangeValuePattern)> {
     let cond = uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_SliderControlTypeId.0)).ok()?;
-    for h in janelas_do_spotify() {
+    for h in janelas_do_spotify().into_iter().filter(|&h| a_vista(h)) {
         let Ok(raiz) = uia.ElementFromHandle(h) else { continue };
         let Ok(arr) = raiz.FindAll(TreeScope_Descendants, &cond) else { continue };
         for i in 0..arr.Length().unwrap_or(0) {
@@ -115,7 +121,7 @@ unsafe fn acha_slider(uia: &IUIAutomation) -> Option<IUIAutomationRangeValuePatt
             }
             if let Ok(rv) = e.GetCurrentPatternAs::<IUIAutomationRangeValuePattern>(UIA_RangeValuePatternId) {
                 if rv.CurrentMaximum().unwrap_or(100.0) <= 1.5 && !rv.CurrentIsReadOnly().map(|b| b.as_bool()).unwrap_or(true) {
-                    return Some(rv);
+                    return Some((h, rv));
                 }
             }
         }
@@ -130,7 +136,7 @@ pub fn teste(out: &str) -> i32 {
     let ler = || -> Option<f64> {
         unsafe {
             let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
-            acha_slider(&uia)?.CurrentValue().ok()
+            acha_slider(&uia)?.1.CurrentValue().ok()
         }
     };
     unsafe {
@@ -141,7 +147,8 @@ pub fn teste(out: &str) -> i32 {
         acompanha();
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    r += &format!("ativo: {} em {} ms\n", ativo(), agora() - t0);
+    let na_tela = janelas_do_spotify().into_iter().any(a_vista);
+    r += &format!("janela na tela: {na_tela}\nativo: {} em {} ms\n", ativo(), agora() - t0);
     let ok = match ler() {
         Some(antes) if ativo() => {
             let alvo = if antes > 0.5 { antes - 0.25 } else { antes + 0.25 };
@@ -159,6 +166,11 @@ pub fn teste(out: &str) -> i32 {
             // o Spotify só aceita passos de 0,1 (0,75 vira 0,8)
             (depois - alvo).abs() <= 0.051 && (depois - antes).abs() > 0.1 && (devolvido - antes).abs() < 0.02
         }
+        // escondida ou minimizada: a UIA não pode tocar nela (o painel vai pelo mixer)
+        _ if !na_tela => {
+            r += "janela fora da tela: volume pelo mixer\n";
+            !ativo()
+        }
         _ => {
             r += "sem o slider do Spotify\n";
             false
@@ -167,6 +179,32 @@ pub fn teste(out: &str) -> i32 {
     r += if ok { "OK\n" } else { "FALHOU\n" };
     let _ = std::fs::write(out, r);
     if ok { 0 } else { 1 }
+}
+
+/// o SetValue sem o Spotify vir para a frente: o Chromium foca o slider para mexer nele e, com o direito de primeiro plano
+/// que o clique na ilha dá ao Shell, a janela dele subia. Tranca a troca de primeiro plano durante a chamada e, se mesmo
+/// assim a janela mudar (subir, sair do minimizado, aparecer), devolve exatamente como estava.
+unsafe fn muda_sem_mostrar(h: HWND, rv: &IUIAutomationRangeValuePattern, v: f64) -> Result<()> {
+    let frente = GetForegroundWindow();
+    let (vis, min) = (IsWindowVisible(h).as_bool(), IsIconic(h).as_bool());
+    let trancou = LockSetForegroundWindow(LSFW_LOCK).is_ok();
+    let r = rv.SetValue(v);
+    // o Chromium responde em seguida: vigia por 400 ms
+    for _ in 0..20 {
+        if frente != h && GetForegroundWindow() == h && !frente.is_invalid() {
+            let _ = SetForegroundWindow(frente);
+        }
+        if !vis && IsWindowVisible(h).as_bool() {
+            let _ = ShowWindow(h, SW_HIDE);
+        } else if min && !IsIconic(h).as_bool() {
+            let _ = ShowWindow(h, SW_SHOWMINNOACTIVE);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    if trancou {
+        let _ = LockSetForegroundWindow(LSFW_UNLOCK);
+    }
+    r
 }
 
 fn trabalho() {
@@ -179,7 +217,7 @@ fn trabalho() {
         RODANDO.store(false, Ordering::SeqCst);
         return;
     };
-    let mut slider: Option<IUIAutomationRangeValuePattern> = None;
+    let mut slider: Option<(HWND, IUIAutomationRangeValuePattern)> = None;
     let (mut procurou_at, mut tentativas, mut avisou_falta, mut avisou_achou) = (0u64, 0u32, false, false);
     let mut ocioso = agora();
     loop {
@@ -188,13 +226,17 @@ fn trabalho() {
             let _ = CV.wait_timeout(g, std::time::Duration::from_millis(100));
         }
         let t = agora();
+        // escondida na bandeja ou minimizada: a UIA não toca nela (o painel usa o mixer); o elemento fica guardado
+        let na_tela = slider.as_ref().map(|(h, _)| a_vista(*h));
+        com(|e| e.achou = na_tela == Some(true));
         let (manda, olhando, ler) = com(|e| {
             let manda = if e.quer.is_some() && t - e.quer_at >= 150 { e.quer.take() } else { None };
             let olhando = t - e.olhando_at < 4000;
             (manda, olhando, olhando && t - e.lido_at >= 1000 && e.quer.is_none())
         });
-        // acha o slider (a 1ª árvore do Chromium pode vir vazia: tenta de novo em 1,5 s; depois a cada 20 s)
-        if slider.is_none() && (olhando || manda.is_some()) && t - procurou_at >= if tentativas < 3 { 1500 } else { 20_000 } {
+        // acha o slider, só com a janela na tela (a 1ª árvore do Chromium pode vir vazia: tenta de novo em 1,5 s; depois
+        // a cada 20 s)
+        if slider.is_none() && (olhando || manda.is_some()) && t - procurou_at >= if tentativas < 3 { 1500 } else { 20_000 } && janelas_do_spotify().into_iter().any(a_vista) {
             procurou_at = t;
             tentativas += 1;
             slider = unsafe { acha_slider(&uia) };
@@ -214,8 +256,9 @@ fn trabalho() {
             }
             com(|e| e.achou = slider.is_some());
         }
-        if let (Some(v), Some(rv)) = (manda, &slider) {
-            if unsafe { rv.SetValue(v as f64) }.is_err() {
+        let na_tela = slider.as_ref().is_some_and(|(h, _)| a_vista(*h));
+        if let (Some(v), Some((h, rv)), true) = (manda, &slider, na_tela) {
+            if unsafe { muda_sem_mostrar(*h, rv, v as f64) }.is_err() {
                 // a janela mudou (o Spotify fechou ou recarregou): procura de novo
                 slider = None;
                 procurou_at = 0;
@@ -235,8 +278,8 @@ fn trabalho() {
                 });
             }
             ocioso = t;
-        } else if ler {
-            if let Some(rv) = &slider {
+        } else if ler && na_tela {
+            if let Some((_, rv)) = &slider {
                 match unsafe { rv.CurrentValue() } {
                     Ok(v) => com(|e| {
                         if e.quer.is_none() {
