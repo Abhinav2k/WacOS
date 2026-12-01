@@ -238,6 +238,7 @@ enum HitId {
     MTipo,
     AppVol,
     AppMute,
+    Sugestao,
 }
 #[derive(Clone, Copy)]
 struct Hit {
@@ -1562,7 +1563,7 @@ fn update_timers() {
         return;
     }
     unsafe {
-        let eq = st.shown && st.m.has && (st.mode == Mode::Media || (st.mode == Mode::Open && st.tab == TAB_HOME)) && (st.m.playing || st.bars.iter().any(|b| (b - 0.18).abs() > 0.01));
+        let eq = st.shown && st.m.has && (st.mode == Mode::Media || (st.mode == Mode::Open && (st.tab == TAB_HOME || (ia().grande && st.tab == TAB_IA && ia().sub == SUB_INICIO)))) && (st.m.playing || st.bars.iter().any(|b| (b - 0.18).abs() > 0.01));
         if eq {
             SetTimer(st.wnd, TM_EQ, 33, None);
         } else {
@@ -1587,7 +1588,7 @@ fn update_timers() {
         // a prévia das expressões, o cursor piscando e a conversa no painel
         tick = tick || (st.shown && st.mode == Mode::Open && st.tab == TAB_IA && a.mascote && a.sub == SUB_PERSONALIZAR);
         tick = tick || (st.shown && st.mode == Mode::Open && (a.digitando || (a.no_painel && a.fase != IaFase::Nada)));
-        crate::espectro::liga(st.shown && st.mode == Mode::Open && a.grande && st.tab == TAB_HOME && st.m.has && st.m.playing);
+        crate::espectro::liga(st.shown && st.mode == Mode::Open && a.grande && (st.tab == TAB_HOME || (st.tab == TAB_IA && a.sub == SUB_INICIO)) && st.m.has && st.m.playing);
         if tick {
             SetTimer(st.wnd, TM_IA, 33, None);
         } else {
@@ -2573,7 +2574,7 @@ fn add_hit(id: HitId, r: RectF, arg: i32) {
 }
 fn hover(id: HitId, arg: i32) -> bool {
     let st = s();
-    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo))
+    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao))
 }
 fn layer_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry>, opb: Option<ID2D1Brush>, bounds: RectF) {
     let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: bounds, geometricMask: std::mem::ManuallyDrop::new(mask), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: op, opacityBrush: std::mem::ManuallyDrop::new(opb), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
@@ -4778,8 +4779,115 @@ fn app_vol_do_ponto(p: Ponto) {
     }
 }
 
-// ---- o visualizador: o espectro de verdade (espectro.rs) em barras arredondadas com degradê na cor da capa, tampinhas que
-// caem devagar, um brilho embaixo e o reflexo esmaecendo; sem dados (captura fechada), as barrinhas da ilha balançam
+// ---- o visual premium do painel (aprovado pelo usuário em 01/12/2026, artboards "Início" e "Música"): ícones em
+// quadradinhos com degradê, manchas de cor no fundo, o campo com a borda da Siri, cartões e a música tingida pela capa
+/// as cores dos quadradinhos de cada seção (de cima para baixo), na ordem de SECOES
+const SECAO_COR: [(u32, u32); 13] = [
+    (0xff9f5a, 0xff6a3d),
+    (0x5aa9ff, 0x2f6bff),
+    (0xff7ab8, 0xe0438f),
+    (0x4fd88a, 0x1fae5c),
+    (0xffcf4a, 0xff9d00),
+    (0xff8a5c, 0xff4d4d),
+    (0xfc5c7d, 0xc42b6a),
+    (0xfc5c7d, 0xc42b6a),
+    (0xffcf4a, 0xff9d00),
+    (0x5aa9ff, 0x2f6bff),
+    (0x5aa9ff, 0x2f6bff),
+    (0x8e8e9a, 0x5b5b66),
+    (0xb18cff, 0x7a4dff),
+];
+const fn hexcor(h: u32, a: f32) -> Cor {
+    col(((h >> 16) & 255) as f32 / 255.0, ((h >> 8) & 255) as f32 / 255.0, (h & 255) as f32 / 255.0, a)
+}
+fn clarear(c: Cor, k: f32) -> Cor {
+    col(c.r + (1.0 - c.r) * k, c.g + (1.0 - c.g) * k, c.b + (1.0 - c.b) * k, c.a)
+}
+/// as fontes grandes do painel (o "Boa tarde" e o título da música), guardadas por tamanho e peso
+fn fonte_painel(tam: f32, peso: DWRITE_FONT_WEIGHT) -> IDWriteTextFormat {
+    static F: Global<Option<HashMap<(u32, i32), IDWriteTextFormat>>> = Global::new(None);
+    let m = F.get().get_or_insert_with(HashMap::new);
+    m.entry(((tam * 10.0) as u32, peso.0)).or_insert_with(|| fmt(tam, peso, DWRITE_TEXT_ALIGNMENT_LEADING, false)).clone()
+}
+/// um degradê linear de p0 a p1
+unsafe fn degrade(dc: &ID2D1DeviceContext, p0: Ponto, p1: Ponto, stops: &[(f32, Cor)]) -> Option<ID2D1LinearGradientBrush> {
+    let rt: ID2D1RenderTarget = dc.cast().ok()?;
+    let st: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|&(p, c)| D2D1_GRADIENT_STOP { position: p, color: c }).collect();
+    let gs = rt.CreateGradientStopCollection(&st, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+    rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: p0, endPoint: p1 }, None, &gs).ok()
+}
+/// uma mancha radial suave (a cor no centro, sumindo até a borda da elipse)
+unsafe fn mancha(dc: &ID2D1DeviceContext, c: Ponto, rx: f32, ry: f32, cor: Cor) {
+    let Ok(rt) = dc.cast::<ID2D1RenderTarget>() else { return };
+    let st = [D2D1_GRADIENT_STOP { position: 0.0, color: cor }, D2D1_GRADIENT_STOP { position: 1.0, color: col(cor.r, cor.g, cor.b, 0.0) }];
+    let Ok(gs) = rt.CreateGradientStopCollection(&st, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+    let pr = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: c, gradientOriginOffset: pt(0.0, 0.0), radiusX: rx, radiusY: ry };
+    if let Ok(rg) = rt.CreateRadialGradientBrush(&pr, None, &gs) {
+        dc.FillEllipse(&ell(c, rx, ry), &rg);
+    }
+}
+/// o ícone da seção: o símbolo SF branco num quadradinho arredondado com degradê
+unsafe fn quadradinho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, cores: (u32, u32), simb: &str) {
+    let w = r.right - r.left;
+    match degrade(dc, pt(r.left, r.top), pt(r.right, r.bottom), &[(0.0, hexcor(cores.0, 1.0)), (1.0, hexcor(cores.1, 1.0))]) {
+        Some(g) => dc.FillRoundedRectangle(&comum::rr(r, w * 0.29, w * 0.29), &g),
+        None => {
+            br.SetColor(&hexcor(cores.1, 1.0));
+            dc.FillRoundedRectangle(&comum::rr(r, w * 0.29, w * 0.29), br);
+        }
+    }
+    sym(dc, br, simb, around((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0, w * 0.58, w * 0.58), WHITE);
+}
+/// a cor da capa para o painel: viva o bastante para aparecer no preto (capa sem cor: a de destaque do WacOS)
+fn cor_da_capa() -> Cor {
+    let mut tc = s().m.tint;
+    tc.a = 1.0;
+    let sat = tc.r.max(tc.g).max(tc.b) - tc.r.min(tc.g).min(tc.b);
+    if sat < 0.12 {
+        let ac = ui::accent();
+        tc = col(tc.r * 0.4 + ac.r * 0.6, tc.g * 0.4 + ac.g * 0.6, tc.b * 0.4 + ac.b * 0.6, 1.0);
+    }
+    let lum = tc.r * 0.3 + tc.g * 0.59 + tc.b * 0.11;
+    if lum < 0.35 {
+        tc = clarear(tc, 0.35 - lum);
+    }
+    tc
+}
+/// a cor da capa com transição devagar quando a faixa muda (sem animação com o "reduzir movimento")
+fn cor_da_capa_suave() -> Cor {
+    static C: Global<Option<(Cor, f64)>> = Global::new(None);
+    let alvo = cor_da_capa();
+    let agora = anim::now();
+    let g = C.get().get_or_insert((alvo, agora));
+    if anim::reduce_motion() {
+        *g = (alvo, agora);
+        return alvo;
+    }
+    let k = (1.0 - (-((agora - g.1).max(0.0)) / 600.0).exp()) as f32;
+    let c = &mut g.0;
+    *c = col(c.r + (alvo.r - c.r) * k, c.g + (alvo.g - c.g) * k, c.b + (alvo.b - c.b) * k, 1.0);
+    g.1 = agora;
+    *c
+}
+/// o fundo do painel: manchas grandes e suaves (no Início, a cor do mascote e um roxo; na Música, a cor da capa)
+unsafe fn draw_manchas(dc: &ID2D1DeviceContext, b: RectF) {
+    let (x0, y0) = (b.left, b.top);
+    dc.PushAxisAlignedClip(&b, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    if s().tab == TAB_HOME && s().m.has {
+        let tc = cor_da_capa_suave();
+        mancha(dc, pt(x0 + 326.0, y0 + 74.0), 237.0, 207.0, col(tc.r, tc.g, tc.b, 0.45));
+        mancha(dc, pt(x0 + 593.0, y0 + 319.0), 178.0, 155.0, col(clarear(tc, 0.3).r, clarear(tc, 0.3).g, clarear(tc, 0.3).b, 0.26));
+        mancha(dc, pt(x0 + 81.0, y0 + 356.0), 155.0, 133.0, col(tc.r * 0.55, tc.g * 0.55, tc.b * 0.55, 0.40));
+    } else {
+        let mc = if ia().mascote { masc_cor() } else { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
+        mancha(dc, pt(x0 + 415.0, y0 + 37.0), 193.0, 155.0, col(mc.r, mc.g, mc.b, 0.28));
+        mancha(dc, pt(x0 + 615.0, y0 + 333.0), 155.0, 141.0, col(0.47, 0.35, 1.0, 0.20));
+    }
+    dc.PopAxisAlignedClip();
+}
+
+// ---- o visualizador: o espectro de verdade (espectro.rs) em barras arredondadas no degradê escuro→claro da cor da capa,
+// tampinhas que caem devagar e o reflexo espelhado a 25% sumindo para baixo; sem dados, as barrinhas da ilha balançam
 unsafe fn draw_visualizer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF) {
     const N: usize = crate::espectro::N;
     static PICO: Global<([f32; N], [f32; N])> = Global::new(([0.0; N], [0.0; N]));
@@ -4792,51 +4900,26 @@ unsafe fn draw_visualizer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r:
             *x = if st.m.playing { (st.bars[k % 4] * (0.55 + 0.45 * (t * 3.1 + k as f32 * 0.7).sin()) * (1.0 - k as f32 * 0.008)).clamp(0.0, 1.0) } else { 0.0 };
         }
     }
-    let claro = |c: Cor, k: f32| col(c.r + (1.0 - c.r) * k, c.g + (1.0 - c.g) * k, c.b + (1.0 - c.b) * k, 1.0);
-    let mut tc = st.m.tint;
-    let sat = tc.r.max(tc.g).max(tc.b) - tc.r.min(tc.g).min(tc.b);
-    if sat < 0.12 {
-        // capa sem cor (preto e branco): mistura a cor de destaque do WacOS
-        let ac = ui::accent();
-        tc = col(tc.r * 0.4 + ac.r * 0.6, tc.g * 0.4 + ac.g * 0.6, tc.b * 0.4 + ac.b * 0.6, 1.0);
-    }
-    let lum = tc.r * 0.3 + tc.g * 0.59 + tc.b * 0.11;
-    if lum < 0.35 {
-        tc = claro(tc, 0.35 - lum); // capa escura: o degradê precisa aparecer no preto
-    }
-    let (topo, meio, fundo) = (claro(tc, 0.55), tc, col(tc.r * 0.55, tc.g * 0.55, tc.b * 0.55, 1.0));
+    let tc = cor_da_capa_suave();
+    let (topo, fundo) = (clarear(tc, 0.45), col(tc.r * 0.62, tc.g * 0.62, tc.b * 0.62, 1.0));
     let w = r.right - r.left;
-    let chao = r.top + (r.bottom - r.top) * 0.74;
+    let chao = r.top + (r.bottom - r.top) * 0.78;
     let max_h = chao - r.top - 4.0;
     let gap = 3.0;
     let bw = (w - gap * (N as f32 - 1.0)) / N as f32;
-    let rt: ID2D1RenderTarget = dc.cast().unwrap();
-    // o brilho na cor da capa, mais forte quanto mais alto o som
-    let media = b.iter().sum::<f32>() / N as f32;
-    let st1 = [D2D1_GRADIENT_STOP { position: 0.0, color: col(tc.r, tc.g, tc.b, 0.05 + 0.22 * media) }, D2D1_GRADIENT_STOP { position: 1.0, color: col(tc.r, tc.g, tc.b, 0.0) }];
-    if let Ok(gs) = rt.CreateGradientStopCollection(&st1, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
-        let pr = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: pt((r.left + r.right) / 2.0, chao), gradientOriginOffset: pt(0.0, 0.0), radiusX: w * 0.55, radiusY: (r.bottom - r.top) * 0.7 };
-        if let Ok(rg) = rt.CreateRadialGradientBrush(&pr, None, &gs) {
-            dc.FillRectangle(&r, &rg);
-        }
-    }
-    let st2 = [D2D1_GRADIENT_STOP { position: 0.0, color: topo }, D2D1_GRADIENT_STOP { position: 0.5, color: meio }, D2D1_GRADIENT_STOP { position: 1.0, color: fundo }];
-    let lg = rt
-        .CreateGradientStopCollection(&st2, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
-        .ok()
-        .and_then(|gs| rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(0.0, chao - max_h), endPoint: pt(0.0, chao) }, None, &gs).ok());
+    let lg = degrade(dc, pt(0.0, chao), pt(0.0, chao - max_h), &[(0.0, fundo), (1.0, topo)]);
     let barra: ID2D1Brush = match &lg {
         Some(g) => g.cast().unwrap(),
         None => {
-            br.SetColor(&meio);
+            br.SetColor(&tc);
             br.cast().unwrap()
         }
     };
     let (pico, pico_v) = PICO.get();
+    let rr = (bw / 2.0).min(3.0);
     for k in 0..N {
         let x = r.left + k as f32 * (bw + gap);
         let h = (b[k] * max_h).max(bw * 0.6);
-        let rr = (bw / 2.0).min(3.0);
         dc.FillRoundedRectangle(&comum::rr(rf(x, chao - h, x + bw, chao), rr, rr), &barra);
         // a tampinha: sobe com a barra e cai devagar
         if b[k] >= pico[k] {
@@ -4847,145 +4930,169 @@ unsafe fn draw_visualizer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r:
             pico[k] = b[k].max(pico[k] - pico_v[k]);
         }
         let py = chao - (pico[k] * max_h).max(bw * 0.6) - 4.0;
-        br.SetColor(&col(topo.r, topo.g, topo.b, 0.85));
+        br.SetColor(&col(topo.r, topo.g, topo.b, 0.6));
         dc.FillRoundedRectangle(&comum::rr(rf(x, py - 2.0, x + bw, py), 1.0, 1.0), br);
     }
-    // o reflexo embaixo do chão, sumindo
-    let st3 = [D2D1_GRADIENT_STOP { position: 0.0, color: col(1.0, 1.0, 1.0, 0.22) }, D2D1_GRADIENT_STOP { position: 1.0, color: col(1.0, 1.0, 1.0, 0.0) }];
-    if let Some(mask) = rt
-        .CreateGradientStopCollection(&st3, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
-        .ok()
-        .and_then(|gs| rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(0.0, chao + 2.0), endPoint: pt(0.0, r.bottom) }, None, &gs).ok())
-    {
+    // o reflexo espelhado, 25% de opacidade, sumindo para baixo
+    if let Some(mask) = degrade(dc, pt(0.0, chao + 2.0), pt(0.0, r.bottom), &[(0.0, col(1.0, 1.0, 1.0, 0.25)), (1.0, col(1.0, 1.0, 1.0, 0.0))]) {
         layer_op(dc, 1.0, None, Some(mask.cast().unwrap()), rf(r.left, chao + 2.0, r.right, r.bottom));
         for k in 0..N {
             let x = r.left + k as f32 * (bw + gap);
             let h = (b[k] * max_h).max(bw * 0.6) * 0.45;
-            dc.FillRoundedRectangle(&comum::rr(rf(x, chao + 2.0, x + bw, chao + 2.0 + h), 2.0, 2.0), &barra);
+            dc.FillRoundedRectangle(&comum::rr(rf(x, chao + 2.0, x + bw, chao + 2.0 + h), rr, rr), &barra);
         }
         dc.PopLayer();
     }
 }
 
-// ---- a Música do painel (pedido de 01/12/2026: "mais premium"): a capa grande com um brilho da cor dela, título e
-// artista, a linha do tempo, os botões, o volume do próprio app que está tocando e o visualizador embaixo
+/// o nome do app que toca, para "TOCANDO NO SPOTIFY" (o processo da sessão de áudio; senão, o AUMID)
+fn nome_do_app_tocando() -> String {
+    app_vol_le();
+    let mut n = av().nome.clone();
+    if n.is_empty() {
+        n = s().m.aumid.rsplit(['!', '\\']).next().unwrap_or("").trim_end_matches(".exe").to_string();
+    }
+    if let Some(c) = n.get(..1) {
+        n = c.to_uppercase() + &n[1..];
+    }
+    n
+}
+
+// ---- a Música do painel: a capa grande com uma sombra colorida e borrada, a etiqueta "TOCANDO NO ...", o título em
+// extra-negrito, a linha do tempo com a bolinha brilhante, o play num círculo branco grande com sombra colorida, o volume
+// do próprio app à direita e o visualizador embaixo
 unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
     let st = s();
     let f = fonts();
     let (l, r, tp) = (ca.left, ca.right, ca.top);
     let has = st.m.has;
-    let tc = st.m.tint;
-    // a capa, 150 pt, com o brilho dela por trás
-    let aa = 150.0;
-    let art = rf(l, tp, l + aa, tp + aa);
-    if has && st.art.is_some() {
-        for i in (1..=6).rev() {
-            let e = i as f32 * 3.0;
-            br.SetColor(&col(tc.r, tc.g, tc.b, 0.045));
-            dc.FillRoundedRectangle(&comum::rr(rf(art.left - e, art.top - e + 5.0, art.right + e, art.bottom + e + 5.0), 14.0 + e, 14.0 + e), br);
-        }
+    let tc = cor_da_capa_suave();
+    let claro = clarear(tc, 0.7);
+    // a capa e a sombra colorida embaixo dela
+    let art = rf(l, tp + 4.0, l + 148.0, tp + 152.0);
+    if has {
+        mancha(dc, pt((art.left + art.right) / 2.0, art.bottom + 4.0), 70.0, 24.0, col(tc.r, tc.g, tc.b, 0.6));
     }
-    draw_art(dc, br, art, 14.0);
+    draw_art(dc, br, art, 16.0);
     if has {
         add_hit(HitId::Art, art, 0);
     }
-    let x = art.right + 22.0;
-    text(dc, br, &if has { st.m.title.clone() } else { tr("Nada tocando") }, &f.val, rf(x, tp + 4.0, r, tp + 28.0), WHITE);
+    let x = art.right + 20.0;
+    // a etiqueta em pílula
     if has {
-        text(dc, br, &st.m.artist.clone(), &f.title, rf(x, tp + 29.0, r, tp + 47.0), GRAY);
-        app_vol_le();
+        let et = format!("{} {}", tr("Tocando no"), nome_do_app_tocando()).to_uppercase();
+        let ew = largura_texto(&et, &f.small) + 16.0;
+        let pr = rf(x, tp + 10.0, (x + ew).min(r), tp + 27.0);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.10));
+        dc.FillRoundedRectangle(&comum::rr(pr, 7.5, 7.5), br);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.12));
+        dc.DrawRoundedRectangle(&comum::rr(pr, 7.5, 7.5), br, 0.8, None);
+        text(dc, br, &et, &f.small, rf(pr.left + 8.0, pr.top, pr.right - 4.0, pr.bottom), clarear(tc, 0.8));
     }
-    let a = av();
-    if has && !a.nome.is_empty() {
-        let mut nome = a.nome.clone();
-        if let Some(c) = nome.get(..1) {
-            nome = c.to_uppercase() + &nome[1..];
-        }
-        text(dc, br, &format!("{} {nome}", tr("Tocando no")), &f.small, rf(x, tp + 48.0, r, tp + 62.0), GRAY2);
+    text(dc, br, &if has { st.m.title.clone() } else { tr("Nada tocando") }, &fonte_painel(22.0, DWRITE_FONT_WEIGHT_EXTRA_BOLD), rf(x, tp + 32.0, r, tp + 62.0), WHITE);
+    if has {
+        text(dc, br, &st.m.artist.clone(), &f.sub, rf(x, tp + 63.0, r, tp + 80.0), claro);
     }
-    // a linha do tempo
+    // a linha do tempo com a bolinha brilhante
     let len = if st.m.len > 1.0 { st.m.len } else { crate::letra::duracao() };
     let tl = has && len > 1.0;
     let pos = if has { (st.m.pos + if st.m.playing { (anim::now() - st.m.at) / 1000.0 } else { 0.0 }).clamp(0.0, len.max(0.0)) } else { 0.0 };
-    let ty = tp + 76.0;
-    let trr = rf(x, ty - 2.0, r, ty + 2.0);
-    draw_progress(dc, br, if hover(HitId::Seek, 0) { rf(trr.left, ty - 3.0, trr.right, ty + 3.0) } else { trr }, if tl { (pos / len) as f32 } else { 0.0 });
+    let ty = tp + 106.0;
+    let trk = rf(x, ty - 1.8, r, ty + 1.8);
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.16));
+    dc.FillRoundedRectangle(&comum::rr(trk, 1.8, 1.8), br);
     if tl {
-        add_hit(HitId::Seek, rf(trr.left, ty - 8.0, trr.right, ty + 8.0), 0);
-        text(dc, br, &clock_floor(pos), &f.small, rf(x, ty + 5.0, x + 80.0, ty + 19.0), GRAY);
-        text(dc, br, &format!("-{}", clock_floor(len - pos)), &f.small_r, rf(r - 80.0, ty + 5.0, r, ty + 19.0), GRAY);
-    }
-    // os botões: o play num círculo branco
-    let (cy, cx) = (tp + 116.0, (x + r) / 2.0);
-    let ink = if has { WHITE } else { GRAY2 };
-    for (id, bx) in [(HitId::Shuf, cx - 118.0), (HitId::Prev, cx - 58.0), (HitId::Play, cx), (HitId::Next, cx + 58.0), (HitId::Out, cx + 118.0)] {
-        let play = id == HitId::Play;
-        let live = has || id == HitId::Out;
-        let sz_ = if play { 38.0 } else { 30.0 };
-        let rr = around(bx, cy, sz_, sz_);
-        if play {
-            br.SetColor(&if has { col(1.0, 1.0, 1.0, if hover(id, 0) || st.press_hit == id { 0.85 } else { 1.0 }) } else { col(1.0, 1.0, 1.0, 0.25) });
-            dc.FillEllipse(&ell(pt(bx, cy), sz_ / 2.0, sz_ / 2.0), br);
-            let escuro = col(0.06, 0.06, 0.08, 1.0);
-            if st.m.playing {
-                sym(dc, br, "pause.fill", around(bx, cy, 14.0, 17.0), escuro);
-            } else {
-                sym(dc, br, "play.fill", around(bx + 1.5, cy, 15.0, 17.0), escuro);
-            }
-        } else {
-            if live && (hover(id, 0) || st.press_hit == id) {
-                chip(dc, br, rr, sz_ / 2.0, if st.press_hit == id { 2.0 } else { 1.0 });
-            }
-            match id {
-                HitId::Shuf => sym(dc, br, "captions.bubble.fill", around(bx, cy, 14.0, 13.0), if has && st.letra_on && crate::letra::tem() { tc } else { ink }),
-                HitId::Out => sym(dc, br, "airplay.audio", around(bx, cy, 14.0, 14.0), WHITE),
-                _ => {
-                    let sr = around(bx, cy, 23.0, 13.0);
-                    if id == HitId::Prev {
-                        let mut old = Default::default();
-                        dc.GetTransform(&mut old);
-                        dc.SetTransform(&mat::mul(&mat::scale(-1.0, 1.0, bx, cy), &old));
-                        sym(dc, br, "forward.fill", sr, ink);
-                        dc.SetTransform(&old);
-                    } else {
-                        sym(dc, br, "forward.fill", sr, ink);
-                    }
-                }
-            }
+        let fr = (pos / len) as f32;
+        let kx = trk.left + (trk.right - trk.left) * fr;
+        if let Some(g) = degrade(dc, pt(trk.left, 0.0), pt(trk.right, 0.0), &[(0.0, WHITE), (1.0, clarear(tc, 0.8))]) {
+            dc.FillRoundedRectangle(&comum::rr(rf(trk.left, trk.top, kx, trk.bottom), 1.8, 1.8), &g);
         }
-        if live {
+        let quente = hover(HitId::Seek, 0);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.25));
+        dc.FillEllipse(&ell(pt(kx, ty), 8.0, 8.0), br);
+        br.SetColor(&WHITE);
+        dc.FillEllipse(&ell(pt(kx, ty), if quente { 5.6 } else { 4.8 }, if quente { 5.6 } else { 4.8 }), br);
+        add_hit(HitId::Seek, rf(trk.left, ty - 8.0, trk.right, ty + 8.0), 0);
+        text(dc, br, &clock_floor(pos), &f.small, rf(x, ty + 7.0, x + 80.0, ty + 21.0), clarear(tc, 0.6));
+        text(dc, br, &format!("−{}", clock_floor(len - pos)), &f.small_r, rf(r - 80.0, ty + 7.0, r, ty + 21.0), clarear(tc, 0.6));
+    }
+    // os botões: a letra à esquerda, anterior / play grande / próxima no meio, o volume à direita
+    let cy = art.bottom + 36.0;
+    let cx = (l + r) / 2.0 - 30.0;
+    let ink = if has { WHITE } else { GRAY2 };
+    let lr_ = around(l + 16.0, cy, 32.0, 32.0);
+    br.SetColor(&col(1.0, 1.0, 1.0, if hover(HitId::Shuf, 0) { 0.14 } else { 0.08 }));
+    dc.FillEllipse(&ell(pt(l + 16.0, cy), 16.0, 16.0), br);
+    sym(dc, br, "captions.bubble.fill", around(l + 16.0, cy, 14.0, 13.0), if has && st.letra_on && crate::letra::tem() { tc } else { clarear(tc, 0.85) });
+    if has {
+        add_hit(HitId::Shuf, lr_, 0);
+    }
+    for (id, bx) in [(HitId::Prev, cx - 56.0), (HitId::Next, cx + 56.0)] {
+        let rr = around(bx, cy, 34.0, 34.0);
+        if has && (hover(id, 0) || st.press_hit == id) {
+            chip(dc, br, rr, 17.0, if st.press_hit == id { 2.0 } else { 1.0 });
+        }
+        let sr = around(bx, cy, 26.0, 15.0);
+        if id == HitId::Prev {
+            let mut old = Default::default();
+            dc.GetTransform(&mut old);
+            dc.SetTransform(&mat::mul(&mat::scale(-1.0, 1.0, bx, cy), &old));
+            sym(dc, br, "forward.fill", sr, ink);
+            dc.SetTransform(&old);
+        } else {
+            sym(dc, br, "forward.fill", sr, ink);
+        }
+        if has {
             add_hit(id, rr, 0);
         }
     }
+    if has {
+        mancha(dc, pt(cx, cy + 10.0), 40.0, 22.0, col(tc.r, tc.g, tc.b, 0.5)); // a sombra colorida do play
+    }
+    br.SetColor(&if has { col(1.0, 1.0, 1.0, if hover(HitId::Play, 0) || st.press_hit == HitId::Play { 0.88 } else { 1.0 }) } else { col(1.0, 1.0, 1.0, 0.25) });
+    dc.FillEllipse(&ell(pt(cx, cy), 23.5, 23.5), br);
+    let escuro = col(tc.r * 0.15, tc.g * 0.12, tc.b * 0.12, 1.0);
+    if st.m.playing {
+        sym(dc, br, "pause.fill", around(cx, cy, 15.0, 18.0), escuro);
+    } else {
+        sym(dc, br, "play.fill", around(cx + 1.8, cy, 16.0, 18.0), escuro);
+    }
+    if has {
+        add_hit(HitId::Play, around(cx, cy, 47.0, 47.0), 0);
+    }
     // o volume do app (o Spotify, o navegador...): o alto-falante liga/desliga o som, a barra arrasta
-    let vy = tp + 150.0;
+    let a = av();
     if has && a.tem {
         let v = if a.mudo { 0.0 } else { a.v };
-        let ic = rf(x - 2.0, vy - 9.0, x + 18.0, vy + 9.0);
+        let ic = rf(r - 128.0, cy - 9.0, r - 108.0, cy + 9.0);
         if hover(HitId::AppMute, 0) {
             chip(dc, br, ic, 6.0, 1.0);
         }
         let s_ = if a.mudo || v < 0.01 { "speaker.slash.fill" } else if v < 0.34 { "speaker.wave.1.fill" } else if v < 0.67 { "speaker.wave.2.fill" } else { "speaker.wave.3.fill" };
-        sym(dc, br, s_, around((ic.left + ic.right) / 2.0, vy, 14.0, 11.0), GRAY);
+        sym(dc, br, s_, around((ic.left + ic.right) / 2.0, cy, 14.0, 11.0), clarear(tc, 0.85));
         add_hit(HitId::AppMute, ic, 0);
-        let vr = rf(x + 26.0, vy - 2.0, r - 44.0, vy + 2.0);
+        let vr = rf(r - 100.0, cy - 1.8, r, cy + 1.8);
         let ativo = hover(HitId::AppVol, 0) || st.press_hit == HitId::AppVol;
-        draw_progress(dc, br, if ativo { rf(vr.left, vy - 3.0, vr.right, vy + 3.0) } else { vr }, v);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.16));
+        dc.FillRoundedRectangle(&comum::rr(vr, 1.8, 1.8), br);
         let kx = vr.left + (vr.right - vr.left) * v;
         br.SetColor(&WHITE);
-        let kr = if ativo { 6.5 } else { 5.0 };
-        dc.FillEllipse(&ell(pt(kx, vy), kr, kr), br);
-        add_hit(HitId::AppVol, rf(vr.left - 6.0, vy - 9.0, vr.right + 6.0, vy + 9.0), 0);
-        text(dc, br, &format!("{}%", (v * 100.0).round() as i32), &f.small_r, rf(r - 40.0, vy - 7.0, r, vy + 7.0), GRAY);
+        dc.FillRoundedRectangle(&comum::rr(rf(vr.left, vr.top, kx, vr.bottom), 1.8, 1.8), br);
+        if ativo {
+            dc.FillEllipse(&ell(pt(kx, cy), 5.5, 5.5), br);
+        }
+        add_hit(HitId::AppVol, rf(vr.left - 6.0, cy - 9.0, vr.right + 6.0, cy + 9.0), 0);
     }
     // a letra (se ligada) e o visualizador embaixo
-    let mut vt = tp + 172.0;
+    let mut vt = cy + 32.0;
     if has && letra_h() > 0.0 {
         text(dc, br, &crate::letra::texto(pos), &f.sub_c, rf(l, vt, r, vt + 18.0), col(1.0, 1.0, 1.0, 0.86));
         vt += 20.0;
     }
-    draw_visualizer(dc, br, rf(l, vt + 6.0, r, ca.bottom));
+    draw_visualizer(dc, br, rf(l, vt, r, ca.bottom));
 }
+
+
 
 // ---- o painel (ilha_tamanho=grande, pedido de 01/12/2026: "a ilha se expanda igual à do vídeo"): a ilha aberta vira o
 // app do assistente, com a barra lateral (mascote, nome, estado, nível e as seções) e a seção escolhida à direita. Cada
@@ -5193,43 +5300,57 @@ fn largura_texto(t: &str, tf: &IDWriteTextFormat) -> f32 {
     }
     0.0
 }
-/// o campo "Escreva ou fale com ...": o texto (com o cursor), o botão de mandar e o microfone
+/// o campo "Escreva ou fale com ...": borda de 1,5 pt no degradê laranja→rosa→roxo→azul, que gira devagar quando a IA
+/// ouve ou pensa (como a luz da Siri), o texto com o cursor, o botão de mandar e o microfone redondo laranja→rosa
 unsafe fn draw_entrada(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF) {
     let f = fonts();
     let a = ia();
     let ac = { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
-    let (h, cy) = (r.bottom - r.top, (r.top + r.bottom) / 2.0);
+    let (h, cy, cxr) = (r.bottom - r.top, (r.top + r.bottom) / 2.0, (r.left + r.right) / 2.0);
     let rad = h / 2.0;
     let ouv = a.fase == IaFase::Ouvindo && a.no_painel;
-    br.SetColor(&col(1.0, 1.0, 1.0, if a.digitando { 0.15 } else if hover(HitId::Entrada, 0) { 0.12 } else { 0.08 }));
+    let viva = a.no_painel && matches!(a.fase, IaFase::Ouvindo | IaFase::Pensando) && !anim::reduce_motion();
+    br.SetColor(&col(0.07, 0.07, 0.094, 1.0));
     dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
-    if a.digitando {
-        br.SetColor(&col(ac.r, ac.g, ac.b, 0.85));
-        dc.DrawRoundedRectangle(&comum::rr(r, rad, rad), br, 1.2, None);
+    let ang = if viva { (anim::now() / 1000.0) as f32 * 1.6 } else { 0.0 };
+    let raio = (r.right - r.left) / 2.0;
+    let (p0, p1) = (pt(cxr - ang.cos() * raio, cy - ang.sin() * raio), pt(cxr + ang.cos() * raio, cy + ang.sin() * raio));
+    let siri = [(0.0, hexcor(0xff8a3d, 1.0)), (0.33, hexcor(0xff4fa3, 1.0)), (0.66, hexcor(0x7a5cff, 1.0)), (1.0, hexcor(0x3db8ff, 1.0))];
+    if let Some(g) = degrade(dc, p0, p1, &siri) {
+        dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.55, r.top + 0.55, r.right - 0.55, r.bottom - 0.55), rad, rad), &g, if a.digitando || viva { 1.5 } else { 1.1 }, None);
     }
-    let mic = around(r.right - h / 2.0 - 1.0, cy, h - 6.0, h - 6.0);
-    let env = around(mic.left - h / 2.0, cy, h - 6.0, h - 6.0);
-    br.SetColor(&if ouv { RED } else { col(ac.r, ac.g, ac.b, if hover(HitId::IaMic, 0) { 1.0 } else { 0.85 }) });
-    dc.FillEllipse(&ell(pt((mic.left + mic.right) / 2.0, cy), (h - 6.0) / 2.0, (h - 6.0) / 2.0), br);
-    sym(dc, br, "microphone.fill", around((mic.left + mic.right) / 2.0, cy, h * 0.42, h * 0.42), WHITE);
+    // o microfone: redondo, laranja→rosa, com um brilho rosa embaixo (pulsa ouvindo)
+    let mr = (h - 8.0) / 2.0 * if ouv && !anim::reduce_motion() { 1.0 + 0.06 * ((anim::now() / 1000.0) as f32 * 6.0).sin() } else { 1.0 };
+    let mc = pt(r.right - h / 2.0 - 1.0, cy);
+    mancha(dc, pt(mc.x, mc.y + 5.0), mr * 1.7, mr * 1.1, hexcor(0xff4fa3, 0.35));
+    if let Some(g) = degrade(dc, pt(mc.x - mr, mc.y - mr), pt(mc.x + mr, mc.y + mr), &[(0.0, hexcor(0xff8a3d, 1.0)), (1.0, hexcor(0xff4fa3, 1.0))]) {
+        dc.FillEllipse(&ell(mc, mr, mr), &g);
+    }
+    sym(dc, br, "microphone.fill", around(mc.x, mc.y, h * 0.4, h * 0.4), WHITE);
+    let mic = around(mc.x, mc.y, h - 6.0, h - 6.0);
     add_hit(HitId::IaMic, mic, 0);
-    br.SetColor(&col(1.0, 1.0, 1.0, if hover(HitId::Enviar, 0) { 0.22 } else { 0.12 }));
-    dc.FillEllipse(&ell(pt((env.left + env.right) / 2.0, cy), (h - 6.0) / 2.0, (h - 6.0) / 2.0), br);
-    sym(dc, br, "chevron.right", around((env.left + env.right) / 2.0 + 1.0, cy, h * 0.32, h * 0.36), if a.escrito.is_empty() { GRAY } else { WHITE });
-    add_hit(HitId::Enviar, env, 0);
-    let trr = rf(r.left + 14.0, r.top, env.left - 8.0, r.bottom);
+    // mandar: só com algo escrito
+    let mut fim_txt = mic.left - 8.0;
+    if !a.escrito.is_empty() {
+        let env = around(mic.left - h / 2.0, cy, h - 10.0, h - 10.0);
+        br.SetColor(&col(1.0, 1.0, 1.0, if hover(HitId::Enviar, 0) { 0.22 } else { 0.12 }));
+        dc.FillEllipse(&ell(pt((env.left + env.right) / 2.0, cy), (h - 10.0) / 2.0, (h - 10.0) / 2.0), br);
+        sym(dc, br, "chevron.right", around((env.left + env.right) / 2.0 + 1.0, cy, h * 0.28, h * 0.32), WHITE);
+        add_hit(HitId::Enviar, env, 0);
+        fim_txt = env.left - 8.0;
+    }
+    let trr = rf(r.left + 16.0, r.top, fim_txt, r.bottom);
     let (mut t, mut c) = (a.escrito.clone(), WHITE);
     if ouv {
         t = if a.ouvido.is_empty() { tr("Ouvindo…") } else { a.ouvido.clone() };
         c = if a.ouvido.is_empty() { GRAY } else { WHITE };
     } else if t.is_empty() && !a.digitando {
         t = format!("{} {}…", tr("Escreva ou fale com"), a.nome);
-        c = GRAY;
+        c = col(1.0, 1.0, 1.0, 0.45);
     }
-    let wmax = trr.right - trr.left - 4.0;
     if a.digitando {
         // o fim do que está sendo escrito fica à vista
-        while t.chars().count() > 1 && largura_texto(&t, &f.sub) > wmax {
+        while t.chars().count() > 1 && largura_texto(&t, &f.sub) > trr.right - trr.left - 4.0 {
             t.remove(0);
         }
     }
@@ -5239,89 +5360,173 @@ unsafe fn draw_entrada(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Re
         br.SetColor(&ac);
         dc.DrawLine(pt(x, cy - 7.0), pt(x, cy + 7.0), br, 1.4, None);
     }
-    add_hit(HitId::Entrada, rf(r.left, r.top, env.left - 4.0, r.bottom), 0);
+    add_hit(HitId::Entrada, rf(r.left, r.top, fim_txt, r.bottom), 0);
 }
-/// o Início do painel: a saudação, o campo de escrever, a conversa (a de agora ou as últimas), a música e o resumo do dia
+
+/// as sugestões do Início (mandam a frase para a IA)
+const SUGESTOES: [&str; 3] = ["Tocar minha playlist de foco", "O que tenho amanhã?", "Timer de 25 min"];
+
+/// um cartão claro com a borda fina (os mini-cartões do Início)
+unsafe fn cartao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, rad: f32, quente: bool) {
+    br.SetColor(&col(1.0, 1.0, 1.0, if quente { 0.075 } else { 0.045 }));
+    dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.07));
+    dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.4, r.top + 0.4, r.right - 0.4, r.bottom - 0.4), rad, rad), br, 0.8, None);
+}
+
+/// o Início do painel: o mascote grande com halo, a data, "Boa tarde, Alex." e a frase do dia; o campo de escrever; as
+/// sugestões; embaixo o cartão da música tingido pela capa e os cartões de tarefas, hábito e o próximo compromisso
 unsafe fn draw_inicio_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
+    let st = s();
     let f = fonts();
     let a = ia();
     let ac = { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
     let (l, r) = (ca.left, ca.right);
-    let cr = if s().theme == Theme::Leopard { 6.0 } else { 14.0 };
-    let y = ca.top;
-    let hora = comum::windows::Win32::System::SystemInformation::GetLocalTime().wHour;
-    let oi = if hora < 12 { "Bom dia" } else if hora < 18 { "Boa tarde" } else { "Boa noite" };
+    let y = ca.top + 2.0;
+    // o mascote com o halo da cor dele
+    let mc = if a.mascote { masc_cor() } else { ac };
+    mancha(dc, pt(l + 31.0, y + 33.0), 44.0, 44.0, col(mc.r, mc.g, mc.b, 0.5));
+    if a.mascote {
+        draw_mascote(dc, br, pt(l + 31.0, y + 33.0), 50.0, Humor::Parado, 0.0, Adereco::Nada, -1.0);
+    } else {
+        sym(dc, br, "sparkles", around(l + 31.0, y + 33.0, 30.0, 30.0), WHITE);
+    }
+    let x = l + 72.0;
+    // a data em caixa alta, na cor de destaque
+    let hoje = comum::windows::Win32::System::SystemInformation::GetLocalTime();
+    let pt_br = comum::idioma::pt();
+    const DIAS: [&str; 7] = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+    const DAYS: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+    const MESES: [&str; 12] = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+    const MONTHS: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+    let (dw, mm) = ((hoje.wDayOfWeek as usize).min(6), (hoje.wMonth as usize).clamp(1, 12) - 1);
+    let data = if pt_br { format!("{}, {} de {}", DIAS[dw], hoje.wDay, MESES[mm]) } else { format!("{}, {} {}", DAYS[dw], MONTHS[mm], hoje.wDay) }.to_uppercase();
+    text(dc, br, &data, &f.small, rf(x, y + 4.0, r, y + 18.0), clarear(mc, 0.35));
+    let oi = if hoje.wHour < 12 { "Bom dia" } else if hoje.wHour < 18 { "Boa tarde" } else { "Boa noite" };
     let nome = crate::assistente::primeiro_nome();
-    text(dc, br, &format!("{}{}!", tr(oi), if nome.is_empty() { String::new() } else { format!(", {nome}") }), &f.big, rf(l, y - 4.0, r, y + 34.0), WHITE);
-    text(dc, br, &format!("{} “{}”", tr("Escreva, aperte Win+J ou diga"), a.nome), &f.sub, rf(l, y + 34.0, r, y + 50.0), GRAY);
-    draw_entrada(dc, br, rf(l, y + 56.0, r, y + 86.0));
-    // a conversa e a música lado a lado
-    let c0 = y + 96.0;
-    let c1 = (ca.bottom - 54.0).min(c0 + 150.0);
-    let mid = l + (r - l) * 0.52;
-    let (k1, k2) = (rf(l, c0, mid - 5.0, c1), rf(mid + 5.0, c0, r, c1));
-    chip(dc, br, k1, cr, 0.0);
-    chip(dc, br, k2, cr, 0.0);
-    text(dc, br, &tr("Conversa"), &f.small, rf(k1.left + 10.0, k1.top + 6.0, k1.right - 10.0, k1.top + 20.0), GRAY);
-    let mut yy = k1.top + 24.0;
-    if a.no_painel && matches!(a.fase, IaFase::Pensando | IaFase::Resposta) {
-        // a conversa de agora: a pergunta e a resposta chegando
-        text(dc, br, &a.ouvido.clone(), &f.small, rf(k1.left + 10.0, yy, k1.right - 10.0, yy + 14.0), GRAY);
-        yy += 18.0;
-        if a.fase == IaFase::Pensando {
-            let now = (anim::now() / 1000.0) as f32;
-            for i in 0..3 {
-                br.SetColor(&col(ac.r, ac.g, ac.b, 0.3 + 0.7 * (0.5 + 0.5 * (now * 7.0 - i as f32 * 0.9).sin())));
-                dc.FillEllipse(&ell(pt(k1.left + 16.0 + i as f32 * 10.0, yy + 6.0), 3.0, 3.0), br);
-            }
-        } else {
-            if !a.feito.is_empty() {
-                text(dc, br, &a.feito.clone(), &f.small, rf(k1.left + 10.0, yy, k1.right - 10.0, yy + 14.0), GREEN);
-                yy += 16.0;
-            }
-            if let (Some(tf), false) = (a.tf_resp.as_ref(), a.resp.is_empty()) {
-                br.SetColor(&if a.erro { ORANGE } else { WHITE });
-                dc.DrawText(&w(&a.resp), tf, &rf(k1.left + 10.0, yy, k1.right - 10.0, k1.bottom - 6.0), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-            }
-        }
-        yy = k1.bottom;
-    }
-    if a.hist.is_empty() && yy < k1.bottom {
-        text(dc, br, &tr("Nenhuma conversa ainda."), &f.sub, rf(k1.left + 10.0, yy, k1.right - 10.0, yy + 16.0), GRAY2);
-    }
-    let de = a.hist.len().saturating_sub(2);
-    for (u, rsp) in a.hist.iter().skip(de) {
-        if yy >= k1.bottom - 30.0 {
+    text(dc, br, &format!("{}{}.", tr(oi), if nome.is_empty() { String::new() } else { format!(", {nome}") }), &fonte_painel(25.0, DWRITE_FONT_WEIGHT_EXTRA_BOLD), rf(x, y + 18.0, r, y + 50.0), WHITE);
+    // a frase do dia, montada com o resumo
+    let rs = crate::assistente::resumo();
+    let tarefas = match rs.tarefas_abertas {
+        0 => tr("Nenhuma tarefa aberta"),
+        1 => tr("Você tem 1 tarefa aberta"),
+        n => format!("{} {n} {}", tr("Você tem"), tr("tarefas abertas")),
+    };
+    let frase = if rs.proximo_evento.is_empty() { format!("{tarefas} {}", tr("e a agenda livre hoje.")) } else { format!("{tarefas} · {} {}.", tr("a seguir:"), rs.proximo_evento) };
+    text(dc, br, &frase, &f.sub, rf(x, y + 50.0, r, y + 66.0), col(0.73, 0.73, 0.77, 1.0));
+    // o campo de escrever
+    draw_entrada(dc, br, rf(l, y + 80.0, r, y + 110.0));
+    // as sugestões
+    let mut sx = l;
+    for (i, s_) in SUGESTOES.iter().enumerate() {
+        let t = tr(s_);
+        let w = largura_texto(&t, &f.small) + 22.0;
+        if sx + w > r {
             break;
         }
-        text(dc, br, u, &f.small, rf(k1.left + 10.0, yy, k1.right - 10.0, yy + 14.0), GRAY);
-        text(dc, br, &sem_comandos(rsp), &f.sub, rf(k1.left + 10.0, yy + 14.0, k1.right - 10.0, yy + 30.0), WHITE);
-        yy += 34.0;
-    }
-    add_hit(HitId::Painel, k1, 1); // clicar abre a Conversa
-    let kk = ((k2.right - k2.left - 6.0) / OPEN_W).min((k2.bottom - k2.top - 10.0) / BODY_H);
-    escalado(dc, kk, k2.left + 2.0, k2.top + 8.0, || draw_home(dc, br, rf(0.0, -head_h(), OPEN_W, BODY_H), 0.0));
-    // o resumo do dia em quatro fichas
-    let rs = crate::assistente::resumo();
-    let (fy, fw) = (c1 + 10.0, (r - l - 18.0) / 4.0);
-    let fichas: [(&str, Cor, String, &str, i32); 4] = [
-        ("calendar", RED, rs.eventos_hoje.to_string(), if rs.eventos_hoje == 1 { "evento hoje" } else { "eventos hoje" }, -1),
-        ("checklist", GREEN, rs.tarefas_abertas.to_string(), "tarefas abertas", 3),
-        ("calendar.badge.clock", ORANGE, format!("{}/{}", rs.habitos_hoje, rs.habitos), "hábitos hoje", 5),
-        ("bell.badge.fill", ac, if rs.proximo_lembrete.is_empty() { "—".to_string() } else { rs.proximo_lembrete.clone() }, "próximo lembrete", 4),
-    ];
-    for (i, (sy, c, v, n, sec)) in fichas.iter().enumerate() {
-        let x0 = l + i as f32 * (fw + 6.0);
-        let q = rf(x0, fy, x0 + fw, ca.bottom.min(fy + 42.0));
-        chip(dc, br, q, cr * 0.8, if *sec >= 0 && hover(HitId::Painel, *sec) { 1.0 } else { 0.0 });
-        sym(dc, br, sy, rf(q.left + 9.0, q.top + 8.0, q.left + 21.0, q.top + 20.0), *c);
-        text(dc, br, v, &f.title, rf(q.left + 26.0, q.top + 5.0, q.right - 6.0, q.top + 21.0), WHITE);
-        text(dc, br, &tr(n), &f.small, rf(q.left + 9.0, q.top + 22.0, q.right - 6.0, q.bottom - 4.0), GRAY);
-        if *sec >= 0 {
-            add_hit(HitId::Painel, q, *sec);
+        let q = rf(sx, y + 120.0, sx + w, y + 142.0);
+        let quente = hover(HitId::Sugestao, i as i32);
+        br.SetColor(&col(1.0, 1.0, 1.0, if quente { 0.10 } else { 0.05 }));
+        dc.FillRoundedRectangle(&comum::rr(q, 11.0, 11.0), br);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.10));
+        dc.DrawRoundedRectangle(&comum::rr(rf(q.left + 0.4, q.top + 0.4, q.right - 0.4, q.bottom - 0.4), 11.0, 11.0), br, 0.8, None);
+        text(dc, br, &t, &f.small, rf(q.left + 11.0, q.top, q.right - 4.0, q.bottom), col(0.9, 0.9, 0.93, 1.0));
+        if a.on {
+            add_hit(HitId::Sugestao, q, i as i32);
         }
+        sx += w + 6.0;
     }
+    // embaixo: o cartão da música à esquerda e os mini-cartões à direita
+    let (g0, g1) = (y + 154.0, ca.bottom);
+    let mid = (l + r) / 2.0;
+    let k1 = rf(l, g0, mid - 5.0, g1);
+    let tc = cor_da_capa_suave();
+    let has = st.m.has;
+    add_hit(HitId::Painel, k1, 7); // o cartão inteiro abre a Música (os botões por cima ganham)
+    br.SetColor(&if has { col(tc.r * 0.16 + 0.03, tc.g * 0.16 + 0.02, tc.b * 0.16 + 0.02, 1.0) } else { col(1.0, 1.0, 1.0, 0.045) });
+    dc.FillRoundedRectangle(&comum::rr(k1, 15.0, 15.0), br);
+    if has {
+        dc.PushAxisAlignedClip(&k1, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        mancha(dc, pt(k1.left + (k1.right - k1.left) * 0.2, k1.top + (k1.bottom - k1.top) * 0.1), (k1.right - k1.left) * 0.9, (k1.bottom - k1.top) * 0.75, col(tc.r, tc.g, tc.b, 0.5));
+        dc.PopAxisAlignedClip();
+    }
+    let capa = rf(k1.left + 12.0, k1.top + 12.0, k1.left + 55.0, k1.top + 55.0);
+    if has && st.art.is_some() {
+        mancha(dc, pt((capa.left + capa.right) / 2.0, capa.bottom), 30.0, 12.0, col(tc.r, tc.g, tc.b, 0.5));
+    }
+    draw_art(dc, br, capa, 9.0);
+    let tx = capa.right + 10.0;
+    if has {
+        text(dc, br, &format!("{} {}", tr("Tocando no"), nome_do_app_tocando()).to_uppercase(), &f.small, rf(tx, capa.top - 1.0, k1.right - 10.0, capa.top + 13.0), clarear(tc, 0.65));
+        text(dc, br, &st.m.title.clone(), &f.title, rf(tx, capa.top + 13.0, k1.right - 10.0, capa.top + 29.0), WHITE);
+        text(dc, br, &st.m.artist.clone(), &f.small, rf(tx, capa.top + 29.0, k1.right - 10.0, capa.top + 43.0), clarear(tc, 0.7));
+    } else {
+        text(dc, br, &tr("Nada tocando"), &f.title, rf(tx, capa.top + 13.0, k1.right - 10.0, capa.top + 29.0), GRAY);
+    }
+    // as barrinhas e o botão branco de pausar
+    let (bb, pr) = (k1.bottom - 12.0, 13.5);
+    let mut bandas = [0.0f32; crate::espectro::N];
+    let vivo = crate::espectro::bandas(&mut bandas);
+    let t = (anim::now() / 1000.0) as f32;
+    for i in 0..9 {
+        let v = if vivo { bandas[i * 4 + 2] } else if st.m.playing { st.bars[i % 4] * (0.6 + 0.4 * (t * 3.0 + i as f32).sin()) } else { 0.12 };
+        let h = 4.0 + v.clamp(0.0, 1.0) * 24.0;
+        let bx = k1.left + 12.0 + i as f32 * 6.5;
+        br.SetColor(&if i % 2 == 0 { clarear(tc, 0.35) } else { clarear(tc, 0.5) });
+        dc.FillRoundedRectangle(&comum::rr(rf(bx, bb - h, bx + 3.8, bb), 1.9, 1.9), br);
+    }
+    let pc = pt(k1.right - 12.0 - pr, bb - pr);
+    br.SetColor(&if has { col(1.0, 1.0, 1.0, if hover(HitId::Play, 0) { 0.88 } else { 1.0 }) } else { col(1.0, 1.0, 1.0, 0.25) });
+    dc.FillEllipse(&ell(pc, pr, pr), br);
+    let escuro = col(tc.r * 0.15, tc.g * 0.1, tc.b * 0.1, 1.0);
+    sym(dc, br, if st.m.playing { "pause.fill" } else { "play.fill" }, around(pc.x + if st.m.playing { 0.0 } else { 1.0 }, pc.y, 10.0, 12.0), escuro);
+    if has {
+        add_hit(HitId::Play, around(pc.x, pc.y, pr * 2.0, pr * 2.0), 0);
+    }
+    // à direita: tarefas abertas e o maior hábito em sequência; embaixo, o "A seguir"
+    let (x2, mid2) = (mid + 5.0, (mid + 5.0 + r) / 2.0);
+    let alto = (g1 - g0 - 9.0) * 0.55;
+    let c1 = rf(x2, g0, mid2 - 4.5, g0 + alto);
+    let c2 = rf(mid2 + 4.5, g0, r, g0 + alto);
+    let c3 = rf(x2, g0 + alto + 9.0, r, g1);
+    let d = crate::assistente::dados();
+    let (hab, seq) = d.habitos.iter().map(|h| (h.nome.clone(), crate::assistente::sequencia(h))).max_by_key(|x| x.1).unwrap_or_default();
+    let mini = |c: RectF, cor: usize, simb: &str, valor: String, rotulo: String, sec: i32| {
+        let quente = hover(HitId::Painel, sec);
+        cartao(dc, br, c, 13.0, quente);
+        quadradinho(dc, br, rf(c.left + 11.0, c.top + 11.0, c.left + 32.0, c.top + 32.0), SECAO_COR[cor], simb);
+        text(dc, br, &valor, &fonte_painel(18.0, DWRITE_FONT_WEIGHT_EXTRA_BOLD), rf(c.left + 11.0, c.top + 36.0, c.right - 8.0, c.top + 58.0), WHITE);
+        text(dc, br, &rotulo, &f.small, rf(c.left + 11.0, c.top + 58.0, c.right - 8.0, c.top + 72.0), col(0.66, 0.66, 0.71, 1.0));
+        add_hit(HitId::Painel, c, sec);
+    };
+    mini(c1, 3, "checklist", rs.tarefas_abertas.to_string(), tr(if rs.tarefas_abertas == 1 { "tarefa aberta" } else { "tarefas abertas" }), 3);
+    if hab.is_empty() {
+        mini(c2, 5, "calendar.badge.clock", format!("{}/{}", rs.habitos_hoje, rs.habitos), tr("hábitos hoje"), 5);
+    } else {
+        mini(c2, 5, "calendar.badge.clock", format!("{seq} {}", tr(if seq == 1 { "dia" } else { "dias" })), format!("{} “{hab}”", tr("sequência em")), 5);
+    }
+    cartao(dc, br, c3, 13.0, false);
+    let qy = (c3.top + c3.bottom) / 2.0;
+    quadradinho(dc, br, rf(c3.left + 11.0, qy - 10.5, c3.left + 32.0, qy + 10.5), SECAO_COR[1], "calendar");
+    let (linha1, linha2) = if rs.proximo_evento.is_empty() {
+        (tr("Agenda livre hoje"), tr("nenhum compromisso pela frente"))
+    } else {
+        // "HH:MM título": quanto falta
+        let pe = rs.proximo_evento.clone();
+        let (hora, titulo) = pe.split_once(' ').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((String::new(), pe.clone()));
+        let falta = match (hora.get(0..2).and_then(|x| x.parse::<i32>().ok()), hora.get(3..5).and_then(|x| x.parse::<i32>().ok())) {
+            (Some(hh), Some(mi)) if hora.len() == 5 => {
+                let m = hh * 60 + mi - (hoje.wHour as i32 * 60 + hoje.wMinute as i32);
+                if m <= 0 { String::new() } else if m < 60 { format!(" · {} {m} min", tr("em")) } else { format!(" · {} {} h", tr("em"), (m + 30) / 60) }
+            }
+            _ => String::new(),
+        };
+        (format!("{} {titulo}", tr("A seguir:")), format!("{}, {hora}{falta}", tr("hoje")))
+    };
+    text(dc, br, &linha1, &f.title, rf(c3.left + 42.0, qy - 15.0, c3.right - 10.0, qy + 1.0), WHITE);
+    text(dc, br, &linha2, &f.small, rf(c3.left + 42.0, qy + 1.0, c3.right - 10.0, qy + 15.0), col(0.66, 0.66, 0.71, 1.0));
 }
+
 /// o corpo do painel em 660 x 400 pt (sem escala): a barra lateral e a seção escolhida
 unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF, t: f64) {
     let st = s();
@@ -5338,6 +5543,12 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
     }
     let (sw, top) = (158.0, b.top);
     let (l, xs) = (b.left + 10.0, b.left + sw);
+    // o fundo: manchas grandes e suaves (a cor do mascote, ou a da capa na Música) e a barra lateral mais clara
+    draw_manchas(dc, rf(b.left, b.top - 8.0, b.right, b.bottom + 8.0));
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.025));
+    dc.FillRectangle(&rf(b.left, b.top - 8.0, xs, b.bottom + 8.0), br);
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.06));
+    dc.DrawLine(pt(xs, b.top - 8.0), pt(xs, b.bottom + 8.0), br, 0.8, None);
     // a barra lateral: o mascote (ou a bolinha), o nome, o estado e o nível
     let a = ia();
     if a.mascote {
@@ -5371,32 +5582,31 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
         sym(dc, br, "sparkles", rf(l + 9.0, top + 11.0, l + 25.0, top + 27.0), WHITE);
     }
     text(dc, br, &if a.on { a.nome.clone() } else { tr("Ilha Dinâmica") }, &f.title, rf(l + 38.0, top + 3.0, xs - 8.0, top + 19.0), WHITE);
+    // o estado: a bolinha com brilho e "Pronto · Nível N"
     let (ouv, pens) = (a.fase == IaFase::Ouvindo, a.fase == IaFase::Pensando);
-    br.SetColor(&if ouv { RED } else if pens { ORANGE } else { GREEN });
-    dc.FillEllipse(&ell(pt(l + 42.0, top + 27.0), 3.0, 3.0), br);
-    text(dc, br, &tr(if ouv { "Ouvindo" } else if pens { "Pensando" } else { "Pronto" }), &f.small, rf(l + 49.0, top + 20.0, xs - 8.0, top + 34.0), GRAY);
-    if a.on {
-        let xp = crate::assistente::xp();
-        text(dc, br, &format!("{} {}", tr("Nv"), crate::assistente::nivel(xp)), &f.small, rf(l, top + 38.0, l + 34.0, top + 52.0), ORANGE);
-        draw_progress(dc, br, rf(l + 34.0, top + 44.0, xs - 16.0, top + 47.0), crate::assistente::progresso_nivel(xp));
-    }
-    let mut y = top + 56.0;
+    let cor_est = if ouv { RED } else if pens { ORANGE } else { col(0.24, 0.86, 0.52, 1.0) };
+    br.SetColor(&col(cor_est.r, cor_est.g, cor_est.b, 0.35));
+    dc.FillEllipse(&ell(pt(l + 42.0, top + 27.0), 5.0, 5.0), br);
+    br.SetColor(&cor_est);
+    dc.FillEllipse(&ell(pt(l + 42.0, top + 27.0), 2.6, 2.6), br);
+    let estado = tr(if ouv { "Ouvindo" } else if pens { "Pensando" } else { "Pronto" });
+    let estado = if a.on { format!("{estado} · {} {}", tr("Nível"), crate::assistente::nivel(crate::assistente::xp())) } else { estado };
+    text(dc, br, &estado, &f.small, rf(l + 49.0, top + 20.0, xs - 6.0, top + 34.0), col(0.61, 0.9, 0.69, 1.0));
+    let mut y = top + 48.0;
     let cur = secao_atual();
     for i in 0..SECOES.len() {
         if !secao_visivel(i) {
             continue;
         }
         let (nome, sy, tab, sub) = SECOES[i];
-        let r = rf(b.left + 6.0, y, xs - 8.0, y + 19.0);
+        let r = rf(b.left + 6.0, y, xs - 8.0, y + 20.0);
         let on = cur == Some(i);
-        if on {
-            br.SetColor(&col(ac.r, ac.g, ac.b, 0.32));
-            dc.FillRoundedRectangle(&comum::rr(r, 6.0, 6.0), br);
-        } else if hover(HitId::Painel, i as i32) {
-            chip(dc, br, r, 6.0, 1.0);
+        if on || hover(HitId::Painel, i as i32) {
+            br.SetColor(&col(1.0, 1.0, 1.0, if on { 0.09 } else { 0.05 }));
+            dc.FillRoundedRectangle(&comum::rr(r, 7.0, 7.0), br);
         }
-        sym(dc, br, sy, around(r.left + 14.0, (r.top + r.bottom) / 2.0, 12.0, 11.0), if on { WHITE } else { GRAY });
-        text(dc, br, &tr(nome), &f.sub, rf(r.left + 28.0, r.top + 2.0, r.right - 30.0, r.bottom - 1.0), if on { WHITE } else { GRAY });
+        quadradinho(dc, br, rf(r.left + 4.0, r.top + 1.5, r.left + 21.0, r.top + 18.5), SECAO_COR[i], sy);
+        text(dc, br, &tr(nome), &f.sub, rf(r.left + 28.0, r.top + 2.0, r.right - 30.0, r.bottom - 1.0), if on { WHITE } else { col(0.84, 0.84, 0.87, 1.0) });
         // as contas ao lado, como no app do vídeo
         let d = crate::assistente::dados();
         let badge = if tab != TAB_IA {
@@ -5420,10 +5630,8 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
             text(dc, br, &badge, &f.small_c, bb, GRAY);
         }
         add_hit(HitId::Painel, r, i as i32);
-        y += 20.0;
+        y += 21.0;
     }
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.10));
-    dc.DrawLine(pt(xs, top), pt(xs, b.bottom - 12.0), br, 1.0, None);
     if eh < 1.0 {
         dc.PopLayer();
     }
@@ -5436,7 +5644,7 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
         dc.SetTransform(&mat::mul(&mat::trans(0.0, (1.0 - e) * 10.0), &old));
         layer_op(dc, e, None, None, INF);
     }
-    let inicio = st.tab == TAB_IA && a.sub == SUB_INICIO;
+    let inicio = (st.tab == TAB_IA && a.sub == SUB_INICIO) || st.tab == TAB_HOME;
     if let (Some(i), false) = (cur, inicio) {
         sym(dc, br, SECOES[i].1, rf(cx0, top + 3.0, cx0 + 16.0, top + 19.0), ac);
         text(dc, br, &tr(SECOES[i].0), &f.val, rf(cx0 + 24.0, top - 1.0, cx1, top + 23.0), WHITE);
@@ -6126,6 +6334,11 @@ fn click_hit(h: Hit, p: Ponto) {
         HitId::Entrada => escrita_comeca(),
         HitId::AppVol => app_vol_do_ponto(p),
         HitId::AppMute => app_vol_mudo(),
+        HitId::Sugestao => {
+            if let Some(t) = SUGESTOES.get(h.arg.max(0) as usize) {
+                ia_escreve(tr(t));
+            }
+        }
         HitId::Enviar => {
             let q = ia().escrito.trim().to_string();
             if q.is_empty() {
@@ -7407,8 +7620,22 @@ pub fn foto(tela_w: f32, estilo: &str, modo: &str) {
             st.peek = Peek { title: "olá".into(), ola: true, ..Default::default() };
             st.peek_on = true;
         }
+        // o painel do assistente (ilha_tamanho=grande): o Início ou a Música
+        "painel" | "painel-musica" => {
+            st.m = musica();
+            st.open_on = true;
+            let a = ia();
+            (a.grande, a.on, a.mascote, a.nome) = (true, true, true, "Jarvis".into());
+            if modo == "painel" {
+                st.tab = TAB_IA;
+                a.sub = SUB_INICIO;
+            } else {
+                st.tab = TAB_HOME;
+            }
+        }
         _ => {}
     }
+    st.foto = Some((((tela_w - wmax()) / 2.0) * k, 0.0)); // o painel grande alarga a janela
     st.bars = [0.55, 0.8, 0.4, 0.65];
     st.mode = want();
     st.prev = st.mode;
