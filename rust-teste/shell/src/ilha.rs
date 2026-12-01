@@ -4682,6 +4682,8 @@ struct AppVolume {
     v: f32,
     tem: bool,
     mudo: bool,
+    /// nenhuma sessão do app no mixer: a barra mexe no volume geral do Windows (para o volume nunca sumir do painel)
+    geral: bool,
     at: u64,
 }
 static APPVOL: Global<Option<AppVolume>> = Global::new(None);
@@ -4728,6 +4730,13 @@ fn sessoes_do_app(aumid: &str, mut f: impl FnMut(&ISimpleAudioVolume, &str)) -> 
     }
     achou
 }
+/// o volume geral do Windows (o alto-falante padrão): a reserva quando o app não tem sessão no mixer
+fn volume_geral() -> Option<comum::windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume> {
+    unsafe {
+        let en = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        en.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.Activate(CLSCTX_ALL, None).ok()
+    }
+}
 fn app_vol_le() {
     let aumid = s().m.aumid.clone();
     let a = av();
@@ -4746,6 +4755,17 @@ fn app_vol_le() {
         a.nome = nome.to_string();
         a.tem = true;
     });
+    if !av().tem && !aumid.is_empty() {
+        if let Some(ev) = volume_geral() {
+            let a = av();
+            unsafe {
+                a.v = ev.GetMasterVolumeLevelScalar().unwrap_or(1.0);
+                a.mudo = ev.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+            }
+            a.tem = true;
+            a.geral = true;
+        }
+    }
 }
 /// o Spotify tocando com o slider de volume dele achado pela UI Automation: o volume vai para o próprio app
 fn spotify_no_comando() -> bool {
@@ -4763,6 +4783,17 @@ fn app_vol_poe(v: f32) {
             let _ = sv.SetMute(false, std::ptr::null());
         }
     });
+    let n = if n == 0 {
+        volume_geral().map_or(0, |ev| unsafe {
+            let _ = ev.SetMasterVolumeLevelScalar(v, std::ptr::null());
+            if v > 0.0 {
+                let _ = ev.SetMute(false, std::ptr::null());
+            }
+            1
+        })
+    } else {
+        n
+    };
     if n > 0 {
         let a = av();
         a.v = v;
@@ -4784,10 +4815,15 @@ fn app_vol_mudo() {
         return;
     }
     let m = !av().mudo;
-    if sessoes_do_app(&s().m.aumid.clone(), |sv, _| unsafe {
+    let mut n = sessoes_do_app(&s().m.aumid.clone(), |sv, _| unsafe {
         let _ = sv.SetMute(m, std::ptr::null());
-    }) > 0
-    {
+    });
+    if n == 0 {
+        if let Some(ev) = volume_geral() {
+            n = unsafe { ev.SetMute(m, std::ptr::null()) }.is_ok() as usize;
+        }
+    }
+    if n > 0 {
         av().mudo = m;
         av().at = unsafe { GetTickCount64() };
     }
@@ -5131,12 +5167,13 @@ unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     }
     // o volume do app (o Spotify, o navegador...): o alto-falante liga/desliga o som, a barra arrasta
     let a = av();
-    let sp = has && spotify_no_comando();
-    if sp {
-        crate::spotify::acompanha(); // lê o volume real do Spotify de vez em quando
+    if has && s().m.aumid.to_lowercase().contains("spotify") {
+        crate::spotify::acompanha(); // acha o slider do próprio Spotify e lê o volume dele de vez em quando
     }
-    if has && (a.tem || sp) {
-        let v = if sp { crate::spotify::volume().unwrap_or(if a.tem && !a.mudo { a.v } else { 0.5 }) } else if a.mudo { 0.0 } else { a.v };
+    let sp = has && spotify_no_comando();
+    // com mídia, o volume sempre aparece: o do Spotify (UIA), o do app no mixer ou, sem sessão, o geral do Windows
+    if has {
+        let v = if sp { crate::spotify::volume().unwrap_or(if a.tem && !a.mudo { a.v } else { 0.5 }) } else if !a.tem { 1.0 } else if a.mudo { 0.0 } else { a.v };
         let mudo = if sp { v < 0.005 } else { a.mudo };
         let ic = rf(r - 128.0, cy - 9.0, r - 108.0, cy + 9.0);
         if hover(HitId::AppMute, 0) {
