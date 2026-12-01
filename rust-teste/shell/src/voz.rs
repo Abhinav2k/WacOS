@@ -876,6 +876,13 @@ pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
     let gen = FALA_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     FALA_FIM.store(agora() + 30000, Ordering::SeqCst); // "falando" já enquanto prepara
     let (texto, motor, nome_voz) = (texto.to_string(), motor.to_string(), nome_voz.to_string());
+    // a escolhida pode não falar (sem chave, sem cota, sem internet, voz local não baixada): antes da voz do Windows,
+    // as outras naturais (01/12/2026: com a OpenAI sem chave, a pessoa ouvia a do Windows e achava que a troca não pegava)
+    let alternativas: Vec<(String, String)> = if motor == "windows" {
+        Vec::new()
+    } else {
+        ["gemini", "openai", "piper"].iter().filter(|m| **m != motor).map(|m| (m.to_string(), shell::setting(&format!("ilha_ia_voz_{m}"), ""))).collect()
+    };
     std::thread::spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -885,6 +892,16 @@ pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
         }
         if motor == "piper" && fala_local(&texto, &nome_voz, gen) {
             return;
+        }
+        for (alt, voz) in &alternativas {
+            if gen != FALA_GEN.load(Ordering::SeqCst) {
+                return;
+            }
+            let ok = if alt == "piper" { fala_local(&texto, voz, gen) } else { fala_nuvem(&texto, alt, voz, gen) };
+            if ok {
+                log!("voz: {motor} não falou; {alt} falou no lugar");
+                return;
+            }
         }
         if gen == FALA_GEN.load(Ordering::SeqCst) {
             fala_windows(&texto, if motor == "windows" { &nome_voz } else { "" }, gen);
