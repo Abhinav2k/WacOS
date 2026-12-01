@@ -1093,7 +1093,28 @@ pub fn experimental() -> Page {
         );
         // as saídas sempre à vista, para lembrar como desativar
         // crédito aos autores do AuthUX (GPL-3.0), pedido do usuário
+        // o fundo da tela de bloqueio do Mac: o AuthUX lê C:\Windows\Web\Screen\macOS\personalizado.jpg (sem ele, o
+        // papel do tema). A pasta é do Windows: cada troca pede administrador
+        let fundo = vec![
+            button("Fundo da tela de bloqueio", "Escolher Imagem…", || {
+                if let Some(f) = app2d::pick_file(false, &[("Imagens", "*.jpg;*.jpeg;*.png;*.bmp;*.webp")], None, None) {
+                    papel_bloqueio(Some(f));
+                }
+            }, "A imagem aparece na tela de bloqueio e de login do Mac (AuthUX). O Windows pede permissão de administrador."),
+            button("Usar o papel de parede da mesa", "Usar", || {
+                let mut b = [0u16; 520];
+                unsafe {
+                    let _ = SystemParametersInfoW(SPI_GETDESKWALLPAPER, b.len() as u32, Some(b.as_mut_ptr() as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+                }
+                let f = from_w(&b);
+                if !f.is_empty() && std::path::Path::new(&f).exists() {
+                    papel_bloqueio(Some(f));
+                }
+            }, ""),
+            button("Voltar ao fundo padrão", "Usar o Padrão", || papel_bloqueio(None), ""),
+        ];
         p.groups.push(g(vec![lock, note(&atalhos_authux()), note(&tr("Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitHub."))], "Tela de Bloqueio", ""));
+        p.groups.push(g(fundo, "", ""));
     }
     // BETA-TEST (27/11/2026): trocar entre o WacOS do C++ e a edição em Rust (WacOSTroca.exe). Aqui é a edição em Rust:
     // a opção aparece ligada, e desligá-la volta para o C++ (só se o C++ estiver instalado)
@@ -1267,4 +1288,25 @@ fn atalhos_authux() -> String {
         tr("• Sem conseguir entrar: Shift + Reiniciar na tela de login > Solução de problemas > Prompt de Comando > C:\\AuthUX-backup\\restaurar.cmd"),
     ]
     .join("\n")
+}
+
+/// troca o fundo da tela de bloqueio do Mac (AuthUX): copia a imagem para C:\Windows\Web\Screen\macOS\personalizado.jpg
+/// (None = apaga, volta o papel do tema). Roda um script como administrador (a pasta é do Windows).
+fn papel_bloqueio(src: Option<String>) {
+    let dir = r"C:\Windows\Web\Screen\macOS";
+    let corpo = match &src {
+        Some(f) => format!(
+            "New-Item -ItemType Directory -Force '{dir}' | Out-Null\r\nCopy-Item -LiteralPath '{}' '{dir}\\personalizado.jpg' -Force\r\nRemove-Item '{dir}\\personalizado.mp4' -Force -ErrorAction SilentlyContinue\r\n",
+            f.replace('\'', "''")
+        ),
+        None => format!("Remove-Item '{dir}\\personalizado.jpg', '{dir}\\personalizado.mp4' -Force -ErrorAction SilentlyContinue\r\n"),
+    };
+    let script = std::env::temp_dir().join("wacos-fundo-bloqueio.ps1");
+    if std::fs::write(&script, format!("\u{feff}{corpo}")).is_err() {
+        return;
+    }
+    let args = wz(&format!("-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{}\"", script.display()));
+    unsafe {
+        let _ = comum::windows::Win32::UI::Shell::ShellExecuteW(None, w!("runas"), w!("powershell.exe"), pc(&args), None, SW_HIDE);
+    }
 }
