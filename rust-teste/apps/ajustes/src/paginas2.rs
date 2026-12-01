@@ -524,6 +524,38 @@ pub fn ilha_dinamica() -> Page {
         ilha.push(toggle("Mostrar ao arrastar arquivos", is1("ilha_arrastar", "1"), flag_set_rb("ilha_arrastar"), "Arraste um arquivo até o topo da tela e a ilha aparece aberta na Estante, mesmo quando ela não fica à mostra."));
     }
     p.groups.push(g(ilha, "Ilha Dinâmica", ""));
+    // a IA da Ilha (shell/src/ilha.rs, pedido de 01/12/2026): Win+J, ouve, responde em voz alta e faz ações simples.
+    // Funciona mesmo com a ilha desligada (aparece só enquanto conversa). O serviço de IA é o da Siri.
+    {
+        let mut ia = vec![toggle("Assistente de voz", is1("ilha_ia", "0"), flag_set_rb("ilha_ia"), "Aperte Win+J e fale: a ilha ouve, responde em voz alta e pode abrir apps e sites, pesquisar no Google e controlar a música, o volume e o timer. Usa o serviço de IA escolhido em Apple Intelligence e Siri.")];
+        if setting("ilha_ia", "0") == "1" {
+            ia.push(toggle("Ler a resposta em voz alta", is1("ilha_ia_voz", "1"), flag_set_rb("ilha_ia_voz"), ""));
+            if setting("ilha_ia_voz", "1") == "1" {
+                let vozes = vozes_do_windows();
+                let mut opts = vec![tr("Automática")];
+                opts.extend(vozes.iter().cloned());
+                let nome_de = |v: &str| -> String { v.rsplit_once(" (").map(|(a, _)| a.to_string()).unwrap_or_else(|| v.to_string()) };
+                let (v1, v2) = (vozes.clone(), vozes);
+                ia.push(popup_v(
+                    "Voz",
+                    opts,
+                    move || {
+                        let n = setting("ilha_ia_voz_nome", "");
+                        v1.iter().position(|v| nome_de(v) == n).map(|i| i as i32 + 1).unwrap_or(0)
+                    },
+                    move |i| set_setting("ilha_ia_voz_nome", &if i <= 0 || i as usize > v2.len() { String::new() } else { nome_de(&v2[i as usize - 1]) }),
+                ));
+            }
+            const NOMES: [&str; 3] = ["sexta", "jarvis", "computador"];
+            ia.push(popup("Nome do assistente", &["Sexta-feira", "Jarvis", "Computador"], || {
+                let v = setting("ilha_ia_nome", "sexta");
+                NOMES.iter().position(|x| *x == v).unwrap_or(0) as i32
+            }, |i| set_setting("ilha_ia_nome", NOMES[(i.max(0) as usize).min(2)])));
+            ia.push(toggle("Chamar pelo nome", is1("ilha_ia_palavra", "0"), flag_set_rb("ilha_ia_palavra"), "Diga o nome do assistente, espere a ilha abrir e fale o pedido. O microfone fica ligado o tempo todo (a bolinha laranja acende); o nome é reconhecido no próprio PC."));
+            ia.push(note("O que você fala é transcrito pelo reconhecimento de fala do Windows e enviado ao serviço de IA escolhido em Apple Intelligence e Siri (Gemini e Groq têm uso grátis; Ollama fica só no PC). A conversa não é guardada."));
+        }
+        p.groups.push(g(ia, "Assistente de voz", ""));
+    }
     if on {
         p.groups.push(g0(vec![note("Na ilha também ficam a bolinha laranja (microfone) ou verde (câmera) em uso, o timer (aba Timer: pausar, parar, ±1 minuto) e o histórico do que você copiou (aba Transferência).")]));
     }
@@ -531,3 +563,27 @@ pub fn ilha_dinamica() -> Page {
 }
 #[allow(unused)]
 fn _uso(_: &ID2D1RenderTarget, _: Rc<()>) {}
+
+/// as vozes de fala do Windows ("Nome (pt-BR)"), para a voz da IA da Ilha; lidas uma vez, numa thread MTA
+fn vozes_do_windows() -> Vec<String> {
+    static V: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        std::thread::spawn(|| {
+            unsafe {
+                let _ = comum::windows::Win32::System::Com::CoInitializeEx(None, comum::windows::Win32::System::Com::COINIT_MULTITHREADED);
+            }
+            let mut v = Vec::new();
+            if let Ok(l) = comum::windows::Media::SpeechSynthesis::SpeechSynthesizer::AllVoices() {
+                for x in l {
+                    if let (Ok(n), Ok(g)) = (x.DisplayName(), x.Language()) {
+                        v.push(format!("{n} ({g})"));
+                    }
+                }
+            }
+            v
+        })
+        .join()
+        .unwrap_or_default()
+    })
+    .clone()
+}

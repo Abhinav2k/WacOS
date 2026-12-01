@@ -46,6 +46,7 @@ features = [
     "Media_Core",
     "Media_Playback",
     "Media_SpeechRecognition",
+    "Media_SpeechSynthesis",
     "Security_Credentials_UI",
     "Globalization",
     "Storage",

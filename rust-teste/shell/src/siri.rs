@@ -113,8 +113,11 @@ fn contexto() -> String {
         s
     }
 }
-fn pergunta_cli(pv: &sr::Provedor, q: &str, num: i32) -> (String, bool) {
-    let instr = sr::com_instrucoes(&format!("Answer briefly and clearly, in the same language as the question, in plain text without Markdown. Do not run commands or edit files. {}", contexto())) + "\n\nQuestion: ";
+fn pergunta_cli(pv: &sr::Provedor, q: &str, num: i32, proprio: Option<&str>) -> (String, bool) {
+    let instr = match proprio {
+        Some(p) => format!("{p}\n\nDo not run commands or edit files yourself.\n\nUser: "),
+        None => sr::com_instrucoes(&format!("Answer briefly and clearly, in the same language as the question, in plain text without Markdown. Do not run commands or edit files. {}", contexto())) + "\n\nQuestion: ",
+    };
     let ultima = std::env::temp_dir().join("WacOS-Siri").join("ultima.txt");
     let _ = std::fs::remove_file(&ultima);
     // outra pergunta feita ou o painel fechado: o CLI é encerrado na hora
@@ -148,14 +151,15 @@ fn pergunta_cli(pv: &sr::Provedor, q: &str, num: i32) -> (String, bool) {
     (limpa(&r), false)
 }
 /// (texto, erro)
-fn pergunta(q: &str, num: i32) -> (String, bool) {
+/// proprio: as instruções de quem chama (a IA da Ilha, `pergunta_ilha`); None = as da Siri
+fn pergunta(q: &str, num: i32, proprio: Option<&str>) -> (String, bool) {
     let p = shell::setting("siri_provedor", "0").parse::<usize>().unwrap_or(0).min(PROVEDORES.len() - 1);
     if p == 0 {
         return (tr("Escolha um serviço para a Siri em Ajustes do Sistema > Apple Intelligence e Siri."), true);
     }
     let pv = &PROVEDORES[p];
     if pv.fmt == Formato::Cli {
-        return pergunta_cli(pv, q, num);
+        return pergunta_cli(pv, q, num, proprio);
     }
     let mut modelo = shell::setting("siri_modelo", pv.modelos.first().copied().unwrap_or(""));
     let chave = if pv.precisa_chave { sr::le_chave(p) } else { String::new() };
@@ -169,7 +173,7 @@ fn pergunta(q: &str, num: i32) -> (String, bool) {
             modelo = m;
         }
     }
-    let sistema = sr::com_instrucoes(&format!("You are Siri inside WacOS, a macOS-style desktop for Windows. Answer briefly and clearly, in the same language as the question. Use plain text, without Markdown. {}", contexto()));
+    let sistema = if let Some(p) = proprio { p.to_string() } else { sr::com_instrucoes(&format!("You are Siri inside WacOS, a macOS-style desktop for Windows. Answer briefly and clearly, in the same language as the question. Use plain text, without Markdown. {}", contexto())) };
     let cab = sr::cabecalhos(pv, &chave);
     drop(chave);
     let mut web = shell::setting("siri_web", "1") != "0";
@@ -1177,7 +1181,7 @@ pub fn perguntar_com(q: &str, teste: bool) {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        let r = pergunta(&q, num);
+        let r = pergunta(&q, num, None);
         let b = Box::into_raw(Box::new(r));
         unsafe {
             if PostMessageW(HWND(to as *mut _), WM_SIRI_FIM, WPARAM(num as usize), LPARAM(b as isize)).is_err() {
@@ -1265,4 +1269,11 @@ fn foto_conteudo(h: f32) {
         dc.SetTransform(&base);
     }
     ui::gpu_end(&mut st.s);
+}
+
+/// A IA da Ilha (ilha.rs): o mesmo caminho da Siri (serviço, chave, modelo, reservas e pesquisa na web dos Ajustes), com as
+/// instruções da Ilha. Bloqueia: chamada numa thread. Devolve (texto, erro).
+pub fn pergunta_ilha(sistema: &str, q: &str) -> (String, bool) {
+    let s = sr::com_instrucoes(&format!("{sistema} {}", contexto()));
+    pergunta(q, NUM.load(Ordering::SeqCst), Some(&s))
 }

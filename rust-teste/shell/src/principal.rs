@@ -417,6 +417,11 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_SIRI, 0, 0); // Win+S: a Siri
         return LRESULT(1);
     }
+    if st.win_down && down && !st.win_combo && vk == 'J' as u32 && !shift && !ctrl && !alt && crate::ilha::ia_on() {
+        eat(st);
+        crate::ilha::assistente(); // Win+J: a IA da Ilha ouve (pedido de 01/12/2026, "estilo Jarvis"); de novo enquanto ouve, desiste
+        return LRESULT(1);
+    }
     if st.win_down && down && !st.win_combo && vk == 'I' as u32 {
         eat(st);
         post(WM_APP_SETTINGS, 0, 0); // Win+I: o nosso Ajustes do Sistema
@@ -1348,6 +1353,12 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                     0x4152_4953 => post(WM_APP + 79, 0, 0),
                     _ => post(WM_APP + 78, (cd.dwData == 0x5452_4953) as usize, Box::into_raw(Box::new(t)) as isize),
                 }
+                return LRESULT(1);
+            }
+            0x4149_4C49 => {
+                // 'ILIA': uma frase para a IA da Ilha como se tivesse sido falada (scripts e testes sem microfone)
+                let Some(t) = copydata_text(cd, 16384) else { return LRESULT(0) };
+                ilha::assistente_texto(&t);
                 return LRESULT(1);
             }
             0x534A_5354 => {

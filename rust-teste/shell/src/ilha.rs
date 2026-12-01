@@ -52,6 +52,15 @@ const WM_IL_PRIV: u32 = WM_APP + 4;
 const WM_IL_DOWN: u32 = WM_APP + 5;
 const WM_IL_BRI: u32 = WM_APP + 6;
 const WM_IL_BOTAO: u32 = WM_APP + 7;
+// a IA da Ilha: WM_IL_IA (Win+J / `assistente`), WM_IL_PALAVRA (voz::palavra ouviu o nome), WM_IL_VOZ (o ditado),
+// WM_IL_IARESP (a resposta do serviço, wParam = número da pergunta, lParam = Box<IaFim>)
+const WM_IL_IA: u32 = WM_APP + 8;
+const WM_IL_PALAVRA: u32 = WM_APP + 9;
+const WM_IL_VOZ: u32 = WM_APP + 10;
+const WM_IL_IARESP: u32 = WM_APP + 11;
+const TM_IA: usize = 15;
+const TM_IAFIM: usize = 16;
+const TM_IAMUSICA: usize = 17;
 const TM_HOVER: usize = 1;
 const TM_LEAVE: usize = 2;
 const TM_PEEK: usize = 3;
@@ -84,6 +93,7 @@ enum Mode {
     Hud,
     Peek,
     Open,
+    Ia,
 }
 const TAB_HOME: usize = 0;
 const TAB_TIMER: usize = 1;
@@ -196,6 +206,8 @@ enum HitId {
     Shelf,
     ShelfClr,
     TMinus,
+    IaX,
+    IaMic,
 }
 #[derive(Clone, Copy)]
 struct Hit {
@@ -1345,6 +1357,9 @@ fn top_off() -> f32 {
 }
 fn want() -> Mode {
     let st = s();
+    if ia().fase != IaFase::Nada && !st.full {
+        return Mode::Ia; // a IA aparece mesmo com a ilha desligada (só enquanto conversa)
+    }
     if !st.on && st.temp && !st.full {
         return if st.open_on { Mode::Open } else { Mode::Hidden };
     }
@@ -1377,9 +1392,22 @@ fn sz(w: f32, h: f32, rt: f32, rb: f32) -> Size {
     Size { w, h, rt, rb }
 }
 /// larguras com atividade (issue #8: "alarga demais"): no PC não há entalhe escondendo o meio, então a ilha cresce só uns pontos
+fn ia_corpo() -> f32 {
+    let a = ia();
+    IA_ROW + if a.fase == IaFase::Resposta && a.resp_h > 0.0 { a.resp_h + 12.0 } else { 0.0 }
+}
 fn size_of(m: Mode) -> Size {
     let st = s();
     let pv = if st.priv_ != 0 { 16.0 } else { 0.0 };
+    if m == Mode::Ia {
+        return if !notch() {
+            sz(IA_W, ia_corpo(), 20.0, 20.0)
+        } else if liquid::leopard() {
+            sz(IA_W, st.bar_pt + ia_corpo(), 0.0, 10.0)
+        } else {
+            sz(IA_W + 24.0, st.bar_pt + ia_corpo(), 12.0, 20.0)
+        };
+    }
     if notch() {
         let h = st.bar_pt;
         if liquid::leopard() {
@@ -1390,7 +1418,7 @@ fn size_of(m: Mode) -> Size {
                 Mode::Hud => sz(NOTCH_W + 2.0 * WING_HUD, h, 0.0, 6.0),
                 Mode::Peek => sz(320.0, h + 50.0, 0.0, 10.0),
                 Mode::Open => sz(OPEN_W, h + BODY_H + letra_h(), 0.0, 10.0),
-                Mode::Hidden => sz(NOTCH_W * 0.7, h * 0.5, 0.0, 4.0),
+                Mode::Hidden | Mode::Ia => sz(NOTCH_W * 0.7, h * 0.5, 0.0, 4.0),
             };
         }
         return match m {
@@ -1399,7 +1427,7 @@ fn size_of(m: Mode) -> Size {
             Mode::Hud => sz(NOTCH_W + 2.0 * WING_HUD, h, 6.0, 9.0),
             Mode::Peek => sz(320.0 + 24.0, h + 50.0, 12.0, 20.0),
             Mode::Open => sz(OPEN_W + 38.0, h + BODY_H + letra_h(), 19.0, 24.0), // com as orelhas (19 em cima, 24 embaixo)
-            Mode::Hidden => sz(NOTCH_W * 0.7, h * 0.5, 4.0, 6.0),
+            Mode::Hidden | Mode::Ia => sz(NOTCH_W * 0.7, h * 0.5, 4.0, 6.0),
         };
     }
     match m {
@@ -1417,7 +1445,7 @@ fn size_of(m: Mode) -> Size {
             };
             sz(OPEN_W, 28.0 + BODY_H + letra_h(), r, r)
         }
-        Mode::Hidden => sz(90.0, 14.0, 7.0, 7.0),
+        Mode::Hidden | Mode::Ia => sz(90.0, 14.0, 7.0, 7.0),
     }
 }
 fn update_timers() {
@@ -1444,6 +1472,14 @@ fn update_timers() {
             SetTimer(st.wnd, TM_STATS, 1000, None);
         } else {
             let _ = KillTimer(st.wnd, TM_STATS);
+        }
+        // a IA: barrinhas e pontinhos a 30 q/s só enquanto ouve, pensa ou fala
+        let a = ia();
+        let tick = st.shown && st.mode == Mode::Ia && (matches!(a.fase, IaFase::Ouvindo | IaFase::Pensando) || (a.fase == IaFase::Resposta && !a.fim_marcado));
+        if tick {
+            SetTimer(st.wnd, TM_IA, 33, None);
+        } else {
+            let _ = KillTimer(st.wnd, TM_IA);
         }
     }
 }
@@ -1487,8 +1523,8 @@ fn update() {
     }
     let now = anim::now();
     if m != st.mode {
-        let big = matches!(m, Mode::Open | Mode::Peek);
-        let was_big = matches!(st.mode, Mode::Open | Mode::Peek);
+        let big = matches!(m, Mode::Open | Mode::Peek | Mode::Ia);
+        let was_big = matches!(st.mode, Mode::Open | Mode::Peek | Mode::Ia);
         st.spring_kind = if big {
             1
         } else if was_big {
@@ -1609,6 +1645,512 @@ fn clock(secs: f64) -> String {
 }
 fn clock_floor(secs: f64) -> String {
     hms(secs.max(0.0) as i64)
+}
+
+// ================= a IA da Ilha (ajuste ilha_ia, desligado por padrão; pedido de 01/12/2026, "estilo Jarvis")
+// Win+J, o microfone do cabeçalho, a bolinha da ilha ou a palavra de ativação (ilha_ia_palavra) abrem a escuta. A frase
+// vai pelo serviço de IA da Siri (siri::pergunta_ilha), a resposta aparece na ilha e é lida em voz alta (voz::falar).
+// A IA só pede ações de uma lista fechada (comandos @ no começo da resposta, `ia_executa`): abrir app ou site, pesquisar,
+// música, volume e timer. A conversa (últimas 6 trocas) fica só na memória e some em 5 min.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum IaFase {
+    #[default]
+    Nada,
+    Ouvindo,
+    Pensando,
+    Resposta,
+}
+const IA_W: f32 = 360.0;
+const IA_ROW: f32 = 40.0;
+#[derive(Default)]
+struct Ia {
+    on: bool,
+    voz: bool,
+    palavra: bool,
+    nome: String,
+    voz_nome: String,
+    pal_atual: String,
+    fase: IaFase,
+    ouvido: String,
+    resp: String,
+    feito: String,
+    erro: bool,
+    fim_marcado: bool,
+    num: i32,
+    fase_at: f64,
+    resp_h: f32,
+    bars: [f32; 5],
+    bars_at: f64,
+    hist: VecDeque<(String, String)>,
+    hist_at: u64,
+    musica: String,
+    mic: Option<IAudioMeterInformation>,
+    mic_at: f64,
+    tf_resp: Option<IDWriteTextFormat>,
+}
+#[derive(Default)]
+struct IaFim {
+    texto: String,
+    bruto: String,
+    erro: bool,
+    acoes: Vec<(String, String)>,
+}
+static IA_ST: Global<Option<Ia>> = Global::new(None);
+fn ia() -> &'static mut Ia {
+    IA_ST.get().get_or_insert_with(|| Ia { voz: true, nome: "Sexta-feira".into(), ..Default::default() })
+}
+fn mic_peak() -> f32 {
+    let a = ia();
+    let now = anim::now();
+    if a.mic.is_none() && now - a.mic_at > 3000.0 {
+        a.mic_at = now;
+        unsafe {
+            if let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) {
+                if let Ok(dev) = en.GetDefaultAudioEndpoint(eCapture, eConsole) {
+                    a.mic = dev.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None).ok();
+                }
+            }
+        }
+    }
+    match &a.mic {
+        Some(m) => match unsafe { m.GetPeakValue() } {
+            Ok(p) => p,
+            Err(_) => {
+                a.mic = None;
+                0.0
+            }
+        },
+        None => 0.0,
+    }
+}
+fn step_ia_bars() {
+    let now = anim::now();
+    let fase = ia().fase;
+    let lvl = if fase == IaFase::Ouvindo {
+        (mic_peak().sqrt() * 1.7).clamp(0.12, 1.0)
+    } else if fase == IaFase::Resposta && crate::voz::falando() {
+        let p = peak();
+        if p > 0.002 { (0.35 + p.sqrt() * 0.9).clamp(0.0, 1.0) } else { 0.6 }
+    } else {
+        0.12
+    };
+    let a = ia();
+    let dt = (now - a.bars_at).clamp(1.0, 100.0) as f32;
+    a.bars_at = now;
+    let t = (now / 1000.0) as f32;
+    const FREQ: [f32; 5] = [8.1, 6.3, 9.7, 7.2, 5.9];
+    const PH: [f32; 5] = [0.4, 2.1, 1.2, 3.3, 4.6];
+    for i in 0..5 {
+        let target = lvl * (0.35 + 0.65 * (t * FREQ[i] + PH[i]).sin().abs());
+        a.bars[i] += (target - a.bars[i]) * (1.0 - (-dt / 60.0).exp());
+    }
+}
+/// a escuta do nome (ilha_ia_palavra): só com a IA ligada e parada; muda só quando o pedido muda
+fn ia_palavra_liga() {
+    let a = ia();
+    let quer = if a.on && a.palavra && a.fase == IaFase::Nada { a.nome.clone() } else { String::new() };
+    if quer == a.pal_atual {
+        return;
+    }
+    a.pal_atual = quer.clone();
+    if quer.is_empty() {
+        crate::voz::palavra_parar();
+    } else {
+        crate::voz::palavra(s().wnd, WM_IL_PALAVRA, &quer);
+    }
+}
+fn ia_fecha() {
+    let a = ia();
+    if a.fase == IaFase::Nada {
+        return;
+    }
+    a.num += 1;
+    crate::voz::parar();
+    crate::voz::calar();
+    a.fase = IaFase::Nada;
+    unsafe {
+        let _ = KillTimer(s().wnd, TM_IA);
+        let _ = KillTimer(s().wnd, TM_IAFIM);
+    }
+    log!("ilha: IA fechou");
+    update();
+    ia_palavra_liga();
+}
+fn ia_comeca() {
+    let st = s();
+    let a = ia();
+    if !a.on {
+        return;
+    }
+    if st.full {
+        log!("ilha: IA chamada com tela cheia; ignorada");
+        return;
+    }
+    if a.fase == IaFase::Ouvindo {
+        ia_fecha(); // o atalho de novo enquanto ouve: desiste
+        return;
+    }
+    a.num += 1;
+    crate::voz::calar();
+    crate::voz::palavra_parar(); // o nome não é ouvido enquanto conversa (nem na voz da própria resposta)
+    a.pal_atual.clear();
+    media_start(); // os comandos de música precisam da sessão de mídia, mesmo com a ilha desligada
+    a.fase = IaFase::Ouvindo;
+    a.fase_at = anim::now();
+    a.ouvido.clear();
+    a.resp.clear();
+    a.feito.clear();
+    a.erro = false;
+    a.fim_marcado = false;
+    a.resp_h = 0.0;
+    st.open_on = false;
+    unsafe {
+        let _ = KillTimer(st.wnd, TM_IAFIM);
+        let _ = KillTimer(st.wnd, TM_HOVER);
+    }
+    shell::sound("Tink");
+    crate::voz::ouvir(st.wnd, WM_IL_VOZ);
+    log!("ilha: IA ouvindo");
+    update();
+    start_frames();
+}
+fn ia_mede(t: &str) -> f32 {
+    let a = ia();
+    let Some(tf) = a.tf_resp.as_ref() else { return 0.0 };
+    if t.is_empty() {
+        return 0.0;
+    }
+    let mut h = 0.0;
+    unsafe {
+        if let Ok(lay) = ui::dw().CreateTextLayout(&w(t), tf, IA_W - 32.0, 1000.0) {
+            let mut m = DWRITE_TEXT_METRICS::default();
+            if lay.GetMetrics(&mut m).is_ok() {
+                h = m.height;
+            }
+        }
+    }
+    let max = HMAX - 8.0 - if notch() { s().bar_pt } else { 0.0 } - IA_ROW - 12.0;
+    h.ceil().clamp(14.0, max)
+}
+fn ia_resposta(texto: String, erro: bool, falar: bool) {
+    let a = ia();
+    a.fase = IaFase::Resposta;
+    a.fase_at = anim::now();
+    a.resp_h = ia_mede(&texto);
+    a.resp = texto.clone();
+    a.erro = erro;
+    let wnd = s().wnd;
+    unsafe {
+        let _ = KillTimer(wnd, TM_IAFIM);
+    }
+    if falar && !texto.is_empty() {
+        a.fim_marcado = false;
+        crate::voz::falar(&texto, &a.voz_nome);
+    } else {
+        // sem voz: o tempo de ler
+        a.fim_marcado = true;
+        let ms = if erro { 7000 } else { (2500 + texto.chars().count() as u32 * 55).clamp(4000, 16000) };
+        unsafe { SetTimer(wnd, TM_IAFIM, ms, None) };
+    }
+    update();
+    start_frames();
+}
+/// o que a IA precisa saber (em inglês, como as instruções da Siri): quem ela é, como responder e os comandos permitidos
+fn ia_sistema() -> String {
+    let st = s();
+    let a = ia();
+    let mut t = format!(
+        "You are {}, a voice assistant that lives in the Dynamic Island at the top of the screen of WacOS (a macOS-style desktop for Windows), \
+         in the spirit of JARVIS from Iron Man: quick, warm, a little witty, always helpful. Your reply is read aloud: answer in the same language \
+         the user spoke, in one to three short sentences, as plain text without Markdown, lists, emoji or links. You can act on this PC. When the \
+         user asks for something you can do, write each command on its own line at the very beginning of your reply, exactly in this form, and \
+         then the short spoken confirmation:\n\
+         @open <app name>   (opens an installed app, e.g. @open Spotify)\n\
+         @web <https URL>   (opens a website, e.g. @web https://www.youtube.com)\n\
+         @search <words>    (searches Google)\n\
+         @music play | pause | next | previous\n\
+         @volume <0-100> | up | down | mute | unmute\n\
+         @timer <minutes>\n\
+         Use only these commands, never invent others, and never say you did something without its command. If you cannot do it, say so \
+         briefly. The user's words come from speech recognition and may have small mistakes: understand the intent.",
+        a.nome
+    );
+    if st.m.has && !st.m.title.is_empty() {
+        let por = if st.m.artist.is_empty() { String::new() } else { format!(" by {}", st.m.artist) };
+        t += &format!(" Music on the PC now: \"{}\"{por} ({}).", st.m.title, if st.m.playing { "playing" } else { "paused" });
+    }
+    if st.t_run {
+        t += &format!(" A timer is running in the island with {} minutes left.", (timer_left() / 60000.0) as i64);
+    }
+    t
+}
+/// minúsculas, sem acento, só letras, números e espaço (comparar nomes de app)
+fn simples(t: &str) -> String {
+    const DE: &str = "áàâãäéèêëíìîïóòôõöúùûüçñ";
+    const PARA: &str = "aaaaaeeeeiiiiooooouuuucn";
+    let mut o = String::new();
+    for c in t.chars().flat_map(|c| c.to_lowercase()) {
+        let c = match DE.chars().position(|x| x == c) {
+            Some(i) => PARA.chars().nth(i).unwrap_or(c),
+            None => c,
+        };
+        if c.is_alphanumeric() {
+            o.push(c);
+        } else if !o.is_empty() && !o.ends_with(' ') {
+            o.push(' ');
+        }
+    }
+    o.trim_end().to_string()
+}
+/// o app instalado de nome mais parecido (a pasta Aplicativos do Windows: Menu Iniciar e Loja). Roda na thread da pergunta
+fn acha_app(pedido: &str) -> Option<(String, String)> {
+    let q = simples(pedido);
+    if q.chars().count() < 2 {
+        return None;
+    }
+    let mut best = 0;
+    let mut achado: Option<(String, String)> = None;
+    unsafe {
+        let pasta: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None).ok()?;
+        let en: IEnumShellItems = pasta.BindToHandler(None, &BHID_EnumItems).ok()?;
+        loop {
+            let mut it = [None];
+            let mut n = 0u32;
+            if en.Next(&mut it, Some(&mut n)).is_err() || n == 0 {
+                break;
+            }
+            let Some(it) = it[0].take() else { break };
+            let (Ok(dn), Ok(pn)) = (it.GetDisplayName(SIGDN_NORMALDISPLAY), it.GetDisplayName(SIGDN_PARENTRELATIVEPARSING)) else { continue };
+            let nome = dn.to_string().unwrap_or_default();
+            let alvo = pn.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(dn.0 as *const _));
+            CoTaskMemFree(Some(pn.0 as *const _));
+            let n = simples(&nome);
+            let mut sc = if n == q {
+                4
+            } else if n.starts_with(&format!("{q} ")) {
+                3
+            } else if format!(" {n} ").contains(&format!(" {q} ")) {
+                2
+            } else if n.contains(&q) {
+                1
+            } else {
+                0
+            };
+            if n.contains("uninstall") || n.contains("desinstal") {
+                sc = 0;
+            }
+            let menor = achado.as_ref().map(|(_, a)| nome.chars().count() < a.chars().count()).unwrap_or(true);
+            if sc > best || (sc > 0 && sc == best && menor) {
+                best = sc;
+                achado = Some((alvo, nome));
+            }
+        }
+    }
+    achado
+}
+/// separa os comandos @ do texto falado; "open" já vem com o app achado (alvo \n nome) ou "open?" com o pedido
+fn ia_separa(f: &mut IaFim) {
+    let mut fala = String::new();
+    for linha in f.texto.lines() {
+        let l = linha.trim();
+        if l.len() > 1 && l.starts_with('@') {
+            let (cmd, arg) = match l[1..].split_once(|c: char| c == ' ' || c == '\t') {
+                Some((c, a)) => (c.to_lowercase(), a.trim().to_string()),
+                None => (l[1..].to_lowercase(), String::new()),
+            };
+            if cmd == "open" {
+                match acha_app(&arg) {
+                    Some((alvo, nome)) => f.acoes.push(("open".into(), format!("{alvo}\n{nome}"))),
+                    None => f.acoes.push(("open?".into(), arg)),
+                }
+            } else if f.acoes.len() < 6 {
+                f.acoes.push((cmd, arg));
+            }
+            continue;
+        }
+        if !l.is_empty() {
+            if !fala.is_empty() {
+                fala.push(' ');
+            }
+            fala += l;
+        }
+    }
+    f.texto = fala;
+}
+fn url_codifica(t: &str) -> String {
+    let mut o = String::new();
+    for b in t.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            o.push(b as char);
+        } else if b == b' ' {
+            o.push('+');
+        } else {
+            o += &format!("%{b:02X}");
+        }
+    }
+    o
+}
+fn ia_musica(c: &str) {
+    let playing = s().m.playing;
+    match c {
+        "play" if !playing => media_cmd(1, 0.0),
+        "pause" | "stop" if playing => media_cmd(1, 0.0),
+        "next" => media_cmd(2, 0.0),
+        "previous" | "prev" => media_cmd(3, 0.0),
+        _ => {}
+    }
+}
+fn ia_volume(a: &str) -> bool {
+    let st = s();
+    unsafe {
+        let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return false };
+        let Ok(dev) = en.GetDefaultAudioEndpoint(eRender, eConsole) else { return false };
+        let Ok(ev) = dev.Activate::<comum::windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume>(CLSCTX_ALL, None) else { return false };
+        let v = ev.GetMasterVolumeLevelScalar().unwrap_or(0.0);
+        let ok = match a {
+            "mute" => ev.SetMute(true, std::ptr::null()).is_ok(),
+            "unmute" => ev.SetMute(false, std::ptr::null()).is_ok(),
+            _ => {
+                let nv = match a {
+                    "up" => Some(v + 0.1),
+                    "down" => Some(v - 0.1),
+                    _ => a.parse::<f32>().ok().map(|x| x / 100.0),
+                };
+                match nv {
+                    Some(nv) => {
+                        let ok = ev.SetMasterVolumeLevelScalar(nv.clamp(0.0, 1.0), std::ptr::null()).is_ok();
+                        if ok {
+                            let _ = ev.SetMute(false, std::ptr::null());
+                        }
+                        ok
+                    }
+                    None => false,
+                }
+            }
+        };
+        if ok {
+            st.vol = ev.GetMasterVolumeLevelScalar().unwrap_or(v);
+            st.mute = ev.GetMute().map(|m| m.as_bool()).unwrap_or(false);
+        }
+        ok
+    }
+}
+/// as ações pedidas (só as da lista); devolve o resumo para a linha de cima ("Abrindo Spotify · Volume 30%")
+fn ia_executa(f: &IaFim) -> String {
+    let mut feito = String::new();
+    let mut abriu = false;
+    let mut junta = |t: String| {
+        if !feito.is_empty() {
+            feito += " · ";
+        }
+        feito += &t;
+    };
+    for (c, a) in &f.acoes {
+        match c.as_str() {
+            "open" => {
+                let (alvo, nome) = a.split_once('\n').unwrap_or((a.as_str(), a.as_str()));
+                let alvo = format!("shell:AppsFolder\\{alvo}");
+                apps::espera_abrir();
+                if !a.contains('!') || !apps::activate_packaged(&alvo, "") {
+                    shell::abrir(Some("open"), &alvo, "", "", SW_SHOWNORMAL);
+                }
+                junta(format!("{} {nome}", tr("Abrindo")));
+                abriu = true;
+            }
+            "open?" => junta(format!("{} {a}", tr("Não achei o app"))),
+            "web" => {
+                let l = a.to_lowercase();
+                if !(l.starts_with("https://") || l.starts_with("http://")) || a.contains([' ', '"', '<', '>']) {
+                    continue; // só sites
+                }
+                apps::espera_abrir();
+                shell::abrir(Some("open"), a, "", "", SW_SHOWNORMAL);
+                let host = a.split("//").nth(1).unwrap_or("").split('/').next().unwrap_or("");
+                junta(format!("{} {}", tr("Abrindo"), host.strip_prefix("www.").unwrap_or(host)));
+            }
+            "search" if !a.is_empty() => {
+                apps::espera_abrir();
+                shell::abrir(Some("open"), &format!("https://www.google.com/search?q={}", url_codifica(a)), "", "", SW_SHOWNORMAL);
+                junta(format!("{} {a}", tr("Pesquisando")));
+            }
+            "music" => {
+                let m = simples(a);
+                if abriu {
+                    // o app acabou de abrir: espera a sessão dele
+                    ia().musica = m.clone();
+                    unsafe { SetTimer(s().wnd, TM_IAMUSICA, 4000, None) };
+                } else {
+                    ia_musica(&m);
+                }
+                junta(match m.as_str() {
+                    "pause" | "stop" => tr("Música pausada"),
+                    "next" => tr("Próxima música"),
+                    "previous" => tr("Música anterior"),
+                    _ => tr("Tocando"),
+                });
+            }
+            "volume" => {
+                let v = simples(a);
+                if ia_volume(&v) {
+                    junta(if v == "mute" { tr("Sem som") } else { format!("{} {}%", tr("Volume"), (s().vol * 100.0).round() as i32) });
+                }
+            }
+            "timer" => {
+                let min = a.trim().parse::<f64>().unwrap_or(0.0);
+                if min > 0.0 && min <= 24.0 * 60.0 {
+                    timer_start(min);
+                    junta(format!("{} {}", tr("Timer de"), clock(min * 60.0)));
+                }
+            }
+            _ => {}
+        }
+        log!("ilha: IA ação {c}");
+    }
+    feito
+}
+fn ia_pergunta(q: String) {
+    let a = ia();
+    a.fase = IaFase::Pensando;
+    a.fase_at = anim::now();
+    a.ouvido = q.clone();
+    a.num += 1;
+    let num = a.num;
+    let agora = unsafe { GetTickCount64() };
+    if agora.saturating_sub(a.hist_at) > 5 * 60 * 1000 {
+        a.hist.clear(); // conversa velha: começa de novo
+    }
+    let mut prompt = String::new();
+    if !a.hist.is_empty() {
+        prompt += "Conversation so far:\n";
+        for (u, r) in &a.hist {
+            prompt += &format!("User: {u}\n{}: {r}\n", a.nome);
+        }
+        prompt += "\nUser now says: ";
+    }
+    prompt += &q;
+    let sistema = ia_sistema();
+    let to = s().wnd.0 as isize;
+    log!("ilha: IA pergunta ({} letras, {} trocas antes)", q.chars().count(), a.hist.len());
+    std::thread::spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let (r, erro) = crate::siri::pergunta_ilha(&sistema, &prompt);
+        let mut f = IaFim { texto: r.clone(), bruto: r, erro, acoes: Vec::new() };
+        if !erro {
+            ia_separa(&mut f);
+        }
+        let p = Box::into_raw(Box::new(f));
+        unsafe {
+            if PostMessageW(HWND(to as *mut _), WM_IL_IARESP, WPARAM(num as usize), LPARAM(p as isize)).is_err() {
+                drop(Box::from_raw(p));
+            }
+            CoUninitialize();
+        }
+    });
+    update();
+    start_frames();
 }
 
 // ================= desenho
@@ -1801,6 +2343,15 @@ unsafe fn draw_header(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: Rec
     }
     glyph(dc, br, 0xE713, &f.icon_s, gr, GRAY);
     add_hit(HitId::Gear, gr, 0);
+    if ia().on {
+        // a IA: o microfone ao lado da engrenagem
+        let mr = rf(gr.left - 26.0, gr.top, gr.left - 4.0, gr.bottom);
+        if hover(HitId::IaMic, 0) {
+            chip(dc, br, mr, chip_r(18.0), 1.0);
+        }
+        sym(dc, br, "microphone.fill", rf(mr.left + 7.0, mr.top + 4.0, mr.right - 7.0, mr.bottom - 4.0), GRAY);
+        add_hit(HitId::IaMic, mr, 0);
+    }
 }
 
 /// o player do Atoll (modo minimalista): capa 40 a 14 da borda, título 12,5 / artista 11, barrinhas à direita;
@@ -2160,6 +2711,92 @@ unsafe fn draw_stats(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: Rect
 }
 
 /// t = ms desde a troca de modo (aparecer: o cabeçalho primeiro, o corpo logo depois, descendo um tiquinho)
+/// a IA: a bolinha (vermelha ouvindo, na cor de destaque pensando/respondendo), o que ouviu, barrinhas ou pontinhos e o X;
+/// respondendo, a resposta embaixo em várias linhas
+unsafe fn draw_ia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) {
+    let st = s();
+    let a = ia();
+    let f = fonts();
+    let top = b.top + if notch() { st.bar_pt } else { 0.0 };
+    let cy = top + IA_ROW / 2.0 - if notch() { 2.0 } else { 0.0 };
+    let now = (anim::now() / 1000.0) as f32;
+    let falando = crate::voz::falando();
+    let ac = { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
+    let oc = if a.fase == IaFase::Ouvindo { RED } else if a.erro { ORANGE } else { ac };
+    let ox = b.left + 16.0 + 12.0;
+    let lv = if a.fase == IaFase::Ouvindo || (a.fase == IaFase::Resposta && falando) { a.bars[0].max(a.bars[2]).max(a.bars[4]) } else { 0.0 };
+    let pulse = 0.5 + 0.5 * (now * if a.fase == IaFase::Pensando { 6.0 } else { 2.5 }).sin();
+    br.SetColor(&col(oc.r, oc.g, oc.b, 0.16 + 0.10 * pulse));
+    dc.FillEllipse(&ell(pt(ox, cy), 13.0 + lv * 3.0, 13.0 + lv * 3.0), br);
+    br.SetColor(&col(oc.r, oc.g, oc.b, 0.95));
+    dc.FillEllipse(&ell(pt(ox, cy), 10.0, 10.0), br);
+    let branco = col(1.0, 1.0, 1.0, 1.0);
+    if a.fase == IaFase::Ouvindo {
+        sym(dc, br, "microphone.fill", rf(ox - 5.0, cy - 6.0, ox + 5.0, cy + 6.0), branco);
+    } else if a.erro {
+        glyph(dc, br, 0xE7BA, &f.icon_s, rf(ox - 8.0, cy - 8.0, ox + 8.0, cy + 8.0), branco);
+    } else {
+        sym(dc, br, if falando { "waveform" } else { "sparkles" }, rf(ox - 6.0, cy - 6.0, ox + 6.0, cy + 6.0), branco);
+    }
+    if a.fase == IaFase::Resposta {
+        add_hit(HitId::IaMic, rf(ox - 13.0, cy - 13.0, ox + 13.0, cy + 13.0), 0); // a bolinha: falar de novo
+    }
+    // o X
+    let xr = rf(b.right - 34.0, cy - 10.0, b.right - 14.0, cy + 10.0);
+    br.SetColor(&col(1.0, 1.0, 1.0, if st.press_hit == HitId::IaX { 0.22 } else if hover(HitId::IaX, 0) { 0.13 } else { 0.08 }));
+    dc.FillEllipse(&ell(pt((xr.left + xr.right) / 2.0, cy), 10.0, 10.0), br);
+    let cx = (xr.left + xr.right) / 2.0;
+    let k = 3.6;
+    br.SetColor(&if hover(HitId::IaX, 0) { WHITE } else { GRAY });
+    dc.DrawLine(pt(cx - k, cy - k), pt(cx + k, cy + k), br, 1.6, None);
+    dc.DrawLine(pt(cx - k, cy + k), pt(cx + k, cy - k), br, 1.6, None);
+    add_hit(HitId::IaX, xr, 0);
+    // barrinhas (ouvindo: o microfone; falando: a voz) ou os três pontinhos (pensando)
+    let zl = xr.left - 40.0;
+    if a.fase == IaFase::Pensando {
+        for i in 0..3 {
+            let al = 0.3 + 0.7 * (0.5 + 0.5 * (now * 7.0 - i as f32 * 0.9).sin());
+            br.SetColor(&col(ac.r, ac.g, ac.b, al));
+            dc.FillEllipse(&ell(pt(zl + 6.0 + i as f32 * 9.0, cy), 2.6, 2.6), br);
+        }
+    } else if a.fase == IaFase::Ouvindo || falando {
+        br.SetColor(&if a.fase == IaFase::Ouvindo { RED } else { ac });
+        let mut x = zl + 2.0;
+        for i in 0..5 {
+            let h = (a.bars[i] * 18.0).max(3.0);
+            dc.FillRoundedRectangle(&comum::rr(rf(x, cy - h / 2.0, x + 3.0, cy + h / 2.0), 1.5, 1.5), br);
+            x += 5.5;
+        }
+    }
+    // o texto da linha
+    let linha = rf(ox + 23.0, cy - 9.0, zl - 6.0, cy + 9.0);
+    match a.fase {
+        IaFase::Ouvindo => {
+            let n = a.ouvido.chars().count();
+            if n == 0 {
+                text(dc, br, &tr("Ouvindo…"), &f.title, linha, GRAY);
+            } else {
+                // o fim do que está sendo dito fica à vista
+                let t = if n > 44 { format!("…{}", a.ouvido.chars().skip(n - 43).collect::<String>()) } else { a.ouvido.clone() };
+                text(dc, br, &t, &f.title, linha, WHITE);
+            }
+        }
+        IaFase::Pensando => text(dc, br, &a.ouvido.clone(), &f.title, linha, WHITE),
+        _ => {
+            if !a.feito.is_empty() {
+                text(dc, br, &a.feito.clone(), &f.title, linha, GREEN);
+            } else {
+                text(dc, br, &a.ouvido.clone(), &f.sub, linha, GRAY);
+            }
+            if let (Some(tf), false) = (a.tf_resp.as_ref(), a.resp.is_empty()) {
+                let e = if anim::reduce_motion() { 1.0 } else { anim::ease_out((((anim::now() - a.fase_at - 60.0) / 260.0).clamp(0.0, 1.0)) as f32) };
+                let y = top + IA_ROW - 2.0 + (1.0 - e) * 6.0;
+                br.SetColor(&col(1.0, 1.0, 1.0, e));
+                dc.DrawText(&w(&a.resp), tf, &rf(b.left + 16.0, y, b.right - 16.0, y + a.resp_h), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            }
+        }
+    }
+}
 unsafe fn draw_content(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, m: Mode, t: f64) {
     let st = s();
     let f = fonts();
@@ -2174,6 +2811,7 @@ unsafe fn draw_content(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, m: Mo
     let closed_box = rf(b.left, b.top, b.right - if notch() { 2.0 } else { 0.0 }, b.top + closed_h);
     match m {
         Mode::Idle => draw_priv_dot(dc, br, closed_box),
+        Mode::Ia => draw_ia(dc, br, b),
         Mode::Media | Mode::Timer => {
             if m == Mode::Media {
                 draw_art(dc, br, rf(wing_l, cy - 8.0, wing_l + 16.0, cy + 8.0), if st.theme == Theme::Leopard { 2.5 } else { 4.0 });
@@ -2509,7 +3147,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
     st.hits.clear();
     let delay = if st.mode == Mode::Open {
         0.0
-    } else if matches!(st.prev, Mode::Open | Mode::Peek) {
+    } else if matches!(st.prev, Mode::Open | Mode::Peek | Mode::Ia) {
         110.0
     } else {
         40.0
@@ -2710,6 +3348,8 @@ fn click_hit(h: Hit, p: Ponto) {
             st.shelf.clear();
             shelf_save();
         }
+        HitId::IaX => ia_fecha(),
+        HitId::IaMic => ia_comeca(),
         _ => {}
     }
     if !st.running {
@@ -2828,6 +3468,90 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             SetTimer(h, TM_CAPS, 40, None); // o Windows ainda não trocou o estado da tecla
             return LRESULT(0);
         }
+        WM_IL_IA => {
+            // Win+J (`assistente`): ouve; de novo enquanto ouve, desiste; respondendo, interrompe e ouve de novo
+            if wp.0 == 1 {
+                // `assistente_texto`: a frase já vem escrita (sem microfone)
+                if l.0 == 0 {
+                    return LRESULT(0);
+                }
+                let q = *Box::from_raw(l.0 as *mut String);
+                let a = ia();
+                if q.trim().is_empty() || !a.on || st.full {
+                    return LRESULT(0);
+                }
+                crate::voz::parar();
+                crate::voz::calar();
+                crate::voz::palavra_parar();
+                a.pal_atual.clear();
+                media_start();
+                a.feito.clear();
+                a.resp.clear();
+                a.erro = false;
+                a.fim_marcado = false;
+                a.resp_h = 0.0;
+                let _ = KillTimer(h, TM_IAFIM);
+                st.open_on = false;
+                ia_pergunta(q);
+                return LRESULT(0);
+            }
+            ia_comeca();
+            return LRESULT(0);
+        }
+        WM_IL_PALAVRA => {
+            let a = ia();
+            if a.on && a.palavra && a.fase == IaFase::Nada {
+                ia_comeca();
+            }
+            return LRESULT(0);
+        }
+        WM_IL_VOZ => {
+            let txt = crate::voz::texto(l);
+            if ia().fase != IaFase::Ouvindo {
+                return LRESULT(0);
+            }
+            match crate::voz::Tipo::de(wp) {
+                crate::voz::Tipo::Parcial => {
+                    ia().ouvido = txt;
+                    if !st.running {
+                        paint();
+                    }
+                }
+                crate::voz::Tipo::Final => {
+                    if txt.trim().is_empty() {
+                        ia_resposta(tr("Não ouvi nada. Fale de novo com Win+J."), true, false);
+                    } else {
+                        ia_pergunta(txt);
+                    }
+                }
+                _ => ia_resposta(txt, true, false), // erro do microfone/reconhecimento: a mensagem fica na ilha
+            }
+            return LRESULT(0);
+        }
+        WM_IL_IARESP => {
+            let f = if l.0 != 0 { *Box::from_raw(l.0 as *mut IaFim) } else { return LRESULT(0) };
+            let a = ia();
+            if wp.0 as i32 != a.num || a.fase != IaFase::Pensando {
+                return LRESULT(0); // pergunta antiga (fechou, perguntou de novo)
+            }
+            a.feito = if f.erro { String::new() } else { ia_executa(&f) };
+            let a = ia();
+            let mut fala = f.texto.clone();
+            if fala.is_empty() && !f.erro {
+                fala = if a.feito.is_empty() { tr("Pronto.") } else { format!("{}.", a.feito) };
+            }
+            if !f.erro {
+                a.hist.push_back((a.ouvido.clone(), f.bruto.clone()));
+                while a.hist.len() > 6 {
+                    a.hist.pop_front();
+                }
+                a.hist_at = GetTickCount64();
+            }
+            log!("ilha: IA respondeu ({} letras, {} ações{})", fala.chars().count(), f.acoes.len(), if f.erro { ", erro" } else { "" });
+            let falar = a.voz && !f.erro;
+            ia_resposta(fala, f.erro, falar);
+            return LRESULT(0);
+        }
         WM_IL_BOTAO => {
             // gancho do mouse: botão esquerdo apertado (w = 1) ou solto (w = 0)
             if wp.0 != 0 && (!st.on || st.style == Style::Aviso) && !st.faixa.0.is_null() && shell::setting("ilha_arrastar", "1") != "0" {
@@ -2911,7 +3635,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 }
                 TM_HOVER => {
                     let _ = KillTimer(h, TM_HOVER);
-                    if st.hover_in && !matches!(st.mode, Mode::Open | Mode::Peek) {
+                    if st.hover_in && !matches!(st.mode, Mode::Open | Mode::Peek | Mode::Ia) {
                         if st.mode == Mode::Timer {
                             st.tab = TAB_TIMER;
                         }
@@ -2979,6 +3703,36 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                         paint();
                     }
                 }
+                TM_IA => {
+                    step_ia_bars();
+                    let a = ia();
+                    // a voz acabou: fica mais um pouco para ler e fecha
+                    if a.fase == IaFase::Resposta && !a.fim_marcado && !crate::voz::falando() {
+                        a.fim_marcado = true;
+                        SetTimer(h, TM_IAFIM, 2600, None);
+                    }
+                    if !st.running {
+                        paint();
+                    }
+                    update_timers();
+                }
+                TM_IAFIM => {
+                    let _ = KillTimer(h, TM_IAFIM);
+                    if ia().fase == IaFase::Resposta {
+                        if st.hover_in {
+                            SetTimer(h, TM_IAFIM, 1500, None); // o ponteiro em cima segura
+                        } else {
+                            ia_fecha();
+                        }
+                    }
+                }
+                TM_IAMUSICA => {
+                    let _ = KillTimer(h, TM_IAMUSICA);
+                    let m = std::mem::take(&mut ia().musica);
+                    if !m.is_empty() {
+                        ia_musica(&m);
+                    }
+                }
                 TM_OLA => {
                     let _ = KillTimer(h, TM_OLA);
                     ola();
@@ -3035,7 +3789,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 st.hover_in = true;
                 let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
                 let _ = TrackMouseEvent(&mut t);
-                if st.hover_open && !matches!(st.mode, Mode::Open | Mode::Peek | Mode::Hud) {
+                if st.hover_open && !matches!(st.mode, Mode::Open | Mode::Peek | Mode::Hud | Mode::Ia) {
                     SetTimer(h, TM_HOVER, 200, None); // passar o ponteiro abre
                 }
             }
@@ -3086,7 +3840,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             return LRESULT(0);
         }
         WM_LBUTTONDOWN => {
-            let ht = if st.mode == Mode::Open { hit_at(lp(l)) } else { None };
+            let ht = if matches!(st.mode, Mode::Open | Mode::Ia) { hit_at(lp(l)) } else { None };
             st.press_hit = ht.map(|x| x.id).unwrap_or(HitId::None);
             st.press_arg = ht.map(|x| x.arg).unwrap_or(-1);
             st.press_pt = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
@@ -3116,6 +3870,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 }
                 return LRESULT(0);
             }
+            if st.mode == Mode::Ia {
+                return LRESULT(0); // a IA: só a bolinha e o X respondem ao clique
+            }
             if st.mode == Mode::Peek {
                 let click = st.peek.click.take();
                 st.peek_on = false;
@@ -3144,6 +3901,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                     }
                 }
                 _ if st.mode == Mode::Open => close(),
+                _ if st.mode == Mode::Ia => ia_fecha(),
                 _ => {}
             }
             return LRESULT(0);
@@ -3203,6 +3961,13 @@ fn make_fonts() {
         icon_l: fmt(20.0, N, C, true),
         sub_c: fmt(11.0, N, C, false),
     });
+    // a resposta da IA, com quebra de linha
+    let tf = if s().theme == Theme::Leopard { ui::format_face("Lucida Sans Unicode", 12.0, N) } else { ui::format(12.5, N, false, L) };
+    unsafe {
+        let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    }
+    ia().tf_resp = Some(tf);
 }
 unsafe extern "system" fn def_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     DefWindowProcW(h, m, w, l)
@@ -3253,6 +4018,25 @@ pub fn reload() {
     let was = st.on;
     st.on = shell::setting("ilha", "0") == "1";
     st.letra_on = shell::setting("ilha_letra", "0") == "1"; // desligada até a pessoa pedir (a busca usa a internet)
+    {
+        // a IA (desligada por padrão; precisa de um serviço escolhido em Apple Intelligence e Siri)
+        let a = ia();
+        a.on = shell::setting("ilha_ia", "0") == "1";
+        a.voz = shell::setting("ilha_ia_voz", "1") != "0";
+        a.palavra = shell::setting("ilha_ia_palavra", "0") == "1";
+        a.voz_nome = shell::setting("ilha_ia_voz_nome", "");
+        // o nome na língua do WacOS (a gramática da palavra de ativação é a dessa língua): sexta | jarvis | computador
+        if a.on {
+            // a língua do reconhecimento (não a da interface): o nome tem que ser dito nela
+            let lg = crate::voz::lingua_da_palavra().to_lowercase();
+            let (pt, en) = (lg.starts_with("pt"), lg.starts_with("en"));
+            a.nome = match shell::setting("ilha_ia_nome", "sexta").as_str() {
+                "jarvis" => "Jarvis".into(),
+                "computador" => if pt { "Computador".into() } else if en { "Computer".into() } else { tr("Computador") },
+                _ => if pt { "Sexta-feira".into() } else if en { "Friday".into() } else { tr("Sexta-feira") },
+            };
+        }
+    }
     let est = shell::setting("ilha_estilo", "notch");
     let ns = match est.as_str() {
         "ilha" => Style::Ilha,
@@ -3466,6 +4250,26 @@ pub fn captura(copiada: bool) {
 }
 pub fn on() -> bool {
     s().on
+}
+/// a IA da Ilha (ajuste ilha_ia): Win+J chama; ouve, responde em voz alta e faz as ações permitidas
+pub fn ia_on() -> bool {
+    ia().on
+}
+/// qualquer thread: abre a escuta (de novo enquanto ouve: desiste)
+pub fn assistente() {
+    if ia_on() {
+        post(WM_IL_IA, 0, 0);
+    }
+}
+/// a frase como se tivesse sido falada (WM_COPYDATA 'ILIA': scripts e testes)
+pub fn assistente_texto(t: &str) {
+    if !ia_on() || t.trim().is_empty() {
+        return;
+    }
+    let p = Box::into_raw(Box::new(t.to_string()));
+    if !post(WM_IL_IA, 1, p as isize) {
+        unsafe { drop(Box::from_raw(p)) };
+    }
 }
 /// #342: a letra — o botão da ilha e o item da barra de menus usam estes
 fn letra_h() -> f32 {
