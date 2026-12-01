@@ -4993,10 +4993,32 @@ unsafe fn draw_visualizer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r:
 
 /// o nome do app que toca, para "TOCANDO NO SPOTIFY" (o processo da sessão de áudio; senão, o AUMID)
 fn nome_do_app_tocando() -> String {
+    // os conhecidos pelo nome de sempre (o AUMID do Chrome é "Chrome.UserData.Profile1", o do Edge "MSEdge"...)
+    let aumid = s().m.aumid.to_lowercase();
+    const CONHECIDOS: [(&str, &str); 12] = [
+        ("spotify", "Spotify"),
+        ("msedge", "Edge"),
+        ("chrome", "Chrome"),
+        ("firefox", "Firefox"),
+        ("brave", "Brave"),
+        ("opera", "Opera"),
+        ("vivaldi", "Vivaldi"),
+        ("vlc", "VLC"),
+        ("zunemusic", "Media Player"),
+        ("applemusic", "Apple Music"),
+        ("deezer", "Deezer"),
+        ("tidal", "TIDAL"),
+    ];
+    if let Some((_, n)) = CONHECIDOS.iter().find(|(k, _)| aumid.contains(k)) {
+        return n.to_string();
+    }
     app_vol_le();
     let mut n = av().nome.clone();
     if n.is_empty() {
-        n = s().m.aumid.rsplit(['!', '\\']).next().unwrap_or("").trim_end_matches(".exe").to_string();
+        // o resto: o último pedaço do AUMID, só até o primeiro ponto ("App.Algo!Main" -> "App")
+        let ultimo = s().m.aumid.rsplit(['!', '\\']).next().unwrap_or("").trim_end_matches(".exe").to_string();
+        let pfn = s().m.aumid.split('!').next().unwrap_or("").to_string();
+        n = if s().m.aumid.contains('!') { pfn.split(['.', '_']).nth(1).unwrap_or(&pfn).to_string() } else { ultimo.split('.').next().unwrap_or(&ultimo).to_string() };
     }
     if let Some(c) = n.get(..1) {
         n = c.to_uppercase() + &n[1..];
