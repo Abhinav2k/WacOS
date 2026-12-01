@@ -290,7 +290,25 @@ impl IModalWindow_Impl for $t {
                 // o original fica coerente, para quem perguntar a ele (ex.: controles extras)
                 let _ = self.inner.SetFileTypeIndex(st.type_index);
                 let first = st.results[0].clone();
-                let _ = self.inner.SetFileName(pc(&wz(file_name(&first))));
+                // issue #387: quem abre pelo GetOpenFileName recebe o resultado do diálogo de dentro, que ficava só com o
+                // 1º nome. Agora a pasta e, com vários, os nomes entre aspas ("a.png" "b.png"), como no do Windows
+                if st.opts & FOS_PICKFOLDERS.0 == 0 {
+                    if let Some(i) = first.rfind('\\') {
+                        let mut pasta = first[..i].to_string();
+                        if pasta.len() == 2 {
+                            pasta.push('\\');
+                        }
+                        if let Ok(it) = item_from_path(&pasta) {
+                            let _ = self.inner.SetFolder(&it);
+                        }
+                    }
+                }
+                if st.results.len() > 1 {
+                    let nomes = st.results.iter().map(|r| format!("\"{}\"", file_name(r))).collect::<Vec<_>>().join(" ");
+                    let _ = self.inner.SetFileName(pc(&wz(&nomes)));
+                } else {
+                    let _ = self.inner.SetFileName(pc(&wz(file_name(&first))));
+                }
                 let ev = st.events.clone();
                 drop(st);
                 if let Some(ev) = ev {
