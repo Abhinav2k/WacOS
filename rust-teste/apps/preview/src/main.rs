@@ -1280,16 +1280,138 @@ fn action(id: i32) {
             clamp_scroll();
             invalidate();
         }
-        B_PRINT => {
-            let p = wz(&a().path);
-            unsafe {
-                ShellExecuteW(a().hwnd, w!("print"), pc(&p), None, None, SW_SHOWNORMAL);
-            }
-        }
+        B_PRINT => imprimir(),
         B_MARK => set_markup(!a().markup),
         B_EXPORT => export(),
         _ => {}
     }
+}
+// Imprimir pelo próprio Pré-Visualização. Antes ia pelo verbo "print" do Windows, que não faz nada quando o leitor
+// de PDF padrão não tem esse verbo (o próprio WacOS, o Edge em alguns PCs) (#455).
+fn imprime_pagina(dc: HDC, mut px: Vec<u8>, w_: u32, h: u32) {
+    use comum::windows::Win32::Graphics::Gdi::*;
+    if w_ == 0 || h == 0 || px.len() < (w_ * h * 4) as usize {
+        return;
+    }
+    for c in px.chunks_exact_mut(4) {
+        // pré-multiplicado: o transparente sai branco no papel, não preto
+        let f = 255 - c[3];
+        for k in 0..3 {
+            c[k] = c[k].saturating_add(f);
+        }
+    }
+    unsafe {
+        let pw = GetDeviceCaps(dc, HORZRES);
+        let ph = GetDeviceCaps(dc, VERTRES);
+        let s_ = (pw as f64 / w_ as f64).min(ph as f64 / h as f64);
+        let (dw, dh) = ((w_ as f64 * s_) as i32, (h as f64 * s_) as i32);
+        let mut bi = BITMAPINFO::default();
+        bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        bi.bmiHeader.biWidth = w_ as i32;
+        bi.bmiHeader.biHeight = -(h as i32);
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB.0;
+        SetStretchBltMode(dc, HALFTONE);
+        let _ = SetBrushOrgEx(dc, 0, 0, None);
+        StretchDIBits(dc, (pw - dw) / 2, (ph - dh) / 2, dw, dh, 0, 0, w_ as i32, h as i32, Some(px.as_ptr() as *const c_void), &bi, DIB_RGB_COLORS, SRCCOPY);
+    }
+}
+fn imprimir() {
+    use comum::windows::Win32::Storage::Xps::*;
+    use comum::windows::Win32::UI::Controls::Dialogs::*;
+    let app = a();
+    if !app.pdf && app.img_px.is_empty() {
+        let p = wz(&app.path);
+        unsafe {
+            ShellExecuteW(app.hwnd, w!("print"), pc(&p), None, None, SW_SHOWNORMAL);
+        }
+        return;
+    }
+    if !app.pdf && app.rot != 0 {
+        bake_rotation();
+    }
+    let app = a();
+    let total = app.pages.len().max(1) as u32;
+    let mut faixas = [PRINTPAGERANGE::default(); 16];
+    let mut pd = PRINTDLGEXW::default();
+    pd.lStructSize = std::mem::size_of::<PRINTDLGEXW>() as u32;
+    pd.hwndOwner = app.hwnd;
+    pd.Flags = PD_RETURNDC | PD_NOSELECTION | PD_NOCURRENTPAGE | if app.pdf { PRINTDLGEX_FLAGS(0) } else { PD_NOPAGENUMS };
+    pd.nStartPage = START_PAGE_GENERAL;
+    pd.nCopies = 1;
+    pd.nMinPage = 1;
+    pd.nMaxPage = total;
+    pd.nMaxPageRanges = 16;
+    pd.lpPageRanges = faixas.as_mut_ptr();
+    let ok = unsafe { PrintDlgExW(&mut pd) }.is_ok() && pd.dwResultAction == PD_RESULT_PRINT && !pd.hDC.is_invalid();
+    unsafe {
+        if !pd.hDevMode.is_invalid() {
+            let _ = comum::windows::Win32::Foundation::GlobalFree(pd.hDevMode);
+        }
+        if !pd.hDevNames.is_invalid() {
+            let _ = comum::windows::Win32::Foundation::GlobalFree(pd.hDevNames);
+        }
+    }
+    if !ok {
+        if !pd.hDC.is_invalid() {
+            unsafe {
+                let _ = DeleteDC(pd.hDC);
+            }
+        }
+        return;
+    }
+    let mut paginas: Vec<u32> = Vec::new();
+    if app.pdf && (pd.Flags & PD_PAGENUMS).0 != 0 {
+        for f in &faixas[..pd.nPageRanges as usize] {
+            for n in f.nFromPage.max(1)..=f.nToPage.min(total) {
+                paginas.push(n - 1);
+            }
+        }
+    } else {
+        paginas = (0..total).collect();
+    }
+    let dc = pd.hDC.0 as isize;
+    let path = app.path.clone();
+    let nome = path.rsplit(['\\', '/']).next().unwrap_or("").to_string();
+    let pdf = app.pdf;
+    let img = if pdf { Vec::new() } else { app.img_px.clone() };
+    let (iw, ih) = (app.img_w, app.img_h);
+    std::thread::spawn(move || {
+        let dc = HDC(dc as *mut c_void);
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let wn = wz(&nome);
+            let di = DOCINFOW { cbSize: std::mem::size_of::<DOCINFOW>() as i32, lpszDocName: pc(&wn), ..Default::default() };
+            if StartDocW(dc, &di) <= 0 {
+                let _ = DeleteDC(dc);
+                return;
+            }
+            if !pdf {
+                StartPage(dc);
+                imprime_pagina(dc, img, iw, ih);
+                EndPage(dc);
+            } else if let (Ok(wic), Ok(doc)) = (CoCreateInstance::<_, IWICImagingFactory>(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER), open_pdf(&path)) {
+                let larg = GetDeviceCaps(dc, HORZRES).max(1);
+                let n = doc.PageCount().unwrap_or(0);
+                for i in paginas {
+                    if i >= n {
+                        break;
+                    }
+                    // até ~300 ppp da página (a resolução da impressora pode passar disso e gastar muita memória)
+                    let lp = doc.GetPage(i).and_then(|p| p.Size()).map(|s| (s.Width / 72.0 * 300.0) as i32).unwrap_or(larg);
+                    let w_ = larg.min(lp).max(1);
+                    if let Ok(Some((pw, ph, px))) = render_page(&wic, &doc, i as i32, w_) {
+                        StartPage(dc);
+                        imprime_pagina(dc, px, pw, ph);
+                        EndPage(dc);
+                    }
+                }
+            }
+            EndDoc(dc);
+            let _ = DeleteDC(dc);
+        }
+    });
 }
 fn hit(r: &RectF, x: f32, y: f32) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom

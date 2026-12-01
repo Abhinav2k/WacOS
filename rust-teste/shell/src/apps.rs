@@ -144,6 +144,7 @@ struct DaJanela {
     pid: u32,
     tid: u32,
     desde: u64,
+    aumid_em: u64,
     exe: String,
     aumid: String,
     aumid_proc: String,
@@ -185,7 +186,10 @@ fn exe_of_window(h: HWND) -> String {
 }
 fn aumid_of_window(h: HWND) -> String {
     let d = guardado(h);
-    if !d.aumid.is_empty() {
+    // vale por 3 s: o LibreOffice usa a mesma janela da Central Inicial para o Writer, o Calc ou o Impress e troca
+    // o AUMID dela; guardado para sempre, o Impress ficava no ícone do Writer (#421)
+    let agora = unsafe { GetTickCount64() };
+    if !d.aumid.is_empty() && agora - d.aumid_em < 3000 {
         return d.aumid;
     }
     let mut out = String::new();
@@ -195,8 +199,11 @@ fn aumid_of_window(h: HWND) -> String {
         }
         if !out.is_empty() {
             // o da janela pode chegar ou mudar logo depois de ela abrir: só fica guardado depois de 10 s
-            if GetTickCount64() - d.desde > 10000 {
-                guarda(h, &d, |g| g.aumid = out.clone());
+            if agora - d.desde > 10000 {
+                guarda(h, &d, |g| {
+                    g.aumid = out.clone();
+                    g.aumid_em = agora;
+                });
             }
             return out;
         }
@@ -1113,6 +1120,7 @@ pub fn reload_icons() {
     crate::dock::icons_changed();
     seletor::icons_changed();
     launchpad::icons_changed();
+    crate::spotlight::icons_changed(); // o "Apps" do Tahoe/Golden Gate (#397)
     notificacoes::icons_changed();
 }
 fn pack_icon_for(a: &App) -> String {

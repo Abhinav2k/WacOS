@@ -1117,37 +1117,73 @@ unsafe extern "system" fn on_minimize(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i
         start(h, slot, false);
     }
 }
+// O valor salvo do usuário. O que está em vigor pode ser o que um Shell fechado à força (ou que caiu) deixou:
+// a animação do Windows ficava desligada até sair da conta, mesmo com o gênio desligado (#449).
+fn min_animate_salvo() -> Option<bool> {
+    use comum::windows::Win32::System::Registry::*;
+    let mut b = [0u16; 8];
+    let mut n = (b.len() * 2) as u32;
+    unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, w!("Control Panel\\Desktop\\WindowMetrics"), w!("MinAnimate"), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as *mut _), Some(&mut n)).ok().ok()?;
+    }
+    let t = String::from_utf16_lossy(&b[..b.iter().position(|&c| c == 0).unwrap_or(0)]);
+    Some(t.trim().parse::<i32>().unwrap_or(0) != 0)
+}
+// o gênio liga e desliga pelo Ajustes na hora, sem reiniciar o Shell (#404, #448)
+static LIGADO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static COMP_INICIADO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn ligado() -> bool {
+    LIGADO.load(std::sync::atomic::Ordering::Relaxed)
+}
 pub fn create(hi: HINSTANCE) -> bool {
+    if ligado() {
+        return true;
+    }
+    let salvo = min_animate_salvo();
     if shell::setting("genio", "1") != "1" {
+        let mut ai = ANIMATIONINFO { cbSize: std::mem::size_of::<ANIMATIONINFO>() as u32, iMinAnimate: 0 };
+        unsafe {
+            if salvo == Some(true) && SystemParametersInfoW(SPI_GETANIMATION, ai.cbSize, Some(&mut ai as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).is_ok() && ai.iMinAnimate == 0 {
+                ai.iMinAnimate = 1;
+                let _ = SystemParametersInfoW(SPI_SETANIMATION, ai.cbSize, Some(&mut ai as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+                log!("gênio: desligado; a animação de minimizar do Windows tinha ficado desligada e voltou");
+            }
+        }
         return true;
     }
     let st = s();
     unsafe {
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: hi, lpszClassName: w!("ShellGenio"), ..Default::default() });
-        st.ov = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT, w!("ShellGenio"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, hi, None).unwrap_or_default();
         if st.ov.0.is_null() {
-            return true;
+            // ligado de novo pelo Ajustes: a mesma janela
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: hi, lpszClassName: w!("ShellGenio"), ..Default::default() });
+            st.ov = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT, w!("ShellGenio"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, hi, None).unwrap_or_default();
+            if st.ov.0.is_null() {
+                return true;
+            }
+            apps::ours().push(st.ov);
         }
-        apps::ours().push(st.ov);
         // a animação de minimizar do Windows sai de cena enquanto o Shell roda (só nesta sessão, sem gravar)
         let mut ai = ANIMATIONINFO { cbSize: std::mem::size_of::<ANIMATIONINFO>() as u32, iMinAnimate: 0 };
         if SystemParametersInfoW(SPI_GETANIMATION, ai.cbSize, Some(&mut ai as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).is_ok() {
-            st.prev_anim = ai.iMinAnimate != 0;
+            st.prev_anim = salvo.unwrap_or(ai.iMinAnimate != 0);
             if ai.iMinAnimate != 0 {
                 ai.iMinAnimate = 0;
                 let _ = SystemParametersInfoW(SPI_SETANIMATION, ai.cbSize, Some(&mut ai as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
-                st.changed_anim = true;
             }
+            st.changed_anim = st.prev_anim; // ao sair devolve a do usuário, mesmo que um Shell anterior a tenha deixado desligada
         }
-        if shell::setting("genio_motor", "composicao") == "composicao" {
+        if !COMP_INICIADO.load(std::sync::atomic::Ordering::Relaxed) && shell::setting("genio_motor", "composicao") == "composicao" {
             comp_init(hi);
+            COMP_INICIADO.store(true, std::sync::atomic::Ordering::Relaxed);
         }
+        LIGADO.store(true, std::sync::atomic::Ordering::Relaxed);
         st.hook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, None, Some(on_minimize), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio());
     }
     log!("gênio: ligado (animação do Windows {})", if st.changed_anim { "desligada nesta sessão" } else { "já estava desligada" });
     true
 }
 pub fn stop() {
+    LIGADO.store(false, std::sync::atomic::Ordering::Relaxed);
     let st = s();
     unsafe {
         if !st.hook.is_invalid() {
@@ -1182,7 +1218,7 @@ pub fn pause(ms: u32) {
 /// no Dock. false: não é uma janela nossa de animar
 pub fn on_min_rect(h: HWND, out: &mut RECT) -> bool {
     let st = s();
-    if st.ov.0.is_null() || !wanted(h) || revelar::owns(h) || unsafe { IsIconic(h).as_bool() } || paused() {
+    if st.ov.0.is_null() || !ligado() || !wanted(h) || revelar::owns(h) || unsafe { IsIconic(h).as_bool() } || paused() {
         return false;
     }
     if st.running && st.a.target == h {
@@ -1219,7 +1255,7 @@ pub fn phase(h: HWND) -> i32 {
 }
 /// clique na miniatura do Dock: a janela sai do lugar dela (tela) e volta pelo funil
 pub fn restore(h: HWND, from_slot: RECT) -> bool {
-    if s().ov.0.is_null() {
+    if s().ov.0.is_null() || !ligado() {
         return false;
     }
     start(h, from_slot, true);

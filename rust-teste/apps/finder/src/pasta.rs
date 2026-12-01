@@ -586,10 +586,12 @@ pub fn navigate(path: &str, push: bool, select_name: &str, keep_columns: bool) {
     if p.chars().count() == 2 {
         p.push('\\');
     }
-    if push && !s().folder.is_empty() && !same_path(&p, &s().folder) {
-        let f = s().folder.clone();
-        s().back.push(f);
-        s().fwd.clear();
+    if push {
+        let o = crate::vistas::onde(); // também a Lixeira/etiqueta de onde veio (#463)
+        if !o.is_empty() && !same_path(&p, &o) {
+            s().back.push(o);
+            s().fwd.clear();
+        }
     }
     if !keep_columns {
         s().col_trail.clear();

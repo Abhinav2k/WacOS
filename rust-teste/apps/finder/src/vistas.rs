@@ -78,14 +78,34 @@ pub fn refresh_tag_view() {
     }
     crate::invalidate();
 }
+// No histórico (Voltar/Avançar) também a Lixeira, as etiquetas e Este Computador, que não têm caminho: antes, ao
+// abrir uma pasta da Lixeira, Voltar ia para a pasta de antes dela, e não para a Lixeira (#463).
+const VISAO_HIST: &str = "\u{1F}visao:";
+pub fn onde() -> String {
+    if !s().folder.is_empty() {
+        s().folder.clone()
+    } else if s().tag_view >= 0 {
+        format!("{VISAO_HIST}{}", s().tag_view)
+    } else {
+        String::new()
+    }
+}
+pub fn visao_do_hist(h: &str) -> i32 {
+    h.strip_prefix(VISAO_HIST).and_then(|n| n.parse().ok()).unwrap_or(-1)
+}
 pub fn navigate_tag(t: i32) {
+    navigate_tag_ex(t, true)
+}
+pub fn navigate_tag_ex(t: i32, push: bool) {
     if s().rename_idx >= 0 {
         end_rename(false);
     }
-    if !s().folder.is_empty() {
-        let f = s().folder.clone();
-        s().back.push(f);
-        s().fwd.clear();
+    if push {
+        let o = onde();
+        if !o.is_empty() && visao_do_hist(&o) != t {
+            s().back.push(o);
+            s().fwd.clear();
+        }
     }
     unsafe {
         if s().notify_id != 0 {
@@ -134,9 +154,14 @@ pub fn go_back() {
         return;
     }
     let Some(to) = s().back.pop() else { return };
-    let from = s().folder.clone();
-    s().fwd.push(from.clone());
-    if s().tag_view >= 0 && from.is_empty() {
+    let from = onde();
+    if !from.is_empty() {
+        s().fwd.push(from.clone());
+    }
+    let v = visao_do_hist(&to);
+    if v >= 0 {
+        navigate_tag_ex(v, false);
+    } else if visao_do_hist(&from) >= 0 || from.is_empty() {
         navigate(&to, false, "", false);
     } else {
         navigate(&to, false, &file_name(&from), false);
@@ -144,9 +169,16 @@ pub fn go_back() {
 }
 pub fn go_forward() {
     let Some(to) = s().fwd.pop() else { return };
-    let f = s().folder.clone();
-    s().back.push(f);
-    navigate(&to, false, "", false);
+    let f = onde();
+    if !f.is_empty() {
+        s().back.push(f);
+    }
+    let v = visao_do_hist(&to);
+    if v >= 0 {
+        navigate_tag_ex(v, false);
+    } else {
+        navigate(&to, false, "", false);
+    }
 }
 pub fn go_up() {
     let p = parent(&s().folder);

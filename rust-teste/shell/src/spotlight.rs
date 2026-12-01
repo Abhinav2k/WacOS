@@ -4290,6 +4290,16 @@ pub fn create(hi: HINSTANCE) -> bool {
 pub fn rescan() {
     scan_apps();
 }
+/// Ícone próprio escolhido ou restaurado: o "Apps" do Tahoe/Golden Gate (este painel) guardava o ícone velho para
+/// sempre, e só o Launchpad do Sequoia e o Dock trocavam (#397). Os dos apps saem do cache e são lidos de novo.
+pub fn icons_changed() {
+    with_icons(|i| i.map.retain(|k, ic| !k.starts_with("app:") || ic.loading));
+    let st = s();
+    st.bmps.retain(|k, _| !k.starts_with("app:"));
+    if st.open {
+        post(WM_SP_ICON, 0, 0);
+    }
+}
 /// issue #27: clicar no papel de parede fecha o Spotlight
 pub fn clicked_desktop() {
     if s().open {

@@ -1131,6 +1131,24 @@ fn ajustes_mudaram() {
     backdrop::reload();
     anim::REDUCE_MOTION.store(shell::setting("reduzir_movimento", "0") == "1", Ordering::Relaxed);
     ilha::reload();
+    {
+        // efeito gênio ligado/desligado no Ajustes: vale na hora (antes só depois de reiniciar o Shell, #404 #448)
+        static ULT_GENIO: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+        let agora = shell::setting("genio", "1");
+        let mut ult = ULT_GENIO.lock().unwrap();
+        if let Some(antes) = ult.as_ref() {
+            if *antes != agora {
+                if agora == "1" {
+                    let hi: HINSTANCE = unsafe { GetModuleHandleW(None).map(|m| HINSTANCE(m.0)).unwrap_or_default() };
+                    genio::create(hi);
+                } else {
+                    genio::stop();
+                }
+                log!("gênio: {} pelo Ajustes", if agora == "1" { "ligado" } else { "desligado" });
+            }
+        }
+        *ult = Some(agora);
+    }
     // barra em todos os monitores, embaixo (issue #29) ou ocultando sozinha (issue #40): refaz as barras e o Dock
     let all = shell::setting("barra_todos_monitores", "1");
     let baixo = shell::setting("barra_embaixo", "0");

@@ -847,14 +847,30 @@ fn take(dlg: HWND) {
     }
     // substituir: "x.wav already exists." / "x.wav já existe." + "Do you want to replace it?"
     let cap = caption(dlg);
-    let save_as = cap.eq_ignore_ascii_case("Confirm Save As") || cap.eq_ignore_ascii_case("Confirmar Salvar como");
+    let save_as = cap.eq_ignore_ascii_case("Confirm Save As")
+        || cap.eq_ignore_ascii_case("Confirmar Salvar como")
+        || (!sis().salvar.is_empty() && cap.to_lowercase() == sis().salvar.to_lowercase());
     let mut achou = false;
     let mut name = String::new();
     for t in &texts {
         let l = t.to_lowercase();
         let at = l.find(" already exists").or_else(|| l.find(" já existe"));
         if let Some(at) = at.filter(|&a| a > 0) {
-            name = t[..at.min(t.len())].to_string();
+            name = l.get(..at).and_then(|_| t.get(..at)).unwrap_or(&l[..at]).to_string();
+            achou = true;
+            break;
+        }
+        // no idioma do Windows: "<antes>nome<depois>" ("x.png ya existe.")
+        let s_ = sis();
+        if s_.existe_depois.is_empty() || !l.starts_with(s_.existe_antes.as_str()) {
+            continue;
+        }
+        let ini = s_.existe_antes.len();
+        if let Some(at) = l[ini..].find(s_.existe_depois.as_str()).filter(|&a| a > 0) {
+            name = l[ini..ini + at].to_string();
+            if let Some(orig) = t.get(ini..ini + at) {
+                name = orig.to_string(); // com as maiúsculas do original quando os índices batem
+            }
             achou = true;
             break;
         }
@@ -905,7 +921,7 @@ fn take(dlg: HWND) {
     let (mut q, mut file) = (String::new(), String::new());
     for (i, t) in texts.iter().enumerate() {
         let l = t.to_lowercase();
-        if q.is_empty() && (l.contains("are you sure") || l.contains("tem certeza")) {
+        if q.is_empty() && (l.contains("are you sure") || l.contains("tem certeza") || comeca_com(&l, &sis().apagar) || comeca_com(&l, &sis().lixeira)) {
             q = t.clone();
             if let Some(n) = texts.get(i + 1).filter(|n| !n.contains(':')) {
                 file = n.clone();
@@ -918,8 +934,8 @@ fn take(dlg: HWND) {
         return;
     }
     let lq = q.to_lowercase();
-    let permanent = lq.contains("permanent");
-    let to_bin = lq.contains("recycle bin") || lq.contains("lixeira");
+    let permanent = lq.contains("permanent") || comeca_com(&lq, &sis().apagar);
+    let to_bin = !permanent && (lq.contains("recycle bin") || lq.contains("lixeira") || comeca_com(&lq, &sis().lixeira));
     let count: u32 = lq.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0);
     let what = if !file.is_empty() && count == 0 {
         format!("“{file}”")
@@ -1134,6 +1150,77 @@ fn is_delete_dialog(h: HWND) -> bool {
     }
     let t = caption(h);
     ["Delete File", "Delete Folder", "Delete Multiple Items", "Delete Shortcut", "Excluir Arquivo", "Excluir Pasta", "Excluir Vários Itens", "Excluir Atalho", "Confirm Save As", "Confirmar Salvar como", "Confirmar Salvar Como"].iter().any(|s_| t.eq_ignore_ascii_case(s_))
+        || sis().titulos.iter().any(|s_| t.to_lowercase() == s_.to_lowercase()) // no idioma do Windows
+}
+
+// Os textos dessas confirmações no idioma do Windows, lidos do shell32/comdlg32: antes só reconhecia inglês e
+// português, e no Windows em espanhol a caixa ficava a do Windows com a barra do Mac por cima (#441, #451).
+fn texto_sis(dll: &str, id: u32) -> String {
+    use comum::windows::Win32::System::LibraryLoader::*;
+    let w: Vec<u16> = dll.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let m = GetModuleHandleW(PCWSTR(w.as_ptr())).or_else(|_| {
+            LoadLibraryExW(PCWSTR(w.as_ptr()), None, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_SEARCH_SYSTEM32)
+        });
+        let Ok(m) = m else { return String::new() };
+        let mut b = [0u16; 2048];
+        let n = LoadStringW(HINSTANCE(m.0), id, PWSTR(b.as_mut_ptr()), b.len() as i32);
+        if n > 0 { String::from_utf16_lossy(&b[..n as usize]) } else { String::new() }
+    }
+}
+fn comeco(s: &str) -> String {
+    s.split(['%', '\n', '\r']).next().unwrap_or("").to_lowercase() // até o 1º %n
+}
+#[derive(Default)]
+struct TextosSis {
+    titulos: Vec<String>,
+    apagar: Vec<String>,
+    lixeira: Vec<String>,
+    salvar: String,
+    existe_antes: String, // "%1 already exists." → "" e " already exists"
+    existe_depois: String,
+}
+fn sis() -> &'static TextosSis {
+    static T: std::sync::OnceLock<TextosSis> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let mut r = TextosSis::default();
+        for id in [16792, 16793, 16877, 16884, 16934, 16979] {
+            let s = texto_sis("shell32.dll", id); // Delete File/Folder/Multiple Items/Shortcut/Item
+            if !s.is_empty() {
+                r.titulos.push(s);
+            }
+        }
+        r.salvar = texto_sis("comdlg32.dll", 435); // Confirm Save As
+        if !r.salvar.is_empty() {
+            r.titulos.push(r.salvar.clone());
+        }
+        for id in [16724, 16725, 16731, 16800, 16855, 16977, 16983, 16984] {
+            let s = comeco(&texto_sis("shell32.dll", id)); // "...permanently delete..."
+            if s.chars().count() > 8 {
+                r.apagar.push(s);
+            }
+        }
+        for id in [16722, 16723, 16730, 16798] {
+            let s = comeco(&texto_sis("shell32.dll", id)); // "...move ... to the Recycle Bin?"
+            if s.chars().count() > 8 {
+                r.lixeira.push(s);
+            }
+        }
+        let e = texto_sis("comdlg32.dll", 257); // "%1 already exists.\nDo you want to replace it?"
+        if let Some(a) = e.find("%1") {
+            let resto = &e[a + 2..];
+            let depois = resto.split(['\n', '\r']).next().unwrap_or("");
+            r.existe_antes = e[..a].to_lowercase();
+            r.existe_depois = depois.trim_end_matches(['.', ' ']).to_lowercase();
+            if r.existe_depois.chars().count() < 4 {
+                r.existe_depois.clear();
+            }
+        }
+        r
+    })
+}
+fn comeca_com(l: &str, v: &[String]) -> bool {
+    v.iter().any(|p| l.starts_with(p.as_str()))
 }
 unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
     if obj != OBJID_WINDOW.0 || h.0.is_null() || GetAncestor(h, GA_ROOT) != h {
