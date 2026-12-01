@@ -92,7 +92,8 @@ fn nome_do_tipo(ext: &str) -> String {
     unsafe {
         SHGetFileInfoW(pc(&n), windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL, Some(&mut fi), std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES);
     }
-    let t = from_w(&fi.szTypeName);
+    let nome = fi.szTypeName; // cópia: em 32 bits a SHFILEINFOW é empacotada (referência ao campo não alinha)
+    let t = from_w(&nome);
     if t.is_empty() {
         ext.trim_start_matches('.').to_uppercase()
     } else {
