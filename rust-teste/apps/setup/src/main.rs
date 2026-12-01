@@ -226,8 +226,11 @@ fn wait_gone(exe: &str, ms: u32) -> bool {
 /// o WacOSShell.exe que tem o modo ajudante (--sair, --aplicar-cursor...): os antigos abririam o Shell
 fn has_helper(exe: &str) -> bool {
     let Ok(b) = std::fs::read(exe) else { return false };
-    let k: Vec<u8> = "--desfazer-janelas".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
-    b.windows(k.len()).any(|w| w == k.as_slice())
+    // o C++ guarda o texto em UTF-16; o Rust, em UTF-8. Só o UTF-16 fazia o instalador achar que o Shell em Rust não sabe
+    // sair: ele não pedia o --sair e falhava com "O WacOS não fechou" ao atualizar uma instalação já em Rust
+    let k16: Vec<u8> = "--desfazer-janelas".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let k8 = b"--desfazer-janelas";
+    b.windows(k16.len()).any(|w| w == k16.as_slice()) || b.windows(k8.len()).any(|w| w == k8)
 }
 fn helper() -> String {
     let (dest, src) = (p().dest.clone(), p().src.clone());
