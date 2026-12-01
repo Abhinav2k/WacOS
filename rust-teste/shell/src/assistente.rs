@@ -23,6 +23,8 @@ pub struct Tarefa {
     pub texto: String,
     pub feita: bool,
     pub criada: String,
+    /// "aaaa-mm-dd" ou "aaaa-mm-dd hh:mm" (opcional)
+    pub prazo: String,
 }
 #[derive(Clone, Default)]
 pub struct Lembrete {
@@ -169,7 +171,7 @@ fn carrega(d: &mut Dados) {
     for l in t.split('\n') {
         let c: Vec<&str> = l.split('\t').collect();
         match (c[0], c.len()) {
-            ("T", n) if n >= 4 => d.tarefas.push(Tarefa { texto: c[3].into(), feita: c[1] == "1", criada: c[2].into() }),
+            ("T", n) if n >= 4 => d.tarefas.push(Tarefa { texto: c[3].into(), feita: c[1] == "1", criada: c[2].into(), prazo: c.get(4).map(|x| x.to_string()).unwrap_or_default() }),
             ("L", n) if n >= 4 => d.lembretes.push(Lembrete { texto: c[3].into(), quando: c[1].into(), avisado: c[2] == "1" }),
             ("H", n) if n >= 2 => d.habitos.push(Habito { nome: c[1].into(), dias: c.get(2).map(|x| x.split(',').filter(|s| !s.is_empty()).map(String::from).collect()).unwrap_or_default() }),
             ("M", n) if n >= 2 => d.memoria.push(c[1].into()),
@@ -185,7 +187,7 @@ pub fn salva() {
     let d = dados();
     let mut t = String::new();
     for x in &d.tarefas {
-        t += &format!("T\t{}\t{}\t{}\n", if x.feita { 1 } else { 0 }, x.criada, limpo(&x.texto));
+        t += &format!("T\t{}\t{}\t{}{}\n", if x.feita { 1 } else { 0 }, x.criada, limpo(&x.texto), if x.prazo.is_empty() { String::new() } else { format!("\t{}", limpo(&x.prazo)) });
     }
     for x in &d.lembretes {
         t += &format!("L\t{}\t{}\t{}\n", x.quando, if x.avisado { 1 } else { 0 }, limpo(&x.texto));
@@ -242,11 +244,16 @@ pub fn contexto() -> String {
             s += &format!("\n- \"{}\": {}", r.gatilho, r.acao);
         }
     }
+    let ag = agora(0, false);
     for (i, t) in d.tarefas.iter().filter(|t| !t.feita).take(15).enumerate() {
         if i == 0 {
             s += "\nOpen tasks (numbered):";
         }
         s += &format!("\n{}. {}", i + 1, t.texto);
+        if !t.prazo.is_empty() {
+            let atrasada = if t.prazo.len() >= 16 { t.prazo.as_str() < ag.as_str() } else { t.prazo.as_str() < &ag[..10] };
+            s += &format!(" (due {}{})", t.prazo, if atrasada { ", OVERDUE" } else { "" });
+        }
     }
     for (i, l) in d.lembretes.iter().filter(|l| !l.avisado).take(10).enumerate() {
         if i == 0 {
@@ -265,11 +272,12 @@ pub fn contexto() -> String {
 }
 
 /// os comandos que a IA pode usar para estas listas (a descrição vai nas instruções da ilha)
-pub const COMANDOS: &str = "@task add <text> | @task done <number or text> | @task remove <number or text>\n\
+pub const COMANDOS: &str = "@task add <text>   or   @task add <YYYY-MM-DD> <text>   or   @task add <YYYY-MM-DD HH:MM> <text>   (with a due date)\n\
+@task done <number or text> | @task remove <number or text>\n\
 @remind <YYYY-MM-DD HH:MM> <text>   or   @remind +<minutes> <text>   (a reminder the island shows and says at that time)\n\
 @remind remove <text>\n\
 @habit add <name> | @habit done <name> | @habit remove <name>\n\
-@remember <fact about the user>   |   @forget <part of the fact>\n\
+@remember [People|Work|Likes|Health|Places|Other] <fact about the user>   |   @forget <part of the fact>\n\
 @routine <trigger phrase> => <what to do>   |   @routine remove <trigger>\n\
 @event <YYYY-MM-DD HH:MM> <title>   or   @event <YYYY-MM-DD> <title> (all day)   (adds it to the WacOS Calendar)\n";
 
@@ -289,8 +297,22 @@ pub fn executa(cmd: &str, arg_bruto: &str) -> String {
     match cmd {
         "task" => {
             if sub == "add" && !depois.is_empty() {
-                d.tarefas.push(Tarefa { texto: depois.clone(), feita: false, criada: hoje() });
-                r = tr("Tarefa anotada");
+                // o prazo opcional no começo: aaaa-mm-dd [hh:mm]
+                let b: Vec<char> = depois.chars().collect();
+                let (mut prazo, mut texto) = (String::new(), depois.clone());
+                if b.len() >= 11 && b[4] == '-' && b[7] == '-' && b[0].is_ascii_digit() {
+                    let hora = b.len() >= 17 && b[10] == ' ' && b[13] == ':';
+                    let n = if hora { 16 } else { 10 };
+                    prazo = b[..n].iter().collect();
+                    texto = limpo(&b[n..].iter().collect::<String>());
+                }
+                if !texto.is_empty() {
+                    r = tr("Tarefa anotada");
+                    if !prazo.is_empty() {
+                        r += &format!(" · {}/{}{}", &prazo[8..10], &prazo[5..7], if prazo.len() >= 16 { format!(" {}", &prazo[11..]) } else { String::new() });
+                    }
+                    d.tarefas.push(Tarefa { texto, feita: false, criada: hoje(), prazo });
+                }
             } else if sub == "done" || sub == "remove" {
                 // o número é o da lista de abertas (o que a IA vê); o texto procura em todas
                 let abertas: Vec<usize> = (0..d.tarefas.len()).filter(|&i| !d.tarefas[i].feita).collect();
@@ -659,4 +681,26 @@ pub fn estado_do_pc() -> String {
         s += &format!(" up for {} h.", GetTickCount64() / 3600000);
     }
     s
+}
+/// o prazo de uma tarefa na lista ("hoje 18:00", "05/12", "atrasada 3 dias"); true = atrasada
+pub fn prazo_texto(p: &str, feita: bool) -> (String, bool) {
+    if p.len() < 10 {
+        return (String::new(), false);
+    }
+    let ag = agora(0, false);
+    let hoje = &ag[..10];
+    let hora = if p.len() >= 16 { p[11..16].to_string() } else { String::new() };
+    let atrasada = !feita && if p.len() >= 16 { &p[..16] < ag.as_str() } else { &p[..10] < hoje };
+    let dia = |d: &str| dias_de(d[0..4].parse().unwrap_or(0), d[5..7].parse().unwrap_or(0), d[8..10].parse().unwrap_or(0));
+    if atrasada {
+        let d = dia(hoje) - dia(p);
+        if d <= 0 {
+            return (format!("{}{}", tr("atrasada"), if hora.is_empty() { String::new() } else { format!(" {hora}") }), true);
+        }
+        return (format!("{} {} {}", tr("atrasada"), d, tr(if d == 1 { "dia" } else { "dias" })), true);
+    }
+    if &p[..10] == hoje {
+        return (if hora.is_empty() { tr("hoje") } else { hora }, false);
+    }
+    (format!("{}/{}{}", &p[8..10], &p[5..7], if hora.is_empty() { String::new() } else { format!(" {hora}") }), false)
 }

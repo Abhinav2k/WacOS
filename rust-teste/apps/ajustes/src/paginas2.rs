@@ -514,6 +514,10 @@ pub fn ilha_dinamica() -> Page {
             2 => "notificacao",
             _ => "notch",
         })));
+        // o tamanho da ilha aberta (pedido de 01/12/2026): a de sempre ou o painel do assistente, como o app do vídeo
+        ilha.push(popup("Tamanho ao abrir", &["Normal", "Grande (painel com barra lateral)"], || if setting("ilha_tamanho", "normal") == "grande" { 1 } else { 0 }, |i| {
+            set_setting("ilha_tamanho", if i == 1 { "grande" } else { "normal" })
+        }));
         ilha.push(toggle("Abrir ao passar o ponteiro", is1("ilha_passar", "1"), flag_set_rb("ilha_passar"), ""));
         ilha.push(toggle("Mostrar notificações na ilha", is1("ilha_notificacoes", "1"), flag_set_rb("ilha_notificacoes"), ""));
         ilha.push(toggle("Mostrar o volume na ilha", is1("ilha_volume", "1"), flag_set_rb("ilha_volume"), ""));
@@ -525,6 +529,27 @@ pub fn ilha_dinamica() -> Page {
         ilha.push(toggle("Mostrar ao arrastar arquivos", is1("ilha_arrastar", "1"), flag_set_rb("ilha_arrastar"), "Arraste um arquivo até o topo da tela e a ilha aparece aberta na Estante, mesmo quando ela não fica à mostra."));
     }
     p.groups.push(g(ilha, "Ilha Dinâmica", ""));
+    // a aparência do mascote (também em Personalizar, no painel da ilha): as mudanças aparecem na hora no topo da tela
+    if setting("ilha_mascote", "0") == "1" && (on || setting("ilha_ia", "0") == "1") {
+        const TIPOS: [&str; 10] = ["feijao", "jarvis", "gato", "cachorro", "coelho", "panda", "raposa", "crocodilo", "peixe", "sapo"];
+        const CORES: [&str; 9] = ["destaque", "azul", "verde", "rosa", "laranja", "roxo", "amarelo", "branco", "grafite"];
+        const OLHOS: [&str; 5] = ["redondos", "ovais", "pixel", "grandes", "tracinho"];
+        const ACESS: [&str; 13] = ["broto", "nenhum", "festa", "coroa", "fones", "laco", "gorro", "bone", "oculos", "aureola", "chifrinhos", "flor", "natal"];
+        fn escolha(chave: &'static str, v: &'static [&'static str], titulo: &str, nomes: &[&str]) -> Row {
+            popup(titulo, nomes, move || {
+                let x = setting(chave, v[0]);
+                v.iter().position(|y| *y == x).unwrap_or(0) as i32
+            }, move |i| set_setting(chave, v[(i.max(0) as usize).min(v.len() - 1)]))
+        }
+        let m = vec![
+            escolha("ilha_mascote_tipo", &TIPOS, "Personagem", &["Feijãozinho", "Robô (Jarvis)", "Gato", "Cachorro", "Coelho", "Panda", "Raposa", "Crocodilo", "Peixe", "Sapo"]),
+            escolha("ilha_mascote_cor", &CORES, "Cor", &["Natural (ou a de destaque)", "Azul", "Verde", "Rosa", "Laranja", "Roxo", "Amarelo", "Branco", "Grafite"]),
+            escolha("ilha_mascote_olhos", &OLHOS, "Olhos", &["Redondos", "Ovais", "Pixel", "Grandões", "Tracinho"]),
+            escolha("ilha_mascote_acessorio", &ACESS, "Acessório", &["Broto", "Nenhum", "Chapéu de festa", "Coroa", "Fones", "Laço", "Gorro", "Boné", "Óculos", "Auréola", "Chifrinhos", "Florzinha", "Gorro de Natal"]),
+            note("Com a ilha no tamanho Grande, o painel tem a seção Personalizar: o mascote grande com as expressões (rindo, carinho, surpreso, bravo, dormindo...) e as mesmas escolhas."),
+        ];
+        p.groups.push(g(m, "Mascote", ""));
+    }
     // a IA da Ilha (shell/src/ilha.rs, pedido de 01/12/2026): Win+J, ouve, responde em voz alta e faz ações simples.
     // Funciona mesmo com a ilha desligada (aparece só enquanto conversa). O serviço de IA é o da Siri.
     {
@@ -533,16 +558,45 @@ pub fn ilha_dinamica() -> Page {
             ia.push(toggle("Ler a resposta em voz alta", is1("ilha_ia_voz", "1"), flag_set_rb("ilha_ia_voz"), ""));
             if setting("ilha_ia_voz", "1") == "1" {
                 // o motor da voz: a do Windows (no PC) ou uma realista na nuvem com a chave já colada para a Siri
-                const MOTORES: [&str; 3] = ["windows", "gemini", "openai"];
-                ia.push(popup("Voz", &["Windows (no PC, grátis)", "Gemini (realista)", "OpenAI (realista)"], || {
+                const MOTORES: [&str; 4] = ["windows", "gemini", "openai", "piper"];
+                ia.push(popup("Voz", &["Windows (no PC, grátis)", "Gemini (realista)", "OpenAI (realista)", "Local natural (Piper, no PC, grátis)"], || {
                     let v = setting("ilha_ia_motor", "windows");
                     MOTORES.iter().position(|x| *x == v).unwrap_or(0) as i32
                 }, |i| {
-                    set_setting("ilha_ia_motor", MOTORES[(i.max(0) as usize).min(2)]);
+                    set_setting("ilha_ia_motor", MOTORES[(i.max(0) as usize).min(3)]);
                     rebuild();
                 }));
                 let motor = setting("ilha_ia_motor", "windows");
-                if motor == "gemini" || motor == "openai" {
+                if motor == "piper" {
+                    // a voz local: o Piper e o modelo só são baixados quando a pessoa aperta "Baixar"
+                    let nomes: Vec<String> = VOZES_LOCAIS.iter().map(|x| tr(x.1)).collect();
+                    ia.push(popup_v("Voz local", nomes, || {
+                        let n = setting("ilha_ia_voz_piper", VOZES_LOCAIS[0].0);
+                        VOZES_LOCAIS.iter().position(|x| x.0 == n).unwrap_or(0) as i32
+                    }, |i| {
+                        set_setting("ilha_ia_voz_piper", VOZES_LOCAIS[(i.max(0) as usize).min(VOZES_LOCAIS.len() - 1)].0);
+                        rebuild();
+                    }));
+                    let id = setting("ilha_ia_voz_piper", VOZES_LOCAIS[0].0);
+                    let mb = VOZES_LOCAIS.iter().find(|x| x.0 == id).map(|x| x.3).unwrap_or(63);
+                    let st = BAIXANDO.load(std::sync::atomic::Ordering::SeqCst);
+                    if st == 1 {
+                        ia.push(note("Baixando a voz local… pode levar um ou dois minutos. Esta página atualiza sozinha quando acabar."));
+                    } else if voz_local_instalada(&id) {
+                        ia.push(note("A voz local está instalada e roda no seu PC, sem internet e sem custo. O Piper (licença MIT) e as vozes ficam em AppData\\Local\\WacOS\\voz-local."));
+                    } else {
+                        if st == 2 {
+                            ia.push(note("O download não terminou. Confira a internet e tente de novo."));
+                        }
+                        let rot = format!("{} ({} MB)", tr("Baixar"), mb + 22);
+                        let id2 = id.clone();
+                        ia.push(button("Voz local não instalada", "Baixar", move || {
+                            baixa_voz_local(&id2);
+                            rebuild();
+                        }, &rot));
+                        ia.push(note("Baixa o Piper (motor de voz neural, licença MIT, do GitHub do projeto) e a voz escolhida (do Hugging Face). Até baixar, a voz do Windows lê."));
+                    }
+                } else if motor == "gemini" || motor == "openai" {
                     let gem = motor == "gemini";
                     // as vozes prontas de cada serviço (a primeira é a padrão)
                     let vozes: Vec<String> = if gem {
@@ -602,6 +656,11 @@ pub fn ilha_dinamica() -> Page {
                     &n2,
                 );
             }, &nome_ia));
+            // como entender o que a pessoa fala (01/12/2026: o reconhecimento do Windows voltava vazio no PC do usuário)
+            ia.push(popup("Entender a fala", &["Automático (OpenAI ou Gemini)", "Reconhecimento do Windows"], || if setting("ilha_ia_ouvir", "auto") == "windows" { 1 } else { 0 }, |i| {
+                set_setting("ilha_ia_ouvir", if i == 1 { "windows" } else { "auto" })
+            }));
+            ia.push(note("O Shell grava o que você fala e manda para transcrever na OpenAI ou no Gemini, com a chave colada em Apple Intelligence e Siri. Sem chave, usa o reconhecimento de fala do Windows."));
             ia.push(toggle("Chamar pelo nome", is1("ilha_ia_palavra", "0"), flag_set_rb("ilha_ia_palavra"), "Diga o nome do assistente, espere a ilha abrir e fale o pedido. O microfone fica ligado o tempo todo (a bolinha laranja acende); o nome é reconhecido no próprio PC."));
             if setting("ilha", "0") != "1" {
                 // com a ilha ligada, a opção fica no grupo dela
@@ -642,4 +701,66 @@ fn vozes_do_windows() -> Vec<String> {
         .unwrap_or_default()
     })
     .clone()
+}
+
+// ---- a voz local (Piper, pedido de 01/12/2026: "essa voz está muito feia, tem algum TTS para instalar localmente?"):
+// o motor de voz neural Piper (MIT) e um modelo de voz, baixados só quando a pessoa pede (curl.exe e tar.exe do Windows),
+// para %LOCALAPPDATA%\WacOS\voz-local (piper\piper.exe e vozes\<voz>.onnx). O Shell (voz.rs) toca o áudio do piper.exe.
+/// (id, nome, caminho no Hugging Face, MB)
+const VOZES_LOCAIS: [(&str, &str, &str, u32); 6] = [
+    ("pt_BR-faber-medium", "Faber (português, masculina)", "pt/pt_BR/faber/medium/", 63),
+    ("pt_BR-cadu-medium", "Cadu (português, masculina)", "pt/pt_BR/cadu/medium/", 63),
+    ("pt_BR-jeff-medium", "Jeff (português, masculina)", "pt/pt_BR/jeff/medium/", 63),
+    ("en_US-lessac-high", "Lessac (inglês, feminina)", "en/en_US/lessac/high/", 114),
+    ("en_US-ryan-high", "Ryan (inglês, masculina)", "en/en_US/ryan/high/", 121),
+    ("es_MX-claude-high", "Claude (espanhol, masculina)", "es/es_MX/claude/high/", 63),
+];
+/// 1 = baixando; 2 = falhou
+static BAIXANDO: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+fn pasta_voz_local() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("WacOS").join("voz-local")
+}
+fn voz_local_instalada(id: &str) -> bool {
+    let d = pasta_voz_local();
+    d.join("piper").join("piper.exe").exists() && d.join("vozes").join(format!("{id}.onnx")).exists() && d.join("vozes").join(format!("{id}.onnx.json")).exists()
+}
+/// roda sem janela e espera; true = saiu com 0
+fn roda_escondido(exe: &str, args: &[&str]) -> bool {
+    use std::os::windows::process::CommandExt;
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    std::process::Command::new(format!("{sys}\\System32\\{exe}")).args(args).creation_flags(0x0800_0000).status().map(|s| s.success()).unwrap_or(false)
+}
+fn baixa_voz_local(id: &str) {
+    let Some(vz) = VOZES_LOCAIS.iter().find(|x| x.0 == id) else { return };
+    if BAIXANDO.swap(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+        return;
+    }
+    let (id, base) = (id.to_string(), format!("https://huggingface.co/rhasspy/piper-voices/resolve/main/{}{}", vz.2, id));
+    std::thread::spawn(move || {
+        let d = pasta_voz_local();
+        let _ = std::fs::create_dir_all(d.join("vozes"));
+        let mut ok = true;
+        if !d.join("piper").join("piper.exe").exists() {
+            // o zip traz a pasta piper\ (piper.exe, espeak-ng-data)
+            let zip = d.join("piper.zip");
+            let z = zip.to_string_lossy().to_string();
+            ok = roda_escondido("curl.exe", &["-L", "-f", "-s", "-o", &z, "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip"])
+                && roda_escondido("tar.exe", &["-xf", &z, "-C", &d.to_string_lossy()]);
+            let _ = std::fs::remove_file(&zip);
+        }
+        for ext in [".onnx.json", ".onnx"] {
+            if !ok {
+                break;
+            }
+            let dest = d.join("vozes").join(format!("{id}{ext}"));
+            let tmp = d.join("vozes").join(format!("{id}{ext}.baixando"));
+            ok = roda_escondido("curl.exe", &["-L", "-f", "-s", "-o", &tmp.to_string_lossy(), &format!("{base}{ext}")]) && std::fs::rename(&tmp, &dest).is_ok();
+            if !ok {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+        ok = ok && voz_local_instalada(&id);
+        BAIXANDO.store(if ok { 0 } else { 2 }, std::sync::atomic::Ordering::SeqCst);
+        crate::rebuild();
+    });
 }

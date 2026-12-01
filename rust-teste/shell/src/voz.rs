@@ -141,6 +141,176 @@ fn escuta(to: isize, msg: u32, gen: i32, tag: &str) -> Result<()> {
     Ok(())
 }
 /// começa a ouvir; o texto vai para `to` com a mensagem `msg`
+// ---- a escuta pela nuvem (01/12/2026: no PC do usuário o reconhecimento do Windows voltava vazio, estados 0 e 6). O
+// Shell grava o microfone (16 kHz mono), corta quando a pessoa para de falar e manda o áudio para transcrever na OpenAI
+// (gpt-4o-mini-transcribe) ou no Gemini, com a chave já colada para a Siri (a do motor da voz primeiro). Sem nenhuma
+// chave, ou com ilha_ia_ouvir=windows, fica o reconhecimento do Windows. (O mesmo do C++.)
+fn provedor_de_ouvir() -> usize {
+    if shell::setting("ilha_ia_ouvir", "auto") == "windows" {
+        return 0;
+    }
+    let oa = !siri::le_chave(3).is_empty();
+    let ge = !siri::le_chave(1).is_empty();
+    let m = shell::setting("ilha_ia_motor", "windows");
+    if m == "gemini" && ge {
+        return 1;
+    }
+    if m == "openai" && oa {
+        return 3;
+    }
+    if oa {
+        3
+    } else if ge {
+        1
+    } else {
+        0
+    }
+}
+fn base64(b: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut o = String::with_capacity(b.len() * 4 / 3 + 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        o.push(T[(n >> 18) as usize & 63] as char);
+        o.push(T[(n >> 12) as usize & 63] as char);
+        o.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        o.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    o
+}
+/// grava até a pessoa parar de falar (1,2 s de silêncio depois da fala; 7 s sem fala nenhuma; 20 s no máximo).
+/// Err = o microfone não abriu; vazio = ninguém falou
+fn grava(gen: i32) -> std::result::Result<Vec<u8>, ()> {
+    unsafe {
+        let wf = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: 16000, nAvgBytesPerSec: 32000, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+        let mut wi = HWAVEIN::default();
+        let mr = waveInOpen(Some(&mut wi), WAVE_MAPPER, &wf, 0, 0, CALLBACK_NULL);
+        if mr != MMSYSERR_NOERROR {
+            log!("voz: o microfone não abriu (waveInOpen {mr})");
+            return Err(());
+        }
+        const N: usize = 8;
+        const B: usize = 3200; // 100 ms cada
+        let tam = std::mem::size_of::<WAVEHDR>() as u32;
+        let mut mem: Vec<Vec<u8>> = (0..N).map(|_| vec![0u8; B]).collect();
+        let mut hd: Vec<WAVEHDR> = (0..N).map(|_| WAVEHDR::default()).collect();
+        for i in 0..N {
+            hd[i].lpData = PSTR(mem[i].as_mut_ptr());
+            hd[i].dwBufferLength = B as u32;
+            waveInPrepareHeader(wi, &mut hd[i], tam);
+            waveInAddBuffer(wi, &mut hd[i], tam);
+        }
+        waveInStart(wi);
+        let mut pcm: Vec<u8> = Vec::new();
+        let (mut idx, mut pedacos, mut seguidos, mut silencio) = (0usize, 0, 0, 0);
+        let (mut piso, mut pico) = (1.0f64, 0.0f64);
+        let mut falou = false;
+        let t0 = agora();
+        while gen == GEN.load(Ordering::SeqCst) {
+            std::sync::atomic::compiler_fence(Ordering::SeqCst);
+            let flags = std::ptr::addr_of!((*hd.as_ptr().add(idx)).dwFlags).read_unaligned();
+            if flags & WHDR_DONE == 0 {
+                if agora() - t0 > 22000 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                continue;
+            }
+            let n = hd[idx].dwBytesRecorded as usize;
+            let a = std::slice::from_raw_parts(mem[idx].as_ptr() as *const i16, n / 2);
+            let soma: f64 = a.iter().map(|&x| x as f64 * x as f64).sum();
+            let rms = if a.is_empty() { 0.0 } else { (soma / a.len() as f64).sqrt() / 32768.0 };
+            pcm.extend_from_slice(&mem[idx][..n]);
+            hd[idx].dwFlags &= !WHDR_DONE;
+            waveInAddBuffer(wi, &mut hd[idx], tam);
+            idx = (idx + 1) % N;
+            pedacos += 1;
+            if pedacos <= 4 {
+                piso = piso.min(rms); // o ruído da sala nos primeiros 0,4 s
+            }
+            pico = pico.max(rms);
+            let lim = (piso * 3.0).max(0.006);
+            if rms > lim {
+                seguidos += 1;
+                silencio = 0;
+                if seguidos >= 2 {
+                    falou = true;
+                }
+            } else {
+                seguidos = 0;
+                if falou {
+                    silencio += 1;
+                }
+            }
+            if (falou && silencio >= 12) || (!falou && pedacos >= 70) || pedacos >= 200 {
+                break;
+            }
+        }
+        waveInStop(wi);
+        waveInReset(wi);
+        for h in hd.iter_mut() {
+            waveInUnprepareHeader(wi, h, tam);
+        }
+        waveInClose(wi);
+        log!("voz: gravou {:.1} s (fala: {}, ruído {:.4}, pico {:.4})", pcm.len() as f64 / 32000.0, falou as i32, piso, pico);
+        // sem passar do limiar mas com algum som (microfone baixo): manda mesmo assim; a transcrição vem vazia se não for fala
+        if (!falou && !(pico > 0.003 && pico > piso * 2.0)) || gen != GEN.load(Ordering::SeqCst) {
+            return Ok(Vec::new());
+        }
+        Ok(pcm)
+    }
+}
+/// Ok(texto) ou Err(mensagem para a pessoa)
+fn transcreve(pcm: &[u8], p: usize) -> std::result::Result<String, String> {
+    let mut wav: Vec<u8> = Vec::with_capacity(pcm.len() + 44);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    for v in [16u32] {
+        wav.extend_from_slice(&v.to_le_bytes());
+    }
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&16000u32.to_le_bytes());
+    wav.extend_from_slice(&32000u32.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+    wav.extend_from_slice(pcm);
+    let pv = &siri::PROVEDORES[p];
+    let chave = siri::le_chave(p);
+    let t0 = agora();
+    let r = if p == 3 {
+        let bd = format!("WacOSVoz{}", agora());
+        let mut corpo: Vec<u8> = Vec::new();
+        for (nome, v) in [("model", "gpt-4o-mini-transcribe"), ("response_format", "json")] {
+            corpo.extend_from_slice(format!("--{bd}\r\nContent-Disposition: form-data; name=\"{nome}\"\r\n\r\n{v}\r\n").as_bytes());
+        }
+        corpo.extend_from_slice(format!("--{bd}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fala.wav\"\r\nContent-Type: audio/wav\r\n\r\n").as_bytes());
+        corpo.extend_from_slice(&wav);
+        corpo.extend_from_slice(format!("\r\n--{bd}--\r\n").as_bytes());
+        let cab = format!("Authorization: Bearer {chave}\r\nContent-Type: multipart/form-data; boundary={bd}\r\n");
+        siri::http(pv, "POST", "/v1/audio/transcriptions", &cab, &corpo, 30000)
+    } else {
+        let corpo = format!(
+            "{{\"contents\":[{{\"parts\":[{{\"text\":\"Transcribe this speech exactly as spoken, in the language it was spoken. Reply with only the transcription and nothing else. If there is no speech, reply with an empty text.\"}},{{\"inline_data\":{{\"mime_type\":\"audio/wav\",\"data\":\"{}\"}}}}]}}],\"generationConfig\":{{\"temperature\":0}}}}",
+            base64(&wav)
+        );
+        siri::http(pv, "POST", "/v1beta/models/gemini-flash-lite-latest:generateContent", &siri::cabecalhos(pv, &chave), corpo.as_bytes(), 30000)
+    };
+    drop(chave);
+    if r.status != 200 {
+        let e = siri::erro_do_servico(&r.corpo).chars().take(160).collect::<String>();
+        log!("voz: transcrição no {} falhou ({})", pv.nome, if r.status == 0 { "sem conexão".to_string() } else { format!("HTTP {} {e}", r.status) });
+        return Err(if r.status == 0 { tr("Sem conexão para entender a fala.") } else { format!("{} {}", tr("O serviço não transcreveu o áudio:"), e.chars().take(120).collect::<String>()) });
+    }
+    let de = if p == 3 { 0 } else { r.corpo.find("\"candidates\"").unwrap_or(0) };
+    let t = siri::jle(&r.corpo, "text", de).map(|x| x.0).unwrap_or_default().trim().to_string();
+    log!("voz: {} transcreveu {} letras em {} ms", pv.nome, t.chars().count(), agora() - t0);
+    Ok(t)
+}
+
 pub fn ouvir(to: HWND, msg: u32) {
     para_ditado();
     let gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
@@ -156,6 +326,27 @@ pub fn ouvir(to: HWND, msg: u32) {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(50)); // até 2 s para a escuta da palavra fechar
+        }
+        let p = provedor_de_ouvir();
+        if p != 0 {
+            // a gravação própria e a transcrição na nuvem
+            log!("voz: ouvindo (gravação, transcrição no {})", siri::PROVEDORES[p].nome);
+            match grava(gen) {
+                Err(()) => manda(to, msg, gen, Tipo::Erro, tr("Não deu para ouvir agora. Confira se há um microfone ligado.")),
+                Ok(pcm) if pcm.is_empty() => manda(to, msg, gen, Tipo::Final, String::new()),
+                Ok(pcm) => {
+                    manda(to, msg, gen, Tipo::Parcial, tr("Entendendo…"));
+                    match transcreve(&pcm, p) {
+                        Ok(t) => manda(to, msg, gen, Tipo::Final, t),
+                        Err(e) => manda(to, msg, gen, Tipo::Erro, e),
+                    }
+                }
+            }
+            if gen == GEN.load(Ordering::SeqCst) {
+                ATIVA.store(false, Ordering::SeqCst);
+                retoma_palavra();
+            }
+            return;
         }
         let tag = idioma_de_fala();
         if let Err(e) = escuta(to, msg, gen, &tag) {
@@ -200,11 +391,13 @@ static FALA_GEN: AtomicI32 = AtomicI32::new(0);
 /// o waveOut das vozes da nuvem: o aparelho, os buffers na fila e quando a fila termina de tocar
 struct Wo {
     h: isize,
+    /// a taxa do aparelho aberto (nuvem 24 kHz; Piper 22,05 kHz)
+    taxa: u32,
     bufs: Vec<(Box<WAVEHDR>, Vec<u8>)>,
     fim: u64,
 }
 unsafe impl Send for Wo {}
-static WO: Mutex<Wo> = Mutex::new(Wo { h: 0, bufs: Vec::new(), fim: 0 });
+static WO: Mutex<Wo> = Mutex::new(Wo { h: 0, taxa: 24000, bufs: Vec::new(), fim: 0 });
 
 fn agora() -> u64 {
     unsafe { GetTickCount64() }
@@ -228,13 +421,20 @@ fn wo_fecha(w: &mut Wo) {
     w.h = 0;
 }
 fn wo_toca(pcm: &[u8], gen: i32) -> bool {
+    wo_toca_taxa(pcm, gen, 24000)
+}
+fn wo_toca_taxa(pcm: &[u8], gen: i32, taxa: u32) -> bool {
     let mut w = WO.lock().unwrap();
     if gen != FALA_GEN.load(Ordering::SeqCst) || pcm.len() < 2 {
         return false;
     }
+    if w.h != 0 && w.taxa != taxa {
+        wo_fecha(&mut w);
+    }
     unsafe {
         if w.h == 0 {
-            let f = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: 24000, nAvgBytesPerSec: 48000, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+            let f = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: taxa, nAvgBytesPerSec: taxa * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+            w.taxa = taxa;
             let mut h = HWAVEOUT::default();
             if waveOutOpen(Some(&mut h), WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR {
                 return false;
@@ -249,7 +449,7 @@ fn wo_toca(pcm: &[u8], gen: i32) -> bool {
         if waveOutPrepareHeader(h, &mut *hdr, tam) != MMSYSERR_NOERROR || waveOutWrite(h, &mut *hdr, tam) != MMSYSERR_NOERROR {
             return false;
         }
-        let ms = dados.len() as u64 * 1000 / 48000;
+        let ms = dados.len() as u64 * 1000 / (taxa as u64 * 2);
         w.bufs.push((hdr, dados)); // o Vec não muda de lugar ao entrar na lista: o ponteiro do cabeçalho continua valendo
         w.fim = w.fim.max(agora()) + ms;
     }
@@ -522,6 +722,150 @@ fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
     log!("voz: {motor} terminou de receber em {} ms", agora() - t0);
     true
 }
+/// as vozes novas do Piper (feitas para o piper1) trazem no phoneme_id_map fonemas de mais de um caractere ("aɪ"), que o
+/// piper.exe de 2023 recusa ("is not a single codepoint") e sai sem falar. A cópia <voz>.piper.json fica sem essas entradas
+/// (o espeak dele nunca produz esses fonemas mesmo) e é a que vai no --config
+fn config_limpa(modelo: &std::path::Path) -> std::path::PathBuf {
+    let orig = std::path::PathBuf::from(format!("{}.json", modelo.display()));
+    let limpa = modelo.with_extension("piper.json");
+    let quando = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    if let (Some(b), Some(a)) = (quando(&limpa), quando(&orig)) {
+        if b >= a {
+            return limpa;
+        }
+    }
+    let Ok(j) = std::fs::read(&orig) else { return orig };
+    let achar = |de: usize, pred: &dyn Fn(u8) -> bool| j[de.min(j.len())..].iter().position(|&c| pred(c)).map(|x| x + de);
+    let Some(m) = j.windows(16).position(|w| w == b"\"phoneme_id_map\"") else { return orig };
+    let Some(abre) = achar(m, &|c| c == b'{') else { return orig };
+    let mut o: Vec<u8> = j[..=abre].to_vec();
+    let (mut i, mut primeiro, mut tirados) = (abre + 1, true, 0);
+    loop {
+        let Some(q) = achar(i, &|c| c == b'"' || c == b'}') else { return orig };
+        if j[q] == b'}' {
+            o.extend_from_slice(&j[q..]);
+            break;
+        }
+        // a chave: conta os caracteres (\uXXXX e \x contam um; UTF-8 conta um por letra)
+        let (mut k, mut cps) = (q + 1, 0);
+        while k < j.len() && j[k] != b'"' {
+            k += if j[k] == b'\\' {
+                if j.get(k + 1) == Some(&b'u') { 6 } else { 2 }
+            } else if j[k] < 0x80 {
+                1
+            } else if j[k] < 0xE0 {
+                2
+            } else if j[k] < 0xF0 {
+                3
+            } else {
+                4
+            };
+            cps += 1;
+        }
+        let Some(fim) = achar(k, &|c| c == b']') else { return orig };
+        if cps == 1 {
+            if !primeiro {
+                o.push(b',');
+            }
+            o.extend_from_slice(&j[q..=fim]);
+            primeiro = false;
+        } else {
+            tirados += 1;
+        }
+        i = fim + 1;
+    }
+    if std::fs::write(&limpa, &o).is_err() {
+        return orig;
+    }
+    log!("voz: configuração do Piper limpa ({tirados} fonemas de vários caracteres tirados)");
+    limpa
+}
+/// a voz local (Piper, baixado pelo Ajustes em %LOCALAPPDATA%\WacOS\voz-local): o piper.exe recebe o texto pela entrada e
+/// devolve o áudio cru (16 bits mono) pela saída; cada pedaço toca assim que chega. true = falou
+fn fala_local(texto: &str, voz: &str, gen: i32) -> bool {
+    use std::io::{Read, Write};
+    use std::os::windows::process::CommandExt;
+    let d = std::path::PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("WacOS").join("voz-local");
+    let exe = d.join("piper").join("piper.exe");
+    let mut modelo = d.join("vozes").join(format!("{}.onnx", if voz.is_empty() { "pt_BR-faber-medium" } else { voz }));
+    if !modelo.exists() {
+        // a escolhida não está: qualquer uma baixada
+        if let Some(m) = std::fs::read_dir(d.join("vozes")).ok().and_then(|it| it.flatten().map(|e| e.path()).find(|p| p.extension().map(|x| x == "onnx").unwrap_or(false))) {
+            modelo = m;
+        }
+    }
+    if !exe.exists() || !modelo.exists() {
+        log!("voz: a voz local não está instalada; voz do Windows");
+        return false;
+    }
+    // a taxa do modelo (no .onnx.json)
+    let mut taxa = 22050u32;
+    if let Ok(j) = std::fs::read_to_string(format!("{}.json", modelo.display())) {
+        if let Some(k) = j.find("\"sample_rate\"") {
+            let n: String = j[k + 13..].chars().take(40).skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
+            taxa = n.parse::<u32>().unwrap_or(22050).clamp(8000, 48000);
+        }
+    }
+    let t0 = agora();
+    let Ok(mut ch) = std::process::Command::new(&exe)
+        .args(["--model", &modelo.to_string_lossy(), "--config", &config_limpa(&modelo).to_string_lossy(), "--output_raw", "--quiet"])
+        .current_dir(d.join("piper"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn()
+    else {
+        log!("voz: o Piper não abriu");
+        return false;
+    };
+    if let Some(mut entrada) = ch.stdin.take() {
+        let t: String = texto.chars().map(|c| if matches!(c, '\r' | '\n' | '\t') { ' ' } else { c }).collect();
+        let _ = entrada.write_all(format!("{t}\n").as_bytes());
+    }
+    let mut saida = ch.stdout.take().unwrap();
+    let (mut pend, mut tocou) = (Vec::<u8>::new(), false);
+    let mut b = vec![0u8; 16384];
+    loop {
+        let n = match saida.read(&mut b) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        if gen != FALA_GEN.load(Ordering::SeqCst) {
+            break;
+        }
+        pend.extend_from_slice(&b[..n]);
+        let min = if tocou { taxa as usize * 2 * 4 / 10 } else { taxa as usize * 2 * 15 / 100 }; // o primeiro com 0,15 s; os outros com 0,4 s
+        if pend.len() >= min {
+            let k = pend.len() & !1;
+            if !wo_toca_taxa(&pend[..k], gen, taxa) {
+                break;
+            }
+            if !tocou {
+                log!("voz: Piper começou a falar em {} ms", agora() - t0);
+            }
+            tocou = true;
+            pend.drain(..k);
+            let fim_wo = WO.lock().unwrap().fim;
+            FALA_FIM.store(fim_wo.max(agora() + 30000), Ordering::SeqCst);
+        }
+    }
+    if gen == FALA_GEN.load(Ordering::SeqCst) && pend.len() >= 2 && wo_toca_taxa(&pend[..pend.len() & !1], gen, taxa) {
+        tocou = true;
+    }
+    if gen != FALA_GEN.load(Ordering::SeqCst) {
+        let _ = ch.kill();
+        let _ = ch.wait();
+        return true;
+    }
+    let _ = ch.wait();
+    if !tocou {
+        log!("voz: o Piper não devolveu áudio; voz do Windows");
+        return false;
+    }
+    FALA_FIM.store(WO.lock().unwrap().fim + 250, Ordering::SeqCst);
+    true
+}
 /// lê o texto em voz alta. motor: "windows" (no PC), "gemini" ou "openai" (realistas, com a chave da Siri; falhou: lê com
 /// a do Windows). nome_voz vazio = a padrão do motor (Windows: a padrão do Windows; Gemini: Kore; OpenAI: marin)
 pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
@@ -537,6 +881,9 @@ pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         if (motor == "gemini" || motor == "openai") && fala_nuvem(&texto, &motor, &nome_voz, gen) {
+            return;
+        }
+        if motor == "piper" && fala_local(&texto, &nome_voz, gen) {
             return;
         }
         if gen == FALA_GEN.load(Ordering::SeqCst) {
