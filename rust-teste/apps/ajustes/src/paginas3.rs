@@ -1062,12 +1062,23 @@ pub fn experimental() -> Page {
             "Tela de bloqueio e de login do Mac (AuthUX)",
             authux_instalado,
             move |on| {
-                let (q, t) = if on {
-                    (tr("A tela de bloqueio e de login do Windows será trocada pela do Mac. É experimental: o Windows pede permissão de administrador, um ponto de restauração é criado antes e, se a tela falhar 3 vezes seguidas, a do Windows volta sozinha. Continuar?"), tr("Instalar a tela de bloqueio do Mac?"))
-                } else {
-                    (tr("A tela de bloqueio e de login do Windows volta. O Windows pede permissão de administrador."), tr("Voltar à tela do Windows?"))
-                };
-                if app2d::message_box(&q, &t, MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK {
+                if on {
+                    // dois avisos antes de ativar (pedido do usuário): pode dar problema no login, e como desfazer
+                    let aviso1 = format!(
+                        "{}\n\n{}",
+                        tr("ATENÇÃO: isto é experimental e pode dar problema na tela de login do Windows (tela preta, login travado, não aparecer a senha). Use por sua conta e risco."),
+                        atalhos_authux()
+                    );
+                    if app2d::message_box(&aviso1, &tr("Tela de bloqueio do Mac (experimental)"), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK {
+                        rebuild();
+                        return;
+                    }
+                    let aviso2 = tr("Último aviso: a tela de bloqueio e de login do Windows será trocada pela do Mac. Se algo der errado, você pode ficar sem conseguir entrar até usar um dos atalhos de saída. O Windows vai pedir permissão de administrador e um ponto de restauração é criado antes. Instalar mesmo assim?");
+                    if app2d::message_box(&aviso2, &tr("Instalar a tela de bloqueio do Mac?"), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK {
+                        rebuild();
+                        return;
+                    }
+                } else if app2d::message_box(&tr("A tela de bloqueio e de login do Windows volta. O Windows pede permissão de administrador."), &tr("Voltar à tela do Windows?"), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK {
                     rebuild();
                     return;
                 }
@@ -1079,7 +1090,8 @@ pub fn experimental() -> Page {
             },
             "Experimental. Troca a tela de bloqueio e de login do Windows pela do Mac. Precisa de administrador e só funciona nas versões do Windows testadas.",
         );
-        p.groups.push(g(vec![lock], "Tela de Bloqueio", ""));
+        // as saídas sempre à vista, para lembrar como desativar
+        p.groups.push(g(vec![lock, note(&atalhos_authux())], "Tela de Bloqueio", ""));
     }
     // BETA-TEST (27/11/2026): trocar entre o WacOS do C++ e a edição em Rust (WacOSTroca.exe). Aqui é a edição em Rust:
     // a opção aparece ligada, e desligá-la volta para o C++ (só se o C++ estiver instalado)
@@ -1241,4 +1253,16 @@ fn authux_instalado() -> bool {
         RegGetValueW(HKEY_LOCAL_MACHINE, w!("SOFTWARE\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Internal.UI.Logon.Controller.LogonUX"), w!("DllPath"), RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, None, Some(b.as_mut_ptr() as *mut _), Some(&mut n)).is_ok()
     };
     ok && from_w(&b).to_lowercase().contains("authux")
+}
+
+/// como desativar o AuthUX (as saídas do pacote dele): no aviso de ativar e sempre embaixo da opção
+fn atalhos_authux() -> String {
+    [
+        tr("Como desativar, se der problema:"),
+        tr("• Na tela de bloqueio do Mac: Ctrl+Alt+Shift+W duas vezes seguidas volta a tela do Windows."),
+        tr("• Se a tela ficar preta ou travada: espere 10 minutos, a tela do Windows volta sozinha (e o PC reinicia)."),
+        tr("• Com o Windows funcionando: Menu Iniciar > AuthUX > Tela de logon padrão do Windows, ou desligue esta opção."),
+        tr("• Sem conseguir entrar: Shift + Reiniciar na tela de login > Solução de problemas > Prompt de Comando > C:\\AuthUX-backup\\restaurar.cmd"),
+    ]
+    .join("\n")
 }
