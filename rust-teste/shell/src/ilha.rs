@@ -4747,8 +4747,16 @@ fn app_vol_le() {
         a.tem = true;
     });
 }
+/// o Spotify tocando e conectado pela Web API (Ajustes > Ilha Dinâmica > Spotify): o volume vai para o próprio app
+fn spotify_no_comando() -> bool {
+    s().m.has && s().m.aumid.to_lowercase().contains("spotify") && crate::spotify::ativo()
+}
 fn app_vol_poe(v: f32) {
     let v = v.clamp(0.0, 1.0);
+    if spotify_no_comando() {
+        crate::spotify::pede_volume(v);
+        return;
+    }
     let n = sessoes_do_app(&s().m.aumid.clone(), |sv, _| unsafe {
         let _ = sv.SetMasterVolume(v, std::ptr::null());
         if v > 0.0 {
@@ -4763,6 +4771,18 @@ fn app_vol_poe(v: f32) {
     }
 }
 fn app_vol_mudo() {
+    if spotify_no_comando() {
+        // pela API não há "mudo": vai a 0 e volta ao volume de antes
+        static ANTES: Global<f32> = Global::new(0.5);
+        let cur = crate::spotify::volume().unwrap_or(0.5);
+        if cur > 0.005 {
+            *ANTES.get() = cur;
+            crate::spotify::pede_volume(0.0);
+        } else {
+            crate::spotify::pede_volume(ANTES.get().max(0.1));
+        }
+        return;
+    }
     let m = !av().mudo;
     if sessoes_do_app(&s().m.aumid.clone(), |sv, _| unsafe {
         let _ = sv.SetMute(m, std::ptr::null());
@@ -5089,13 +5109,18 @@ unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     }
     // o volume do app (o Spotify, o navegador...): o alto-falante liga/desliga o som, a barra arrasta
     let a = av();
-    if has && a.tem {
-        let v = if a.mudo { 0.0 } else { a.v };
+    let sp = has && spotify_no_comando();
+    if sp {
+        crate::spotify::acompanha(); // lê o volume real do Spotify de vez em quando
+    }
+    if has && (a.tem || sp) {
+        let v = if sp { crate::spotify::volume().unwrap_or(if a.tem && !a.mudo { a.v } else { 0.5 }) } else if a.mudo { 0.0 } else { a.v };
+        let mudo = if sp { v < 0.005 } else { a.mudo };
         let ic = rf(r - 128.0, cy - 9.0, r - 108.0, cy + 9.0);
         if hover(HitId::AppMute, 0) {
             chip(dc, br, ic, 6.0, 1.0);
         }
-        let s_ = if a.mudo || v < 0.01 { "speaker.slash.fill" } else if v < 0.34 { "speaker.wave.1.fill" } else if v < 0.67 { "speaker.wave.2.fill" } else { "speaker.wave.3.fill" };
+        let s_ = if mudo || v < 0.01 { "speaker.slash.fill" } else if v < 0.34 { "speaker.wave.1.fill" } else if v < 0.67 { "speaker.wave.2.fill" } else { "speaker.wave.3.fill" };
         sym(dc, br, s_, around((ic.left + ic.right) / 2.0, cy, 14.0, 11.0), clarear(tc, 0.85));
         add_hit(HitId::AppMute, ic, 0);
         let vr = rf(r - 100.0, cy - 1.8, r, cy + 1.8);

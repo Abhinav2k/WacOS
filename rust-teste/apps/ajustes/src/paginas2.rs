@@ -533,6 +533,77 @@ pub fn ilha_dinamica() -> Page {
         ilha.push(toggle("Mostrar ao arrastar arquivos", is1("ilha_arrastar", "1"), flag_set_rb("ilha_arrastar"), "Arraste um arquivo até o topo da tela e a ilha aparece aberta na Estante, mesmo quando ela não fica à mostra."));
     }
     p.groups.push(g(ilha, "Ilha Dinâmica", ""));
+    // o Spotify (pedido de 01/12/2026): o volume do painel no volume do próprio Spotify, pela Web API oficial (comum::spotify)
+    if on {
+        let mut sp = Vec::new();
+        let client = setting("ilha_spotify_client", "");
+        let c2 = client.clone();
+        sp.push(button(
+            "Client ID do app",
+            if client.is_empty() { "Colar Client ID" } else { "Trocar" },
+            move || {
+                crate::ask_text(
+                    &tr("Client ID do Spotify"),
+                    &tr("Cole o Client ID do app que você criou em developer.spotify.com/dashboard."),
+                    "Salvar",
+                    false,
+                    Rc::new(|t: String| {
+                        set_setting("ilha_spotify_client", t.trim());
+                        rebuild();
+                    }),
+                    &c2,
+                );
+            },
+            &comum::siri::chave_mascarada(&client),
+        ));
+        let (estado, msg) = SPOTIFY.lock().map(|g| (g.0, g.1.clone())).unwrap_or((0, String::new()));
+        if estado == 3 {
+            // acabou de conectar: grava o nome da conta (os ajustes só se mexem na thread da interface)
+            set_setting("ilha_spotify_nome", &msg);
+            if let Ok(mut g) = SPOTIFY.lock() {
+                *g = (0, String::new());
+            }
+        }
+        if comum::spotify::conectado() {
+            let nome = setting("ilha_spotify_nome", "Spotify");
+            sp.push(button(&format!("{} {nome}", tr("Conectado como")), "Desconectar", || {
+                comum::spotify::desconecta();
+                set_setting("ilha_spotify_nome", "");
+                rebuild();
+            }, ""));
+        } else if !client.is_empty() {
+            if estado == 1 {
+                sp.push(note("Termine a entrada no Spotify no navegador… (até 3 minutos)"));
+            } else {
+                let c3 = client.clone();
+                sp.push(button("Conectar ao Spotify", "Conectar", move || {
+                    if let Ok(mut g) = SPOTIFY.lock() {
+                        if g.0 == 1 {
+                            return;
+                        }
+                        *g = (1, String::new());
+                    }
+                    let c = c3.clone();
+                    std::thread::spawn(move || {
+                        let r = comum::spotify::conecta(&c);
+                        if let Ok(mut g) = SPOTIFY.lock() {
+                            *g = match r {
+                                Ok(nome) => (3, nome), // o nome vai para o ajuste na thread da interface
+                                Err(e) => (2, e),
+                            };
+                        }
+                        rebuild();
+                    });
+                    rebuild();
+                }, ""));
+                if estado == 2 && !msg.is_empty() {
+                    sp.push(note(&format!("{}: {}.", tr("Não conectou"), tr(&msg))));
+                }
+            }
+        }
+        sp.push(note("Para o volume do painel da ilha mexer no volume do próprio Spotify: crie um app grátis em developer.spotify.com/dashboard, com o Redirect URI http://127.0.0.1:43821/callback e a Web API marcada, e cole o Client ID aqui. Controlar o volume pela API exige o Spotify Premium; sem ele, o painel continua mudando o volume do Spotify no mixer do Windows."));
+        p.groups.push(g(sp, "Spotify", ""));
+    }
     // a aparência do mascote (também em Personalizar, no painel da ilha): as mudanças aparecem na hora no topo da tela
     if setting("ilha_mascote", "0") == "1" && (on || setting("ilha_ia", "0") == "1") {
         const TIPOS: [&str; 10] = ["feijao", "jarvis", "gato", "cachorro", "coelho", "panda", "raposa", "crocodilo", "peixe", "sapo"];
@@ -768,3 +839,5 @@ fn baixa_voz_local(id: &str) {
         crate::rebuild();
     });
 }
+/// a conexão com o Spotify em andamento: (0 parado, 1 conectando, 2 falhou, 3 conectou) e o motivo da falha ou o nome
+static SPOTIFY: std::sync::Mutex<(u8, String)> = std::sync::Mutex::new((0, String::new()));

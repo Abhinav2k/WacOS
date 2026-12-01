@@ -29,6 +29,7 @@ pub mod rede;
 pub mod semaforo;
 pub mod simbolo;
 pub mod siri;
+pub mod spotify; // a Web API do Spotify (o volume do próprio app pelo painel da Ilha)
 pub mod squircle;
 pub mod tahoe;
 pub mod temperatura;
