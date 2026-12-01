@@ -4823,7 +4823,12 @@ unsafe fn mancha(dc: &ID2D1DeviceContext, c: Ponto, rx: f32, ry: f32, cor: Cor) 
     let Ok(gs) = rt.CreateGradientStopCollection(&st, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
     let pr = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: c, gradientOriginOffset: pt(0.0, 0.0), radiusX: rx, radiusY: ry };
     if let Ok(rg) = rt.CreateRadialGradientBrush(&pr, None, &gs) {
-        dc.FillEllipse(&ell(c, rx, ry), &rg);
+        // nada de borda de forma à vista: a borda antisserrilhada da elipse virava um fio branco no PC (as manchas
+        // apareciam como arcos finos sobre a barra lateral e no canto do cartão da música). Um retângulo maior,
+        // recortado sem antisserrilhado um pouco além do raio, onde o pincel já é transparente
+        dc.PushAxisAlignedClip(&rf(c.x - rx - 1.0, c.y - ry - 1.0, c.x + rx + 1.0, c.y + ry + 1.0), D2D1_ANTIALIAS_MODE_ALIASED);
+        dc.FillRectangle(&rf(c.x - rx - 12.0, c.y - ry - 12.0, c.x + rx + 12.0, c.y + ry + 12.0), &rg);
+        dc.PopAxisAlignedClip();
     }
 }
 /// o ícone da seção: o símbolo SF branco num quadradinho arredondado com degradê
