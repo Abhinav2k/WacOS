@@ -805,9 +805,30 @@ fn handle_key(vk: u16) -> bool {
         return true;
     }
     if s().pick.on && s().pick_name_focus {
-        // campo "Salvar como"
+        // campo "Salvar como". Ctrl+Shift+G e Ctrl+L abrem o Ir para a Pasta e Ctrl+V com um caminho vai para ele,
+        // mesmo com o campo no foco (antes ele engolia as teclas, issue #450)
+        if ctrl && ((shift && vk == b'G' as u16) || (!shift && vk == b'L' as u16)) {
+            s().pick_name_focus = false;
+            painel::go_open(true);
+            invalidate();
+            return true;
+        }
+        if ctrl && !shift && vk == b'V' as u16 {
+            if let Some(t) = clipboard_get_text(s().hwnd) {
+                if escolher::vai_para_caminho(&t, false) {
+                    invalidate();
+                    return true;
+                }
+            }
+        }
         match v {
-            VK_RETURN => escolher::picker_accept(-1),
+            VK_RETURN => {
+                let t = s().pick_name.string();
+                if !escolher::vai_para_caminho(&t, true) {
+                    escolher::picker_accept(-1);
+                }
+                invalidate();
+            }
             VK_ESCAPE => escolher::picker_cancel(),
             VK_TAB => {
                 s().pick_name_focus = false;
@@ -2556,6 +2577,7 @@ fn main() {
     let val = |k: &str| args.iter().find_map(|x| x.strip_prefix(k).map(|v| v.to_string()));
     let tem = |k: &str| args.iter().any(|x| x == k);
     RESERVA.store(tem("--reserva"), Ordering::Relaxed);
+    comum::novoarq::preparar(); // a lista do Novo Arquivo (issue #454), fora da interface
     if !app2d::init() {
         std::process::exit(1);
     }

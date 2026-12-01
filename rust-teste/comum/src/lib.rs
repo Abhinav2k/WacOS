@@ -23,6 +23,7 @@ pub mod gpu;
 pub mod idioma;
 pub mod leopard;
 pub mod nomes;
+pub mod novoarq; // Novo Arquivo (issue #454)
 pub mod pressao;
 pub mod rede;
 pub mod semaforo;

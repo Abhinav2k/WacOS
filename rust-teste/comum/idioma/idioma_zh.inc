@@ -201,3 +201,8 @@
 { L"Normal", L"常规" },
 { L"Celsius (°C)", L"摄氏度 (°C)" },
 { L"Fahrenheit (°F)", L"华氏度 (°F)" },
+{ L"Adicionar ao Dock", L"添加到程序坞" },
+{ L"Adicionado ao Dock", L"已添加到程序坞" },
+{ L"Já está no Dock", L"已在程序坞中" },
+{ L"Não foi possível criar o arquivo", L"无法创建文件" },
+{ L"Mostrar a prévia das janelas ao parar o ponteiro", L"悬停时显示窗口预览" },

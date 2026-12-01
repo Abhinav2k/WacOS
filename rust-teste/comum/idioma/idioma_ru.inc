@@ -35,3 +35,8 @@
 { L"Desligado (nunca aparece)", L"Выключен (никогда не показывать)" },
 { L"Celsius (°C)", L"Цельсий (°C)" },
 { L"Fahrenheit (°F)", L"Фаренгейт (°F)" },
+{ L"Adicionar ao Dock", L"Добавить в Dock" },
+{ L"Adicionado ao Dock", L"Добавлено в Dock" },
+{ L"Já está no Dock", L"Уже в Dock" },
+{ L"Não foi possível criar o arquivo", L"Не удалось создать файл" },
+{ L"Mostrar a prévia das janelas ao parar o ponteiro", L"Показывать миниатюры окон при наведении" },

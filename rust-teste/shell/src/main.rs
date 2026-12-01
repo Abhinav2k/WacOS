@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 mod abrir;
+mod previa; // prévia das janelas no Dock (issue #467)
 mod ampliar;
 mod verde;
 mod ajudante;

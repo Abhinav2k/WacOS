@@ -35,3 +35,8 @@
 { L"Desligado (nunca aparece)", L"Wyłączony (nigdy nie pokazuj)" },
 { L"Celsius (°C)", L"Celsjusz (°C)" },
 { L"Fahrenheit (°F)", L"Fahrenheit (°F)" },
+{ L"Adicionar ao Dock", L"Dodaj do Docka" },
+{ L"Adicionado ao Dock", L"Dodano do Docka" },
+{ L"Já está no Dock", L"Już jest w Docku" },
+{ L"Não foi possível criar o arquivo", L"Nie można utworzyć pliku" },
+{ L"Mostrar a prévia das janelas ao parar o ponteiro", L"Pokazuj podgląd okien po najechaniu wskaźnikiem" },

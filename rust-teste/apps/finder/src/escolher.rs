@@ -259,6 +259,63 @@ fn beep() {
         let _ = MessageBeep(MB_ICONWARNING);
     }
 }
+/// Um caminho digitado ou colado no campo do nome (issue #450), como na barra de endereço do Windows:
+///  - pasta que existe: vai para ela (o nome que estava no campo fica);
+///  - salvar com "pasta\nome": vai para a pasta e o nome fica só "nome" (`aceitar`: já salva);
+///  - abrir um arquivo que existe: abre ele.
+/// Devolve false quando o texto não é um caminho (aí é só um nome).
+pub fn vai_para_caminho(texto: &str, aceitar: bool) -> bool {
+    let mut t = texto.trim().to_string();
+    if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        t = t[1..t.len() - 1].to_string();
+    }
+    let parece = t.contains('\\') || t.contains('/') || t.starts_with('%') || t.starts_with('~') || (t.len() >= 2 && t.as_bytes()[1] == b':');
+    if t.is_empty() || t.contains('\n') || t.len() > 1024 || !parece {
+        return false;
+    }
+    t = crate::painel::go_expand(&t);
+    // relativo: a partir da pasta aberta
+    if !(t.len() >= 2 && t.as_bytes()[1] == b':') && !t.starts_with("\\\\") && !s().folder.is_empty() {
+        t = join(&s().folder, t.trim_start_matches('\\'));
+    }
+    while t.chars().count() > 3 && t.ends_with('\\') {
+        t.pop();
+    }
+    let p = std::path::Path::new(&t);
+    if p.is_dir() {
+        let nome = s().pick_name.string();
+        navigate(&if t.len() == 2 { format!("{t}\\") } else { t.clone() }, true, "", false);
+        // o nome volta para o campo, sem o caminho (se o campo era o próprio caminho, fica vazio)
+        let resto = if nome.trim() == texto.trim() { String::new() } else { nome };
+        s().pick_name.set_text(&resto, true);
+        return true;
+    }
+    let k = t.rfind('\\').unwrap_or(0);
+    let mut dir = t[..k].to_string();
+    if dir.len() == 2 {
+        dir.push('\\');
+    }
+    let leaf = t[k + 1..].to_string();
+    if k == 0 || !std::path::Path::new(&dir).is_dir() || leaf.is_empty() {
+        return false; // pasta que não existe: fica como nome (o Salvar avisa)
+    }
+    if s().pick.mode == 1 {
+        navigate(&dir, true, "", false);
+        s().pick_name.set_text(&leaf, false);
+        if aceitar {
+            picker_accept(-1);
+        }
+        return true;
+    }
+    if p.exists() && s().pick.mode == 0 {
+        navigate(&dir, true, &leaf, false);
+        if aceitar {
+            finish(&[t]);
+        }
+        return true;
+    }
+    false
+}
 pub fn picker_accept(clicked: i32) {
     let mut out = Vec::new();
     if s().pick.mode == 1 {

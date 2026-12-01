@@ -1952,6 +1952,20 @@ fn new_folder(client: POINT) {
     st.rename_after = lower(&p);
     reload();
 }
+/// Novo Arquivo › (issue #454): o arquivo do tipo escolhido no lugar do clique, já com o nome em edição
+fn new_file(client: POINT, t: &comum::novoarq::Tipo) {
+    let st = s();
+    match comum::novoarq::criar(&st.user_desk, t) {
+        Ok(p) => {
+            let (c, r) = cell_at(client);
+            st.drop_hint = POINT { x: c, y: r };
+            st.drop_hint_at = unsafe { GetTickCount() };
+            st.rename_after = lower(&p);
+            reload();
+        }
+        Err(e) => log!("mesa: ERRO criando {} ({e})", t.ext),
+    }
+}
 // ---- renomear no lugar (F2)
 fn end_edit(commit: bool) {
     let st = s();
@@ -2363,8 +2377,13 @@ fn can_paste() -> bool {
 }
 fn background_menu(h: HWND, screen: POINT) {
     let st = s();
-    let mut items = vec![
-        MItem::new(tr("Nova Pasta"), 1).shortcut("Ctrl+Shift+N"),
+    let novos = comum::novoarq::tipos();
+    let mut items = vec![MItem::new(tr("Nova Pasta"), 1).shortcut("Ctrl+Shift+N")];
+    if !novos.is_empty() {
+        // Novo Arquivo ›: os tipos do Novo do Windows (issue #454)
+        items.push(MItem::new(tr("Novo Arquivo"), 0).sub(novos.iter().enumerate().map(|(k, t)| MItem::new(format!("{} ({})", t.nome, t.ext), 1000 + k as i32)).collect()));
+    }
+    items.extend([
         MItem::sep(),
         MItem::new(tr("Obter Informações"), 2),
         MItem::new(tr("Colar"), 3).shortcut("Ctrl+V").disabled(!can_paste()),
@@ -2374,7 +2393,7 @@ fn background_menu(h: HWND, screen: POINT) {
         MItem::sep(),
         MItem::new(if icones_on() { tr("Ocultar Ícones da Mesa") } else { tr("Mostrar Ícones na Mesa") }, 17),
         MItem::new(tr("Usar Pilhas"), 13).checked(st.stacks),
-    ];
+    ]);
     if !st.stacks {
         items.push(MItem::new(tr("Ordenar Por"), 0).sub(vec![MItem::new(tr("Nenhum"), 14).checked(livre()), MItem::new(tr("Alinhar à Grade"), 15).checked(!livre())]));
         items.push(MItem::new(tr_pick("Limpar", "Clean Up"), 5));
@@ -2391,6 +2410,7 @@ fn background_menu(h: HWND, screen: POINT) {
     let desk = st.user_desk.clone();
     match id {
         1 => new_folder(client),
+        _ if id >= 1000 && ((id - 1000) as usize) < novos.len() => new_file(client, &novos[(id - 1000) as usize]),
         2 => invoke_verb(h, &parent(&desk), &[desk.clone()], "properties"),
         3 => {
             let (c, r) = cell_at(client);
@@ -3469,6 +3489,7 @@ pub fn icon_at(screen: POINT) -> bool {
     class_of(unsafe { GetAncestor(w_, GA_ROOT) }) == "SequoiaMesa" && hit_screen(screen) >= 0
 }
 pub fn start(hi: HINSTANCE, msg_wnd: HWND) {
+    comum::novoarq::preparar(); // a lista do Novo Arquivo (issue #454), fora da interface
     let st = s();
     st.hi = hi;
     st.msg_wnd = msg_wnd;

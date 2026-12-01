@@ -35,3 +35,8 @@
 { L"Desligado (nunca aparece)", L"끔(표시 안 함)" },
 { L"Celsius (°C)", L"섭씨 (°C)" },
 { L"Fahrenheit (°F)", L"화씨 (°F)" },
+{ L"Adicionar ao Dock", L"Dock에 추가" },
+{ L"Adicionado ao Dock", L"Dock에 추가됨" },
+{ L"Já está no Dock", L"이미 Dock에 있음" },
+{ L"Não foi possível criar o arquivo", L"파일을 만들 수 없음" },
+{ L"Mostrar a prévia das janelas ao parar o ponteiro", L"포인터를 올리면 윈도우 미리보기 표시" },

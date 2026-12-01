@@ -300,6 +300,8 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
     const M_COPYPATH: i32 = 20;
     const M_HIDDEN: i32 = 21;
     const M_WALLPAPER: i32 = 22;
+    const M_DOCK: i32 = 23; // Adicionar ao Dock (pastas, issue #469)
+    const M_NEWFILE0: i32 = 300; // Novo Arquivo › tipos (issue #454)
     const M_TAG0: i32 = 40;
     const M_SORT0: i32 = 60;
     const M_OTHER: i32 = 99;
@@ -308,6 +310,7 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
     const M_PEMOJI0: i32 = 220;
     const M_PRESET: i32 = 260;
     let i_ = |l: String, id: i32, icon: u16| Item::new(l, id).icon(icon);
+    let novos = if paths.is_empty() { comum::novoarq::tipos() } else { Vec::new() };
     let mut items: Vec<Item> = Vec::new();
     let mut handlers: Vec<IAssocHandler> = Vec::new();
     if !paths.is_empty() {
@@ -341,6 +344,7 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
             pers.sub.push(Item::sep());
             pers.sub.push(Item::new(tr("Voltar ao Padrão"), M_PRESET).disabled(cur.is_none()));
             items.push(pers);
+            items.push(i_(tr("Adicionar ao Dock"), M_DOCK, 0xE718)); // issue #469
         } else {
             // Abrir Com ›: os apps recomendados para o tipo do primeiro arquivo
             let mut with = i_(tr("Abrir Com"), 0, 0xE7AC);
@@ -411,6 +415,16 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
     } else {
         // fundo da pasta
         items.push(i_(tr("Nova Pasta"), M_NEWFOLDER, 0xE8F4));
+        // Novo Arquivo ›: os tipos do Novo do Windows (issue #454)
+        if !folder.is_empty() {
+            let mut nf = i_(tr("Novo Arquivo"), 0, 0xE8A5);
+            for (k, t) in novos.iter().enumerate() {
+                nf.sub.push(Item::new(format!("{} ({})", t.nome, t.ext), M_NEWFILE0 + k as i32));
+            }
+            if !nf.sub.is_empty() {
+                items.push(nf);
+            }
+        }
         items.push(Item::sep());
         items.push(i_(tr("Obter Informações"), M_INFO, 0xE946));
         if !folder.is_empty() {
@@ -520,6 +534,22 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
         M_WALLPAPER => usar_como_mesa(&paths[0]),
         M_TAGNONE => set_tag(paths, -1, false),
         M_NEWFOLDER => new_folder(),
+        M_DOCK => {
+            let n = comum::novoarq::fixar_no_dock(paths);
+            flash(&if n > 0 { tr("Adicionado ao Dock") } else { tr("Já está no Dock") });
+        }
+        _ if id >= M_NEWFILE0 && ((id - M_NEWFILE0) as usize) < novos.len() => {
+            match comum::novoarq::criar(folder, &novos[(id - M_NEWFILE0) as usize]) {
+                Ok(c) => {
+                    // já com o nome em edição, como o Nova Pasta
+                    s().search.set_text("", false);
+                    s().select_after_reload = file_name(&c);
+                    s().rename_after_reload = true;
+                    reload();
+                }
+                Err(e) => flash(&format!("{} ({e})", tr("Não foi possível criar o arquivo"))),
+            }
+        }
         M_PASTE => {
             if crate::drop::paste_into(hwnd, folder).is_err() {
                 flash(&tr("Nada para colar"));

@@ -1338,6 +1338,12 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         // WacOSWindow.dll: a janela vai sumir agora
         return LRESULT(crate::ampliar::fechar(HWND(w_.0 as *mut _), l.0) as isize);
     }
+    if m == reg_msg("ShellDockPastas") {
+        // o Finder fixou pastas no Dock (issue #469): relê o dock-pastas.txt
+        dock::reload_settings();
+        log!("dock: pastas fixadas pelo Finder");
+        return LRESULT(0);
+    }
     if m == reg_msg("ShellIconeMudou") {
         apps::reload_icons();
         crate::barraicones::icons_changed();

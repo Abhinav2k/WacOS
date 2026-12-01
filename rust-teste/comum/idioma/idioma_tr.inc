@@ -35,3 +35,8 @@
 { L"Desligado (nunca aparece)", L"Kapalı (hiç görünmez)" },
 { L"Celsius (°C)", L"Santigrat (°C)" },
 { L"Fahrenheit (°F)", L"Fahrenhayt (°F)" },
+{ L"Adicionar ao Dock", L"Dock'a Ekle" },
+{ L"Adicionado ao Dock", L"Dock'a eklendi" },
+{ L"Já está no Dock", L"Zaten Dock'ta" },
+{ L"Não foi possível criar o arquivo", L"Dosya oluşturulamadı" },
+{ L"Mostrar a prévia das janelas ao parar o ponteiro", L"İmleç üzerindeyken pencere önizlemesini göster" },

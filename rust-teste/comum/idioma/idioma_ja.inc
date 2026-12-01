@@ -35,3 +35,8 @@
 { L"Desligado (nunca aparece)", L"オフ(表示しない)" },
 { L"Celsius (°C)", L"摂氏 (°C)" },
 { L"Fahrenheit (°F)", L"華氏 (°F)" },
+{ L"Adicionar ao Dock", L"Dockに追加" },
+{ L"Adicionado ao Dock", L"Dockに追加しました" },
+{ L"Já está no Dock", L"すでにDockにあります" },
+{ L"Não foi possível criar o arquivo", L"ファイルを作成できませんでした" },
+{ L"Mostrar a prévia das janelas ao parar o ponteiro", L"ポインタを置いたときにウインドウのプレビューを表示" },

@@ -216,3 +216,8 @@
 { L"O download não terminou. Confira a internet e tente de novo.", L"The download didn't finish. Check the internet and try again." },
 { L"Baixa o Piper (motor de voz neural, licença MIT, do GitHub do projeto) e a voz escolhida (do Hugging Face). Até baixar, a voz do Windows lê.", L"Downloads Piper (a neural voice engine, MIT license, from the project's GitHub) and the chosen voice (from Hugging Face). Until then, the Windows voice reads." },
 { L"A voz local está instalada e roda no seu PC, sem internet e sem custo. O Piper (licença MIT) e as vozes ficam em AppData\\Local\\WacOS\\voz-local.", L"The local voice is installed and runs on your PC, offline and free. Piper (MIT license) and the voices are in AppData\\Local\\WacOS\\voz-local." },
+{ L"Adicionar ao Dock", L"Add to Dock" },
+{ L"Adicionado ao Dock", L"Added to the Dock" },
+{ L"Já está no Dock", L"Already in the Dock" },
+{ L"Não foi possível criar o arquivo", L"Couldn't create the file" },
+{ L"Mostrar a prévia das janelas ao parar o ponteiro", L"Show window previews when hovering" },

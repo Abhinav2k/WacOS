@@ -120,6 +120,35 @@ fn save_folders() {
         let _ = std::fs::remove_file(&tmp);
     }
 }
+/// Fixa pastas no lado direito do Dock (issue #469: arrastar uma pasta para o Dock, ou "Adicionar ao Dock" no Finder
+/// e na mesa). As que já estão ficam onde estão. Devolve quantas entraram.
+pub fn fixar_pastas(paths: &[String]) -> usize {
+    let n = comum::novoarq::fixar_no_dock(paths); // grava o dock-pastas.txt (e avisa este mesmo Shell, que relê)
+    if n > 0 {
+        load_folders();
+        each(|| {
+            build_items();
+            paint();
+        });
+        log!("dock: {n} pasta(s) fixada(s)");
+    }
+    n
+}
+/// prévia das janelas (issue #467): o app sob o ponteiro, ou nenhum
+fn atualiza_previa(hv: i32) {
+    let st = d();
+    if hv < 0 || st.dragging || st.press >= 0 || !crate::previa::ligado() {
+        crate::previa::solta();
+        return;
+    }
+    let it = st.items[hv as usize];
+    if it.kind != Kind::App {
+        crate::previa::solta();
+        return;
+    }
+    let wins: Vec<(HWND, String)> = apps::list().get(it.app as usize).map(|a| a.wins.iter().map(|w| (w.hwnd, w.title.clone())).collect()).unwrap_or_default();
+    crate::previa::quer(wins, to_screen(it.cx, st.bg.top - 8.0), pos(), sc());
+}
 fn folder_name(p: &str) -> String {
     let n = p.rsplit(['\\', '/']).next().unwrap_or("");
     if n.is_empty() {
@@ -2702,6 +2731,8 @@ fn left_click(i: usize) {
 #[implement(IDropTarget)]
 struct DockDrop {
     programs: std::cell::Cell<bool>,
+    /// só pastas sendo arrastadas: soltas num lugar vazio do Dock (ou na divisória/Downloads), ficam fixadas (#469)
+    pastas: std::cell::Cell<bool>,
     /// PR #355: o Dock desta janela (0 = o principal)
     view: usize,
 }
@@ -2732,8 +2763,11 @@ impl DockDrop {
     fn pin_spot(&self, i: i32) -> bool {
         self.programs.get() && (i < 0 || matches!(d().items[i as usize].kind, Kind::App | Kind::Sep | Kind::Launchpad))
     }
+    fn folder_spot(&self, i: i32) -> bool {
+        self.pastas.get() && (i < 0 || matches!(d().items[i as usize].kind, Kind::Sep | Kind::Downloads | Kind::MinWin))
+    }
     fn effect(&self, i: i32) -> DROPEFFECT {
-        if self.pin_spot(i) {
+        if self.pin_spot(i) || self.folder_spot(i) {
             return DROPEFFECT_LINK;
         }
         if i < 0 {
@@ -2751,6 +2785,7 @@ impl IDropTarget_Impl for DockDrop_Impl {
         let _g = UseView::new(self.view);
         let files = files_of(d_);
         self.programs.set(!files.is_empty() && files.iter().all(|f| apps::is_program_file(f)));
+        self.pastas.set(!files.is_empty() && files.iter().all(|f| std::path::Path::new(f).is_dir()));
         self.DragOver(MODIFIERKEYS_FLAGS(0), p, e)
     }
     fn DragOver(&self, _: MODIFIERKEYS_FLAGS, p: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
@@ -2758,7 +2793,7 @@ impl IDropTarget_Impl for DockDrop_Impl {
         let i = self.at(p);
         let ef = self.effect(i);
         unsafe { *e = ef };
-        let hl = if ef.0 != 0 && !self.pin_spot(i) { i } else { -1 };
+        let hl = if ef.0 != 0 && !self.pin_spot(i) && !self.folder_spot(i) { i } else { -1 };
         if hl != d().drop_hit {
             d().drop_hit = hl;
             paint();
@@ -2777,6 +2812,12 @@ impl IDropTarget_Impl for DockDrop_Impl {
         let ef = self.effect(i);
         unsafe { *e = ef };
         d().drop_hit = -1;
+        if ef.0 != 0 && self.folder_spot(i) {
+            // pasta solta num lugar vazio do Dock: fica fixada, como no Mac (issue #469)
+            self.pastas.set(false);
+            fixar_pastas(&files_of(d_));
+            return Ok(());
+        }
         if ef.0 != 0 && self.pin_spot(i) {
             let mut at = if i >= 0 && d().items[i as usize].kind == Kind::App { d().items[i as usize].app } else { -1 };
             let mut any = false;
@@ -2923,6 +2964,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 if st.mouse_x >= 0.0 || st.hover >= 0 {
                     st.mouse_x = -1.0;
                     st.hover = -1;
+                    crate::previa::solta();
                     if animating() {
                         ui::frame_clock(st.icons, WM_DOCKFRAME, true);
                     }
@@ -2936,6 +2978,9 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 ui::frame_clock(st.icons, WM_DOCKFRAME, true);
             }
             let hv = hit_test(x, y);
+            if hv != st.hover {
+                atualiza_previa(hv);
+            }
             if hv != st.hover || st.magnify {
                 st.hover = hv;
                 paint();
@@ -2943,6 +2988,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             return LRESULT(0);
         }
         WM_MOUSELEAVE => {
+            crate::previa::solta(); // fica aberta se o ponteiro foi para ela
             if !st.dragging {
                 st.mouse_x = -1.0;
                 st.hover = -1;
@@ -2954,6 +3000,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             return LRESULT(0);
         }
         WM_LBUTTONDOWN => {
+            crate::previa::esconde();
             let lp = local_of(l);
             if hit_sep(lp.x, lp.y) {
                 let mut c = POINT::default();
@@ -3055,6 +3102,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             return LRESULT(0);
         }
         WM_RBUTTONUP => {
+            crate::previa::esconde();
             let lp = local_of(l);
             let i = hit_test(lp.x, lp.y);
             st.hover = -1;
@@ -3363,7 +3411,7 @@ unsafe fn create_windows(hi: HINSTANCE) -> bool {
             ui::acrylic(st.back, if ui::dark() { ACR_DARK } else { ACR_LIGHT });
         }
         st.tf_label = Some(ui::format(13.0, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER));
-        let dt: IDropTarget = DockDrop { programs: std::cell::Cell::new(false), view: CUR.load(Ordering::Relaxed) }.into();
+        let dt: IDropTarget = DockDrop { programs: std::cell::Cell::new(false), pastas: std::cell::Cell::new(false), view: CUR.load(Ordering::Relaxed) }.into();
         let _ = RegisterDragDrop(st.icons, &dt);
         std::mem::forget(dt);
         build_items();
