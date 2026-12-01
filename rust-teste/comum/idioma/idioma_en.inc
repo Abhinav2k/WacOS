@@ -104,7 +104,7 @@
 { L"Bom dia", L"Good morning" },
 { L"Boa tarde", L"Good afternoon" },
 { L"Boa noite", L"Good evening" },
-{ L"Agenda livre hoje", L"Nothing on the calendar today" },
+{ L"Agenda livre hoje", L"Free today" },
 { L"evento hoje", L"event today" },
 { L"eventos hoje", L"events today" },
 { L"tarefa aberta", L"open task" },
