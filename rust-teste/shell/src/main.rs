@@ -21,6 +21,7 @@ mod foto;
 mod fotojanela;
 mod genio;
 mod ilha;
+mod assistente;
 mod indice;
 mod instalados;
 mod janelas;

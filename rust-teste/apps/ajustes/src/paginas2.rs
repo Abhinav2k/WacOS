@@ -518,6 +518,7 @@ pub fn ilha_dinamica() -> Page {
         ilha.push(toggle("Mostrar notificações na ilha", is1("ilha_notificacoes", "1"), flag_set_rb("ilha_notificacoes"), ""));
         ilha.push(toggle("Mostrar o volume na ilha", is1("ilha_volume", "1"), flag_set_rb("ilha_volume"), ""));
         ilha.push(toggle("Avisar “Copiado” ao copiar", is1("ilha_copiado", "1"), flag_set_rb("ilha_copiado"), "Um aviso rápido na ilha quando você copia um texto, uma imagem ou arquivos."));
+        ilha.push(toggle("Mascote na ilha", is1("ilha_mascote", "0"), flag_set_rb("ilha_mascote"), "Um bichinho que mora na ilha: pisca e olha em volta quando ela está parada e, com o assistente de voz, ouve, pensa e fala junto com a resposta."));
     }
     // issue #40: com a ilha desligada (ou "Só quando houver algo"), aparece na Estante ao arrastar um arquivo até o topo
     if !on || setting("ilha_estilo", "notch") == "notificacao" {
@@ -602,6 +603,11 @@ pub fn ilha_dinamica() -> Page {
                 );
             }, &nome_ia));
             ia.push(toggle("Chamar pelo nome", is1("ilha_ia_palavra", "0"), flag_set_rb("ilha_ia_palavra"), "Diga o nome do assistente, espere a ilha abrir e fale o pedido. O microfone fica ligado o tempo todo (a bolinha laranja acende); o nome é reconhecido no próprio PC."));
+            if setting("ilha", "0") != "1" {
+                // com a ilha ligada, a opção fica no grupo dela
+                ia.push(toggle("Mascote na ilha", is1("ilha_mascote", "0"), flag_set_rb("ilha_mascote"), "Um bichinho que mora na ilha: pisca e olha em volta quando ela está parada e, com o assistente de voz, ouve, pensa e fala junto com a resposta."));
+            }
+            ia.push(note("Na ilha aberta, a aba Assistente mostra a conversa, as tarefas, os lembretes, os hábitos e o que a IA guardou na memória (com as rotinas). Peça pela voz: “anota comprar pão”, “me lembra às 15h de ligar pro João”, “marca o hábito de ler”, “lembra que eu sou vegetariano”, “quando eu disser bom dia, toca minha playlist”. Clique no círculo para marcar; botão direito apaga."));
             ia.push(note("O que você fala é transcrito pelo reconhecimento de fala do Windows e enviado ao serviço de IA escolhido em Apple Intelligence e Siri (Gemini e Groq têm uso grátis; Ollama fica só no PC). A conversa não é guardada."));
         }
         p.groups.push(g(ia, "Assistente de voz", ""));

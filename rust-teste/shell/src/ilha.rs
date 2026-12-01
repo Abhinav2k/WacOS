@@ -61,6 +61,9 @@ const WM_IL_IARESP: u32 = WM_APP + 11;
 const TM_IA: usize = 15;
 const TM_IAFIM: usize = 16;
 const TM_IAMUSICA: usize = 17;
+const TM_IALEMBRA: usize = 18;
+const TM_PISCA: usize = 19;
+const TM_PISCAQ: usize = 20;
 const TM_HOVER: usize = 1;
 const TM_LEAVE: usize = 2;
 const TM_PEEK: usize = 3;
@@ -100,7 +103,8 @@ const TAB_TIMER: usize = 1;
 const TAB_CLIP: usize = 2;
 const TAB_SHELF: usize = 3;
 const TAB_STATS: usize = 4;
-const TAB_N: usize = 5;
+const TAB_IA: usize = 5; // só com a IA ligada (ilha_ia)
+const TAB_N: usize = 6;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hud {
     Vol,
@@ -208,6 +212,8 @@ enum HitId {
     TMinus,
     IaX,
     IaMic,
+    IaSub,
+    IaItem,
 }
 #[derive(Clone, Copy)]
 struct Hit {
@@ -1375,7 +1381,7 @@ fn want() -> Mode {
         Mode::Media
     } else if st.t_run {
         Mode::Timer
-    } else if st.style == Style::Aviso && st.priv_ == 0 {
+    } else if st.style == Style::Aviso && st.priv_ == 0 && !ia().mascote {
         Mode::Hidden
     } else {
         Mode::Idle
@@ -1688,6 +1694,12 @@ struct Ia {
     mic: Option<IAudioMeterInformation>,
     mic_at: f64,
     tf_resp: Option<IDWriteTextFormat>,
+    /// a aba Assistente: a lista escolhida (Conversa, Tarefas, Lembretes, Hábitos, Memória) e a rolagem de cada uma
+    sub: usize,
+    rol: [usize; 5],
+    /// o mascote (ajuste ilha_mascote): mora na ilha parada e no lugar da bolinha da IA
+    mascote: bool,
+    pisca_at: f64,
 }
 #[derive(Default)]
 struct IaFim {
@@ -1698,7 +1710,7 @@ struct IaFim {
 }
 static IA_ST: Global<Option<Ia>> = Global::new(None);
 fn ia() -> &'static mut Ia {
-    IA_ST.get().get_or_insert_with(|| Ia { voz: true, nome: "Hey Siri".into(), motor: "windows".into(), ..Default::default() })
+    IA_ST.get().get_or_insert_with(|| Ia { voz: true, nome: "Hey Siri".into(), motor: "windows".into(), pisca_at: -1e9, ..Default::default() })
 }
 fn mic_peak() -> f32 {
     let a = ia();
@@ -1881,10 +1893,11 @@ fn ia_sistema() -> String {
          @search <words>    (searches Google)\n\
          @music play | pause | next | previous\n\
          @volume <0-100> | up | down | mute | unmute\n\
-         @timer <minutes>\n\
+         @timer <minutes>\n{}\
          Use only these commands, never invent others, and never say you did something without its command. If you cannot do it, say so \
          briefly. The user's words come from speech recognition and may have small mistakes: understand the intent.",
-        quem
+        quem,
+        crate::assistente::COMANDOS
     );
     if st.m.has && !st.m.title.is_empty() {
         let por = if st.m.artist.is_empty() { String::new() } else { format!(" by {}", st.m.artist) };
@@ -1893,6 +1906,7 @@ fn ia_sistema() -> String {
     if st.t_run {
         t += &format!(" A timer is running in the island with {} minutes left.", (timer_left() / 60000.0) as i64);
     }
+    t += &crate::assistente::contexto();
     t
 }
 /// minúsculas, sem acento, só letras, números e espaço (comparar nomes de app)
@@ -1975,7 +1989,7 @@ fn ia_separa(f: &mut IaFim) {
                     Some((alvo, nome)) => f.acoes.push(("open".into(), format!("{alvo}\n{nome}"))),
                     None => f.acoes.push(("open?".into(), arg)),
                 }
-            } else if f.acoes.len() < 6 {
+            } else if f.acoes.len() < 10 {
                 f.acoes.push((cmd, arg));
             }
             continue;
@@ -2107,6 +2121,16 @@ fn ia_executa(f: &IaFim) -> String {
                     junta(if v == "mute" { tr("Sem som") } else { format!("{} {}%", tr("Volume"), (s().vol * 100.0).round() as i32) });
                 }
             }
+            c if crate::assistente::eh_comando(c) => {
+                // tarefas, lembretes, hábitos, memória e rotinas
+                let r = crate::assistente::executa(c, a);
+                if !r.is_empty() {
+                    junta(r);
+                }
+                if c == "remind" {
+                    unsafe { SetTimer(s().wnd, TM_IALEMBRA, 20000, None) };
+                }
+            }
             "timer" => {
                 let min = a.trim().parse::<f64>().unwrap_or(0.0);
                 if min > 0.0 && min <= 24.0 * 60.0 {
@@ -2191,7 +2215,7 @@ fn add_hit(id: HitId, r: RectF, arg: i32) {
 }
 fn hover(id: HitId, arg: i32) -> bool {
     let st = s();
-    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset))
+    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem))
 }
 fn layer_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry>, opb: Option<ID2D1Brush>, bounds: RectF) {
     let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: bounds, geometricMask: std::mem::ManuallyDrop::new(mask), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: op, opacityBrush: std::mem::ManuallyDrop::new(opb), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
@@ -2323,7 +2347,7 @@ unsafe fn draw_progress(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, tr: 
         dc.FillRoundedRectangle(&comum::rr(rf(fill.left, fill.top, fill.right, (fill.top + fill.bottom) / 2.0), r / 2.0, r / 2.0), br);
     }
 }
-const TAB_GLYPH: [u16; TAB_N] = [0xE80F, 0xE916, 0xE77F, 0xE7B8, 0xE9D9];
+const TAB_GLYPH: [u16; TAB_N] = [0xE80F, 0xE916, 0xE77F, 0xE7B8, 0xE9D9, 0xE99A];
 /// b = o corpo (no notch, sem as orelhas); o cabeçalho fica na faixa da barra de menus
 unsafe fn draw_header(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) {
     let st = s();
@@ -2331,6 +2355,9 @@ unsafe fn draw_header(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: Rec
     let cy = b.top + head_h() / 2.0 + if notch() { 0.0 } else { 2.0 };
     let mut x = b.left + 12.0;
     for (i, g) in TAB_GLYPH.iter().enumerate() {
+        if i == TAB_IA && !ia().on {
+            continue;
+        }
         let r = rf(x, cy - 9.0, x + 24.0, cy + 9.0);
         let on = st.tab == i;
         if on && st.theme == Theme::Leopard {
@@ -2724,6 +2751,329 @@ unsafe fn draw_stats(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: Rect
 /// t = ms desde a troca de modo (aparecer: o cabeçalho primeiro, o corpo logo depois, descendo um tiquinho)
 /// a IA: a bolinha (vermelha ouvindo, na cor de destaque pensando/respondendo), o que ouviu, barrinhas ou pontinhos e o X;
 /// respondendo, a resposta embaixo em várias linhas
+/// o mascote (ajuste ilha_mascote, pedido de 01/12/2026; desenho próprio do WacOS): um bichinho em forma de feijão na cor de
+/// destaque, com um broto de duas folhas que balança, olhos que piscam e olham em volta e uma boca que mexe com a voz
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Humor {
+    Parado,
+    Ouvindo,
+    Pensando,
+    Falando,
+    Erro,
+    Feliz,
+}
+unsafe fn draw_mascote(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Ponto, s_: f32, hm: Humor, nivel: f32) {
+    let t = (anim::now() / 1000.0) as f32;
+    let ac = { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
+    let mistura = |a: Cor, k: f32| col(a.r + (1.0 - a.r) * k, a.g + (1.0 - a.g) * k, a.b + (1.0 - a.b) * k, 1.0);
+    let resp = if hm == Humor::Falando { nivel * 0.05 } else { (t * 2.2).sin() * 0.025 }; // respira (falando: pula com a voz)
+    let (w, h) = (s_ * 0.94, s_ * 0.80 * (1.0 + resp));
+    let cy = c.y + s_ * 0.08 - resp * s_ * 0.3;
+    let corpo = rf(c.x - w / 2.0, cy - h / 2.0, c.x + w / 2.0, cy + h / 2.0);
+    let mut old = Default::default();
+    dc.GetTransform(&mut old);
+    // o broto: um cabinho e duas folhas que balançam
+    let balanca = (t * if hm == Humor::Pensando { 4.0 } else { 1.6 }).sin() * if hm == Humor::Falando { 14.0 + nivel * 10.0 } else { 9.0 };
+    let base = pt(c.x, corpo.top + s_ * 0.03);
+    let ponta = pt(base.x, base.y - s_ * 0.16);
+    let gira = mat::rot(balanca, base.x, base.y);
+    dc.SetTransform(&mat::mul(&gira, &old));
+    br.SetColor(&col(0.42, 0.86, 0.46, 1.0));
+    dc.DrawLine(base, ponta, br, (s_ * 0.05).max(1.0), None);
+    for (ang, dx) in [(-35.0f32, -1.0f32), (35.0, 1.0)] {
+        dc.SetTransform(&mat::mul(&mat::mul(&mat::rot(ang, ponta.x, ponta.y), &gira), &old));
+        dc.FillEllipse(&ell(pt(ponta.x + dx * s_ * 0.09, ponta.y), s_ * 0.10, s_ * 0.05), br);
+    }
+    dc.SetTransform(&old);
+    // o corpo com degradê (mais claro em cima)
+    let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: mistura(ac, 0.45) }, D2D1_GRADIENT_STOP { position: 1.0, color: col(ac.r * 0.85, ac.g * 0.85, ac.b * 0.85, 1.0) }];
+    let rr_ = h * 0.48;
+    let lg = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok().and_then(|gs| rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(0.0, corpo.top), endPoint: pt(0.0, corpo.bottom) }, None, &gs).ok());
+    match &lg {
+        Some(g) => dc.FillRoundedRectangle(&comum::rr(corpo, rr_, rr_), g),
+        None => {
+            br.SetColor(&ac);
+            dc.FillRoundedRectangle(&comum::rr(corpo, rr_, rr_), br);
+        }
+    }
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.28)); // brilho no alto
+    dc.FillEllipse(&ell(pt(c.x - w * 0.18, corpo.top + h * 0.22), w * 0.14, h * 0.08), br);
+    br.SetColor(&col(1.0, 0.45, 0.55, 0.35)); // bochechas
+    dc.FillEllipse(&ell(pt(c.x - w * 0.30, cy + h * 0.12), s_ * 0.07, s_ * 0.045), br);
+    dc.FillEllipse(&ell(pt(c.x + w * 0.30, cy + h * 0.12), s_ * 0.07, s_ * 0.045), br);
+    // os olhos: piscam (a piscada do relógio da ilha ou, com a IA, a cada ~4 s), olham em volta
+    let (ex, ey, rx) = (w * 0.21, cy - h * 0.06, s_ * 0.085);
+    let ry = s_ * if hm == Humor::Ouvindo { 0.13 } else { 0.105 };
+    let dp = anim::now() - ia().pisca_at;
+    let mut pisca = 1.0f32;
+    if (0.0..220.0).contains(&dp) {
+        pisca = ((1.0 - 2.0 * dp / 220.0).abs() as f32).max(0.12);
+    } else if hm != Humor::Parado {
+        let m = t % 4.1;
+        if m < 0.16 {
+            pisca = (1.0 - 2.0 * m / 0.16).abs().max(0.12);
+        }
+    }
+    let (lx, ly) = match hm {
+        Humor::Parado => ((t * 0.55).sin() * (t * 0.21).sin() * s_ * 0.04, (t * 0.37).sin() * s_ * 0.015),
+        Humor::Pensando => ((t * 2.5).cos() * s_ * 0.04, -s_ * 0.035),
+        _ => (0.0, 0.0),
+    };
+    let escuro = col(0.10, 0.10, 0.13, 1.0);
+    let traco = (s_ * 0.05).max(1.0);
+    if hm == Humor::Feliz {
+        // olhos fechados de sorriso: ^ ^
+        br.SetColor(&escuro);
+        for sx in [-ex, ex] {
+            dc.DrawLine(pt(c.x + sx - rx, ey + ry * 0.3), pt(c.x + sx, ey - ry * 0.45), br, traco, None);
+            dc.DrawLine(pt(c.x + sx, ey - ry * 0.45), pt(c.x + sx + rx, ey + ry * 0.3), br, traco, None);
+        }
+    } else {
+        for sx in [-ex, ex] {
+            br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+            dc.FillEllipse(&ell(pt(c.x + sx, ey), rx, ry * pisca), br);
+            if pisca > 0.3 {
+                let pr = rx * 0.58;
+                br.SetColor(&escuro);
+                dc.FillEllipse(&ell(pt(c.x + sx + lx, ey + ly + ry * 0.12), pr, pr.min(ry * pisca * 0.8)), br);
+                br.SetColor(&col(1.0, 1.0, 1.0, 0.9)); // o brilhinho do olho
+                dc.FillEllipse(&ell(pt(c.x + sx + lx - pr * 0.35, ey + ly - pr * 0.2), pr * 0.28, pr * 0.28), br);
+            }
+        }
+        if hm == Humor::Erro {
+            // sobrancelhas preocupadas
+            br.SetColor(&escuro);
+            dc.DrawLine(pt(c.x - ex - rx, ey - ry - s_ * 0.02), pt(c.x - ex + rx, ey - ry - s_ * 0.07), br, (s_ * 0.045).max(1.0), None);
+            dc.DrawLine(pt(c.x + ex + rx, ey - ry - s_ * 0.02), pt(c.x + ex - rx, ey - ry - s_ * 0.07), br, (s_ * 0.045).max(1.0), None);
+        }
+    }
+    // a boca
+    let my = cy + h * 0.20;
+    br.SetColor(&escuro);
+    match hm {
+        Humor::Falando | Humor::Ouvindo => {
+            let abre = if hm == Humor::Falando { s_ * (0.025 + 0.09 * nivel.clamp(0.0, 1.0)) } else { s_ * 0.045 };
+            dc.FillEllipse(&ell(pt(c.x, my), if hm == Humor::Falando { s_ * 0.085 } else { s_ * 0.05 }, abre), br);
+        }
+        Humor::Pensando => dc.DrawLine(pt(c.x - s_ * 0.02, my), pt(c.x + s_ * 0.09, my - s_ * 0.02), br, (s_ * 0.045).max(1.0), None),
+        _ => {
+            // sorriso (parado e feliz) ou boca torta (erro): a curva em 6 tracinhos
+            let mw = s_ * if hm == Humor::Feliz { 0.13 } else { 0.10 };
+            let cur = if hm == Humor::Erro { -s_ * 0.05 } else { s_ * if hm == Humor::Feliz { 0.09 } else { 0.06 } };
+            let (p0, p1, p2) = (pt(c.x - mw, my - cur * 0.3), pt(c.x, my + cur), pt(c.x + mw, my - cur * 0.3));
+            let q = |u: f32| pt((1.0 - u) * (1.0 - u) * p0.x + 2.0 * (1.0 - u) * u * p1.x + u * u * p2.x, (1.0 - u) * (1.0 - u) * p0.y + 2.0 * (1.0 - u) * u * p1.y + u * u * p2.y);
+            for i in 0..6 {
+                dc.DrawLine(q(i as f32 / 6.0), q((i + 1) as f32 / 6.0), br, traco, None);
+            }
+        }
+    }
+}
+
+/// a aba Assistente: as cinco listas em fichas no alto e a lista escolhida embaixo (4 linhas; a roda rola). Clique no
+/// círculo marca a tarefa/o hábito de hoje; botão direito apaga o item. Os itens novos vêm pela voz (Win+J)
+const IA_LINHAS: usize = 4;
+fn ia_qtd(sub: usize) -> usize {
+    let d = crate::assistente::dados();
+    match sub {
+        0 => ia().hist.len() * 2,
+        1 => d.tarefas.len(),
+        2 => d.lembretes.iter().filter(|l| !l.avisado).count(),
+        3 => d.habitos.len(),
+        _ => d.memoria.len() + d.rotinas.len(),
+    }
+}
+/// a ordem das tarefas na tela: abertas primeiro (índices na lista de verdade)
+fn ia_ordem_tarefas() -> Vec<usize> {
+    let t = &crate::assistente::dados().tarefas;
+    let mut v: Vec<usize> = (0..t.len()).filter(|&i| !t[i].feita).collect();
+    v.extend((0..t.len()).rev().filter(|&i| t[i].feita));
+    v
+}
+fn ia_ordem_lembretes() -> Vec<usize> {
+    let l = &crate::assistente::dados().lembretes;
+    (0..l.len()).filter(|&i| !l[i].avisado).collect()
+}
+/// a resposta guardada sem as linhas @ (a conversa mostra só a fala)
+fn sem_comandos(t: &str) -> String {
+    t.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('@')).collect::<Vec<_>>().join(" ")
+}
+unsafe fn draw_assist(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF, y0: f32) {
+    let a = ia();
+    let f = fonts();
+    let (l, r) = (b.left + 10.0, b.right - 10.0);
+    const NOMES: [&str; 5] = ["Conversa", "Tarefas", "Lembretes", "Hábitos", "Memória"];
+    let w = (r - l) / 5.0;
+    for (i, n) in NOMES.iter().enumerate() {
+        let rr_ = rf(l + i as f32 * w + 1.0, y0, l + (i + 1) as f32 * w - 1.0, y0 + 18.0);
+        let on = a.sub == i;
+        if on || hover(HitId::IaSub, i as i32) {
+            chip(dc, br, rr_, chip_r(18.0), if on { 1.0 } else { 0.0 });
+        }
+        text(dc, br, &tr(n), &f.small_c, rr_, if on { WHITE } else { GRAY });
+        add_hit(HitId::IaSub, rr_, i as i32);
+    }
+    let row_h = 20.0;
+    let mut y = y0 + 22.0;
+    let n = ia_qtd(a.sub);
+    let top = a.rol[a.sub].min(n.saturating_sub(IA_LINHAS));
+    a.rol[a.sub] = top;
+    if n == 0 {
+        const VAZIO: [&str; 5] = ["Aperte Win+J e fale com a IA.", "Sem tarefas. Diga: “anota comprar pão”.", "Sem lembretes. Diga: “me lembra às 15h de ligar pro João”.", "Sem hábitos. Diga: “cria o hábito beber água”.", "Nada guardado. Diga: “lembra que eu prefiro respostas curtas”."];
+        text(dc, br, &tr(VAZIO[a.sub]), &f.small_c, rf(l, y + 18.0, r, y + 36.0), GRAY);
+        return;
+    }
+    if n > IA_LINHAS {
+        // barrinha de rolagem fina à direita
+        let (t0, t1) = (y, y + IA_LINHAS as f32 * row_h - 2.0);
+        let th = ((t1 - t0) * IA_LINHAS as f32 / n as f32).max(10.0);
+        let ty = t0 + (t1 - t0 - th) * top as f32 / (n - IA_LINHAS).max(1) as f32;
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.30));
+        dc.FillRoundedRectangle(&comum::rr(rf(r - 3.0, ty, r, ty + th), 1.5, 1.5), br);
+    }
+    let rr_max = r - if n > IA_LINHAS { 7.0 } else { 0.0 };
+    let ac = { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
+    let circulo = |rw: RectF, feito: bool, k: usize| {
+        let cc = pt(rw.left + 9.0, (rw.top + rw.bottom) / 2.0);
+        if feito {
+            br.SetColor(&GREEN);
+            dc.FillEllipse(&ell(cc, 6.0, 6.0), br);
+            br.SetColor(&col(0.0, 0.0, 0.0, 0.85));
+            dc.DrawLine(pt(cc.x - 3.0, cc.y), pt(cc.x - 1.0, cc.y + 2.5), br, 1.5, None);
+            dc.DrawLine(pt(cc.x - 1.0, cc.y + 2.5), pt(cc.x + 3.2, cc.y - 2.5), br, 1.5, None);
+        } else {
+            br.SetColor(&if hover(HitId::IaItem, k as i32) { ac } else { GRAY });
+            dc.DrawEllipse(&ell(cc, 5.5, 5.5), br, 1.3, None);
+        }
+    };
+    let d = crate::assistente::dados();
+    let hoje = crate::assistente::hoje();
+    for k in top..n.min(top + IA_LINHAS) {
+        let rw = rf(l, y, rr_max, y + row_h - 2.0);
+        if hover(HitId::IaItem, k as i32) {
+            chip(dc, br, rw, chip_r(row_h - 2.0) * 0.8, 0.0);
+        }
+        let t: String;
+        let (mut dir, mut cor, mut tx) = (String::new(), WHITE, rw.left + 6.0);
+        let mut riscada = false;
+        match a.sub {
+            0 => {
+                let (u, rsp) = &a.hist[k / 2];
+                let eu = k % 2 == 0;
+                t = if eu { u.clone() } else { sem_comandos(rsp) };
+                cor = if eu { GRAY } else { WHITE };
+                text(dc, br, &if eu { tr("Você") } else { a.nome.clone() }, &f.small, rf(tx, rw.top, tx + 58.0, rw.bottom), if eu { GRAY2 } else { ac });
+                tx += 60.0;
+            }
+            1 => {
+                let x = &d.tarefas[ia_ordem_tarefas()[k]];
+                circulo(rw, x.feita, k);
+                tx += 16.0;
+                t = x.texto.clone();
+                cor = if x.feita { GRAY2 } else { WHITE };
+                riscada = x.feita;
+            }
+            2 => {
+                let x = &d.lembretes[ia_ordem_lembretes()[k]];
+                dir = if x.quando.get(..10) == Some(hoje.as_str()) { x.quando[11..].to_string() } else { format!("{}/{} {}", &x.quando[8..10], &x.quando[5..7], &x.quando[11..]) };
+                glyph(dc, br, 0xEA8F, &f.icon_s, rf(rw.left + 2.0, rw.top, rw.left + 18.0, rw.bottom), ORANGE);
+                tx += 16.0;
+                t = x.texto.clone();
+            }
+            3 => {
+                let x = &d.habitos[k];
+                circulo(rw, x.dias.contains(&hoje), k);
+                tx += 16.0;
+                t = x.nome.clone();
+                let seq = crate::assistente::sequencia(x);
+                dir = format!("{seq} {}", if seq == 1 { tr("dia") } else { tr("dias") });
+            }
+            _ => {
+                if k < d.memoria.len() {
+                    glyph(dc, br, 0xE8F1, &f.icon_s, rf(rw.left + 2.0, rw.top, rw.left + 18.0, rw.bottom), GRAY);
+                    t = d.memoria[k].clone();
+                } else {
+                    let ro = &d.rotinas[k - d.memoria.len()];
+                    glyph(dc, br, 0xE895, &f.icon_s, rf(rw.left + 2.0, rw.top, rw.left + 18.0, rw.bottom), ORANGE);
+                    t = format!("“{}” → {}", ro.gatilho, ro.acao);
+                }
+                tx += 16.0;
+            }
+        }
+        let t = t.replace(['\r', '\n', '\t'], " ");
+        let dw = if dir.is_empty() { 0.0 } else { 64.0 };
+        if !dir.is_empty() {
+            text(dc, br, &dir, &f.small_r, rf(rw.right - dw - 4.0, rw.top, rw.right - 4.0, rw.bottom), GRAY);
+        }
+        text(dc, br, &t, &f.sub, rf(tx, rw.top, rw.right - dw - 6.0, rw.bottom), cor);
+        if riscada {
+            br.SetColor(&GRAY2);
+            let my = (rw.top + rw.bottom) / 2.0;
+            dc.DrawLine(pt(tx, my), pt((rw.right - dw - 6.0).min(tx + 6.5 * t.chars().count() as f32), my), br, 1.0, None);
+        }
+        add_hit(HitId::IaItem, rw, k as i32);
+        y += row_h;
+    }
+}
+/// clique num item (marca a tarefa ou o hábito de hoje) e botão direito (apaga)
+fn ia_item(k: usize, apagar: bool) {
+    let a = ia();
+    let d = crate::assistente::dados();
+    let mut mudou = false;
+    match a.sub {
+        1 => {
+            if let Some(&i) = ia_ordem_tarefas().get(k) {
+                if apagar {
+                    d.tarefas.remove(i);
+                } else {
+                    d.tarefas[i].feita = !d.tarefas[i].feita;
+                }
+                mudou = true;
+            }
+        }
+        2 => {
+            if let (true, Some(&i)) = (apagar, ia_ordem_lembretes().get(k)) {
+                d.lembretes.remove(i);
+                mudou = true;
+            }
+        }
+        3 => {
+            if k < d.habitos.len() {
+                if apagar {
+                    d.habitos.remove(k);
+                } else {
+                    let h0 = crate::assistente::hoje();
+                    let dias = &mut d.habitos[k].dias;
+                    match dias.iter().position(|x| *x == h0) {
+                        Some(p) => {
+                            dias.remove(p);
+                        }
+                        None => dias.push(h0),
+                    }
+                }
+                mudou = true;
+            }
+        }
+        4 => {
+            if apagar {
+                if k < d.memoria.len() {
+                    d.memoria.remove(k);
+                } else if k - d.memoria.len() < d.rotinas.len() {
+                    d.rotinas.remove(k - d.memoria.len());
+                }
+                mudou = true;
+            }
+        }
+        _ => {
+            if apagar {
+                a.hist.clear();
+            }
+        }
+    }
+    if mudou {
+        crate::assistente::salva();
+    }
+}
 unsafe fn draw_ia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) {
     let st = s();
     let a = ia();
@@ -2739,15 +3089,28 @@ unsafe fn draw_ia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) 
     let pulse = 0.5 + 0.5 * (now * if a.fase == IaFase::Pensando { 6.0 } else { 2.5 }).sin();
     br.SetColor(&col(oc.r, oc.g, oc.b, 0.16 + 0.10 * pulse));
     dc.FillEllipse(&ell(pt(ox, cy), 13.0 + lv * 3.0, 13.0 + lv * 3.0), br);
-    br.SetColor(&col(oc.r, oc.g, oc.b, 0.95));
-    dc.FillEllipse(&ell(pt(ox, cy), 10.0, 10.0), br);
     let branco = col(1.0, 1.0, 1.0, 1.0);
-    if a.fase == IaFase::Ouvindo {
-        sym(dc, br, "microphone.fill", rf(ox - 5.0, cy - 6.0, ox + 5.0, cy + 6.0), branco);
-    } else if a.erro {
-        glyph(dc, br, 0xE7BA, &f.icon_s, rf(ox - 8.0, cy - 8.0, ox + 8.0, cy + 8.0), branco);
+    if a.mascote {
+        // o mascote no lugar da bolinha, com o humor da fase
+        let hm = match a.fase {
+            IaFase::Ouvindo => Humor::Ouvindo,
+            IaFase::Pensando => Humor::Pensando,
+            _ if a.erro => Humor::Erro,
+            _ if falando => Humor::Falando,
+            _ if !a.feito.is_empty() => Humor::Feliz,
+            _ => Humor::Parado,
+        };
+        draw_mascote(dc, br, pt(ox, cy), 26.0, hm, lv);
     } else {
-        sym(dc, br, if falando { "waveform" } else { "sparkles" }, rf(ox - 6.0, cy - 6.0, ox + 6.0, cy + 6.0), branco);
+        br.SetColor(&col(oc.r, oc.g, oc.b, 0.95));
+        dc.FillEllipse(&ell(pt(ox, cy), 10.0, 10.0), br);
+        if a.fase == IaFase::Ouvindo {
+            sym(dc, br, "microphone.fill", rf(ox - 5.0, cy - 6.0, ox + 5.0, cy + 6.0), branco);
+        } else if a.erro {
+            glyph(dc, br, 0xE7BA, &f.icon_s, rf(ox - 8.0, cy - 8.0, ox + 8.0, cy + 8.0), branco);
+        } else {
+            sym(dc, br, if falando { "waveform" } else { "sparkles" }, rf(ox - 6.0, cy - 6.0, ox + 6.0, cy + 6.0), branco);
+        }
     }
     if a.fase == IaFase::Resposta {
         add_hit(HitId::IaMic, rf(ox - 13.0, cy - 13.0, ox + 13.0, cy + 13.0), 0); // a bolinha: falar de novo
@@ -2821,7 +3184,12 @@ unsafe fn draw_content(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, m: Mo
     let wing_r = b.right - if notch() { 8.0 } else { 7.0 } - if st.priv_ != 0 { 18.0 } else { 0.0 };
     let closed_box = rf(b.left, b.top, b.right - if notch() { 2.0 } else { 0.0 }, b.top + closed_h);
     match m {
-        Mode::Idle => draw_priv_dot(dc, br, closed_box),
+        Mode::Idle => {
+            if ia().mascote {
+                draw_mascote(dc, br, pt(wing_l + 10.0, cy), 18.0f32.min(closed_h - 5.0), Humor::Parado, 0.0); // o mascote no canto esquerdo
+            }
+            draw_priv_dot(dc, br, closed_box)
+        }
         Mode::Ia => draw_ia(dc, br, b),
         Mode::Media | Mode::Timer => {
             if m == Mode::Media {
@@ -2952,6 +3320,7 @@ unsafe fn draw_content(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, m: Mo
                 TAB_TIMER => draw_timer(dc, br, b, y0),
                 TAB_CLIP => draw_clip(dc, br, b, y0),
                 TAB_SHELF => draw_shelf(dc, br, b, y0),
+                TAB_IA => draw_assist(dc, br, b, y0),
                 _ => draw_stats(dc, br, b, y0),
             }
             if e < 1.0 {
@@ -3361,6 +3730,8 @@ fn click_hit(h: Hit, p: Ponto) {
         }
         HitId::IaX => ia_fecha(),
         HitId::IaMic => ia_comeca(),
+        HitId::IaSub => ia().sub = (h.arg.max(0) as usize).min(4),
+        HitId::IaItem => ia_item(h.arg.max(0) as usize, false),
         _ => {}
     }
     if !st.running {
@@ -3737,6 +4108,41 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                         }
                     }
                 }
+                TM_IALEMBRA => {
+                    // um lembrete chegou na hora: a ilha mostra e fala (ocupada ou em tela cheia: na próxima volta)
+                    if !ia().on || !crate::assistente::tem_pendentes() {
+                        let _ = KillTimer(h, TM_IALEMBRA);
+                    } else if ia().fase == IaFase::Nada && !st.full {
+                        let v = crate::assistente::vencidos();
+                        if !v.is_empty() {
+                            log!("ilha: IA lembrete ({})", v.len());
+                            crate::voz::palavra_parar();
+                            let a = ia();
+                            a.pal_atual.clear();
+                            a.ouvido = tr("Lembrete");
+                            a.feito.clear();
+                            let falar = a.voz;
+                            ia_resposta(format!("{} {}", tr("Lembrete:"), v.join("; ")), false, falar);
+                        }
+                    }
+                }
+                TM_PISCA => {
+                    // o mascote pisca a cada 3 a 6 s (só enquanto aparece parado: a IA já tem quadros)
+                    let _ = KillTimer(h, TM_PISCA);
+                    if ia().mascote && st.shown && st.mode == Mode::Idle {
+                        ia().pisca_at = anim::now();
+                        SetTimer(h, TM_PISCAQ, 33, None);
+                    }
+                    SetTimer(h, TM_PISCA, 3000 + GetTickCount() % 3000, None);
+                }
+                TM_PISCAQ => {
+                    if anim::now() - ia().pisca_at > 260.0 {
+                        let _ = KillTimer(h, TM_PISCAQ);
+                    }
+                    if !st.running {
+                        paint();
+                    }
+                }
                 TM_IAMUSICA => {
                     let _ = KillTimer(h, TM_IAMUSICA);
                     let m = std::mem::take(&mut ia().musica);
@@ -3782,6 +4188,18 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             return LRESULT(0);
         }
         WM_MOUSEWHEEL => {
+            if st.mode == Mode::Open && st.tab == TAB_IA {
+                let a = ia();
+                let d = ((wp.0 >> 16) as u16 as i16) as i32 / 120;
+                let top = (a.rol[a.sub] as i32 - d).clamp(0, ia_qtd(a.sub).saturating_sub(IA_LINHAS) as i32) as usize;
+                if top != a.rol[a.sub] {
+                    a.rol[a.sub] = top;
+                    if !st.running {
+                        paint();
+                    }
+                }
+                return LRESULT(0);
+            }
             if st.mode == Mode::Open && st.tab == TAB_CLIP && st.clips.len() > CLIP_ROWS {
                 let d = ((wp.0 >> 16) as u16 as i16) as i32 / 120;
                 let top = (st.clip_top as i32 - d).clamp(0, (st.clips.len() - CLIP_ROWS) as i32) as usize;
@@ -3903,6 +4321,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
         WM_RBUTTONUP => {
             let ht = if st.mode == Mode::Open { hit_at(lp(l)) } else { None };
             match ht {
+                Some(x) if x.id == HitId::IaItem => {
+                    // a aba Assistente: apaga o item
+                    ia_item(x.arg.max(0) as usize, true);
+                    if !st.running {
+                        paint();
+                    }
+                }
                 Some(x) if x.id == HitId::Shelf && (x.arg as usize) < st.shelf.len() => {
                     // tira da Estante (o arquivo fica onde está)
                     st.shelf.remove(x.arg as usize);
@@ -4035,7 +4460,6 @@ pub fn reload() {
         a.on = shell::setting("ilha_ia", "0") == "1";
         a.voz = shell::setting("ilha_ia_voz", "1") != "0";
         a.palavra = shell::setting("ilha_ia_palavra", "0") == "1";
-        // o nome na língua do WacOS (a gramática da palavra de ativação é a dessa língua): sexta | jarvis | computador
         // o nome que a pessoa escolheu para chamar a IA (Ajustes: "Nome do assistente"); padrão "Hey Siri"
         a.nome = shell::setting("ilha_ia_nome", "Hey Siri");
         if !(2..=40).contains(&a.nome.chars().count()) {
@@ -4043,6 +4467,26 @@ pub fn reload() {
         }
         a.motor = shell::setting("ilha_ia_motor", "windows");
         a.voz_nome = if a.motor == "windows" { shell::setting("ilha_ia_voz_nome", "") } else { shell::setting(&format!("ilha_ia_voz_{}", a.motor), "") };
+        a.mascote = shell::setting("ilha_mascote", "0") == "1";
+    }
+    if st.foto.is_none() {
+        if !ia().on {
+            ia_fecha();
+            if st.tab == TAB_IA {
+                st.tab = TAB_HOME;
+            }
+        }
+        ia_palavra_liga();
+        unsafe {
+            if ia().on && crate::assistente::tem_pendentes() {
+                SetTimer(st.wnd, TM_IALEMBRA, 20000, None);
+            }
+            if ia().mascote {
+                SetTimer(st.wnd, TM_PISCA, 3500, None);
+            } else {
+                let _ = KillTimer(st.wnd, TM_PISCA);
+            }
+        }
     }
     let est = shell::setting("ilha_estilo", "notch");
     let ns = match est.as_str() {
