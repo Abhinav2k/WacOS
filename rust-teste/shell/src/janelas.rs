@@ -89,6 +89,8 @@ const EXCLUDED_EXE: &[&str] = &[
     "peazip.exe", "pea.exe",
     // SolidWorks (issue #369): com a DLL, o painel de propriedades da esquerda não aparecia ao usar uma ferramenta
     "sldworks.exe",
+    // Outlook clássico (issue #322): com a DLL, o cabeçalho da mensagem sumia do Painel de Leitura
+    "outlook.exe",
     "explorer.exe", "dwm.exe", "shell.exe", "arquivos.exe", "ajustes.exe", "monitoratividade.exe", "terminal.exe", "calculadora.exe", "notas.exe",
     "wacosshell.exe", "wacosfinder.exe", "wacossettings.exe", "wacosactivitymonitor.exe", "wacosterminal.exe", "wacoscalculator.exe", "wacosnotes.exe", "wacoswindow32host.exe", "searchhost.exe", "startmenuexperiencehost.exe",
     "snippingtool.exe", "screenclippinghost.exe", // Ferramenta de Captura (gravação de tela parava)

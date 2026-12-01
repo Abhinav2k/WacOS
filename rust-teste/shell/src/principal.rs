@@ -703,6 +703,25 @@ pub fn work_area_for(hm: HMONITOR) -> RECT {
                 _ => want.bottom -= r.max(menubar::reserved_bottom(hm)),
             }
         }
+        // issue #384: a borda que outro programa reservou (AppBar, como o SideDesk) continua dele
+        for (hw, edge) in crate::tray::app_bars() {
+            let mut r = RECT::default();
+            if !IsWindowVisible(hw).as_bool() || GetWindowRect(hw, &mut r).is_err() || MonitorFromWindow(hw, MONITOR_DEFAULTTONULL) != hm {
+                continue;
+            }
+            let m = mi.rcMonitor;
+            match edge {
+                0 if r.left <= m.left + 2 => want.left = want.left.max(r.right),
+                2 if r.right >= m.right - 2 => want.right = want.right.min(r.left),
+                1 if r.top <= m.top + 2 => want.top = want.top.max(r.bottom),
+                3 if r.bottom >= m.bottom - 2 => want.bottom = want.bottom.min(r.top),
+                _ => {}
+            }
+        }
+        if want.right - want.left < 200 || want.bottom - want.top < 200 {
+            want = mi.rcMonitor; // conta errada: como antes
+            want.top += menubar::reserved_on(hm);
+        }
         want
     }
 }

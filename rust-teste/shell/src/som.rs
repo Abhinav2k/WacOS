@@ -329,6 +329,9 @@ pub fn volume_pedir(v: f32) {
         unsafe {
             let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
             if let Some(e) = endpoint() {
+                // issue #381: o mudo só vai quando muda de verdade e o volume no máximo a cada 16 ms (SetMute repetido a
+                // cada passo reinicia o som em alguns drivers/APO: "Audio Renderer error" no YouTube)
+                let mut mudo: Option<bool> = e.GetMute().ok().map(|m| m.as_bool());
                 loop {
                     let b = VOL_WANT.swap(u32::MAX, Relaxed);
                     if b == u32::MAX {
@@ -336,7 +339,12 @@ pub fn volume_pedir(v: f32) {
                     }
                     let v = f32::from_bits(b);
                     let _ = e.SetMasterVolumeLevelScalar(v, &CTX_SHELL);
-                    let _ = e.SetMute(v <= 0.001, &CTX_SHELL); // no zero, mudo (o ícone vira o alto-falante cortado)
+                    let quer = v <= 0.001; // no zero, mudo (o ícone vira o alto-falante cortado)
+                    if mudo != Some(quer) {
+                        let _ = e.SetMute(quer, &CTX_SHELL);
+                        mudo = Some(quer);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(16));
                 }
             } else {
                 VOL_WANT.store(u32::MAX, Relaxed);

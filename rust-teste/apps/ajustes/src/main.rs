@@ -1625,7 +1625,8 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
             }
         }
         text(c, &inf.full_name, rf(54.0, y + 8.0, m.side_w - 12.0, y + 26.0), &a().f.bold.clone(), pal.text);
-        text(c, "Conta do Windows", rf(54.0, y + 25.0, m.side_w - 12.0, y + 41.0), &a().f.body.clone(), pal.text2);
+        // issue #193: com "Ocultar menções ao Windows" (ocultar_windows=1), só "Conta"
+        text(c, if setting("ocultar_windows", "0") == "1" { "Conta" } else { "Conta do Windows" }, rf(54.0, y + 25.0, m.side_w - 12.0, y + 41.0), &a().f.body.clone(), pal.text2);
         a().hits.push(hit(H::Account, ar, -1, -1));
         y += ACCOUNT_H + 10.0;
     } else {

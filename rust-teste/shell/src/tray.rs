@@ -187,9 +187,59 @@ fn forward(m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
         }
     }
 }
+/// issue #384: barras de outros programas que reservam uma borda da tela (AppBar: SideDesk). O SHAppBarMessage chega
+/// como WM_COPYDATA com dwData 0 (APPBARMSGDATA3264: hWnd em 32 bits no byte 4, uEdge no 12, ABM_* no 40); o
+/// Explorador continua tratando, o Shell só anota quem reserva qual borda (principal::work_area_for desconta)
+static APPBARS: Global<Vec<(isize, u32)>> = Global::new(Vec::new());
+unsafe fn anota_appbar(cd: &COPYDATASTRUCT) {
+    if cd.lpData.is_null() || cd.cbData < 44 {
+        return;
+    }
+    let b = cd.lpData as *const u8;
+    let hw = HWND(*(b.add(4) as *const u32) as usize as *mut c_void);
+    let edge = *(b.add(12) as *const u32);
+    let msg = *(b.add(40) as *const u32);
+    if !IsWindow(hw).as_bool() || crate::apps::is_shell_window(hw) {
+        return;
+    }
+    let v = APPBARS.get();
+    let pos = v.iter().position(|a| a.0 == hw.0 as isize);
+    if msg == 1 {
+        // ABM_REMOVE
+        if let Some(i) = pos {
+            v.remove(i);
+            log!("appbar: saiu {:?}", hw.0);
+        }
+    } else if msg == 3 && edge <= 3 {
+        // ABM_SETPOS
+        match pos {
+            Some(i) => v[i].1 = edge,
+            None => {
+                v.push((hw.0 as isize, edge));
+                log!("appbar: {:?} reserva a borda {}", hw.0, edge);
+            }
+        }
+    } else {
+        return;
+    }
+    unsafe extern "system" fn depois(h: HWND, _: u32, id: usize, _: u32) {
+        let _ = KillTimer(h, id);
+        crate::principal::apply_work_area();
+    }
+    SetTimer(s().tray, 384, 400, Some(depois)); // depois de o app se pôr no lugar
+}
+/// as barras que reservam uma borda (hwnd, borda: 0 esquerda, 1 topo, 2 direita, 3 embaixo)
+pub fn app_bars() -> Vec<(HWND, u32)> {
+    let v = APPBARS.get();
+    v.retain(|a| unsafe { IsWindow(HWND(a.0 as *mut c_void)).as_bool() });
+    v.iter().map(|a| (HWND(a.0 as *mut c_void), a.1)).collect()
+}
 unsafe extern "system" fn tray_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
     if m == WM_COPYDATA && l.0 != 0 {
         let cd = &*(l.0 as *const COPYDATASTRUCT);
+        if cd.dwData == 0 {
+            anota_appbar(cd);
+        }
         if cd.dwData == 1 && cd.cbData as usize >= 8 + OFS_TIP && !cd.lpData.is_null() {
             let mut n: NotifyIconData32 = std::mem::zeroed();
             let len = std::mem::size_of::<NotifyIconData32>().min(cd.cbData as usize - 8);
