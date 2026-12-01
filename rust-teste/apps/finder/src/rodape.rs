@@ -108,7 +108,15 @@ pub fn status_text() -> String {
     }
     let n = s().items.len();
     if s().tag_view >= 0 {
-        return format!("{n}{}", tr(if n == 1 { " item" } else { " itens" }));
+        let base = format!("{n}{}", tr(if n == 1 { " item" } else { " itens" }));
+        // issue #443: Este Computador diz o espaço do disco escolhido (ou do único), como o rodapé das pastas
+        if s().tag_view == VIEW_COMPUTER {
+            let sel = s().items.iter().find(|e| e.sel).or_else(|| if n == 1 { s().items.first() } else { None });
+            if let Some(d) = sel.map(|e| drive_info(&e.path)).filter(|d| !d.is_empty()) {
+                return format!("{base}, {d}");
+            }
+        }
+        return base;
     }
     if s().searching {
         let sc = sel_count();
@@ -129,7 +137,7 @@ pub fn status_text() -> String {
     let fw = wz(&s().folder);
     let free = unsafe {
         if comum::windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(pc(&fw), Some(&mut fr), None, None).is_ok() {
-            byte_size(fr)
+            free_size(fr)
         } else {
             "?".into()
         }

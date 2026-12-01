@@ -40,3 +40,8 @@
 { L"Já está no Dock", L"Zaten Dock'ta" },
 { L"Não foi possível criar o arquivo", L"Dosya oluşturulamadı" },
 { L"Mostrar a prévia das janelas ao parar o ponteiro", L"İmleç üzerindeyken pencere önizlemesini göster" },
+{ L"Tamanho do indicador", L"Gösterge boyutu" },
+{ L"Normal", L"Normal" },
+{ L"Manter as janelas entre a barra de menus e o Dock", L"Pencereleri menü çubuğu ile Dock arasında tut" },
+{ L"Fundo de vidro", L"Cam arka plan" },
+{ L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"Adanın arka planı siyah yerine arkasını bulanıklaştıran yarı saydam olur." },

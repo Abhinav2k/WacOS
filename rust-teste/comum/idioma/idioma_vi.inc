@@ -4,3 +4,8 @@
 { L"Já está no Dock", L"Đã có trong Dock" },
 { L"Não foi possível criar o arquivo", L"Không thể tạo tệp" },
 { L"Mostrar a prévia das janelas ao parar o ponteiro", L"Hiện bản xem trước cửa sổ khi rê chuột" },
+{ L"Tamanho do indicador", L"Kích thước chỉ báo" },
+{ L"Normal", L"Bình thường" },
+{ L"Manter as janelas entre a barra de menus e o Dock", L"Giữ cửa sổ giữa thanh menu và Dock" },
+{ L"Fundo de vidro", L"Nền kính" },
+{ L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"Nền của đảo trở nên mờ trong suốt, làm nhòe phía sau thay vì màu đen." },

@@ -519,6 +519,8 @@ pub fn ilha_dinamica() -> Page {
             set_setting("ilha_tamanho", if i == 1 { "grande" } else { "normal" })
         }));
         ilha.push(toggle("Abrir ao passar o ponteiro", is1("ilha_passar", "1"), flag_set_rb("ilha_passar"), ""));
+        // issue #468: o fundo de vidro (já existia no WacOS em C++)
+        ilha.push(toggle("Fundo de vidro", is1("ilha_vidro", "0"), flag_set_rb("ilha_vidro"), "O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto."));
         ilha.push(toggle("Mostrar notificações na ilha", is1("ilha_notificacoes", "1"), flag_set_rb("ilha_notificacoes"), ""));
         ilha.push(toggle("Mostrar o volume na ilha", is1("ilha_volume", "1"), flag_set_rb("ilha_volume"), ""));
         // a capa pela internet (01/12/2026: o Spotify às vezes não manda a capa para o Windows)

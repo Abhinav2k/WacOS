@@ -40,3 +40,8 @@
 { L"Já está no Dock", L"Ya está en el Dock" },
 { L"Não foi possível criar o arquivo", L"No se pudo crear el archivo" },
 { L"Mostrar a prévia das janelas ao parar o ponteiro", L"Mostrar la vista previa de las ventanas al pasar el puntero" },
+{ L"Tamanho do indicador", L"Tamaño del indicador" },
+{ L"Normal", L"Normal" },
+{ L"Manter as janelas entre a barra de menus e o Dock", L"Mantener las ventanas entre la barra de menús y el Dock" },
+{ L"Fundo de vidro", L"Fondo de cristal" },
+{ L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"El fondo de la isla se vuelve translúcido, con lo de atrás desenfocado, en lugar de negro." },

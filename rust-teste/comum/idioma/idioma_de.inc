@@ -40,3 +40,8 @@
 { L"Já está no Dock", L"Bereits im Dock" },
 { L"Não foi possível criar o arquivo", L"Die Datei konnte nicht erstellt werden" },
 { L"Mostrar a prévia das janelas ao parar o ponteiro", L"Fenstervorschau beim Darüberfahren zeigen" },
+{ L"Tamanho do indicador", L"Größe der Anzeige" },
+{ L"Normal", L"Normal" },
+{ L"Manter as janelas entre a barra de menus e o Dock", L"Fenster zwischen Menüleiste und Dock halten" },
+{ L"Fundo de vidro", L"Glashintergrund" },
+{ L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"Der Hintergrund der Insel wird durchscheinend und zeigt das Dahinterliegende unscharf statt Schwarz." },

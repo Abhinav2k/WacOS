@@ -40,3 +40,8 @@
 { L"Já está no Dock", L"Уже в Dock" },
 { L"Não foi possível criar o arquivo", L"Не удалось создать файл" },
 { L"Mostrar a prévia das janelas ao parar o ponteiro", L"Показывать миниатюры окон при наведении" },
+{ L"Tamanho do indicador", L"Размер индикатора" },
+{ L"Normal", L"Обычный" },
+{ L"Manter as janelas entre a barra de menus e o Dock", L"Держать окна между строкой меню и Dock" },
+{ L"Fundo de vidro", L"Стеклянный фон" },
+{ L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"Фон острова становится полупрозрачным с размытием вместо чёрного." },

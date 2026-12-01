@@ -32,6 +32,10 @@ pub const CAP_MUSICA: &str = if UNICA { "Software\\SequoiaShell\\Musica\\Capabil
 pub const CAP_QUICKTIME: &str = if UNICA { "Software\\SequoiaShell\\QuickTime\\Capabilities" } else { "Software\\WacOS-Rust\\QuickTime\\Capabilities" };
 pub const REG_MUSICA: &str = if UNICA { "WacOS Music" } else { "WacOS (Rust) Music" };
 pub const REG_QUICKTIME: &str = if UNICA { "WacOS QuickTime Player" } else { "WacOS (Rust) QuickTime Player" };
+/// Pré-Visualização como visualizador de imagens (issue #442)
+pub const PROG_PREVIEW: &str = if UNICA { "SequoiaPreview.Image" } else { "WacOSRust.Preview.Image" };
+pub const CAP_PREVIEW: &str = if UNICA { "Software\\SequoiaShell\\Preview\\Capabilities" } else { "Software\\WacOS-Rust\\Preview\\Capabilities" };
+pub const REG_PREVIEW: &str = if UNICA { "WacOS Preview" } else { "WacOS (Rust) Preview" };
 /// procurar e instalar versões novas pelo GitHub (no beta as releases são do C++: nunca; na única, sim)
 pub const ATUALIZA_PELO_GITHUB: bool = UNICA;
 

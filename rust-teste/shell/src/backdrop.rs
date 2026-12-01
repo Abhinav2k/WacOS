@@ -213,6 +213,19 @@ fn v2(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
 }
 /// o vidro do Tahoe: fosco + vibrância; se o Windows recusar a receita, só a vibrância e, por fim, o fundo puro
+/// O fundo das janelas sem o Liquid Glass (Sequoia, Sobre Este Mac...): o desfoque do Windows, ou um cinza sólido
+/// quando ele não vem (Economia de energia, transparência desligada). Antes ficava preto (issue #400, modo leve).
+fn fundo_sequoia(host: &CompositionBrush) -> CompositionBrush {
+    if SEM_TRANSP.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Some(comp) = st().comp.clone() {
+            let c = if crate::ui::dark() { ucol(0.14, 0.14, 0.15, 1.0) } else { ucol(0.92, 0.92, 0.93, 1.0) };
+            if let Ok(b) = comp.CreateColorBrushWithColor(c).and_then(|b| b.cast::<CompositionBrush>()) {
+                return b;
+            }
+        }
+    }
+    host.clone()
+}
 fn make_frost() -> Result<CompositionBrush> {
     let s = st();
     let comp = s.comp.clone().ok_or(Error::from(E_FAIL))?;
@@ -300,7 +313,11 @@ fn set_liquid_visible(e: &Entry, on: bool) -> Result<()> {
     }
     e.blur.SetClip(None::<&CompositionClip>)?;
     if let (Some(b), Some(h)) = (&e.base_brush, &e.host_brush) {
-        e.blur.SetBrush(if on { b } else { h })?;
+        if on {
+            e.blur.SetBrush(b)?;
+        } else {
+            e.blur.SetBrush(&fundo_sequoia(h))?;
+        }
     }
     Ok(())
 }
@@ -529,6 +546,8 @@ pub fn reload() {
         for e in st().entries.values_mut() {
             if e.liquid_built {
                 e.base_brush = make_frost().ok();
+            } else if let Some(h) = e.host_brush.clone() {
+                let _ = e.blur.SetBrush(&fundo_sequoia(&h)); // #400: sem transparência, cinza em vez de preto
             }
         }
     }
@@ -617,7 +636,7 @@ pub fn attach(h: HWND) -> bool {
         let blur = comp.CreateSpriteVisual()?;
         blur.SetRelativeSizeAdjustment(v2(1.0, 1.0))?;
         let host: CompositionBrush = comp.CreateHostBackdropBrush()?.cast()?;
-        blur.SetBrush(&host)?;
+        blur.SetBrush(&fundo_sequoia(&host))?;
         let tint = comp.CreateSpriteVisual()?;
         tint.SetRelativeSizeAdjustment(v2(1.0, 1.0))?;
         let tint_brush = comp.CreateColorBrush()?;

@@ -2401,6 +2401,8 @@ fn background_menu(h: HWND, screen: POINT) {
     }
     items.push(MItem::sep());
     items.push(MItem::new(tr("Configurações de Tela…"), 11));
+    // issue #453: o Gerenciador de Tarefas do clique direito na barra do Windows (aqui, o Monitor de Atividade)
+    items.push(MItem::new(tr("Monitor de Atividade"), 18).shortcut("Ctrl+Shift+Esc"));
     items.push(MItem::new(tr("Personalizar…"), 12));
     items.push(MItem::sep());
     items.push(MItem::new(tr("Mais Opções do Windows…"), 10));
@@ -2463,6 +2465,7 @@ fn background_menu(h: HWND, screen: POINT) {
             redraw();
         }
         11 => shell::open_settings("telas"),
+        18 => shell::open_monitor(),
         10 => {
             // o menu da mesa do Windows (Novo, Exibir...), no visual do Mac
             let _ = ctxmenu::show(h, screen, &desk, &[], true);
@@ -2871,7 +2874,7 @@ fn destroy_desk() {
     if !desk_exists() {
         return;
     }
-    if s().live && restore_explorer_icons() > 0 {
+    if restore_explorer_icons() > 0 {
         log!("mesa: ícones da mesa do Explorador de volta");
     }
     let st = s();
@@ -3076,6 +3079,11 @@ fn tick() {
     st.tick_n += 1;
     if st.tick_n % 4 == 0 && !st.mons.is_empty() {
         set_live(live_wallpaper_now()); // papel de parede animado entrou ou saiu (a cada ~2 s)
+        // issue #436: a Visão de Tarefas do Windows (Win+Tab do Windows, quatro dedos) mostra a mesa do Explorador por
+        // trás das janelas, com os ícones dela empilhados; com a mesa do WacOS por cima eles nunca aparecem de outro jeito
+        if !s().live && hide_explorer_icons() > 0 {
+            log!("mesa: ícones da mesa do Explorador escondidos (a mesa do WacOS mostra os dela)");
+        }
         refresh_live_labels(); // com ele, a cor dos nomes acompanha o papel de parede (PR #270)
     }
     // sem o ajuste: fundo (o padrão). Sem Explorador nenhum na sessão o Windows não liga o desfoque
@@ -3557,9 +3565,7 @@ pub fn no_explorer_on_exit() {
 }
 pub fn stop(restart_explorer: bool) {
     let st = s();
-    if st.live {
-        restore_explorer_icons(); // os ícones do Explorador escondidos pelo papel de parede animado voltam
-    }
+    restore_explorer_icons(); // os ícones do Explorador escondidos pela mesa voltam (só os marcados por ela)
     let was = standalone() || (desk_exists() && explorer_progman().0.is_null());
     if !st.ctl.0.is_null() {
         unsafe {

@@ -2233,6 +2233,9 @@ fn click(p: Ponto, right: bool) {
                 }
                 item.sub.push(it(&tr("Alterar Ícone…"), 1004 + i * 8));
                 item.sub.push(it(&tr("Restaurar Ícone Padrão"), 1005 + i * 8).disabled(!restaurar));
+                // issue #447: fechar o app de segundo plano direto daqui (antes só pelo "Menu do App", achando o Sair dele)
+                item.sub.push(sep());
+                item.sub.push(it(&tr("Encerrar"), 1006 + i * 8));
                 items.push(item);
             }
             let id = show_at(hit, &items);
@@ -2250,6 +2253,7 @@ fn click(p: Ponto, right: bool) {
                             crate::barraicones::choose(&name, &crate::barraicones::file_key(&t));
                         }
                         5 => crate::barraicones::restore(&t),
+                        6 => encerra_bandeja(&t),
                         _ => tray::click(i, if op == 1 { WM_RBUTTONUP } else { WM_LBUTTONUP }, spt),
                     }
                 }
@@ -3186,3 +3190,26 @@ pub fn foto(w_: f32) {
     render();
 }
 fn _uso(_: &Mutex<()>, _: HKEY) {}
+
+/// "Encerrar" de um app da bandeja (issue #447): como o Encerrar do Dock, fecha o processo dono do ícone. O Explorador, o
+/// próprio Shell e os processos do sistema ficam de fora.
+fn encerra_bandeja(t: &tray::TrayIcon) {
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(t.hwnd, Some(&mut pid));
+        if pid == 0 || pid == GetCurrentProcessId() {
+            return;
+        }
+        let exe = crate::apps::exe_of_pid(pid).to_lowercase();
+        let nome = exe.rsplit(['\\', '/']).next().unwrap_or("").to_string();
+        if nome.is_empty() || ["explorer.exe", "dwm.exe", "csrss.exe", "winlogon.exe", "svchost.exe", "sihost.exe", "taskhostw.exe"].contains(&nome.as_str()) || exe.contains("\\windows\\system32\\") {
+            log!("bandeja: {nome} é do sistema; não é encerrado");
+            return;
+        }
+        if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pid) {
+            let _ = TerminateProcess(h, 1);
+            let _ = CloseHandle(h);
+            log!("bandeja: {nome} encerrado (pid {pid})");
+        }
+    }
+}

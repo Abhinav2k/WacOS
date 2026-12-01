@@ -574,8 +574,10 @@ struct Assoc {
     exts: &'static [&'static str],
 }
 // nomes em inglês (aparecem em Configurações > Aplicativos padrão e no "Abrir com"; issue #2)
-const ASSOC: [Assoc; 2] = [
+const ASSOC: [Assoc; 3] = [
     Assoc { exe_name: "WacOSMusic.exe", prog: comum::edicao::PROG_MUSICA, type_name: "Audio File", app: "Music", cap_key: comum::edicao::CAP_MUSICA, reg_name: comum::edicao::REG_MUSICA, exts: &[".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".aif", ".aiff", ".opus"] },
+    // issue #442: a Pré-Visualização também se oferece para imagens (e PDF), como no Mac; o padrão quem escolhe é o usuário
+    Assoc { exe_name: "WacOSPreview.exe", prog: comum::edicao::PROG_PREVIEW, type_name: "Image", app: "Preview", cap_key: comum::edicao::CAP_PREVIEW, reg_name: comum::edicao::REG_PREVIEW, exts: &[".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".ico", ".pdf"] },
     Assoc { exe_name: "WacOSQuickTime.exe", prog: comum::edicao::PROG_QUICKTIME, type_name: "Movie", app: "QuickTime Player", cap_key: comum::edicao::CAP_QUICKTIME, reg_name: comum::edicao::REG_QUICKTIME, exts: &[".mp4", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".webm", ".mpg", ".mpeg", ".3gp"] },
 ];
 const ANTIGOS_REG: [&str; 2] = ["Música (Sequoia)", "QuickTime Player (Sequoia)"];
@@ -1073,7 +1075,7 @@ fn do_uninstall() {
         }
         launch("explorer.exe", "");
         launch(&format!("{}\\System32\\ie4uinit.exe", env("WINDIR")), "-show");
-        for k in [comum::edicao::CHAVE_SOFTWARE.to_string(), format!("Software\\Classes\\{}", comum::edicao::PROG_MUSICA), format!("Software\\Classes\\{}", comum::edicao::PROG_QUICKTIME)] {
+        for k in [comum::edicao::CHAVE_SOFTWARE.to_string(), format!("Software\\Classes\\{}", comum::edicao::PROG_MUSICA), format!("Software\\Classes\\{}", comum::edicao::PROG_QUICKTIME), format!("Software\\Classes\\{}", comum::edicao::PROG_PREVIEW)] {
             reg_del_tree(hk, &k);
         }
     }

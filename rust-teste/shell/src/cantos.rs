@@ -24,7 +24,9 @@ static ARRIVE_AT: AtomicU32 = AtomicU32::new(0);
 const KEYS: [&str; 4] = ["canto_se", "canto_sd", "canto_ie", "canto_id"];
 
 fn action_of(c: usize) -> String {
-    shell::setting(KEYS[c], if c == 3 { "nota" } else { "nada" })
+    // issue #439: nenhum canto faz nada por padrão (no Windows o canto de baixo à direita é o "Mostrar a área de trabalho" e a
+    // Nota Rápida abria sem querer); quem escolheu nos Ajustes continua com a escolha
+    shell::setting(KEYS[c], "nada")
 }
 fn fullscreen_in_front(m: &RECT) -> bool {
     unsafe {

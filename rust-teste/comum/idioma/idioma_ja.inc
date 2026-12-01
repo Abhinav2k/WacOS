@@ -40,3 +40,8 @@
 { L"Já está no Dock", L"すでにDockにあります" },
 { L"Não foi possível criar o arquivo", L"ファイルを作成できませんでした" },
 { L"Mostrar a prévia das janelas ao parar o ponteiro", L"ポインタを置いたときにウインドウのプレビューを表示" },
+{ L"Tamanho do indicador", L"インジケータのサイズ" },
+{ L"Normal", L"標準" },
+{ L"Manter as janelas entre a barra de menus e o Dock", L"ウインドウをメニューバーとDockの間に収める" },
+{ L"Fundo de vidro", L"ガラスの背景" },
+{ L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"アイランドの背景が黒ではなく、背後をぼかした半透明になります。" },

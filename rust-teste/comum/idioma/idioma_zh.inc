@@ -206,3 +206,7 @@
 { L"Já está no Dock", L"已在程序坞中" },
 { L"Não foi possível criar o arquivo", L"无法创建文件" },
 { L"Mostrar a prévia das janelas ao parar o ponteiro", L"悬停时显示窗口预览" },
+{ L"Tamanho do indicador", L"指示器大小" },
+{ L"Manter as janelas entre a barra de menus e o Dock", L"将窗口保持在菜单栏和程序坞之间" },
+{ L"Fundo de vidro", L"玻璃背景" },
+{ L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"岛的背景变为半透明并模糊后方内容，而不是黑色。" },

@@ -40,3 +40,8 @@
 { L"Já está no Dock", L"Już jest w Docku" },
 { L"Não foi possível criar o arquivo", L"Nie można utworzyć pliku" },
 { L"Mostrar a prévia das janelas ao parar o ponteiro", L"Pokazuj podgląd okien po najechaniu wskaźnikiem" },
+{ L"Tamanho do indicador", L"Rozmiar wskaźnika" },
+{ L"Normal", L"Normalny" },
+{ L"Manter as janelas entre a barra de menus e o Dock", L"Trzymaj okna między paskiem menu a Dockiem" },
+{ L"Fundo de vidro", L"Szklane tło" },
+{ L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"Tło wyspy staje się półprzezroczyste, z rozmytym tłem zamiast czerni." },

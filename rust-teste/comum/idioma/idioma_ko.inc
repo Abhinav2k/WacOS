@@ -40,3 +40,8 @@
 { L"Já está no Dock", L"이미 Dock에 있음" },
 { L"Não foi possível criar o arquivo", L"파일을 만들 수 없음" },
 { L"Mostrar a prévia das janelas ao parar o ponteiro", L"포인터를 올리면 윈도우 미리보기 표시" },
+{ L"Tamanho do indicador", L"표시기 크기" },
+{ L"Normal", L"보통" },
+{ L"Manter as janelas entre a barra de menus e o Dock", L"윈도우를 메뉴 막대와 Dock 사이에 유지" },
+{ L"Fundo de vidro", L"유리 배경" },
+{ L"O fundo da ilha fica translúcido, com o desfoque do que está atrás, em vez de preto.", L"아일랜드 배경이 검은색 대신 뒤쪽이 흐리게 비치는 반투명이 됩니다." },

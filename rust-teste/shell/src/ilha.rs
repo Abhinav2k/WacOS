@@ -5762,6 +5762,7 @@ fn paint() {
     unsafe { paint_on(&dc) };
     ui::gpu_end(&mut st.s);
     set_region();
+    vidro_pinta();
 }
 unsafe fn paint_on(dc: &ID2D1DeviceContext) {
     let st = s();
@@ -5805,6 +5806,9 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
     }
     if pill && st.theme == Theme::Leopard {
         fill = col(0.10, 0.10, 0.11, 0.90);
+    }
+    if usa_vidro() {
+        fill = col(0.0, 0.0, 0.0, 0.0); // issue #468: o vidro de baixo aparece
     }
     br.SetColor(&fill);
     let grad = |a: Ponto, b: Ponto, stops: &[(f32, Cor)]| -> Option<ID2D1LinearGradientBrush> {
@@ -5939,6 +5943,7 @@ fn frame() {
             }
             st.shown = false;
             st.rgn = RECT::default();
+            vidro_segue();
         }
         update_timers();
     }
@@ -6911,6 +6916,70 @@ fn make_fonts() {
 unsafe extern "system" fn def_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     DefWindowProcW(h, m, w, l)
 }
+// ---- issue #468: o fundo de vidro da ilha (ilha_vidro=1), como no C++: uma janela de vidro logo abaixo da ilha, com o
+// formato dela (o entalhe: as quinas de cima ficam fora da tela), e o corpo preto vira transparente por cima
+struct Vidro {
+    back: HWND,
+    ok: bool,
+    on: bool,
+}
+static VIDRO: Global<Vidro> = Global::new(Vidro { back: HWND(std::ptr::null_mut()), ok: false, on: false });
+fn vidro() -> &'static mut Vidro {
+    VIDRO.get()
+}
+fn usa_vidro() -> bool {
+    let v = vidro();
+    v.on && v.ok && s().theme != Theme::Leopard && s().foto.is_none()
+}
+fn vidro_cria(hi: HINSTANCE) {
+    let v = vidro();
+    if !v.back.0.is_null() {
+        return;
+    }
+    unsafe {
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(def_proc), hInstance: hi, lpszClassName: w!("ShellIlhaFundo"), ..Default::default() });
+        v.back = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT, w!("ShellIlhaFundo"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, hi, None).unwrap_or_default();
+    }
+    if !v.back.0.is_null() {
+        apps::ours().push(v.back);
+        v.ok = crate::backdrop::attach(v.back);
+        log!("ilha: fundo de vidro {}", if v.ok { "pronto" } else { "indisponível (fica o fundo preto)" });
+    }
+}
+/// a janela de vidro segue a da ilha (logo abaixo dela), ou some
+fn vidro_segue() {
+    let v = vidro();
+    if v.back.0.is_null() {
+        return;
+    }
+    let st = s();
+    unsafe {
+        if st.shown && usa_vidro() && IsWindowVisible(st.wnd).as_bool() {
+            let mut r = RECT::default();
+            let _ = GetWindowRect(st.wnd, &mut r);
+            let _ = SetWindowPos(v.back, st.wnd, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        } else {
+            let _ = ShowWindow(v.back, SW_HIDE);
+        }
+    }
+}
+/// o formato do vidro neste quadro, com a mesma transparência da ilha
+fn vidro_pinta() {
+    if !usa_vidro() {
+        return;
+    }
+    let st = s();
+    let k = sc();
+    let p = shape_rect();
+    let rad = st.rb.x.max(0.0).min((p.bottom - p.top) / 2.0).min((p.right - p.left) / 2.0);
+    // o entalhe é reto em cima: a peça começa acima da tela e as quinas de cima ficam de fora
+    let top = if notch() { p.top - rad - 2.0 } else { p.top };
+    let pc = crate::backdrop::Piece { r: rf(p.left * k, top * k, p.right * k, p.bottom * k), radius: rad * k, ..Default::default() };
+    let tint = if ui::dark() || notch() { col(0.08, 0.08, 0.09, 0.50) } else { col(0.10, 0.10, 0.11, 0.42) };
+    crate::backdrop::set_pieces(vidro().back, wmax() * k, hmax() * k, &[pc], tint, 12.0);
+    crate::backdrop::fade(vidro().back, st.a.x.clamp(0.0, 1.0), 1.0, 0.0, 0.0);
+    vidro_segue();
+}
 pub fn create(hi: HINSTANCE) -> bool {
     let st = s();
     unsafe {
@@ -6944,6 +7013,10 @@ pub fn create(hi: HINSTANCE) -> bool {
             apps::ours().push(st.faixa);
         }
     }
+    vidro().on = shell::setting("ilha_vidro", "0") == "1";
+    if vidro().on {
+        vidro_cria(hi);
+    }
     place();
     reload();
     unsafe { SetTimer(st.wnd, TM_OLA, 2500, None) }; // o "olá" depois que a mesa assenta (issue #8)
@@ -6956,6 +7029,13 @@ pub fn reload() {
     }
     let was = st.on;
     st.on = shell::setting("ilha", "0") == "1";
+    vidro().on = shell::setting("ilha_vidro", "0") == "1"; // issue #468
+    if vidro().on {
+        if let Ok(hi) = unsafe { comum::windows::Win32::System::LibraryLoader::GetModuleHandleW(None) } {
+            vidro_cria(hi.into());
+        }
+    }
+    vidro_segue();
     st.letra_on = shell::setting("ilha_letra", "0") == "1"; // desligada até a pessoa pedir (a busca usa a internet)
     {
         // a IA (desligada por padrão; precisa de um serviço escolhido em Apple Intelligence e Siri)

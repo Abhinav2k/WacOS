@@ -1232,6 +1232,17 @@ pub fn byte_size(n: u64) -> String {
     }
     from_w(&b)
 }
+/// Espaço livre sempre com uma casa (issue #445: "140 GB" escondia o 140,3), nas mesmas unidades do Windows (1 GB =
+/// 1024 MB), com a vírgula ou o ponto do Windows. Abaixo de 1 GB fica o texto do Windows.
+pub fn free_size(n: u64) -> String {
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let v = n as f64;
+    let (num, uni) = if v >= GB * 1024.0 { (v / (GB * 1024.0), "TB") } else if v >= GB { (v / GB, "GB") } else { return byte_size(n) };
+    let mut sep = [0u16; 8];
+    let k = unsafe { comum::windows::Win32::Globalization::GetLocaleInfoEx(comum::windows::core::PCWSTR::null(), 0x0E /* LOCALE_SDECIMAL */, Some(&mut sep)) };
+    let dec = if k > 1 { from_w(&sep[..k as usize - 1]) } else { ".".into() };
+    format!("{:.1} {uni}", num).replace('.', &dec)
+}
 /// issue #60: o espaço dos discos ("120 GB disponíveis de 476 GB"). Só discos locais.
 pub fn drive_info(path: &str) -> String {
     drive_info_k(path, false)
@@ -1252,9 +1263,9 @@ pub fn drive_info_k(path: &str, curto: bool) -> String {
             return String::new();
         }
         if curto {
-            cf!(tr("%ls disponíveis"), byte_size(fr))
+            cf!(tr("%ls disponíveis"), free_size(fr))
         } else {
-            cf!(tr("%ls disponíveis de %ls"), byte_size(fr), byte_size(total))
+            cf!(tr("%ls disponíveis de %ls"), free_size(fr), byte_size(total))
         }
     }
 }
