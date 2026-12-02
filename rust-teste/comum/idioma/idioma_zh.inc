@@ -430,6 +430,8 @@
 { L"Claude Code/Codex podem rodar comandos e mexer em arquivos no PC. Antes de algo destrutivo, perguntam.", L"Claude Code/Codex 可在电脑上运行命令和修改文件。执行破坏性操作前会先询问。" },
 { L"Enquanto a Ilha fala, fale por cima e ela se cala na hora e ouve o que você disse. Com caixa de som alta, um fone de ouvido evita que a própria voz dela interrompa.", L"灵动岛说话时，你直接插话，它会立刻停下来听你说。如果扬声器声音大，戴耳机可避免它被自己的声音打断。" },
 { L"Com o Claude Code ou o Codex escolhidos, a IA pode rodar comandos, abrir programas e criar ou editar arquivos neste PC para fazer o que você pede. Antes de algo destrutivo (apagar, desinstalar, enviar, comprar), ela descreve e pede confirmação. Ligue só se confiar no que pede: ela age com a sua conta do Windows.", L"选择 Claude Code 或 Codex 时，AI 可以在这台电脑上运行命令、打开程序、创建或编辑文件来完成你的请求。执行破坏性操作（删除、卸载、发送、购买）前会先说明并请求确认。请仅在信任自己的请求时开启：它以你的 Windows 账户身份操作。" },
+{ L"Manter o vidro na Economia de Energia", L"在节能模式下保留玻璃效果" },
+{ L"Com o Liquid Glass, o vidro continua transparente na bateria e com a Economia de Energia do Windows ligada, em vez da cor sólida. Gasta um pouco mais de bateria.", L"使用 Liquid Glass 时，在电池供电或开启 Windows 节能模式时玻璃仍保持透明，而不是纯色。会多耗一点电。" },
 { L"Versão", L"版本" },
 { L"Tamanho da prévia", L"预览大小" },
 { L"Abrir a prévia", L"打开预览" },

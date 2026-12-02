@@ -265,6 +265,8 @@
 { L"Claude Code/Codex podem rodar comandos e mexer em arquivos no PC. Antes de algo destrutivo, perguntam.", L"Claude Code/Codex possono eseguire comandi e modificare file sul PC. Prima di azioni distruttive chiedono." },
 { L"Enquanto a Ilha fala, fale por cima e ela se cala na hora e ouve o que você disse. Com caixa de som alta, um fone de ouvido evita que a própria voz dela interrompa.", L"Mentre l'Isola parla, parla sopra: si zittisce subito e ascolta ciò che hai detto. Con altoparlanti alti, le cuffie evitano che la sua stessa voce la interrompa." },
 { L"Com o Claude Code ou o Codex escolhidos, a IA pode rodar comandos, abrir programas e criar ou editar arquivos neste PC para fazer o que você pede. Antes de algo destrutivo (apagar, desinstalar, enviar, comprar), ela descreve e pede confirmação. Ligue só se confiar no que pede: ela age com a sua conta do Windows.", L"Con Claude Code o Codex scelti, l'IA può eseguire comandi, aprire programmi e creare o modificare file su questo PC per fare ciò che chiedi. Prima di azioni distruttive (eliminare, disinstallare, inviare, acquistare) le descrive e chiede conferma. Attivalo solo se ti fidi di ciò che chiedi: agisce con il tuo account Windows." },
+{ L"Manter o vidro na Economia de Energia", L"Mantieni il vetro in Risparmio energia" },
+{ L"Com o Liquid Glass, o vidro continua transparente na bateria e com a Economia de Energia do Windows ligada, em vez da cor sólida. Gasta um pouco mais de bateria.", L"Con Liquid Glass, il vetro resta trasparente a batteria e con il Risparmio energia di Windows attivo, invece di un colore pieno. Consuma un po’ più batteria." },
 { L"Versão", L"Versione" },
 { L"Tamanho da prévia", L"Dimensione anteprima" },
 { L"Abrir a prévia", L"Apri l’anteprima" },

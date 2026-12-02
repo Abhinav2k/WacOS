@@ -239,7 +239,10 @@ pub fn transparencia_efeitos() -> Page {
         });
         rebuild();
     });
-    p.groups.push(g(vec![leve, note("Menos vidro e animações a 60 quadros por segundo, para PCs com vídeo integrado ou pouca memória. No Automático, liga na bateria e em PCs com até 8 GB de memória ou 4 núcleos.")], "Desempenho", ""));
+    // issue #541: o vidro some na Economia de Energia do Windows; o vidro real do Liquid Glass pode continuar
+    let mut eco = toggle("Manter o vidro na Economia de Energia", is1("vidro_economia", "0"), flag_set("vidro_economia"), "Com o Liquid Glass, o vidro continua transparente na bateria e com a Economia de Energia do Windows ligada, em vez da cor sólida. Gasta um pouco mais de bateria.");
+    eco.enabled = liquid && !reduce;
+    p.groups.push(g(vec![leve, note("Menos vidro e animações a 60 quadros por segundo, para PCs com vídeo integrado ou pouca memória. No Automático, liga na bateria e em PCs com até 8 GB de memória ou 4 núcleos."), eco], "Desempenho", ""));
     p
 }
 pub fn shell_msg_window() -> Option<HWND> {

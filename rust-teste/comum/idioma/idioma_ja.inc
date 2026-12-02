@@ -265,6 +265,8 @@
 { L"Claude Code/Codex podem rodar comandos e mexer em arquivos no PC. Antes de algo destrutivo, perguntam.", L"Claude Code/Codex が PC でコマンド実行やファイル操作を行えます。破壊的な操作の前には確認します。" },
 { L"Enquanto a Ilha fala, fale por cima e ela se cala na hora e ouve o que você disse. Com caixa de som alta, um fone de ouvido evita que a própria voz dela interrompa.", L"アイランドが話している間に話しかけると、すぐに止まってあなたの言葉を聞きます。スピーカーの音量が大きいときは、ヘッドホンを使うと自分の声で止まるのを防げます。" },
 { L"Com o Claude Code ou o Codex escolhidos, a IA pode rodar comandos, abrir programas e criar ou editar arquivos neste PC para fazer o que você pede. Antes de algo destrutivo (apagar, desinstalar, enviar, comprar), ela descreve e pede confirmação. Ligue só se confiar no que pede: ela age com a sua conta do Windows.", L"Claude Code または Codex を選んでいると、AI は頼まれたことのためにこの PC でコマンドを実行し、プログラムを開き、ファイルを作成・編集できます。破壊的な操作（削除、アンインストール、送信、購入）の前には内容を説明して確認します。Windows アカウントの権限で動くので、信頼できる場合だけオンにしてください。" },
+{ L"Manter o vidro na Economia de Energia", L"省電力モードでもガラスを維持" },
+{ L"Com o Liquid Glass, o vidro continua transparente na bateria e com a Economia de Energia do Windows ligada, em vez da cor sólida. Gasta um pouco mais de bateria.", L"Liquid Glass では、バッテリー駆動中や Windows の省電力モードがオンのときも、単色ではなく透明なガラスのままにします。バッテリーを少し多く使います。" },
 { L"Versão", L"バージョン" },
 { L"Tamanho da prévia", L"プレビューのサイズ" },
 { L"Abrir a prévia", L"プレビューを開く" },

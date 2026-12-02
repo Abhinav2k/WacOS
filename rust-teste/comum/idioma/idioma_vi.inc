@@ -229,6 +229,8 @@
 { L"Claude Code/Codex podem rodar comandos e mexer em arquivos no PC. Antes de algo destrutivo, perguntam.", L"Claude Code/Codex có thể chạy lệnh và sửa tệp trên máy. Trước việc phá hủy, chúng sẽ hỏi." },
 { L"Enquanto a Ilha fala, fale por cima e ela se cala na hora e ouve o que você disse. Com caixa de som alta, um fone de ouvido evita que a própria voz dela interrompa.", L"Khi Đảo đang nói, bạn cứ nói chen vào, nó sẽ dừng ngay và nghe bạn. Nếu loa to, dùng tai nghe để giọng của chính nó không làm ngắt." },
 { L"Com o Claude Code ou o Codex escolhidos, a IA pode rodar comandos, abrir programas e criar ou editar arquivos neste PC para fazer o que você pede. Antes de algo destrutivo (apagar, desinstalar, enviar, comprar), ela descreve e pede confirmação. Ligue só se confiar no que pede: ela age com a sua conta do Windows.", L"Khi chọn Claude Code hoặc Codex, AI có thể chạy lệnh, mở chương trình và tạo hoặc sửa tệp trên máy này để làm điều bạn yêu cầu. Trước việc phá hủy (xóa, gỡ cài đặt, gửi, mua), nó mô tả và xin xác nhận. Chỉ bật nếu bạn tin vào yêu cầu của mình: nó hành động bằng tài khoản Windows của bạn." },
+{ L"Manter o vidro na Economia de Energia", L"Giữ kính khi Tiết kiệm năng lượng" },
+{ L"Com o Liquid Glass, o vidro continua transparente na bateria e com a Economia de Energia do Windows ligada, em vez da cor sólida. Gasta um pouco mais de bateria.", L"Với Liquid Glass, kính vẫn trong suốt khi dùng pin và khi bật Tiết kiệm năng lượng của Windows, thay vì màu đặc. Tốn pin hơn một chút." },
 { L"Versão", L"Phiên bản" },
 { L"Tamanho da prévia", L"Kích thước bản xem trước" },
 { L"Abrir a prévia", L"Mở bản xem trước" },

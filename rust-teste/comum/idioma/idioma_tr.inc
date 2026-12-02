@@ -265,6 +265,8 @@
 { L"Claude Code/Codex podem rodar comandos e mexer em arquivos no PC. Antes de algo destrutivo, perguntam.", L"Claude Code/Codex bilgisayarda komut çalıştırıp dosya değiştirebilir. Yıkıcı bir şeyden önce sorarlar." },
 { L"Enquanto a Ilha fala, fale por cima e ela se cala na hora e ouve o que você disse. Com caixa de som alta, um fone de ouvido evita que a própria voz dela interrompa.", L"Ada konuşurken üstüne konuşun; hemen susup söylediğinizi dinler. Hoparlör yüksekse kulaklık, kendi sesinin onu bölmesini önler." },
 { L"Com o Claude Code ou o Codex escolhidos, a IA pode rodar comandos, abrir programas e criar ou editar arquivos neste PC para fazer o que você pede. Antes de algo destrutivo (apagar, desinstalar, enviar, comprar), ela descreve e pede confirmação. Ligue só se confiar no que pede: ela age com a sua conta do Windows.", L"Claude Code veya Codex seçiliyken yapay zekâ, istediğinizi yapmak için bu bilgisayarda komut çalıştırabilir, program açabilir, dosya oluşturup düzenleyebilir. Yıkıcı bir şeyden (silme, kaldırma, gönderme, satın alma) önce açıklar ve onay ister. Yalnızca isteklerinize güveniyorsanız açın: Windows hesabınızla çalışır." },
+{ L"Manter o vidro na Economia de Energia", L"Enerji Tasarrufunda camı koru" },
+{ L"Com o Liquid Glass, o vidro continua transparente na bateria e com a Economia de Energia do Windows ligada, em vez da cor sólida. Gasta um pouco mais de bateria.", L"Liquid Glass ile cam, pilde ve Windows Enerji Tasarrufu açıkken düz renk yerine saydam kalır. Biraz daha fazla pil kullanır." },
 { L"Versão", L"Sürüm" },
 { L"Tamanho da prévia", L"Önizleme boyutu" },
 { L"Abrir a prévia", L"Önizlemeyi aç" },
