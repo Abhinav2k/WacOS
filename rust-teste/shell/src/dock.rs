@@ -231,6 +231,8 @@ struct D {
     /// ocultar=desligado (PR #187, issue #179): o Dock nunca aparece e não reserva espaço
     desligado: bool,
     smart: bool,
+    /// barrinha na borda com o Dock oculto (dock_barra_oculto)
+    barra_oculto: bool,
     covered: bool,
     cover_at: u32,
     back: HWND,
@@ -378,6 +380,7 @@ fn new_d() -> D {
         autohide: false,
     desligado: false,
         smart: false,
+        barra_oculto: true,
         covered: false,
         cover_at: 0,
         back: HWND::default(),
@@ -1950,6 +1953,14 @@ fn paint_v() {
         }
         want = RECT { left: (a.left * k).floor() as i32, top: (a.top * k).floor() as i32, right: (a.right * k).ceil() as i32, bottom: (a.bottom * k).ceil() as i32 };
     }
+    if let Some(p) = barra_rect() {
+        // a barrinha também é desenhada (e recebe o mouse, que já mostra o Dock)
+        let pw_ = rect_to_win(p);
+        want.left = want.left.min((pw_.left * k).floor() as i32 - 1);
+        want.top = want.top.min((pw_.top * k).floor() as i32 - 1);
+        want.right = want.right.max((pw_.right * k).ceil() as i32 + 1);
+        want.bottom = want.bottom.max((pw_.bottom * k).ceil() as i32 + 1);
+    }
     want.left = want.left.max(0);
     want.right = want.right.min(w);
     want.top = want.top.max(0);
@@ -1999,6 +2010,17 @@ fn paint_v() {
     paint_back();
     update_thumbs(st.bg.top + pad_top() + st.tile);
 }
+/// a barrinha da borda com o Dock oculto (ocultar automático ou inteligente): 1/3 da tela, centrada, a 4 pt da borda,
+/// cinza clara translúcida; some enquanto o Dock aparece. Em coordenadas do Dock (de lado, vira vertical sozinha)
+fn barra_rect() -> Option<RectF> {
+    let st = d();
+    if !st.autohide || !st.barra_oculto || st.desligado || st.reveal > 0.98 {
+        return None;
+    }
+    let (ax, h) = (axis_len(), win_h());
+    let (bw, bh) = ((ax / 3.0).max(80.0), 5.0);
+    Some(rf((ax - bw) / 2.0, h - 4.0 - bh, (ax + bw) / 2.0, h - 4.0))
+}
 #[allow(unused_assignments)]
 unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
     let st = d();
@@ -2006,6 +2028,15 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
     rt.GetTransform(&mut base);
     let dock_t = mat::mul(&dock_matrix(), &base);
     rt.SetTransform(&dock_t);
+    if let Some(p) = barra_rect() {
+        // a barrinha some conforme o Dock aparece
+        let a = (1.0 - st.reveal).clamp(0.0, 1.0);
+        if let Ok(b) = rt.CreateSolidColorBrush(&col(0.86, 0.86, 0.88, 0.55 * a), None) {
+            rt.FillRoundedRectangle(&comum::rr(p, 2.5, 2.5), &b);
+            b.SetColor(&col(0.0, 0.0, 0.0, 0.12 * a));
+            rt.DrawRoundedRectangle(&comum::rr(p, 2.5, 2.5), &b, 0.5, None);
+        }
+    }
     let dark = ui::dark();
     let Ok(br) = rt.CreateSolidColorBrush(&col(0.0, 0.0, 0.0, 0.004), None) else { return };
     let rad = dock_radius();
@@ -3360,6 +3391,7 @@ fn read_settings() {
     st.autohide = oc == "1" || oc == "inteligente";
     st.desligado = oc == "desligado";
     st.smart = oc == "inteligente";
+    st.barra_oculto = shell::setting("dock_barra_oculto", "1") == "1";
     st.tile = st.tile.clamp(16.0, 128.0);
     st.tile_want = st.tile;
     st.large = st.large.clamp(st.tile, 256.0);
@@ -3750,6 +3782,9 @@ fn raise_v() {
 pub fn foto(tela: RECT, escala: f32, mouse_no_app: Option<usize>) {
     d().foto = Some((tela, escala));
     read_settings();
+    if d().autohide && mouse_no_app.is_none() {
+        d().reveal = 0.0; // ocultar ligado: a foto mostra o Dock escondido (e a barrinha da borda)
+    }
     d().tf_label = Some(ui::format(13.0, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER));
     build_items();
     layout();

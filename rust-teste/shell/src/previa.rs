@@ -19,6 +19,9 @@ use crate::{log, shell, ui};
 
 const T_ABRE: usize = 1;
 const T_FECHA: usize = 2;
+/// aberta: confere a cada 250 ms se o ponteiro ainda está nela ou no Dock (o aviso de saída do Dock nem sempre chega
+/// e a miniatura ficava na tela com o ponteiro longe, vídeo de usuário de 02/12)
+const T_VIGIA: usize = 3;
 const MAX_JANELAS: usize = 8;
 
 #[derive(Default)]
@@ -138,6 +141,7 @@ pub fn esconde() {
     unsafe {
         let _ = KillTimer(st.wnd, T_ABRE);
         let _ = KillTimer(st.wnd, T_FECHA);
+        let _ = KillTimer(st.wnd, T_VIGIA);
         for &t in &st.thumbs {
             let _ = DwmUnregisterThumbnail(t);
         }
@@ -242,6 +246,7 @@ fn mostra() {
         st.wins = novas;
         st.hover = -1;
         st.aberto = true;
+        SetTimer(st.wnd, T_VIGIA, 250, None);
         let _ = ShowWindow(st.wnd, SW_SHOWNOACTIVATE);
         let _ = InvalidateRect(st.wnd, None, FALSE);
     }
@@ -335,6 +340,16 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             if w_.0 == T_ABRE {
                 let _ = KillTimer(h, T_ABRE);
                 mostra();
+            } else if w_.0 == T_VIGIA {
+                let mut c = POINT::default();
+                let _ = GetCursorPos(&mut c);
+                let sob = WindowFromPoint(c);
+                let raiz = GetAncestor(sob, GA_ROOT);
+                let dock = crate::dock::hwnd();
+                if !ponteiro_dentro() && sob != dock && raiz != dock {
+                    log!("dock: prévia fechada (o ponteiro saiu sem aviso)");
+                    esconde();
+                }
             } else if w_.0 == T_FECHA {
                 let _ = KillTimer(h, T_FECHA);
                 if ponteiro_dentro() {
