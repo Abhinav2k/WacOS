@@ -84,6 +84,13 @@ const TM_CLIP: usize = 120;
 /// ou fechar por ele mesmo, isso vale pro notch todo"): antes ela fechava quando o ponteiro saía. Este relógio olha os
 /// botões do mouse enquanto ela está aberta e fecha no clique que cai fora da janela dela.
 const TM_FORA: usize = 142;
+/// (02/12/2026: "só na aba Chat ela não pode sumir; nas outras, fica 3-4 segundos parada até o usuário interagir de
+/// novo") fora do Chat, o ponteiro saiu e não voltou em 3,5 s: fecha
+const TM_SAIDA: usize = 143;
+/// a aba Chat (a Conversa do assistente): só ela fica aberta até um clique fora
+fn aba_chat() -> bool {
+    s().tab == TAB_IA && ia().sub == 0
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Style {
@@ -6997,9 +7004,15 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 }
                 TM_LEAVE => {
                     let _ = KillTimer(h, TM_LEAVE);
-                    if st.open_on && st.foto.is_none() {
-                        // aberta: não fecha porque o ponteiro saiu; espera um clique fora (TM_FORA)
+                    if st.open_on && st.foto.is_none() && (aba_chat() || ia().digitando || px().liga || st.drag_in) {
+                        // o Chat: não fecha porque o ponteiro saiu; espera um clique fora (TM_FORA)
                         fora_vigia();
+                    } else if st.open_on && st.foto.is_none() {
+                        // as outras abas: ficam 3,5 s esperando o ponteiro voltar (o clique fora fecha antes)
+                        fora_vigia();
+                        if !st.hover_in {
+                            SetTimer(h, TM_SAIDA, 3500, None);
+                        }
                     } else if !st.hover_in && !st.drag_in && !ia().digitando && !px().liga {
                         log!("ilha: ponteiro saiu, fecha");
                         close();
@@ -7031,6 +7044,19 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                             if st.temp {
                                 SetTimer(h, TM_TEMPOFF, 700, None);
                             }
+                        }
+                    }
+                }
+                TM_SAIDA => {
+                    let _ = KillTimer(h, TM_SAIDA);
+                    if st.open_on && !st.hover_in && !st.drag_in && !ia().digitando && !px().liga && !aba_chat() {
+                        log!("ilha: 3,5 s sem o ponteiro voltar, fecha");
+                        close();
+                        if st.peek_on {
+                            SetTimer(h, TM_PEEK, 1500, None);
+                        }
+                        if st.temp {
+                            SetTimer(h, TM_TEMPOFF, 700, None);
                         }
                     }
                 }
@@ -7255,6 +7281,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             let p = lp(l);
             if !st.hover_in {
                 st.hover_in = true;
+                let _ = KillTimer(h, TM_SAIDA); // voltou: não fecha
                 let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
                 let _ = TrackMouseEvent(&mut t);
                 if st.hover_open && !matches!(st.mode, Mode::Open | Mode::Peek | Mode::Hud | Mode::Ia) {
