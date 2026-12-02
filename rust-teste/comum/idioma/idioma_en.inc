@@ -279,3 +279,8 @@
 { L"Páginas", L"Pages" },
 { L"Voz do Gemini sem cota agora", L"Gemini voice is out of quota for now" },
 { L"Falando com outra voz; o Gemini volta na próxima resposta.", L"Using another voice; Gemini is tried again on the next reply." },
+{ L"Nova conversa", L"New chat" },
+{ L"Conversas", L"Chats" },
+{ L"Volume da voz", L"Voice volume" },
+{ L"Volume dos sons", L"Sounds volume" },
+{ L"ontem", L"yesterday" },

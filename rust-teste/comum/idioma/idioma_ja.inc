@@ -83,3 +83,8 @@
 { L"Páginas", L"ページ" },
 { L"Voz do Gemini sem cota agora", L"Gemini の音声は現在クォータ切れです" },
 { L"Falando com outra voz; o Gemini volta na próxima resposta.", L"別の音声で話しています。次の返答で Gemini を再試行します。" },
+{ L"Nova conversa", L"新しいチャット" },
+{ L"Conversas", L"チャット" },
+{ L"Volume da voz", L"音声の音量" },
+{ L"Volume dos sons", L"サウンドの音量" },
+{ L"ontem", L"昨日" },

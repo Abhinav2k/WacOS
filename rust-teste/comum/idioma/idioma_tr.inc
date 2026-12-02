@@ -83,3 +83,8 @@
 { L"Páginas", L"Sayfalar" },
 { L"Voz do Gemini sem cota agora", L"Gemini sesinin kotası şu an doldu" },
 { L"Falando com outra voz; o Gemini volta na próxima resposta.", L"Başka bir sesle konuşuluyor; Gemini bir sonraki yanıtta yeniden denenecek." },
+{ L"Nova conversa", L"Yeni sohbet" },
+{ L"Conversas", L"Sohbetler" },
+{ L"Volume da voz", L"Ses seviyesi (konuşma)" },
+{ L"Volume dos sons", L"Efekt sesi seviyesi" },
+{ L"ontem", L"dün" },

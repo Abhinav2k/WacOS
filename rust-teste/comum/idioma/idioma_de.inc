@@ -83,3 +83,8 @@
 { L"Páginas", L"Seiten" },
 { L"Voz do Gemini sem cota agora", L"Gemini-Stimme: Kontingent gerade aufgebraucht" },
 { L"Falando com outra voz; o Gemini volta na próxima resposta.", L"Andere Stimme wird verwendet; Gemini wird bei der nächsten Antwort erneut versucht." },
+{ L"Nova conversa", L"Neuer Chat" },
+{ L"Conversas", L"Chats" },
+{ L"Volume da voz", L"Stimmlautstärke" },
+{ L"Volume dos sons", L"Lautstärke der Töne" },
+{ L"ontem", L"gestern" },

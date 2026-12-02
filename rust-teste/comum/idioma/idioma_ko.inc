@@ -83,3 +83,8 @@
 { L"Páginas", L"페이지" },
 { L"Voz do Gemini sem cota agora", L"지금은 Gemini 음성 할당량이 없습니다" },
 { L"Falando com outra voz; o Gemini volta na próxima resposta.", L"다른 음성으로 말합니다. 다음 답변에서 Gemini를 다시 시도합니다." },
+{ L"Nova conversa", L"새 대화" },
+{ L"Conversas", L"대화" },
+{ L"Volume da voz", L"음성 볼륨" },
+{ L"Volume dos sons", L"효과음 볼륨" },
+{ L"ontem", L"어제" },

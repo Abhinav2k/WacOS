@@ -48,6 +48,10 @@ struct Px {
     cc_at: [f64; 2],
     cc_lido: f64,
     voz_aviso_at: f64,
+    // a lista de conversas: a rolagem; os Ajustes: as barras de volume (na janela)
+    conv_alvo: f32,
+    conv_max: f32,
+    aj_barra: [RectF; 2],
     arrasto: Option<(usize, f32, f32, f32, bool)>,
     // o volume do app: a barra (na janela) e o valor que a pessoa acabou de pôr
     vol_barra: RectF,
@@ -485,6 +489,16 @@ unsafe fn px_campo_texto(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, trr
 
 // ---- a Conversa em bolhas
 unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
+    // a coluna das conversas à esquerda (como no Claude e no ChatGPT)
+    let ca = if ca.right - ca.left > 480.0 {
+        let lr = rf(ca.left, ca.top, ca.left + 170.0, ca.bottom);
+        px_lista_conversas(dc, br, lr);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.07));
+        dc.DrawLine(pt(lr.right + 8.0, ca.top), pt(lr.right + 8.0, ca.bottom), br, 0.8, None);
+        rf(lr.right + 18.0, ca.top, ca.right, ca.bottom)
+    } else {
+        ca
+    };
     let a = ia();
     let f = fonts();
     let p = px();
@@ -1924,7 +1938,11 @@ fn px_roda(wp: WPARAM, l: LPARAM) -> bool {
     let p = pt(q.x as f32 / sc(), q.y as f32 / sc());
     let h = hit_at(p);
     let a = ia();
-    let feito = if st.tab == TAB_IA && a.sub == 0 {
+    let feito = if st.tab == TAB_IA && a.sub == 0 && h.is_some_and(|h| matches!(h.id, HitId::ConvItem | HitId::ConvApaga | HitId::ConvNova)) {
+        let x = px();
+        x.conv_alvo = (x.conv_alvo - d * 48.0).clamp(0.0, x.conv_max);
+        true
+    } else if st.tab == TAB_IA && a.sub == 0 {
         let x = px();
         x.chat_alvo = (x.chat_alvo - d * 56.0).clamp(0.0, x.chat_max);
         x.chat_seguir = x.chat_alvo >= x.chat_max - 2.0;
@@ -1995,6 +2013,15 @@ fn px_foto(modo: &str) {
             a.sub = 0;
             exemplo_chat();
             *conversa() = a.hist.iter().cloned().collect();
+            {
+                let (v, i) = convs();
+                let ex = |t: &str, h: u64| Conv { id: h, titulo: t.into(), quando: agora_s().saturating_sub(h), msgs: vec![(t.into(), "…".into())] };
+                v.insert(0, ex("Receita de bolo de cenoura", 3 * 86400));
+                v.insert(0, ex("Ideias para o README do WacOS", 86400 + 3600));
+                v.insert(0, ex("Quanto custa a RTX 5080?", 7200));
+                *i = v.len() - 1;
+                v[*i].titulo = "lembre do preço do claude pra mim".into();
+            }
             px().chat_n = Some(a.hist.len());
             if modo == "painel-chat-pensando" {
                 a.fase = IaFase::Pensando;
@@ -2176,9 +2203,47 @@ unsafe fn px_trilho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
 fn px_sons() -> bool {
     shell::setting("ilha_sons", "1") != "0"
 }
+/// o volume dos sons da Ilha (ilha_sons_volume 0..100; 0 = sem som)
+fn px_sons_volume() -> f32 {
+    shell::setting("ilha_sons_volume", "80").parse::<f32>().unwrap_or(80.0).clamp(0.0, 100.0) / 100.0
+}
+/// toca sons\mac\<nome>.wav no volume dos sons da Ilha (lido uma vez e guardado já no volume; tocado da memória)
 fn px_toca(nome: &str) {
-    if px_sons() && s().foto.is_none() {
-        shell::sound(nome);
+    use comum::windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+    let vol = px_sons_volume();
+    if !px_sons() || s().foto.is_some() || vol <= 0.001 {
+        return;
+    }
+    static CACHE: Global<Option<HashMap<String, (u32, Vec<u8>)>>> = Global::new(None);
+    let m = CACHE.get().get_or_insert_with(HashMap::new);
+    let vk = (vol * 100.0).round() as u32;
+    let precisa = m.get(nome).map(|x| x.0 != vk).unwrap_or(true);
+    if precisa {
+        let p = comum::install_dir().join("sons").join("mac").join(format!("{nome}.wav"));
+        let Ok(mut b) = std::fs::read(&p) else { return };
+        escala_wav(&mut b, vol);
+        m.insert(nome.to_string(), (vk, b));
+    }
+    if let Some((_, b)) = m.get(nome) {
+        unsafe {
+            let _ = PlaySoundW(PCWSTR(b.as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+        }
+    }
+}
+/// um WAV PCM de 16 bits no volume k (o bloco "data")
+fn escala_wav(b: &mut [u8], k: f32) {
+    if b.len() < 44 || &b[0..4] != b"RIFF" || u16::from_le_bytes([b[34], b[35]]) != 16 {
+        return;
+    }
+    let mut i = 12usize;
+    while i + 8 <= b.len() {
+        let tam = u32::from_le_bytes([b[i + 4], b[i + 5], b[i + 6], b[i + 7]]) as usize;
+        if &b[i..i + 4] == b"data" {
+            let fim = (i + 8 + tam).min(b.len());
+            crate::voz::escala_pcm(&mut b[i + 8..fim], k);
+            return;
+        }
+        i += 8 + tam + (tam & 1);
     }
 }
 /// o tique: um clique curto (25 ms) feito aqui, tocado da memória; um tique novo corta o anterior, como no relógio
@@ -2224,6 +2289,21 @@ fn px_tique() {
         h.extend_from_slice(&(dados.len() as u32).to_le_bytes());
         h.extend_from_slice(&dados);
         *w = h;
+    }
+    // no volume dos sons (refeito quando muda)
+    static VOL: Global<u32> = Global::new(u32::MAX);
+    let vk = (px_sons_volume() * 100.0).round() as u32;
+    if vk == 0 {
+        return;
+    }
+    if *VOL.get() != vk {
+        static BASE: Global<Vec<u8>> = Global::new(Vec::new());
+        if BASE.get().is_empty() {
+            *BASE.get() = w.clone();
+        }
+        *w = BASE.get().clone();
+        escala_wav(w, vk as f32 / 100.0);
+        *VOL.get() = vk;
     }
     unsafe {
         let _ = PlaySoundW(PCWSTR(w.as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
@@ -2573,7 +2653,31 @@ unsafe fn px_ajustes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rec
         interruptor(dc, br, rf(r.right - 52.0, r.top + 12.0, r.right - 12.0, r.top + 32.0), shell::setting(k, "1") != "0", chave(HitId::AjToggle, 100 + i as i32));
         add_hit(HitId::AjToggle, r, i as i32);
     }
-    y += 56.0;
+    y += 54.0;
+    // os volumes: a voz do assistente e os sons da Ilha (0 = sem som)
+    for (k, (nome, chave_, def, simb)) in [("Volume da voz", "ilha_ia_volume", 100.0f32, "waveform"), ("Volume dos sons", "ilha_sons_volume", 80.0, "speaker.wave.2.fill")].iter().enumerate() {
+        let r = rf(ca.left + k as f32 * (gw + 10.0), y, ca.left + k as f32 * (gw + 10.0) + gw, y + 52.0);
+        let q = hq(HitId::AjSlider, k as i32);
+        cartao(dc, br, r, 14.0, q > 0.5);
+        let v = shell::setting(chave_, &def.to_string()).parse::<f32>().unwrap_or(*def).clamp(0.0, 100.0) / 100.0;
+        text(dc, br, &tr(nome), &f.title, rf(r.left + 12.0, r.top + 6.0, r.right - 60.0, r.top + 24.0), WHITE);
+        text(dc, br, &if v <= 0.001 { tr("Desligado") } else { format!("{}%", (v * 100.0).round()) }, &f.small_r, rf(r.right - 90.0, r.top + 6.0, r.right - 12.0, r.top + 24.0), GRAY);
+        let cy = r.top + 37.0;
+        sym(dc, br, if v <= 0.001 { "speaker.slash.fill" } else { simb }, around(r.left + 20.0, cy, 13.0, 13.0), if v <= 0.001 { GRAY2 } else { WHITE });
+        let b = rf(r.left + 36.0, cy - 2.0, r.right - 16.0, cy + 2.0);
+        px().aj_barra[k] = xf_rect(b);
+        let vv = mola_k(K_VOL + 20 + k as u64, v, 0.26, 0.8, 0.002, None).clamp(0.0, 1.0);
+        let esp = 2.0 + 2.0 * q.clamp(0.0, 1.0);
+        let b = rf(b.left, cy - esp, b.right, cy + esp);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.2));
+        dc.FillRoundedRectangle(&comum::rr(b, esp, esp), br);
+        let kx = b.left + (b.right - b.left) * vv;
+        br.SetColor(&WHITE);
+        dc.FillRoundedRectangle(&comum::rr(rf(b.left, b.top, kx.max(b.left + 2.0 * esp), b.bottom), esp, esp), br);
+        dc.FillEllipse(&ell(pt(kx, cy), 5.0 + 2.0 * q.clamp(0.0, 1.0), 5.0 + 2.0 * q.clamp(0.0, 1.0)), br);
+        add_hit(HitId::AjSlider, rf(r.left + 28.0, r.top + 26.0, r.right - 8.0, r.bottom), k as i32);
+    }
+    y += 62.0;
     // as páginas do trilho
     text(dc, br, &tr("Páginas"), &f.small, rf(ca.left + 2.0, y, ca.right, y + 14.0), GRAY);
     y += 20.0;
@@ -2644,7 +2748,67 @@ unsafe fn voz_aviso_etiqueta(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
 // ---- a conversa do painel guardada em disco (pedido de 01/12/2026: "deixar as mensagens salvas no chat"): as últimas
 // 60 trocas em %APPDATA%\Shell\ilha-conversa.txt ("U\t..." e "R\t..." por linha, com \n e \t escapados). O contexto que
 // vai para a IA continua sendo só as trocas dos últimos 5 minutos (a.hist)
-static CONVERSA: Global<Option<Vec<(String, String)>>> = Global::new(None);
+struct Conv {
+    id: u64,
+    titulo: String,
+    quando: u64,
+    msgs: Vec<(String, String)>,
+}
+/// as conversas (a escolhida é a do índice) em %APPDATA%\Shell\ilha-conversas.txt: "C\t<id>\t<quando>\t<título>" e as
+/// trocas dela ("U\t..." / "R\t..."); a ilha-conversa.txt de antes vira a primeira conversa
+static CONVS: Global<Option<(Vec<Conv>, usize)>> = Global::new(None);
+fn agora_s() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+fn convs_arq() -> String {
+    menubar::known_folder(&FOLDERID_RoamingAppData) + "\\Shell\\ilha-conversas.txt"
+}
+fn convs() -> &'static mut (Vec<Conv>, usize) {
+    CONVS.get().get_or_insert_with(|| {
+        let mut v: Vec<Conv> = Vec::new();
+        if s().foto.is_none() {
+            let txt = std::fs::read_to_string(convs_arq()).unwrap_or_default();
+            let mut u: Option<String> = None;
+            for l in txt.lines() {
+                if let Some(x) = l.strip_prefix("C\t") {
+                    let p: Vec<&str> = x.splitn(3, '\t').collect();
+                    v.push(Conv { id: p.first().and_then(|y| y.parse().ok()).unwrap_or(0), quando: p.get(1).and_then(|y| y.parse().ok()).unwrap_or(0), titulo: desesc(p.get(2).unwrap_or(&"")), msgs: Vec::new() });
+                } else if let Some(x) = l.strip_prefix("U\t") {
+                    u = Some(desesc(x));
+                } else if let (Some(x), Some(q), Some(c)) = (l.strip_prefix("R\t"), u.take(), v.last_mut()) {
+                    c.msgs.push((q, desesc(x)));
+                }
+            }
+            if v.is_empty() {
+                // a conversa única de antes
+                let mut msgs = Vec::new();
+                let mut u: Option<String> = None;
+                for l in std::fs::read_to_string(conversa_arq()).unwrap_or_default().lines() {
+                    if let Some(x) = l.strip_prefix("U\t") {
+                        u = Some(desesc(x));
+                    } else if let (Some(x), Some(q)) = (l.strip_prefix("R\t"), u.take()) {
+                        msgs.push((q, desesc(x)));
+                    }
+                }
+                if !msgs.is_empty() {
+                    let titulo: String = msgs[0].0.chars().take(48).collect();
+                    v.push(Conv { id: 1, titulo, quando: agora_s(), msgs });
+                }
+            }
+        }
+        if v.is_empty() {
+            v.push(Conv { id: agora_s(), titulo: String::new(), quando: agora_s(), msgs: Vec::new() });
+        }
+        // abre na mais recente
+        let cur = (0..v.len()).max_by_key(|&i| v[i].quando).unwrap_or(0);
+        (v, cur)
+    })
+}
+fn conversa() -> &'static mut Vec<(String, String)> {
+    let c = convs();
+    let i = c.1.min(c.0.len() - 1);
+    &mut c.0[i].msgs
+}
 fn conversa_arq() -> String {
     menubar::known_folder(&FOLDERID_RoamingAppData) + "\\Shell\\ilha-conversa.txt"
 }
@@ -2668,31 +2832,18 @@ fn desesc(t: &str) -> String {
     }
     o
 }
-fn conversa() -> &'static mut Vec<(String, String)> {
-    CONVERSA.get().get_or_insert_with(|| {
-        let mut v = Vec::new();
-        if s().foto.is_none() {
-            let mut u: Option<String> = None;
-            for l in std::fs::read_to_string(conversa_arq()).unwrap_or_default().lines() {
-                if let Some(x) = l.strip_prefix("U\t") {
-                    u = Some(desesc(x));
-                } else if let (Some(x), Some(q)) = (l.strip_prefix("R\t"), u.take()) {
-                    v.push((q, desesc(x)));
-                }
+fn conversa_grava() {
+    if s().foto.is_none() {
+        let (v, _) = convs();
+        let mut t = String::new();
+        for c in v.iter().filter(|c| !c.msgs.is_empty()) {
+            t += &format!("C\t{}\t{}\t{}\n", c.id, c.quando, esc(&c.titulo));
+            for (u, r) in &c.msgs {
+                t += &format!("U\t{}\nR\t{}\n", esc(u), esc(r));
             }
         }
-        v
-    })
-}
-fn conversa_grava() {
-    if s().foto.is_some() {
-        return;
+        let _ = std::fs::write(convs_arq(), t);
     }
-    let mut t = String::new();
-    for (u, r) in conversa().iter() {
-        t += &format!("U\t{}\nR\t{}\n", esc(u), esc(r));
-    }
-    let _ = std::fs::write(conversa_arq(), t);
 }
 /// uma troca nova (a pergunta e a resposta bruta, com as linhas @ que a tela esconde)
 fn conversa_poe(u: &str, r: &str) {
@@ -2701,10 +2852,170 @@ fn conversa_poe(u: &str, r: &str) {
     while c.len() > 60 {
         c.remove(0);
     }
+    let (v, i) = convs();
+    let cv = &mut v[*i];
+    cv.quando = agora_s();
+    if cv.titulo.is_empty() {
+        let t = u.split_whitespace().collect::<Vec<_>>().join(" ");
+        cv.titulo = if t.chars().count() > 48 { format!("{}…", t.chars().take(47).collect::<String>()) } else { t };
+    }
+    // no máximo 50 conversas: as mais velhas saem
+    while v.len() > 50 {
+        let velha = (0..v.len()).filter(|&k| k != *i).min_by_key(|&k| v[k].quando).unwrap_or(0);
+        v.remove(velha);
+        if velha < *i {
+            *i -= 1;
+        }
+    }
     conversa_grava();
 }
+/// uma conversa nova (como o "Nova conversa" do Claude e do ChatGPT): a IA esquece o contexto
+fn conversa_nova() {
+    let (v, i) = convs();
+    if v[*i].msgs.is_empty() {
+        return;
+    }
+    if let Some(k) = v.iter().position(|c| c.msgs.is_empty()) {
+        v.remove(k);
+        if k < *i {
+            *i -= 1;
+        }
+    }
+    v.push(Conv { id: agora_s().max(v.iter().map(|c| c.id + 1).max().unwrap_or(0)), titulo: String::new(), quando: agora_s(), msgs: Vec::new() });
+    *i = v.len() - 1;
+    ia().hist.clear();
+    let p = px();
+    (p.chat_n, p.rev_i, p.chat_alvo, p.chat_seguir) = (Some(0), usize::MAX, 0.0, true);
+}
+/// abre uma conversa da lista: as últimas trocas viram o contexto da IA (continua de onde parou)
+fn conversa_abre(k: usize) {
+    let (v, i) = convs();
+    if k >= v.len() {
+        return;
+    }
+    if v[*i].msgs.is_empty() && *i != k {
+        v.remove(*i);
+        let k = if *i < k { k - 1 } else { k };
+        *i = k;
+    } else {
+        *i = k;
+    }
+    let a = ia();
+    a.hist = v[*i].msgs.iter().rev().take(6).rev().cloned().collect();
+    a.hist_at = unsafe { GetTickCount64() };
+    let p = px();
+    (p.chat_n, p.rev_i, p.chat_seguir) = (Some(v[*i].msgs.len()), usize::MAX, true);
+}
+fn conversa_apaga(k: usize) {
+    let (v, i) = convs();
+    if k >= v.len() {
+        return;
+    }
+    v.remove(k);
+    if v.is_empty() {
+        v.push(Conv { id: agora_s(), titulo: String::new(), quando: agora_s(), msgs: Vec::new() });
+    }
+    if k == *i {
+        *i = (0..v.len()).max_by_key(|&j| v[j].quando).unwrap_or(0);
+        ia().hist.clear();
+        let p = px();
+        (p.chat_n, p.rev_i) = (Some(v[*i].msgs.len()), usize::MAX);
+    } else if k < *i {
+        *i -= 1;
+    }
+    conversa_grava();
+}
+/// a data curta da conversa: "hoje 14:32", "ontem", ou "dd/mm"
+fn quando_txt(t: u64) -> String {
+    let d = agora_s().saturating_sub(t);
+    let hoje = unsafe { GetLocalTime() };
+    let seg_hoje = hoje.wHour as u64 * 3600 + hoje.wMinute as u64 * 60 + hoje.wSecond as u64;
+    if d <= seg_hoje {
+        let h = (seg_hoje - d) / 60;
+        format!("{} {:02}:{:02}", tr("hoje"), h / 60, h % 60)
+    } else if d <= seg_hoje + 86400 {
+        tr("ontem")
+    } else {
+        format!("{} {}", d / 86400, tr("dias"))
+    }
+}
+/// a coluna das conversas, à esquerda da Conversa
+unsafe fn px_lista_conversas(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF) {
+    let f = fonts();
+    let (v, cur) = convs();
+    let cur = *cur;
+    // "Nova conversa"
+    let nr = rf(r.left, r.top, r.right, r.top + 30.0);
+    let q = hq(HitId::ConvNova, 0);
+    let k = if apertado(HitId::ConvNova, 0) { 0.96 } else { 1.0 };
+    let mut old = Default::default();
+    dc.GetTransform(&mut old);
+    dc.SetTransform(&mat::mul(&mat::scale(k, k, (nr.left + nr.right) / 2.0, (nr.top + nr.bottom) / 2.0), &old));
+    br.SetColor(&alfa(acc(), 0.18 + 0.12 * q.min(1.0)));
+    dc.FillRoundedRectangle(&comum::rr(nr, 10.0, 10.0), br);
+    sym(dc, br, "square.and.pencil", around(nr.left + 16.0, (nr.top + nr.bottom) / 2.0, 13.0, 13.0), clarear(acc(), 0.4));
+    text(dc, br, &tr("Nova conversa"), &f.title, rf(nr.left + 30.0, nr.top, nr.right - 6.0, nr.bottom), WHITE);
+    dc.SetTransform(&old);
+    add_hit(HitId::ConvNova, nr, 0);
+    text(dc, br, &tr("Conversas"), &f.small, rf(r.left + 4.0, nr.bottom + 8.0, r.right, nr.bottom + 22.0), GRAY);
+    // as conversas, as mais novas em cima (rola com a roda)
+    let lista = rf(r.left, nr.bottom + 26.0, r.right, r.bottom);
+    let mut ordem: Vec<usize> = (0..v.len()).filter(|&i| !v[i].msgs.is_empty() || i == cur).collect();
+    ordem.sort_by_key(|&i| std::cmp::Reverse(v[i].quando));
+    let rh = 40.0;
+    let total = ordem.len() as f32 * rh;
+    let max = (total - (lista.bottom - lista.top)).max(0.0);
+    let p = px();
+    p.conv_max = max;
+    p.conv_alvo = p.conv_alvo.clamp(0.0, max);
+    let off = mola_px(K_CONV, p.conv_alvo);
+    dc.PushAxisAlignedClip(&lista, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    for (j, &i) in ordem.iter().enumerate() {
+        let y = lista.top + j as f32 * rh - off;
+        if y + rh < lista.top || y > lista.bottom {
+            continue;
+        }
+        let rw = rf(r.left, y, r.right, y + rh - 3.0);
+        let q = hq(HitId::ConvItem, i as i32);
+        let on = i == cur;
+        if on || q > 0.01 {
+            br.SetColor(&col(1.0, 1.0, 1.0, if on { 0.10 } else { 0.06 * q.min(1.0) }));
+            dc.FillRoundedRectangle(&comum::rr(rw, 9.0, 9.0), br);
+        }
+        let titulo = if v[i].titulo.is_empty() { tr("Nova conversa") } else { v[i].titulo.clone() };
+        let dir = if q > 0.3 || on { 26.0 } else { 6.0 };
+        text(dc, br, &titulo, &f.sub, rf(rw.left + 10.0, rw.top + 3.0, rw.right - dir, rw.top + 20.0), if on { WHITE } else { col(0.86, 0.86, 0.9, 1.0) });
+        text(dc, br, &quando_txt(v[i].quando), &f.small, rf(rw.left + 10.0, rw.top + 19.0, rw.right - dir, rw.bottom - 2.0), GRAY);
+        add_hit(HitId::ConvItem, rw, i as i32);
+        if (q > 0.3 || on) && !v[i].msgs.is_empty() {
+            let lx = around(rw.right - 14.0, (rw.top + rw.bottom) / 2.0, 20.0, 20.0);
+            let qa = hq(HitId::ConvApaga, i as i32);
+            if qa > 0.01 {
+                br.SetColor(&col(1.0, 0.3, 0.3, 0.22 * qa.min(1.0)));
+                dc.FillEllipse(&ell(pt((lx.left + lx.right) / 2.0, (lx.top + lx.bottom) / 2.0), 10.0, 10.0), br);
+            }
+            sym(dc, br, "trash", around((lx.left + lx.right) / 2.0, (lx.top + lx.bottom) / 2.0, 11.0, 12.0), if qa > 0.3 { RED } else { GRAY });
+            add_hit(HitId::ConvApaga, lx, i as i32);
+        }
+    }
+    dc.PopAxisAlignedClip();
+}
+const K_CONV: u64 = 0xA100_0000_0000_0030;
 fn conversa_limpa() {
     conversa().clear();
     px().chat_n = Some(0);
     conversa_grava();
+}
+/// arrastar/clicar nas barras de volume dos Ajustes da Ilha (0 voz, 1 sons)
+fn px_aj_ponto(k: i32, q: Ponto) {
+    let k = k.clamp(0, 1) as usize;
+    let b = px().aj_barra[k];
+    if b.right - b.left < 1.0 || s().foto.is_some() {
+        return;
+    }
+    let v = (((q.x - b.left) / (b.right - b.left)).clamp(0.0, 1.0) * 100.0).round() as i32;
+    let chave_ = if k == 0 { "ilha_ia_volume" } else { "ilha_sons_volume" };
+    if shell::setting(chave_, "") != v.to_string() {
+        shell::set_setting(chave_, &v.to_string());
+    }
 }

@@ -83,3 +83,8 @@
 { L"Páginas", L"Страницы" },
 { L"Voz do Gemini sem cota agora", L"У голоса Gemini сейчас закончилась квота" },
 { L"Falando com outra voz; o Gemini volta na próxima resposta.", L"Говорит другой голос; Gemini попробуем снова в следующем ответе." },
+{ L"Nova conversa", L"Новый чат" },
+{ L"Conversas", L"Чаты" },
+{ L"Volume da voz", L"Громкость голоса" },
+{ L"Volume dos sons", L"Громкость звуков" },
+{ L"ontem", L"вчера" },

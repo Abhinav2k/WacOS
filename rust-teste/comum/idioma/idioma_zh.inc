@@ -248,3 +248,8 @@
 { L"Páginas", L"页面" },
 { L"Voz do Gemini sem cota agora", L"Gemini 语音暂时超出配额" },
 { L"Falando com outra voz; o Gemini volta na próxima resposta.", L"正在使用其他语音；下次回复时会再次尝试 Gemini。" },
+{ L"Nova conversa", L"新对话" },
+{ L"Conversas", L"对话" },
+{ L"Volume da voz", L"语音音量" },
+{ L"Volume dos sons", L"提示音音量" },
+{ L"ontem", L"昨天" },

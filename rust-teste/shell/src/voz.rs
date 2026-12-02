@@ -210,7 +210,7 @@ fn grava(gen: i32) -> std::result::Result<Vec<u8>, ()> {
             std::sync::atomic::compiler_fence(Ordering::SeqCst);
             let flags = std::ptr::addr_of!((*hd.as_ptr().add(idx)).dwFlags).read_unaligned();
             if flags & WHDR_DONE == 0 {
-                if agora() - t0 > 22000 {
+                if agora() - t0 > 27000 {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
@@ -225,11 +225,11 @@ fn grava(gen: i32) -> std::result::Result<Vec<u8>, ()> {
             waveInAddBuffer(wi, &mut hd[idx], tam);
             idx = (idx + 1) % N;
             pedacos += 1;
-            if pedacos <= 4 {
-                piso = piso.min(rms); // o ruído da sala nos primeiros 0,4 s
-            }
+            // o ruído da sala: o menor nível visto até agora (01/12/2026: medido só nos primeiros 0,4 s, pegava a própria
+            // voz de quem já fala logo depois da palavra de ativação; o limiar subia e a gravação cortava a frase)
+            piso = piso.min(rms.max(0.0002));
             pico = pico.max(rms);
-            let lim = (piso * 3.0).max(0.006);
+            let lim = (piso * 3.0).max(0.004);
             if rms > lim {
                 seguidos += 1;
                 silencio = 0;
@@ -242,7 +242,8 @@ fn grava(gen: i32) -> std::result::Result<Vec<u8>, ()> {
                     silencio += 1;
                 }
             }
-            if (falou && silencio >= 12) || (!falou && pedacos >= 70) || pedacos >= 200 {
+            // 1,6 s de silêncio depois da fala (as pausas no meio da frase não cortam mais), 7 s sem fala, 25 s no máximo
+            if (falou && silencio >= 16) || (!falou && pedacos >= 70) || pedacos >= 250 {
                 break;
             }
         }
@@ -294,7 +295,12 @@ fn transcreve(pcm: &[u8], p: usize) -> std::result::Result<String, String> {
         siri::http(pv, "POST", "/v1/audio/transcriptions", &cab, &corpo, 30000)
     } else {
         let corpo = format!(
-            "{{\"contents\":[{{\"parts\":[{{\"text\":\"Transcribe this speech exactly as spoken, in the language it was spoken. Reply with only the transcription and nothing else. If there is no speech, reply with an empty text.\"}},{{\"inline_data\":{{\"mime_type\":\"audio/wav\",\"data\":\"{}\"}}}}]}}],\"generationConfig\":{{\"temperature\":0}}}}",
+            "{{\"contents\":[{{\"parts\":[{{\"text\":{}}},{{\"inline_data\":{{\"mime_type\":\"audio/wav\",\"data\":\"{}\"}}}}]}}],\"generationConfig\":{{\"temperature\":0}}}}",
+            siri::jstr(&format!(
+                "Transcribe this speech exactly as spoken. The speaker most likely talks in {} (the language of their computer) to a voice assistant called \"{}\"; keep the language that was really spoken. Reply with only the transcription and nothing else. If there is no speech, reply with an empty text.",
+                comum::idioma::locale(),
+                shell::setting("ilha_ia_nome", "Jarvis")
+            )),
             base64(&wav)
         );
         siri::http(pv, "POST", "/v1beta/models/gemini-flash-lite-latest:generateContent", &siri::cabecalhos(pv, &chave), corpo.as_bytes(), 30000)
@@ -444,6 +450,7 @@ fn wo_toca_taxa(pcm: &[u8], gen: i32, taxa: u32) -> bool {
         }
         let h = HWAVEOUT(w.h as *mut _);
         let mut dados = pcm[..pcm.len() & !1].to_vec();
+        escala_pcm(&mut dados, volume_voz());
         let mut hdr = Box::new(WAVEHDR { lpData: PSTR(dados.as_mut_ptr()), dwBufferLength: dados.len() as u32, ..Default::default() });
         let tam = std::mem::size_of::<WAVEHDR>() as u32;
         if waveOutPrepareHeader(h, &mut *hdr, tam) != MMSYSERR_NOERROR || waveOutWrite(h, &mut *hdr, tam) != MMSYSERR_NOERROR {
@@ -454,6 +461,20 @@ fn wo_toca_taxa(pcm: &[u8], gen: i32, taxa: u32) -> bool {
         w.fim = w.fim.max(agora()) + ms;
     }
     true
+}
+/// o volume da voz do assistente (Ajustes da Ilha, ilha_ia_volume 0..100)
+pub fn volume_voz() -> f32 {
+    shell::setting("ilha_ia_volume", "100").parse::<f32>().unwrap_or(100.0).clamp(0.0, 100.0) / 100.0
+}
+/// multiplica amostras de 16 bits por k (o volume)
+pub fn escala_pcm(d: &mut [u8], k: f32) {
+    if (k - 1.0).abs() < 0.001 {
+        return;
+    }
+    for c in d.chunks_exact_mut(2) {
+        let v = (i16::from_le_bytes([c[0], c[1]]) as f32 * k).round().clamp(-32768.0, 32767.0) as i16;
+        c.copy_from_slice(&v.to_le_bytes());
+    }
 }
 pub fn calar() {
     FALA_GEN.fetch_add(1, Ordering::SeqCst);
@@ -506,6 +527,10 @@ fn fala_windows(texto: &str, nome_voz: &str, gen: i32) {
                 i += 8 + tam as usize + (tam & 1) as usize;
             }
             let ms = if por_seg > 0 { dados as u64 * 1000 / por_seg as u64 } else { 0 };
+            if i + 8 <= b.len() && rd32(&b, 32) >> 16 == 16 {
+                let fim = (i + 8 + dados as usize).min(b.len());
+                escala_pcm(&mut b[i + 8..fim], volume_voz()); // o volume da voz (16 bits)
+            }
             let mut g = FALA_MX.lock().unwrap();
             if gen != FALA_GEN.load(Ordering::SeqCst) {
                 return; // calada (ou outra fala) enquanto preparava

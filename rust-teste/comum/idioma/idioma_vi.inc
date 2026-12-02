@@ -47,3 +47,8 @@
 { L"Páginas", L"Trang" },
 { L"Voz do Gemini sem cota agora", L"Giọng Gemini tạm hết hạn mức" },
 { L"Falando com outra voz; o Gemini volta na próxima resposta.", L"Đang dùng giọng khác; Gemini sẽ được thử lại ở câu trả lời sau." },
+{ L"Nova conversa", L"Cuộc trò chuyện mới" },
+{ L"Conversas", L"Cuộc trò chuyện" },
+{ L"Volume da voz", L"Âm lượng giọng nói" },
+{ L"Volume dos sons", L"Âm lượng âm thanh" },
+{ L"ontem", L"hôm qua" },

@@ -252,6 +252,10 @@ enum HitId {
     AjPagina,
     AjCc,
     AjMais,
+    AjSlider,
+    ConvNova,
+    ConvItem,
+    ConvApaga,
     CcWifi,
     CcBt,
     CcFoco,
@@ -2602,7 +2606,7 @@ fn add_hit(id: HitId, r: RectF, arg: i32) {
 }
 fn hover(id: HitId, arg: i32) -> bool {
     let st = s();
-    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao | HitId::Roda | HitId::TRecente | HitId::Tarefa | HitId::Quick | HitId::ChatMsg | HitId::AjToggle | HitId::AjPagina | HitId::AjCc))
+    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao | HitId::Roda | HitId::TRecente | HitId::Tarefa | HitId::Quick | HitId::ChatMsg | HitId::AjToggle | HitId::AjPagina | HitId::AjCc | HitId::AjSlider | HitId::ConvItem | HitId::ConvApaga))
 }
 fn layer_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry>, opb: Option<ID2D1Brush>, bounds: RectF) {
     let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: bounds, geometricMask: std::mem::ManuallyDrop::new(mask), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: op, opacityBrush: std::mem::ManuallyDrop::new(opb), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
@@ -6449,6 +6453,15 @@ fn click_hit(h: Hit, p: Ponto) {
         }
         HitId::MemFundo => px().mem_sel = -1,
         HitId::AjToggle | HitId::AjPagina | HitId::AjCc => px_aj_clique(h.id, h.arg),
+        HitId::AjSlider => {
+            px_aj_ponto(h.arg, p);
+            if h.arg == 1 {
+                px_toca("Pop"); // ouvir o volume novo dos sons
+            }
+        }
+        HitId::ConvNova => conversa_nova(),
+        HitId::ConvItem => conversa_abre(h.arg.max(0) as usize),
+        HitId::ConvApaga => conversa_apaga(h.arg.max(0) as usize),
         HitId::AjMais => {
             close();
             shell::open_settings("ilha");
@@ -7130,6 +7143,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 }
             }
             let _ = KillTimer(h, TM_LEAVE);
+            if st.press_hit == HitId::AjSlider && wp.0 & 1 != 0 {
+                px_aj_ponto(st.press_arg, p);
+                if !st.running {
+                    paint();
+                }
+                return LRESULT(0);
+            }
             if matches!(st.press_hit, HitId::CcBrilho | HitId::CcVolume) && wp.0 & 1 != 0 {
                 // arrastando um controle deslizante da Central de Controle
                 px_cc_ponto(st.press_hit, p);

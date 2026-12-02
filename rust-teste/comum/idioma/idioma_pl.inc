@@ -83,3 +83,8 @@
 { L"Páginas", L"Strony" },
 { L"Voz do Gemini sem cota agora", L"Głos Gemini chwilowo bez limitu" },
 { L"Falando com outra voz; o Gemini volta na próxima resposta.", L"Mówi inny głos; Gemini spróbuje ponownie przy następnej odpowiedzi." },
+{ L"Nova conversa", L"Nowa rozmowa" },
+{ L"Conversas", L"Rozmowy" },
+{ L"Volume da voz", L"Głośność głosu" },
+{ L"Volume dos sons", L"Głośność dźwięków" },
+{ L"ontem", L"wczoraj" },
