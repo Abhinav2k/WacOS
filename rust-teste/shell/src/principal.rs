@@ -731,7 +731,12 @@ unsafe extern "system" fn vigia_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> 
         VISTO_NA_1A.store(visto, Ordering::Relaxed);
     }
     let f = FALTAS.fetch_add(1, Ordering::Relaxed) + 1;
-    if f >= 8 && t.wrapping_sub(FALTA_DESDE.load(Ordering::Relaxed)) >= 2000 && agora.wrapping_sub(ULT_POS.load(Ordering::Relaxed)) > 30000 {
+    // build-65: o Win físico que não passou pelo gancho vai inteiro para o Windows e abre o Iniciar junto com o
+    // Launchpad/Spotlight; quem só aperta o Win nunca chegava às 8 teclas: um Win perdido já repõe (a cada 10 s no máximo)
+    let win = kb.VKey == VK_LWIN.0 || kb.VKey == VK_RWIN.0;
+    let morto = (f >= 8 && t.wrapping_sub(FALTA_DESDE.load(Ordering::Relaxed)) >= 2000 && agora.wrapping_sub(ULT_POS.load(Ordering::Relaxed)) > 30000)
+        || (win && agora.wrapping_sub(ULT_POS.load(Ordering::Relaxed)) > 10000);
+    if morto {
         ULT_POS.store(agora, Ordering::Relaxed);
         FALTAS.store(0, Ordering::Relaxed);
         poe_gancho();
