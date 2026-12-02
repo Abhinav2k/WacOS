@@ -41,6 +41,8 @@ struct S {
     anchor: POINT,
     pos: i32,
     sc: f32,
+    /// tamanho da janela aberta (px), para seguir o ícone sem remontar
+    tam: (i32, i32),
     aberto: bool,
     rastreando: bool,
 }
@@ -59,6 +61,10 @@ fn tamanho() -> f32 {
         "g" => 1.0,
         _ => 0.8,
     }
+}
+/// a prévia está na tela (o Dock a faz acompanhar o ícone)
+pub fn aberta() -> bool {
+    s().aberto
 }
 /// ligado nos Ajustes (Mesa e Dock > Prévia das janelas)
 pub fn ligado() -> bool {
@@ -103,6 +109,18 @@ pub fn quer(wins: Vec<(HWND, String)>, anchor: POINT, pos: i32, sc: f32) {
     }
     let mesmo = st.aberto && st.wins.iter().map(|w| w.0).eq(wins.iter().map(|w| w.0));
     if mesmo {
+        // a mesma prévia: só acompanha o ícone (a ampliação o move)
+        if st.anchor != anchor || st.pos != pos {
+            st.anchor = anchor;
+            st.pos = pos;
+            posiciona(true);
+        }
+        return;
+    }
+    // esperando para abrir com as mesmas janelas: só atualiza onde (sem reiniciar a espera)
+    if !st.aberto && !st.quer.is_empty() && st.quer.iter().map(|w| w.0).eq(wins.iter().take(MAX_JANELAS).map(|w| w.0)) {
+        st.anchor = anchor;
+        st.pos = pos;
         return;
     }
     st.quer = wins.into_iter().take(MAX_JANELAS).collect();
@@ -174,6 +192,31 @@ fn fonte() -> Option<IDWriteTextFormat> {
     st.tf.clone()
 }
 
+/// acima do ícone (Dock embaixo), centrada nele como a etiqueta do Mac, ou ao lado (Dock na esquerda/direita); dentro
+/// do monitor. `so_mover`: já aberta, só acompanha o ícone
+fn posiciona(so_mover: bool) {
+    let st = s();
+    let (ww, hh) = st.tam;
+    if ww <= 0 || hh <= 0 || st.wnd.0.is_null() {
+        return;
+    }
+    let k = st.sc;
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GetMonitorInfoW(MonitorFromPoint(st.anchor, MONITOR_DEFAULTTONEAREST), &mut mi);
+    }
+    let area = mi.rcMonitor;
+    let (mut x, mut y) = match st.pos {
+        1 => (st.anchor.x + (6.0 * k) as i32, st.anchor.y - hh / 2),
+        2 => (st.anchor.x - ww - (6.0 * k) as i32, st.anchor.y - hh / 2),
+        _ => (st.anchor.x - ww / 2, st.anchor.y - hh - (6.0 * k) as i32),
+    };
+    x = x.clamp(area.left + 4, (area.right - ww - 4).max(area.left));
+    y = y.clamp(area.top + 4, (area.bottom - hh - 4).max(area.top));
+    unsafe {
+        let _ = SetWindowPos(st.wnd, HWND_TOPMOST, x, y, ww, hh, SWP_NOACTIVATE | if so_mover { SWP_NOSIZE } else { SET_WINDOW_POS_FLAGS(0) });
+    }
+}
 fn mostra() {
     let st = s();
     if st.quer.is_empty() {
@@ -211,19 +254,12 @@ fn mostra() {
             let x = pad + i * (bwi + gap);
             st.cells.push(RECT { left: x, top: pad, right: x + bwi, bottom: pad + bhi });
         }
-        // acima do ícone (Dock embaixo) ou ao lado (Dock na esquerda/direita)
-        let (mut x, mut y) = match st.pos {
-            1 => (st.anchor.x + (6.0 * k) as i32, st.anchor.y - hh / 2),
-            2 => (st.anchor.x - ww - (6.0 * k) as i32, st.anchor.y - hh / 2),
-            _ => (st.anchor.x - ww / 2, st.anchor.y - hh - (6.0 * k) as i32),
-        };
-        x = x.clamp(area.left + 4, (area.right - ww - 4).max(area.left));
-        y = y.clamp(area.top + 4, (area.bottom - hh - 4).max(area.top));
+        st.tam = (ww, hh);
         let escuro: u32 = ui::dark() as u32;
         let _ = DwmSetWindowAttribute(st.wnd, DWMWINDOWATTRIBUTE(20), &escuro as *const _ as *const _, 4);
         let vidro: u32 = 3; // acrílico (Windows 11 22H2+); antes disso o fundo pintado já basta
         let _ = DwmSetWindowAttribute(st.wnd, DWMWINDOWATTRIBUTE(38), &vidro as *const _ as *const _, 4);
-        let _ = SetWindowPos(st.wnd, HWND_TOPMOST, x, y, ww, hh, SWP_NOACTIVATE);
+        posiciona(false);
         if let Some(rt) = &st.rt {
             let _ = rt.Resize(&D2D_SIZE_U { width: ww as u32, height: hh as u32 });
         }

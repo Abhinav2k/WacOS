@@ -147,7 +147,9 @@ fn atualiza_previa(hv: i32) {
         return;
     }
     let wins: Vec<(HWND, String)> = apps::list().get(it.app as usize).map(|a| a.wins.iter().map(|w| (w.hwnd, w.title.clone())).collect()).unwrap_or_default();
-    crate::previa::quer(wins, to_screen(it.cx, st.bg.top - 8.0), pos(), sc());
+    // centrada no ícone como está agora (ampliado e deslocado pela ampliação), logo acima dele
+    let topo = st.bg.top + pad_top() + st.tile - it.size.max(st.tile);
+    crate::previa::quer(wins, to_screen(it.cx, topo - 4.0), pos(), sc());
 }
 fn folder_name(p: &str) -> String {
     let n = p.rsplit(['\\', '/']).next().unwrap_or("");
@@ -3284,6 +3286,9 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             }
             if st.items.iter().any(|it| it.kind == Kind::MinWin && it.leaving && slot_factor(it) <= 0.001) {
                 build_items();
+            }
+            if st.hover >= 0 && !st.dragging && st.press < 0 && crate::previa::ligado() {
+                atualiza_previa(st.hover); // a prévia acompanha o ícone enquanto a ampliação o move
             }
             let an = animating();
             paint();
