@@ -135,7 +135,7 @@ fn wmax() -> f32 {
     if ia().grande { WMAX0.max(PANEL_W + 38.0 + 40.0) } else { WMAX0 }
 }
 fn hmax() -> f32 {
-    if ia().grande { HMAX0.max(40.0 + PANEL_H + 30.0) } else { HMAX0 }
+    if ia().grande { HMAX0.max(s().bar_pt + 40.0 + PANEL_H + 30.0) } else { HMAX0 }
 }
 const PILL_H: f32 = 22.0;
 const OPEN_W: f32 = 300.0;
@@ -1478,9 +1478,15 @@ fn top_off() -> f32 {
     if notch() {
         0.0
     } else {
-        ((s().bar_pt - PILL_H) / 2.0).max(0.0)
+        let st = s();
+        let base = ((st.bar_pt - PILL_H) / 2.0).max(0.0);
+        // o painel grande no estilo Ilha desce para baixo da barra de menus (01/12/2026: em cima dela, a barra roubava os
+        // cliques do trilho de ícones); a descida anda com a mola do painel
+        let alvo = if ia().grande && st.mode == Mode::Open { st.bar_pt + 6.0 } else { base };
+        mola_k(K_TOPO, alvo, 0.42, 0.75, 0.05, None)
     }
 }
+const K_TOPO: u64 = 0xA100_0000_0000_0040;
 fn want() -> Mode {
     let st = s();
     if ia().fase != IaFase::Nada && !st.full && !(ia().no_painel && st.open_on && st.on) {
@@ -2134,7 +2140,11 @@ fn ia_sistema() -> String {
          @system lock|sleep|screenshot|dark|light\n\
          @close <open app name>   |   @copy <text to put in the clipboard>\n{}\
          Use only these commands, never invent others, and never say you did something without its command. If you cannot do it, say so \
-         briefly. The user's words come from speech recognition and may have small mistakes: understand the intent.",
+         briefly. The user's words come from speech recognition and may have small mistakes: understand the intent. \
+         When the user only greets you (\"olá\", \"oi\", \"hey\", \"bom dia\"...), reply with just a short greeting using their \
+         first name and ask how you can help (for example \"Olá, Alex! Em que posso ajudar?\"); do not mention the weather, \
+         the time, music, the calendar or anything else from the context below unless they ask. Use that context only when it \
+         answers the question.",
         quem,
         crate::assistente::COMANDOS
     );
@@ -6200,6 +6210,12 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
     if pill && st.theme == Theme::Leopard {
         fill = col(0.10, 0.10, 0.11, 0.90);
     }
+    // o painel grande no estilo Ilha: preto sólido como no Tahoe, sem o brilho de vidro em cima (01/12/2026: no Golden
+    // Gate ficava cinza translúcido, com cara de Leopard)
+    let painel_grande = pill && ia().grande && (st.mode == Mode::Open || st.prev == Mode::Open && anim::now() - st.mode_at < 400.0) && st.theme != Theme::Leopard;
+    if painel_grande {
+        fill = col(0.0, 0.0, 0.0, 1.0);
+    }
     if usa_vidro() {
         fill = col(0.0, 0.0, 0.0, 0.0); // issue #468: o vidro de baixo aparece
     }
@@ -6229,7 +6245,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
     } else {
         dc.FillRectangle(&body, &br);
     }
-    if pill {
+    if pill && !painel_grande {
         if st.theme == Theme::Leopard {
             br.SetColor(&col(1.0, 1.0, 1.0, 0.13));
             dc.FillRectangle(&rf(p.left, p.top, p.right, p.top + 11f32.min((p.bottom - p.top) / 2.0)), &br);
