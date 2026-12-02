@@ -145,6 +145,7 @@ fn escuta(to: isize, msg: u32, gen: i32, tag: &str) -> Result<()> {
 // Shell grava o microfone (16 kHz mono), corta quando a pessoa para de falar e manda o áudio para transcrever na OpenAI
 // (gpt-4o-mini-transcribe) ou no Gemini, com a chave já colada para a Siri (a do motor da voz primeiro). Sem nenhuma
 // chave, ou com ilha_ia_ouvir=windows, fica o reconhecimento do Windows. (O mesmo do C++.)
+#[allow(dead_code)]
 fn provedor_de_ouvir() -> usize {
     if shell::setting("ilha_ia_ouvir", "auto") == "windows" {
         return 0;
@@ -333,16 +334,18 @@ pub fn ouvir(to: HWND, msg: u32) {
             }
             std::thread::sleep(std::time::Duration::from_millis(50)); // até 2 s para a escuta da palavra fechar
         }
-        let p = provedor_de_ouvir();
-        if p != 0 {
-            // a gravação própria e a transcrição na nuvem
-            log!("voz: ouvindo (gravação, transcrição no {})", siri::PROVEDORES[p].nome);
+        // 02/12/2026: a cadeia grátis (Whisper local -> Groq; OpenAI/Gemini só quando escolhidos), em voz_ouvir.rs
+        let cad = cadeia();
+        if !cad.is_empty() {
+            // a gravação própria e a transcrição; o Whisper já abre enquanto a pessoa fala
+            whisper_prepara();
+            log!("voz: ouvindo (gravação; transcrição: {})", cad.iter().map(|f| f.nome()).collect::<Vec<_>>().join(" -> "));
             match grava(gen) {
                 Err(()) => manda(to, msg, gen, Tipo::Erro, tr("Não deu para ouvir agora. Confira se há um microfone ligado.")),
                 Ok(pcm) if pcm.is_empty() => manda(to, msg, gen, Tipo::Final, String::new()),
                 Ok(pcm) => {
                     manda(to, msg, gen, Tipo::Parcial, tr("Entendendo…"));
-                    match transcreve(&pcm, p) {
+                    match transcreve_cadeia(&pcm, &cad) {
                         Ok(t) => manda(to, msg, gen, Tipo::Final, t),
                         Err(e) => manda(to, msg, gen, Tipo::Erro, e),
                     }
@@ -463,6 +466,7 @@ fn wo_toca_taxa(pcm: &[u8], gen: i32, taxa: u32) -> bool {
     true
 }
 include!("voz_azure.rs");
+include!("voz_ouvir.rs");
 /// o volume da voz do assistente (Ajustes da Ilha, ilha_ia_volume 0..100)
 pub fn volume_voz() -> f32 {
     shell::setting("ilha_ia_volume", "100").parse::<f32>().unwrap_or(100.0).clamp(0.0, 100.0) / 100.0

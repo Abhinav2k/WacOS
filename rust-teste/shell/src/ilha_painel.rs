@@ -48,6 +48,7 @@ struct Px {
     cc_at: [f64; 2],
     cc_lido: f64,
     voz_aviso_at: f64,
+    voz_aviso_txt: String, // o texto do aviso (vazio: o da voz do Gemini sem cota)
     // a lista de conversas: a rolagem; os Ajustes: as barras de volume (na janela)
     conv_alvo: f32,
     conv_max: f32,
@@ -2847,9 +2848,27 @@ pub fn voz_reserva(motivo: &str) {
     log!("ilha: aviso de voz reserva ({motivo})");
     let primeira = agora - p.voz_aviso_at > 10.0 * 60000.0;
     p.voz_aviso_at = agora;
+    p.voz_aviso_txt.clear();
     let st = s();
     if primeira && !(ia().grande && st.mode == Mode::Open) && st.on {
         show_peek(Peek { title: tr("Voz do Gemini sem cota agora"), sub: tr("Esta resposta fica só em texto; o Gemini tenta de novo na próxima."), glyph: 0xE767, color: ORANGE, ..Default::default() }, 4500);
+    } else if !st.running {
+        start_frames();
+    }
+}
+/// a transcrição caiu para a reserva (02/12/2026): "Fala entendida pelo Groq · Whisper (no PC): o modelo não está baixado"
+pub fn ouvir_aviso(de: &str, para: &str, motivo: &str) {
+    let p = px();
+    let agora = anim::now();
+    log!("ilha: aviso de transcrição reserva ({de} -> {para}: {motivo})");
+    let primeira = agora - p.voz_aviso_at > 10.0 * 60000.0;
+    p.voz_aviso_at = agora;
+    let titulo = format!("{} {para}", tr("Fala entendida pelo"));
+    let sub = format!("{de}: {motivo}");
+    p.voz_aviso_txt = format!("{titulo} · {sub}");
+    let st = s();
+    if primeira && !(ia().grande && st.mode == Mode::Open) && st.on {
+        show_peek(Peek { title: titulo, sub, glyph: 0xE720, color: ORANGE, ..Default::default() }, 4000);
     } else if !st.running {
         start_frames();
     }
@@ -2862,7 +2881,7 @@ unsafe fn voz_aviso_etiqueta(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     }
     let f = fonts();
     let a = (d / 300.0).min((8000.0 - d) / 400.0).clamp(0.0, 1.0) as f32;
-    let t = format!("{} · {}", tr("Voz do Gemini sem cota agora"), tr("Esta resposta fica só em texto; o Gemini tenta de novo na próxima."));
+    let t = if px().voz_aviso_txt.is_empty() { format!("{} · {}", tr("Voz do Gemini sem cota agora"), tr("Esta resposta fica só em texto; o Gemini tenta de novo na próxima.")) } else { px().voz_aviso_txt.clone() };
     let w = (largura_texto(&t, &f.small) + 34.0).min(larg);
     let r = rf(x, y, x + w, y + 20.0);
     br.SetColor(&tinta(&col(1.0, 0.62, 0.04, 0.18 * a)));

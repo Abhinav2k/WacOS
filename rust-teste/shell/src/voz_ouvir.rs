@@ -1,0 +1,338 @@
+// ---- a transcrição grátis (02/12/2026, build-63: a OpenAI respondia "You have no credits remaining" e a Ilha não
+// entendia nada). Incluído no voz.rs. Quem transcreve (ajuste ilha_ia_ouvir):
+//   auto (padrão): Whisper local -> Groq -> (se nenhum estiver pronto) o reconhecimento do Windows
+//   whisper / groq / openai / gemini: o escolhido primeiro; falhou (sem crédito, 429, sem internet), o próximo grátis
+//   (Whisper local -> Groq). A OpenAI e o Gemini só entram quando escolhidos.
+//   windows: o reconhecimento do Windows
+// Cada troca vai para o log com o motivo e aparece um aviso curto na Ilha.
+//
+// Whisper local: o whisper-server.exe do whisper.cpp oficial (comum::whisper baixa e confere), aberto uma vez com o
+// modelo carregado (na placa de vídeo com o motor CUDA; sem ele, na CPU) e reaproveitado: cada frase vai num POST para
+// 127.0.0.1 e volta em ~1 s. Abre assim que a pessoa começa a falar (o modelo carrega enquanto ela fala) e fecha
+// sozinho depois de 10 min sem uso (libera a memória da placa). Fica num Job Object: fecha junto com o Shell.
+// Groq: a API compatível com a da OpenAI (whisper-large-v3-turbo), com a chave colada nos Ajustes (cifrada, índice 101).
+
+pub const CHAVE_GROQ: usize = 101;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Fonte {
+    Whisper,
+    Groq,
+    OpenAI,
+    Gemini,
+}
+impl Fonte {
+    fn nome(self) -> &'static str {
+        match self {
+            Fonte::Whisper => "Whisper (no PC)",
+            Fonte::Groq => "Groq",
+            Fonte::OpenAI => "OpenAI",
+            Fonte::Gemini => "Gemini",
+        }
+    }
+}
+fn whisper_modelo() -> String {
+    shell::setting("ilha_whisper_modelo", comum::whisper::modelo_padrao())
+}
+fn disponivel(f: Fonte) -> bool {
+    match f {
+        Fonte::Whisper => comum::whisper::pronto(&whisper_modelo()),
+        Fonte::Groq => !siri::le_chave(CHAVE_GROQ).is_empty(),
+        Fonte::OpenAI => !siri::le_chave(3).is_empty(),
+        Fonte::Gemini => !siri::le_chave(1).is_empty(),
+    }
+}
+/// a ordem de tentar; vazia = o reconhecimento do Windows
+fn cadeia() -> Vec<Fonte> {
+    let esc = shell::setting("ilha_ia_ouvir", "auto");
+    let primeira = match esc.as_str() {
+        "windows" => return Vec::new(),
+        "whisper" => Some(Fonte::Whisper),
+        "groq" => Some(Fonte::Groq),
+        "openai" => Some(Fonte::OpenAI),
+        "gemini" => Some(Fonte::Gemini),
+        _ => None,
+    };
+    let mut v: Vec<Fonte> = primeira.into_iter().collect();
+    for f in [Fonte::Whisper, Fonte::Groq] {
+        if !v.contains(&f) {
+            v.push(f);
+        }
+    }
+    v.retain(|f| disponivel(*f));
+    v
+}
+/// o idioma para o Whisper ("pt", "en"...): o do WacOS
+fn idioma_whisper() -> String {
+    let l = comum::idioma::locale();
+    l.split(['-', '_']).next().unwrap_or("en").to_lowercase()
+}
+fn wav_de(pcm: &[u8]) -> Vec<u8> {
+    let mut wav: Vec<u8> = Vec::with_capacity(pcm.len() + 44);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&16000u32.to_le_bytes());
+    wav.extend_from_slice(&32000u32.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+    wav.extend_from_slice(pcm);
+    wav
+}
+/// o corpo multipart com o arquivo e os campos
+fn multipart(campos: &[(&str, String)], wav: &[u8]) -> (String, Vec<u8>) {
+    let bd = format!("WacOSOuvir{}", agora());
+    let mut corpo: Vec<u8> = Vec::new();
+    for (nome, v) in campos {
+        corpo.extend_from_slice(format!("--{bd}\r\nContent-Disposition: form-data; name=\"{nome}\"\r\n\r\n{v}\r\n").as_bytes());
+    }
+    corpo.extend_from_slice(format!("--{bd}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fala.wav\"\r\nContent-Type: audio/wav\r\n\r\n").as_bytes());
+    corpo.extend_from_slice(wav);
+    corpo.extend_from_slice(format!("\r\n--{bd}--\r\n").as_bytes());
+    (bd, corpo)
+}
+
+// ---- o servidor do Whisper
+struct WServ {
+    ch: std::process::Child,
+    porta: u16,
+    modelo: String,
+    motor: &'static str,
+}
+static WSERV: Mutex<Option<WServ>> = Mutex::new(None);
+static WSERV_USO: AtomicU64 = AtomicU64::new(0);
+static WSERV_VIGIA: AtomicBool = AtomicBool::new(false);
+fn porta_livre() -> Option<u16> {
+    std::net::TcpListener::bind("127.0.0.1:0").ok()?.local_addr().ok().map(|a| a.port())
+}
+/// espera o servidor aceitar conexão (o modelo carrega antes de ouvir a porta)
+fn espera_porta(porta: u16, ch: &mut std::process::Child, ms: u64) -> bool {
+    let t0 = agora();
+    while agora() - t0 < ms {
+        if std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], porta)), std::time::Duration::from_millis(200)).is_ok() {
+            return true;
+        }
+        if matches!(ch.try_wait(), Ok(Some(_))) {
+            return false; // saiu (o motor CUDA sem placa compatível, por exemplo)
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
+}
+/// abre o servidor (se ainda não estiver aberto com este modelo); Err = motivo
+fn whisper_abre() -> std::result::Result<u16, String> {
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::process::CommandExt;
+    let modelo = whisper_modelo();
+    let mut g = WSERV.lock().unwrap();
+    if let Some(w) = g.as_mut() {
+        if w.modelo == modelo && matches!(w.ch.try_wait(), Ok(None)) {
+            WSERV_USO.store(agora(), Ordering::SeqCst);
+            return Ok(w.porta);
+        }
+        let _ = w.ch.kill();
+        let _ = w.ch.wait();
+        *g = None;
+    }
+    let caminho = comum::whisper::caminho_modelo(&modelo);
+    if !comum::whisper::modelo_instalado(&modelo) {
+        return Err("o modelo do Whisper não está baixado".into());
+    }
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 8).to_string();
+    for (motor, exe) in comum::whisper::motores() {
+        let Some(porta) = porta_livre() else { continue };
+        let t0 = agora();
+        let Ok(mut ch) = std::process::Command::new(&exe)
+            // a dica inicial com o nome do assistente: o Whisper acerta "Jarvis" em vez de "Já reviz"
+            .args(["-m", &caminho.to_string_lossy(), "-l", &idioma_whisper(), "--host", "127.0.0.1", "--port", &porta.to_string(), "-t", &threads, "-nt", "--prompt", &format!("{},", shell::setting("ilha_ia_nome", "Jarvis"))])
+            .current_dir(exe.parent().unwrap_or(std::path::Path::new(".")))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x0800_0000)
+            .spawn()
+        else {
+            continue;
+        };
+        unsafe {
+            use comum::windows::Win32::System::JobObjects::*;
+            let mut j = PIPER_JOB.lock().unwrap();
+            if *j == 0 {
+                if let Ok(h) = CreateJobObjectW(None, PCWSTR::null()) {
+                    let mut li = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+                    li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                    let _ = SetInformationJobObject(h, JobObjectExtendedLimitInformation, &li as *const _ as *const std::ffi::c_void, std::mem::size_of_val(&li) as u32);
+                    *j = h.0 as isize;
+                }
+            }
+            if *j != 0 {
+                let _ = AssignProcessToJobObject(HANDLE(*j as *mut std::ffi::c_void), HANDLE(ch.as_raw_handle()));
+            }
+        }
+        if espera_porta(porta, &mut ch, 60000) {
+            log!("voz: Whisper ({motor}, {modelo}) pronto em {} ms na porta {porta}", agora() - t0);
+            *g = Some(WServ { ch, porta, modelo: modelo.clone(), motor });
+            WSERV_USO.store(agora(), Ordering::SeqCst);
+            whisper_vigia();
+            return Ok(porta);
+        }
+        log!("voz: o Whisper com o motor {motor} não abriu; tenta o próximo");
+        let _ = ch.kill();
+        let _ = ch.wait();
+    }
+    Err("o Whisper não abriu".into())
+}
+/// fecha o servidor depois de 10 min sem uso
+fn whisper_vigia() {
+    if WSERV_VIGIA.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        let mut g = WSERV.lock().unwrap();
+        if g.is_none() {
+            WSERV_VIGIA.store(false, Ordering::SeqCst);
+            return;
+        }
+        if agora() - WSERV_USO.load(Ordering::SeqCst) > 10 * 60000 {
+            if let Some(mut w) = g.take() {
+                let _ = w.ch.kill();
+                let _ = w.ch.wait();
+                log!("voz: Whisper fechado depois de 10 min sem uso");
+            }
+            WSERV_VIGIA.store(false, Ordering::SeqCst);
+            return;
+        }
+    });
+}
+/// já abre o servidor enquanto a pessoa fala (o modelo carrega no meio tempo)
+fn whisper_prepara() {
+    if cadeia().first() == Some(&Fonte::Whisper) {
+        std::thread::spawn(|| {
+            let _ = whisper_abre();
+        });
+    }
+}
+/// um POST simples num servidor local; (status, corpo)
+fn http_local(porta: u16, caminho: &str, cab: &str, corpo: &[u8], ms: u64) -> (u32, String) {
+    use std::io::{Read, Write};
+    let Ok(mut s) = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], porta)), std::time::Duration::from_secs(3)) else { return (0, String::new()) };
+    let _ = s.set_read_timeout(Some(std::time::Duration::from_millis(ms)));
+    let pedido = format!("POST {caminho} HTTP/1.1\r\nHost: 127.0.0.1:{porta}\r\nConnection: close\r\nContent-Length: {}\r\n{cab}\r\n", corpo.len());
+    if s.write_all(pedido.as_bytes()).and_then(|_| s.write_all(corpo)).is_err() {
+        return (0, String::new());
+    }
+    let mut r = Vec::new();
+    let _ = s.read_to_end(&mut r);
+    let t = String::from_utf8_lossy(&r).into_owned();
+    let st = t.split(' ').nth(1).and_then(|x| x.parse().ok()).unwrap_or(0);
+    let corpo = t.split_once("\r\n\r\n").map(|x| x.1.to_string()).unwrap_or_default();
+    (st, corpo)
+}
+fn transcreve_whisper(wav: &[u8]) -> std::result::Result<String, String> {
+    let porta = whisper_abre()?;
+    let t0 = agora();
+    let (bd, corpo) = multipart(&[("temperature", "0.0".into()), ("response_format", "json".into()), ("language", idioma_whisper())], wav);
+    let (st, r) = http_local(porta, "/inference", &format!("Content-Type: multipart/form-data; boundary={bd}\r\n"), &corpo, 30000);
+    WSERV_USO.store(agora(), Ordering::SeqCst);
+    if st != 200 {
+        // caiu no meio: na próxima abre de novo
+        if let Some(mut w) = WSERV.lock().unwrap().take() {
+            let _ = w.ch.kill();
+        }
+        return Err(if st == 0 { "o Whisper não respondeu".into() } else { format!("Whisper HTTP {st}") });
+    }
+    let t = siri::jle(&r, "text", 0).map(|x| x.0).unwrap_or_default().trim().to_string();
+    let motor = WSERV.lock().unwrap().as_ref().map(|w| w.motor).unwrap_or("?");
+    log!("voz: Whisper ({motor}) transcreveu {} letras em {} ms", t.chars().count(), agora() - t0);
+    Ok(limpa_whisper(&t))
+}
+/// o Whisper escreve "[BLANK_AUDIO]", "(música)" e afins quando não há fala
+fn limpa_whisper(t: &str) -> String {
+    let s = t.trim();
+    if (s.starts_with('[') && s.ends_with(']')) || (s.starts_with('(') && s.ends_with(')')) {
+        return String::new();
+    }
+    s.to_string()
+}
+fn transcreve_groq(wav: &[u8]) -> std::result::Result<String, String> {
+    let chave = siri::le_chave(CHAVE_GROQ);
+    if chave.is_empty() {
+        return Err("sem a chave do Groq".into());
+    }
+    let t0 = agora();
+    let (bd, corpo) = multipart(&[("model", "whisper-large-v3-turbo".into()), ("response_format", "json".into()), ("temperature", "0".into()), ("language", idioma_whisper())], wav);
+    let cab = format!("Authorization: Bearer {chave}\r\nContent-Type: multipart/form-data; boundary={bd}\r\nUser-Agent: WacOS\r\n");
+    drop(chave);
+    let mut r: Vec<u8> = Vec::new();
+    let mut erro: Vec<u8> = Vec::new();
+    let st = http_aos_pedacos_em("api.groq.com", 443, "/openai/v1/audio/transcriptions", &cab, &corpo, &mut |d: &[u8]| {
+        r.extend_from_slice(d);
+        true
+    }, &mut erro);
+    if st != 200 {
+        let e = siri::erro_do_servico(&String::from_utf8_lossy(&erro)).chars().take(140).collect::<String>();
+        return Err(match st {
+            0 => "sem conexão".into(),
+            401 => "a chave do Groq não vale".into(),
+            429 => "limite do plano grátis do Groq".into(),
+            _ => format!("Groq HTTP {st} {e}"),
+        });
+    }
+    let t = siri::jle(&String::from_utf8_lossy(&r), "text", 0).map(|x| x.0).unwrap_or_default().trim().to_string();
+    log!("voz: Groq transcreveu {} letras em {} ms", t.chars().count(), agora() - t0);
+    Ok(t)
+}
+/// o teste sem microfone: --teste-ouvir=<arquivo.wav> (16 kHz mono 16 bits) passa pela cadeia como uma fala de verdade e
+/// grava "<fonte>|<ms>|<texto>" (ou "ERRO|...") em <arquivo.wav>.txt; transcreve duas vezes para medir com o modelo quente
+pub fn teste_ouvir(caminho: &str) -> i32 {
+    let b = std::fs::read(caminho).unwrap_or_default();
+    let Some((pcm, _)) = wav_pcm(&b) else { return 2 };
+    let cad = cadeia();
+    let mut saida = format!("cadeia: {}
+", cad.iter().map(|f| f.nome()).collect::<Vec<_>>().join(" -> "));
+    for _ in 0..2 {
+        let t0 = agora();
+        match transcreve_cadeia(pcm, &cad) {
+            Ok(t) => saida += &format!("{}|{}|{t}
+", cad.first().map(|f| f.nome()).unwrap_or("-"), agora() - t0),
+            Err(e) => saida += &format!("ERRO|{}|{e}
+", agora() - t0),
+        }
+    }
+    let _ = std::fs::write(format!("{caminho}.txt"), saida);
+    0
+}
+/// transcreve pela cadeia; Ok(texto) ou Err(mensagem para a pessoa). Cada troca vai para o log e para o aviso da Ilha
+fn transcreve_cadeia(pcm: &[u8], cad: &[Fonte]) -> std::result::Result<String, String> {
+    let wav = wav_de(pcm);
+    let mut ultimo = String::new();
+    for (i, f) in cad.iter().enumerate() {
+        let r = match f {
+            Fonte::Whisper => transcreve_whisper(&wav),
+            Fonte::Groq => transcreve_groq(&wav),
+            Fonte::OpenAI => transcreve(pcm, 3),
+            Fonte::Gemini => transcreve(pcm, 1),
+        };
+        match r {
+            Ok(t) => {
+                if i > 0 {
+                    let (de, para) = (cad[0].nome(), f.nome());
+                    let motivo = ultimo.clone();
+                    shell::na_interface(Box::new(move || crate::ilha::ouvir_aviso(de, para, &motivo)));
+                }
+                return Ok(t);
+            }
+            Err(e) => {
+                log!("voz: transcrição no {} falhou ({e}); {}", f.nome(), cad.get(i + 1).map(|p| format!("tenta o {}", p.nome())).unwrap_or_else(|| "nenhum outro".into()));
+                ultimo = e;
+            }
+        }
+    }
+    Err(format!("{} {}", tr("O serviço não transcreveu o áudio:"), ultimo.chars().take(120).collect::<String>()))
+}

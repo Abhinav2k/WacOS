@@ -114,6 +114,9 @@ fn main() {
         indice::teste(q); // só lê o indice.db salvo
         return;
     }
+    if let Some(w) = args.iter().find_map(|a| a.strip_prefix("--teste-ouvir=")) {
+        std::process::exit(voz::teste_ouvir(w)); // transcreve um WAV pela cadeia (resultado em <wav>.txt)
+    }
     if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--teste-spotify=")) {
         std::process::exit(spotify::teste(out));
     }

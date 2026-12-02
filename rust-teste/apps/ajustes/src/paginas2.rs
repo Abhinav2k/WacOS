@@ -669,11 +669,81 @@ pub fn ilha_dinamica() -> Page {
                     &n2,
                 );
             }, &nome_ia));
-            // como entender o que a pessoa fala (01/12/2026: o reconhecimento do Windows voltava vazio no PC do usuário)
-            ia.push(popup("Entender a fala", &["Automático (OpenAI ou Gemini)", "Reconhecimento do Windows"], || if setting("ilha_ia_ouvir", "auto") == "windows" { 1 } else { 0 }, |i| {
-                set_setting("ilha_ia_ouvir", if i == 1 { "windows" } else { "auto" })
+            // como entender o que a pessoa fala (01/12/2026: o reconhecimento do Windows voltava vazio no PC do usuário;
+            // 02/12/2026, build-63: a OpenAI sem crédito. Agora o padrão é grátis: o Whisper no PC e o Groq de reserva)
+            const OUVIR: [&str; 6] = ["auto", "whisper", "groq", "openai", "gemini", "windows"];
+            ia.push(popup("Entender a fala", &["Automático (Whisper no PC, depois Groq)", "Whisper (no PC, grátis)", "Groq (nuvem, grátis)", "OpenAI", "Gemini", "Reconhecimento do Windows"], || {
+                let v = setting("ilha_ia_ouvir", "auto");
+                OUVIR.iter().position(|x| *x == v).unwrap_or(0) as i32
+            }, |i| {
+                set_setting("ilha_ia_ouvir", OUVIR[(i.max(0) as usize).min(OUVIR.len() - 1)]);
+                rebuild();
             }));
-            ia.push(note("O Shell grava o que você fala e manda para transcrever na OpenAI ou no Gemini, com a chave colada em Apple Intelligence e Siri. Sem chave, usa o reconhecimento de fala do Windows."));
+            let ouvir = setting("ilha_ia_ouvir", "auto");
+            if ouvir != "windows" {
+                // o Whisper no PC: o modelo, o download e o estado
+                use comum::whisper as wh;
+                let padrao = wh::modelo_padrao();
+                ia.push(popup_v("Modelo do Whisper", wh::MODELOS.iter().map(|m| format!("{} · {:.1} GB", tr(m.nome), m.bytes as f64 / 1e9)).collect(), move || {
+                    let v = setting("ilha_whisper_modelo", padrao);
+                    wh::MODELOS.iter().position(|m| m.id == v).unwrap_or(0) as i32
+                }, |i| {
+                    set_setting("ilha_whisper_modelo", wh::MODELOS[(i.max(0) as usize).min(wh::MODELOS.len() - 1)].id);
+                    rebuild();
+                }));
+                let mid = setting("ilha_whisper_modelo", padrao);
+                let fase = wh::FASE.load(std::sync::atomic::Ordering::SeqCst);
+                if fase == 1 || fase == 2 {
+                    let (f, t) = (wh::FEITO.load(std::sync::atomic::Ordering::Relaxed), wh::TOTAL.load(std::sync::atomic::Ordering::Relaxed).max(1));
+                    let pct = (f as f64 * 100.0 / t as f64).round();
+                    let txt = if fase == 2 { tr("Conferindo o arquivo baixado…") } else { format!("{} {pct}% ({:.0} / {:.0} MB)", tr("Baixando o Whisper…"), f as f64 / 1e6, t as f64 / 1e6) };
+                    ia.push(button(&txt, "Cancelar", || {
+                        wh::CANCELA.store(true, std::sync::atomic::Ordering::SeqCst);
+                    }, &tr("Cancelar")));
+                } else if wh::pronto(&mid) {
+                    let gpu = if wh::motores().iter().any(|m| m.0 == "cuda") { tr("na placa de vídeo (CUDA)") } else { tr("no processador") };
+                    ia.push(note(&format!("{} {gpu}. {}", tr("O Whisper está instalado e roda"), tr("Uma frase volta em cerca de 1 segundo, sem internet e sem custo."))));
+                    let mid2 = mid.clone();
+                    ia.push(button("Modelo baixado", "Remover", move || {
+                        wh::remove_modelo(&mid2);
+                        rebuild();
+                    }, &tr("Remover")));
+                } else {
+                    if fase == 3 {
+                        ia.push(note(&format!("{} {}", tr("O download parou:"), tr(&wh::ERRO.lock().unwrap().clone()))));
+                    }
+                    let falta = wh::falta_baixar(&mid);
+                    let rot = format!("{} ({:.0} MB)", tr("Baixar"), falta as f64 / 1e6);
+                    let mid2 = mid.clone();
+                    ia.push(button("Whisper não instalado", "Baixar", move || {
+                        wh::baixa(&mid2, rebuild);
+                        // a página mostra o progresso enquanto baixa
+                        std::thread::spawn(|| {
+                            while matches!(wh::FASE.load(std::sync::atomic::Ordering::SeqCst), 1 | 2) {
+                                std::thread::sleep(std::time::Duration::from_millis(700));
+                                rebuild();
+                            }
+                        });
+                        rebuild();
+                    }, &rot));
+                    ia.push(note(if wh::tem_nvidia() {
+                        "Baixa o whisper.cpp oficial (motor da placa de vídeo NVIDIA e o de reserva no processador, do GitHub do projeto) e o modelo (do Hugging Face). Tudo é conferido pelo SHA-256 publicado antes de valer."
+                    } else {
+                        "Baixa o whisper.cpp oficial (do GitHub do projeto) e o modelo (do Hugging Face). Tudo é conferido pelo SHA-256 publicado antes de valer. Sem placa da NVIDIA, roda no processador: o modelo Base é o mais leve."
+                    }));
+                }
+                // o Groq: a reserva na nuvem (grátis com conta)
+                let k = comum::siri::le_chave(101);
+                let rot = if k.is_empty() { tr("Nenhuma chave") } else { comum::siri::chave_mascarada(&k) };
+                ia.push(button("Chave do Groq", "Colar chave", || {
+                    let t = texto_copiado();
+                    if !t.is_empty() && t.len() < 200 && !t.contains(char::is_whitespace) {
+                        comum::siri::grava_chave(101, t.trim());
+                    }
+                    rebuild();
+                }, &rot));
+                ia.push(note("O Groq transcreve com o Whisper na nuvem, de graça com uma conta em console.groq.com (API Keys). Copie a chave e aperte Colar chave; ela fica cifrada neste PC. Se o escolhido falhar (sem crédito, limite ou sem internet), a Ilha passa para o próximo grátis e avisa."));
+            }
             ia.push(toggle("Chamar pelo nome", is1("ilha_ia_palavra", "0"), flag_set_rb("ilha_ia_palavra"), "Diga o nome do assistente, espere a ilha abrir e fale o pedido. O microfone fica ligado o tempo todo (a bolinha laranja acende); o nome é reconhecido no próprio PC."));
             if setting("ilha", "0") != "1" {
                 // com a ilha ligada, a opção fica no grupo dela

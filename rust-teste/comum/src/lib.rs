@@ -29,6 +29,7 @@ pub mod rede;
 pub mod semaforo;
 pub mod simbolo;
 pub mod siri;
+pub mod whisper;
 pub mod squircle;
 pub mod tahoe;
 pub mod temperatura;
