@@ -679,6 +679,33 @@ fn frente_elevada() -> Option<String> {
 /// que demora mais que o LowLevelHooksTimeout UMA vez, sem avisar, e daí em diante o Alt+Tab e a tecla Windows eram dele
 /// até reiniciar o Shell. A mesma thread recebe o Raw Input do teclado (chega mesmo com outro app na frente): tecla
 /// apertada que chega aqui sem ter passado pelo gancho = gancho fora; ele é posto de novo e o log diz o porquê.
+static WIN_SOZINHO: AtomicBool = AtomicBool::new(false);
+static ULTIMO_WIN: AtomicU32 = AtomicU32::new(0);
+/// o Launchpad/Spotlight estava aberto quando o Win desceu: esse Win era para fechar, não para abrir de novo
+static PAINEL_NO_WIN: AtomicBool = AtomicBool::new(false);
+/// pedido de 02/12/2026 ("remova o atalho do próprio Windows para abrir o Iniciar"): com a tecla Windows do WacOS, o
+/// Iniciar/Pesquisa do Windows que vier à frente até 1,5 s depois de um Win sozinho é fechado na hora; se nem o
+/// Launchpad nem o Spotlight abriu (o gancho não viu a tecla), a ação do Win é feita aqui
+unsafe extern "system" fn iniciar_evento(_: HWINEVENTHOOK, _ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
+    if obj != 0 || h.0.is_null() || !FULL_HOOK.load(Ordering::Relaxed) {
+        return;
+    }
+    if GetTickCount().wrapping_sub(ULTIMO_WIN.load(Ordering::Relaxed)) > 1500 {
+        return;
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(h, Some(&mut pid));
+    let exe = crate::apps::exe_of_pid(pid).to_lowercase();
+    if !(exe.ends_with("startmenuexperiencehost.exe") || exe.ends_with("searchhost.exe")) {
+        return;
+    }
+    ULTIMO_WIN.store(0, Ordering::Relaxed);
+    log_fora("teclado: o Iniciar/Pesquisa do Windows abriu com o Win; fechado".into());
+    crate::spotlight::fecha_iniciar_windows();
+    if !PAINEL_NO_WIN.load(Ordering::Relaxed) && !crate::launchpad::is_open() && !crate::spotlight::is_open() {
+        dispara_acao(crate::teclas::win_sozinha());
+    }
+}
 unsafe extern "system" fn vigia_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
     if m != WM_INPUT {
         return DefWindowProcW(h, m, w_, l);
@@ -695,6 +722,22 @@ unsafe extern "system" fn vigia_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> 
     }
     let kb = ri.data.keyboard;
     let solta = kb.Flags as u32 & RI_KEY_BREAK != 0;
+    // pedido de 02/12/2026: o Win sozinho (desceu e subiu sem outra tecla), visto pelo Raw Input mesmo quando o gancho não
+    // o viu. O vigia do Iniciar (iniciar_evento) fecha o Iniciar/Pesquisa do Windows que abrir logo depois dele
+    if kb.VKey != 0xFF && kb.VKey != 0xE8 {
+        let e_win = kb.VKey == VK_LWIN.0 || kb.VKey == VK_RWIN.0;
+        if e_win && !solta {
+            if !WIN_SOZINHO.swap(true, Ordering::Relaxed) {
+                PAINEL_NO_WIN.store(crate::launchpad::is_open() || crate::spotlight::is_open(), Ordering::Relaxed);
+            }
+        } else if e_win && solta {
+            if WIN_SOZINHO.swap(false, Ordering::Relaxed) {
+                ULTIMO_WIN.store(GetTickCount(), Ordering::Relaxed);
+            }
+        } else if !solta {
+            WIN_SOZINHO.store(false, Ordering::Relaxed);
+        }
+    }
     // teclas falsas (0xFF) e as nossas injetadas (a tecla muda 0xE8) não contam
     if solta || kb.VKey == 0xFF || kb.VKey == 0xE8 || ri.header.hDevice.0.is_null() {
         return DefWindowProcW(h, m, w_, l);
@@ -749,6 +792,8 @@ fn key_thread() {
     shell::thread_de_gancho();
     poe_gancho();
     unsafe {
+        // o vigia do Iniciar do Windows (pedido de 02/12/2026), nesta mesma thread (tem fila de mensagens)
+        let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(iniciar_evento), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         let hi = GetModuleHandleW(None).map(|m| HINSTANCE(m.0)).unwrap_or_default();
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(vigia_proc), hInstance: hi, lpszClassName: w!("ShellVigiaTeclado"), ..Default::default() });
         if let Ok(v) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("ShellVigiaTeclado"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, HWND_MESSAGE, None, hi, None) {
