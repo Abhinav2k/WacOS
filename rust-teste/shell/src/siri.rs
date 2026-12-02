@@ -934,6 +934,9 @@ fn fecha() {
     if !st.open {
         return;
     }
+    if !st.teste {
+        shell::siri_sound("siri_close", None);
+    }
     voz::parar();
     st.open = false;
     st.busy = false;
@@ -1265,6 +1268,9 @@ pub fn abrir(teste: bool) {
     NUM.fetch_add(1, Ordering::SeqCst);
     st.cursor_on = true;
     mostra_painel(teste);
+    if !teste {
+        shell::siri_sound("siri_open", Some("Glass"));
+    }
     unsafe {
         SetTimer(st.wnd, T_CURSOR, 530, None);
     }
@@ -1280,6 +1286,7 @@ pub fn perguntar_com(q: &str, teste: bool) {
         return;
     }
     let st = s();
+    let estava_aberta = st.open && unsafe { IsWindowVisible(st.wnd).as_bool() };
     st.teste = teste;
     if voz::ouvindo() {
         voz::parar();
@@ -1298,6 +1305,13 @@ pub fn perguntar_com(q: &str, teste: bool) {
     st.answer_at = 0.0;
     let num = NUM.fetch_add(1, Ordering::SeqCst) + 1;
     mostra_painel(teste);
+    if !teste {
+        if estava_aberta {
+            shell::siri_sound("siri_send", Some("Pop"));
+        } else {
+            shell::siri_sound("siri_open", Some("Glass"));
+        }
+    }
     unsafe {
         SetTimer(st.wnd, T_PONTOS, 420, None);
     }

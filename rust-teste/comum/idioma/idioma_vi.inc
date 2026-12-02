@@ -952,3 +952,5 @@
 { L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Vẽ kính thật bằng shader Direct3D: thấu kính được tính tại mọi điểm của viền, màu sắc tách ra ở mép và độ bóng có thêm phản chiếu. Nếu card đồ họa từ chối, tự động quay lại kính thông thường." },
 { L"Nome escuro em papel de parede claro", L"Tên tối trên hình nền sáng" },
 { L"Desligado, o nome fica sempre branco com sombra, como no Mac.", L"Khi tắt, tên luôn có màu trắng với bóng đổ, giống như trên Mac." },
+{ L"Sons da Siri e do Spotlight", L"Âm thanh cho Siri và Spotlight" },
+{ L"Toca efeitos sonoros ao abrir ou usar a Siri e o Spotlight (usa sons\\siri\\*.wav se presentes).", L"Phát hiệu ứng âm thanh khi mở hoặc sử dụng Siri và Spotlight (dùng tệp sons\\siri\\*.wav nếu có)." },
