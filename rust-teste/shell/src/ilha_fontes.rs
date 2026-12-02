@@ -5,6 +5,10 @@
 // notícia (a og:image da página, buscada aos poucos), o título e o site em azul; clicar abre no navegador.
 // Incluído no ilha_painel.rs.
 
+/// o texto para falar: sem links, fontes e marcação (a fala em partes da Siri usa isto em cada frase)
+pub fn limpa_fala(t: &str) -> String {
+    fontes(t).0
+}
 /// (texto limpo, [(título, url)])
 fn fontes(t: &str) -> (String, Vec<(String, String)>) {
     let mut links: Vec<(String, String)> = Vec::new();

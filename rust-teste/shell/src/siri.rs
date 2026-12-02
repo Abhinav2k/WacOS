@@ -183,7 +183,11 @@ pub fn tem_claude() -> bool {
 /// o comando do CLI com o modelo escolhido (siri_modelo): "--model" no Claude Code, "-m" no Codex; sem modelo (ou um
 /// que não é desse CLI), o padrão da conta do app
 fn comando_cli(pv: &sr::Provedor) -> String {
-    let m = shell::setting("siri_modelo", "");
+    comando_cli_modelo(pv, None)
+}
+/// o comando com outro modelo no lugar do escolhido (o rápido das perguntas simples)
+fn comando_cli_modelo(pv: &sr::Provedor, outro: Option<&str>) -> String {
+    let m = outro.map(|x| x.to_string()).unwrap_or_else(|| shell::setting("siri_modelo", ""));
     let seguro = !m.is_empty() && m.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'));
     if let Some(resto) = pv.caminho.strip_prefix("codex ") {
         let exe = acha_codex().unwrap_or_else(|| "codex".into());
@@ -230,7 +234,9 @@ fn pergunta_cli(pv: &sr::Provedor, q: &str, num: i32, proprio: Option<&str>) -> 
     let cancel = move || NUM.load(Ordering::SeqCst) != num;
     // a Ilha com o Claude Code: ele fica aberto entre as perguntas (mais rápido; siri_claude_aberto.rs)
     if proprio.is_some() && pv.caminho.starts_with("claude ") {
-        if let Some((r, erro)) = claude_pergunta(&comando_cli(pv), &instr, q, &cancel, if ag { 600 } else { 180 }) {
+        // as perguntas simples vão para o Haiku (bem mais rápido); pedidos ao PC e perguntas longas, para o escolhido
+        let cmd = comando_cli_modelo(pv, claude_modelo_para(q));
+        if let Some((r, erro)) = claude_pergunta(&cmd, &format!("{instr}{q}"), &cancel, if ag { 600 } else { 180 }) {
             return if r.is_empty() { (String::new(), true) } else { (limpa(&r), erro) };
         }
         log!("siri: o Claude Code aberto não respondeu; abre um só para esta pergunta");

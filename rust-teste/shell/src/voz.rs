@@ -412,7 +412,7 @@ fn agora() -> u64 {
     unsafe { GetTickCount64() }
 }
 pub fn falando() -> bool {
-    agora() < FALA_FIM.load(Ordering::SeqCst)
+    agora() < FALA_FIM.load(Ordering::SeqCst) || FLUXO_ABERTO.load(Ordering::SeqCst)
 }
 fn wo_fecha(w: &mut Wo) {
     if w.h == 0 {
@@ -484,6 +484,9 @@ pub fn escala_pcm(d: &mut [u8], k: f32) {
 }
 pub fn calar() {
     FALA_GEN.fetch_add(1, Ordering::SeqCst);
+    // o fluxo de frases também acaba
+    *FLUXO.lock().unwrap() = None;
+    FLUXO_ABERTO.store(false, Ordering::SeqCst);
     let _g = FALA_MX.lock().unwrap();
     if FALA_FIM.load(Ordering::SeqCst) != 0 {
         unsafe {
@@ -1232,6 +1235,55 @@ pub fn falar_piper(texto: &str, id: &str) {
 }
 /// lê o texto em voz alta. motor: "windows" (no PC), "gemini" ou "openai" (realistas, com a chave da Siri; falhou: lê com
 /// a do Windows). nome_voz vazio = a padrão do motor (Windows: a padrão do Windows; Gemini: Kore; OpenAI: marin)
+/// as vozes de reserva para o motor escolhido (ver falar)
+fn reservas_de(motor: &str) -> (bool, Vec<(String, String)>) {
+    // a escolhida pode não falar (sem chave, sem cota, sem internet, voz local não baixada): antes da voz do Windows,
+    // as outras naturais (01/12/2026: com a OpenAI sem chave, a pessoa ouvia a do Windows e achava que a troca não pegava)
+    // (01/12/2026: "sem voz local, elas são péssimas") com uma voz da nuvem escolhida, a reserva é só a outra da nuvem; sem
+    // nenhuma falar, a resposta fica em texto (a próxima tenta de novo). O Piper e a voz do Windows só quando escolhidos
+    let nuvem = matches!(motor, "gemini" | "openai" | "azure" | "fish" | "eleven");
+    let alternativas: Vec<(String, String)> = if motor == "windows" {
+        Vec::new()
+    } else {
+        ["eleven", "fish", "azure", "gemini", "openai", "piper"].iter().filter(|m| **m != motor && (!nuvem || **m != "piper")).map(|m| (m.to_string(), shell::setting(&format!("ilha_ia_voz_{m}"), ""))).collect()
+    };
+    (nuvem, alternativas)
+}
+/// fala um texto com o motor (e as reservas), esperando o áudio chegar; false = nenhuma voz falou
+fn fala_bloqueante(texto: &str, motor: &str, nome_voz: &str, gen: i32, nuvem: bool, alternativas: &[(String, String)]) -> bool {
+    if nuvem && fala_nuvem(texto, motor, nome_voz, gen) {
+        return true;
+    }
+    if motor == "piper" && fala_local(texto, nome_voz, gen) {
+        return true;
+    }
+    for (alt, voz) in alternativas {
+        if gen != FALA_GEN.load(Ordering::SeqCst) {
+            return true;
+        }
+        let ok = if alt == "piper" { fala_local(texto, voz, gen) } else { fala_nuvem(texto, alt, voz, gen) };
+        if ok {
+            log!("voz: {motor} não falou; {alt} falou no lugar");
+            return true;
+        }
+    }
+    if nuvem {
+        log!("voz: nenhuma voz da nuvem falou; resposta só em texto");
+        // o aviso diz qual voz (a escolhida) falhou e por quê (02/12/2026: dizia "Gemini sem cota" com o Fish escolhido)
+        let (nome, motivo) = (nome_motor(motor), motivo_de(motor));
+        if gen == FALA_GEN.load(Ordering::SeqCst) {
+            shell::na_interface(Box::new(move || crate::ilha::voz_aviso(nome, &motivo)));
+        }
+        FALA_FIM.store(0, Ordering::SeqCst);
+        return false;
+    }
+    if gen == FALA_GEN.load(Ordering::SeqCst) {
+        fala_windows(texto, if motor == "windows" { nome_voz } else { "" }, gen);
+    }
+    true
+}
+/// lê o texto em voz alta. motor: "windows" (no PC), "gemini" ou "openai" (realistas, com a chave da Siri; falhou: lê com
+/// a do Windows). nome_voz vazio = a padrão do motor (Windows: a padrão do Windows; Gemini: Kore; OpenAI: marin)
 pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
     limpa_temporarios();
     calar();
@@ -1241,50 +1293,72 @@ pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
     let gen = FALA_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     FALA_FIM.store(agora() + 30000, Ordering::SeqCst); // "falando" já enquanto prepara
     let (texto, motor, nome_voz) = (texto.to_string(), motor.to_string(), nome_voz.to_string());
-    // a escolhida pode não falar (sem chave, sem cota, sem internet, voz local não baixada): antes da voz do Windows,
-    // as outras naturais (01/12/2026: com a OpenAI sem chave, a pessoa ouvia a do Windows e achava que a troca não pegava)
-    // (01/12/2026: "sem voz local, elas são péssimas") com uma voz da nuvem escolhida, a reserva é só a outra da nuvem; sem
-    // nenhuma falar, a resposta fica em texto (a próxima tenta de novo). O Piper e a voz do Windows só quando escolhidos
-    let nuvem = matches!(motor.as_str(), "gemini" | "openai" | "azure" | "fish" | "eleven");
-    let alternativas: Vec<(String, String)> = if motor == "windows" {
-        Vec::new()
-    } else {
-        ["eleven", "fish", "azure", "gemini", "openai", "piper"].iter().filter(|m| **m != motor && (!nuvem || **m != "piper")).map(|m| (m.to_string(), shell::setting(&format!("ilha_ia_voz_{m}"), ""))).collect()
-    };
+    let (nuvem, alternativas) = reservas_de(&motor);
     std::thread::spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        if nuvem && fala_nuvem(&texto, &motor, &nome_voz, gen) {
-            return;
+        fala_bloqueante(&texto, &motor, &nome_voz, gen, nuvem, &alternativas);
+    });
+}
+
+// ---- falar em partes enquanto a IA escreve (02/12/2026: "como fazer ficar mais rápido?"). O Claude Code manda a
+// resposta aos pedaços; cada frase completa entra aqui (fluxo_trecho) e é falada em fila, a primeira já enquanto ele
+// escreve o resto. Enquanto o fluxo está aberto a Ilha conta como "falando" (não fecha nem volta a ouvir no meio)
+struct Fluxo {
+    tx: std::sync::mpsc::Sender<String>,
+}
+static FLUXO: Mutex<Option<Fluxo>> = Mutex::new(None);
+static FLUXO_ABERTO: AtomicBool = AtomicBool::new(false);
+static FLUXO_FALOU: AtomicBool = AtomicBool::new(false);
+/// começa a falar em partes com o motor e a voz
+pub fn fluxo_comeca(motor: &str, nome_voz: &str) {
+    limpa_temporarios();
+    calar();
+    let gen = FALA_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    FALA_FIM.store(agora() + 30000, Ordering::SeqCst);
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    *FLUXO.lock().unwrap() = Some(Fluxo { tx });
+    FLUXO_ABERTO.store(true, Ordering::SeqCst);
+    FLUXO_FALOU.store(false, Ordering::SeqCst);
+    let (motor, nome_voz) = (motor.to_string(), nome_voz.to_string());
+    let (nuvem, alternativas) = reservas_de(&motor);
+    std::thread::spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        if motor == "piper" && fala_local(&texto, &nome_voz, gen) {
-            return;
-        }
-        for (alt, voz) in &alternativas {
+        for t in rx {
             if gen != FALA_GEN.load(Ordering::SeqCst) {
-                return;
+                break;
             }
-            let ok = if alt == "piper" { fala_local(&texto, voz, gen) } else { fala_nuvem(&texto, alt, voz, gen) };
-            if ok {
-                log!("voz: {motor} não falou; {alt} falou no lugar");
-                return;
+            let f = FALA_FIM.load(Ordering::SeqCst);
+            FALA_FIM.store(f.max(agora() + 30000), Ordering::SeqCst);
+            if !fala_bloqueante(&t, &motor, &nome_voz, gen, nuvem, &alternativas) {
+                break; // nenhuma voz falou: o resto fica só em texto
             }
-        }
-        if nuvem {
-            log!("voz: nenhuma voz da nuvem falou; resposta só em texto");
-            // o aviso diz qual voz (a escolhida) falhou e por quê (02/12/2026: dizia "Gemini sem cota" com o Fish escolhido)
-            let (nome, motivo) = (nome_motor(&motor), motivo_de(&motor));
-            if gen == FALA_GEN.load(Ordering::SeqCst) {
-                shell::na_interface(Box::new(move || crate::ilha::voz_aviso(nome, &motivo)));
-            }
-            FALA_FIM.store(0, Ordering::SeqCst);
-            return;
         }
         if gen == FALA_GEN.load(Ordering::SeqCst) {
-            fala_windows(&texto, if motor == "windows" { &nome_voz } else { "" }, gen);
+            FLUXO_ABERTO.store(false, Ordering::SeqCst);
         }
     });
+}
+/// uma frase pronta para o fluxo aberto; false = não há fluxo
+pub fn fluxo_trecho(t: &str) -> bool {
+    match FLUXO.lock().unwrap().as_ref() {
+        Some(f) => {
+            FLUXO_FALOU.store(true, Ordering::SeqCst);
+            f.tx.send(t.to_string()).is_ok()
+        }
+        None => false,
+    }
+}
+/// não vem mais frase: o fluxo termina depois da última
+pub fn fluxo_fim() {
+    *FLUXO.lock().unwrap() = None;
+}
+/// a resposta já foi (ou está sendo) falada pelo fluxo: a Ilha não fala de novo
+pub fn fluxo_tomou() -> bool {
+    FLUXO_FALOU.swap(false, Ordering::SeqCst)
 }
 
 // ---------------------------------------------------------------- palavra de ativação ("Sexta-feira")

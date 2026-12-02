@@ -2137,6 +2137,7 @@ fn ia_comeca() {
     // começa a ouvir, também na conversa contínua e na ligação (antes ficava mudo nelas)
     shell::sound("Tink");
     crate::voz::ouvir(st.wnd, WM_IL_VOZ);
+    crate::siri::claude_prepara(); // o Claude Code já abre enquanto a pessoa fala
     log!("ilha: IA ouvindo");
     update();
     start_frames();
@@ -2238,7 +2239,10 @@ fn ia_resposta(texto: String, erro: bool, falar: bool) {
     }
     if falar && !texto.is_empty() {
         a.fim_marcado = false;
-        crate::voz::falar(&texto, &a.motor, &a.voz_nome);
+        // já falada enquanto era escrita (fala em partes): não fala de novo
+        if !crate::voz::fluxo_tomou() {
+            crate::voz::falar(&texto, &a.motor, &a.voz_nome);
+        }
         // falar por cima interrompe (o microfone fica atento enquanto ela fala)
         crate::voz::vigia_interrupcao(s().wnd, WM_IL_VOZ, WM_IL_INTERROMPE, &texto);
     } else {
@@ -2726,6 +2730,8 @@ fn ia_pergunta(q: String) {
     prompt += &q;
     let sistema = ia_sistema();
     let to = s().wnd.0 as isize;
+    // com a voz ligada, a resposta já sai falada enquanto é escrita (Claude Code; os outros falam no fim)
+    crate::siri::fala_enquanto_escreve(if a.voz { Some((a.motor.clone(), a.voz_nome.clone())) } else { None });
     log!("ilha: IA pergunta ({} letras, {} trocas antes)", q.chars().count(), a.hist.len());
     std::thread::spawn(move || {
         unsafe {
