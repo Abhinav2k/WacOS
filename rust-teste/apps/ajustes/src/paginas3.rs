@@ -235,10 +235,21 @@ pub fn mesa_dock() -> Page {
     let ind = flag1("Mostrar indicadores de aplicativos abertos", "indicadores", "1");
     let dl = flag1("Mostrar a pasta Downloads no Dock", "dock_downloads", "1");
     let previa = flag1("Mostrar a prévia das janelas ao parar o ponteiro", "dock_previa", "0"); // issue #467
+    // issue #548: a prévia era grande demais e demorava para abrir: tamanho e espera ajustáveis
+    let previa_tam = popup("Tamanho da prévia", &["Pequeno", "Médio", "Grande"], || match setting("dock_previa_tamanho", "m").as_str() {
+        "p" => 0,
+        "g" => 2,
+        _ => 1,
+    }, |i| set_setting("dock_previa_tamanho", ["p", "m", "g"][i.min(2) as usize]));
+    let previa_atraso = popup("Abrir a prévia", &["Na hora", "Depois de um instante", "Devagar"], || match setting("dock_previa_atraso", "250").as_str() {
+        "80" => 0,
+        "600" => 2,
+        _ => 1,
+    }, |i| set_setting("dock_previa_atraso", ["80", "250", "600"][i.min(2) as usize]));
     // issue #452: as janelas voltam para dentro ao soltar por cima da barra de menus ou do Dock (como no Mac)
     let limites = flag1("Manter as janelas entre a barra de menus e o Dock", "limitar_janelas", "1");
     let pers = link("Personalizar o Dock…", || push_page("Personalizar o Dock", personalizar_dock), 0, 0);
-    p.groups.push(g(vec![size, mag, mag_size, pos, mon_row, hide, min_icon, anim, ind, previa, limites, dl, pers], "Dock", ""));
+    p.groups.push(g(vec![size, mag, mag_size, pos, mon_row, hide, min_icon, anim, ind, previa, previa_tam, previa_atraso, limites, dl, pers], "Dock", ""));
     // como no macOS 15/26 (Mesa e Dock > Área de Trabalho e Organizador Visual)
     let icons = toggle("Mostrar ícones na mesa", || setting("mesa_icones", "1") != "0", |v| set_setting("mesa_icones", if v { "1" } else { "0" }), "");
     let pers_mesa = link("Personalizar a Mesa…", || push_page("Personalizar a Mesa", personalizar_mesa), 0, 0);

@@ -2028,10 +2028,18 @@ fn run(id: i32, app: Option<&mut App>) {
             }), icone_pc()),
             109 => crate::quit("menu do logo"),
             200 => {
-                if let Some(a) = &app {
-                    if !a.exe.is_empty() {
-                        shell::abrir(Some("properties"), &a.exe, "", "", SW_SHOWNORMAL);
-                    }
+                // issue #548: o Sobre do Finder (e dos apps do WacOS) abria as Propriedades do Windows do .exe, uma
+                // folha que ficava presa na tela. Agora é um aviso próprio com o ícone, o nome e a versão do WacOS
+                let dir = shell::dir().to_lowercase();
+                let proprio = app.as_ref().is_none_or(|a| a.finder || a.exe.is_empty() || a.exe.to_lowercase().starts_with(&dir));
+                if proprio {
+                    let nome = app.as_ref().map(|a| if a.finder { "Finder".to_string() } else { a.name.clone() }).unwrap_or_else(|| "Finder".into());
+                    let exe = app.as_ref().filter(|a| !a.finder && !a.exe.is_empty()).map(|a| a.exe.clone()).unwrap_or_else(|| format!("{}\\{}", shell::dir(), comum::nomes::EXE_FINDER));
+                    let v = crate::novidades::versao();
+                    let texto = format!("{} {}\nWacOS", tr("Versão"), if v.is_empty() { "dev".to_string() } else { v });
+                    crate::alertas::informar(&nome, &texto, &exe);
+                } else if let Some(a) = &app {
+                    shell::abrir(Some("properties"), &a.exe, "", "", SW_SHOWNORMAL);
                 }
             }
             201 => {

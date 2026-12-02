@@ -1462,7 +1462,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         acoes::WM_APP_ZIPDONE => {
             let z = Box::from_raw(l.0 as *mut String);
-            acoes::on_zip_done(w.0 != 0, *z);
+            acoes::on_zip_done(w.0, *z);
             return LRESULT(0);
         }
         WM_APP_WARMUP => {
