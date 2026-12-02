@@ -674,6 +674,21 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
             text(dc, br, &tr("Copiado"), if *eu { &f.small_r } else { &f.small }, q, GREEN);
         }
         add_hit(HitId::ChatMsg, r, *i as i32);
+        // Ouvir / Parar ao lado da resposta (aparece com o ponteiro em cima ou enquanto fala)
+        if !*eu && !*erro {
+            let fala_esta = OUVINDO.load(std::sync::atomic::Ordering::Relaxed) == *i as i32 && crate::voz::falando();
+            if fala_esta || hover(HitId::ChatMsg, *i as i32) || hover(HitId::ChatOuvir, *i as i32) {
+                let b = rf(r.right + 4.0, r.bottom - 26.0, r.right + 30.0, r.bottom);
+                let qo = hq(HitId::ChatOuvir, *i as i32);
+                br.SetColor(&if fala_esta { alfa(ac, 0.85) } else { col(1.0, 1.0, 1.0, 0.08 + 0.10 * qo.min(1.0)) });
+                dc.FillEllipse(&ell(pt((b.left + b.right) / 2.0, (b.top + b.bottom) / 2.0), 12.0, 12.0), br);
+                sym(dc, br, if fala_esta { "pause.fill" } else { "speaker.wave.2.fill" }, around((b.left + b.right) / 2.0, (b.top + b.bottom) / 2.0, 12.0, 11.0), WHITE);
+                add_hit(HitId::ChatOuvir, rf(b.left - 4.0, b.top - 2.0, b.right + 6.0, b.bottom + 2.0), *i as i32);
+                if fala_esta {
+                    start_frames();
+                }
+            }
+        }
     }
     if pensando {
         let ty = y0 + y - 30.0 - gap;
@@ -1962,6 +1977,8 @@ fn px_roda(wp: WPARAM, l: LPARAM) -> bool {
         x.chat_alvo = (x.chat_alvo - d * 56.0).clamp(0.0, x.chat_max);
         x.chat_seguir = x.chat_alvo >= x.chat_max - 2.0;
         true
+    } else if st.tab == TAB_IA && a.sub == SUB_VOZES {
+        vz_rolar(d)
     } else if st.tab == TAB_CLIP {
         let x = px();
         x.clip_alvo = (x.clip_alvo - d * 56.0).clamp(0.0, x.clip_max);
@@ -2098,6 +2115,10 @@ fn px_foto(modo: &str) {
         "painel-ajustes" => {
             st.tab = TAB_IA;
             a.sub = SUB_AJUSTES;
+        }
+        "painel-vozes" => {
+            st.tab = TAB_IA;
+            a.sub = SUB_VOZES;
         }
         "painel-controle" => {
             st.tab = TAB_IA;
@@ -3262,3 +3283,23 @@ unsafe fn px_ligacao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rec
 }
 
 include!("ilha_ia_seletor.rs");
+include!("ilha_vozes.rs");
+
+/// a resposta que está sendo lida pelo Ouvir (-1 = nenhuma)
+static OUVINDO: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+/// Ouvir / Parar uma resposta do chat (com a voz escolhida; uma atualização da tela não repete a fala)
+fn px_ouvir(i: i32) {
+    use std::sync::atomic::Ordering;
+    if s().foto.is_some() {
+        return;
+    }
+    if OUVINDO.load(Ordering::Relaxed) == i && crate::voz::falando() {
+        crate::voz::calar();
+        OUVINDO.store(-1, Ordering::Relaxed);
+    } else if let Some(t) = px().chat_txt.get(i.max(0) as usize).cloned() {
+        let a = ia();
+        crate::voz::falar(&t, &a.motor, &a.voz_nome);
+        OUVINDO.store(i, Ordering::Relaxed);
+    }
+    start_frames();
+}

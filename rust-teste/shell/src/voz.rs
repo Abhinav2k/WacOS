@@ -947,6 +947,172 @@ fn config_limpa(modelo: &std::path::Path) -> std::path::PathBuf {
     log!("voz: configuração do Piper limpa ({tirados} fonemas de vários caracteres tirados)");
     limpa
 }
+/// o Piper aberto e reaproveitado (02/12/2026, pedido: "carregue o modelo num processo reutilizável"): o piper.exe com
+/// --output_dir lê uma frase por linha e devolve, pela saída, o caminho do WAV pronto. Abrir o Piper e carregar o modelo
+/// leva ~0,7 s; com ele aberto, uma frase de 4,5 s sai em ~0,26 s. Um por vez (a voz em uso); trocar de voz abre o novo
+/// antes de fechar o velho. Fica num Job Object que fecha o piper.exe junto com o Shell.
+struct PiperW {
+    modelo: String,
+    ch: std::process::Child,
+    entrada: std::process::ChildStdin,
+    rx: std::sync::mpsc::Receiver<String>,
+    pend: usize, // frases mandadas e ainda sem resposta (de uma fala interrompida)
+}
+static PIPER_W: Mutex<Option<PiperW>> = Mutex::new(None);
+static PIPER_JOB: Mutex<isize> = Mutex::new(0);
+fn piper_abre(exe: &std::path::Path, modelo: &std::path::Path, dir: &std::path::Path) -> Option<PiperW> {
+    use std::io::BufRead;
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::process::CommandExt;
+    let _ = std::fs::create_dir_all(dir);
+    let mut ch = std::process::Command::new(exe)
+        .args(["--model", &modelo.to_string_lossy(), "--config", &config_limpa(modelo).to_string_lossy(), "--output_dir", &dir.to_string_lossy(), "--quiet"])
+        .current_dir(exe.parent()?)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(0x0800_0000)
+        .spawn()
+        .ok()?;
+    unsafe {
+        use comum::windows::Win32::System::JobObjects::*;
+        let mut j = PIPER_JOB.lock().unwrap();
+        if *j == 0 {
+            if let Ok(h) = CreateJobObjectW(None, PCWSTR::null()) {
+                let mut li = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+                li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let _ = SetInformationJobObject(h, JobObjectExtendedLimitInformation, &li as *const _ as *const std::ffi::c_void, std::mem::size_of_val(&li) as u32);
+                *j = h.0 as isize;
+            }
+        }
+        if *j != 0 {
+            let _ = AssignProcessToJobObject(HANDLE(*j as *mut std::ffi::c_void), HANDLE(ch.as_raw_handle()));
+        }
+    }
+    let entrada = ch.stdin.take()?;
+    let saida = ch.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for l in std::io::BufReader::new(saida).lines() {
+            let Ok(l) = l else { break };
+            let l = l.trim().to_string();
+            if !l.is_empty() && tx.send(l).is_err() {
+                break;
+            }
+        }
+    });
+    Some(PiperW { modelo: modelo.to_string_lossy().into_owned(), ch, entrada, rx, pend: 0 })
+}
+/// o texto em frases (a primeira sai logo; as curtas vão juntas)
+fn frases(t: &str) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let cs: Vec<char> = t.chars().collect();
+    for (i, &c) in cs.iter().enumerate() {
+        if c == '\n' || c == '\r' {
+            cur.push(' ');
+        } else {
+            cur.push(c);
+        }
+        let fim = matches!(c, '.' | '!' | '?' | '…' | ';' | '\n') && cs.get(i + 1).map_or(true, |n| n.is_whitespace());
+        if (fim && cur.trim().chars().count() >= 40) || (cur.chars().count() > 280 && c == ',') {
+            v.push(cur.trim().to_string());
+            cur.clear();
+        }
+    }
+    if !cur.trim().is_empty() {
+        v.push(cur.trim().to_string());
+    }
+    v.retain(|x| x.chars().any(|c| c.is_alphanumeric()));
+    v
+}
+/// o PCM e a taxa de um WAV
+fn wav_pcm(b: &[u8]) -> Option<(&[u8], u32)> {
+    let f = b.windows(4).position(|w| w == b"fmt ")?;
+    let taxa = u32::from_le_bytes(b.get(f + 12..f + 16)?.try_into().ok()?);
+    let d = b.windows(4).position(|w| w == b"data")?;
+    Some((b.get(d + 8..)?, taxa.clamp(8000, 48000)))
+}
+/// fala pelo Piper aberto; None = o processo não serviu (aí abre um por fala, como antes)
+fn fala_piper_aberto(texto: &str, exe: &std::path::Path, modelo: &std::path::Path, gen: i32, t0: u64) -> Option<bool> {
+    use std::io::Write;
+    use std::sync::mpsc::RecvTimeoutError;
+    let dir = std::env::temp_dir().join("WacOS-piper");
+    let mut g = PIPER_W.lock().unwrap();
+    let vivo = |w: &mut PiperW| w.ch.try_wait().map(|x| x.is_none()).unwrap_or(false);
+    let serve = g.as_mut().is_some_and(|w| w.modelo == modelo.to_string_lossy() && vivo(w));
+    if !serve {
+        // a voz nova abre antes de a velha fechar
+        let novo = piper_abre(exe, modelo, &dir)?;
+        if let Some(mut velho) = g.replace(novo) {
+            let _ = velho.ch.kill();
+            let _ = velho.ch.wait();
+        }
+        log!("voz: Piper aberto para {}", modelo.file_stem().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default());
+    }
+    let w = g.as_mut()?;
+    // as respostas de uma fala interrompida ainda chegando: descarta
+    while w.pend > 0 {
+        match w.rx.recv_timeout(std::time::Duration::from_secs(8)) {
+            Ok(p) => {
+                let _ = std::fs::remove_file(p);
+                w.pend -= 1;
+            }
+            Err(_) => {
+                let _ = w.ch.kill();
+                *g = None;
+                return None;
+            }
+        }
+    }
+    let mut tocou = false;
+    for (k, f) in frases(texto).iter().enumerate() {
+        if gen != FALA_GEN.load(Ordering::SeqCst) {
+            break;
+        }
+        if w.entrada.write_all(format!("{f}\n").as_bytes()).and_then(|_| w.entrada.flush()).is_err() {
+            *g = None;
+            return if tocou { Some(true) } else { None };
+        }
+        w.pend += 1;
+        let ini = agora();
+        let caminho = loop {
+            match w.rx.recv_timeout(std::time::Duration::from_millis(50)) {
+                Ok(p) => {
+                    w.pend -= 1;
+                    break Some(p);
+                }
+                Err(RecvTimeoutError::Timeout) if gen == FALA_GEN.load(Ordering::SeqCst) && agora() - ini < 30000 => continue,
+                Err(RecvTimeoutError::Timeout) if gen != FALA_GEN.load(Ordering::SeqCst) => break None, // a resposta fica pendente
+                _ => {
+                    let _ = w.ch.kill();
+                    *g = None;
+                    return if tocou { Some(true) } else { None };
+                }
+            }
+        };
+        let Some(caminho) = caminho else { break };
+        let b = std::fs::read(&caminho).unwrap_or_default();
+        let _ = std::fs::remove_file(&caminho);
+        let Some((pcm, taxa)) = wav_pcm(&b) else { continue };
+        if gen != FALA_GEN.load(Ordering::SeqCst) || pcm.len() < 2 {
+            break;
+        }
+        if !wo_toca_taxa(&pcm[..pcm.len() & !1], gen, taxa) {
+            break;
+        }
+        if k == 0 {
+            log!("voz: Piper começou a falar em {} ms (processo aberto)", agora() - t0);
+        }
+        tocou = true;
+        let fim_wo = WO.lock().unwrap().fim;
+        FALA_FIM.store(fim_wo.max(agora() + 30000), Ordering::SeqCst);
+    }
+    if tocou && gen == FALA_GEN.load(Ordering::SeqCst) {
+        FALA_FIM.store(WO.lock().unwrap().fim + 250, Ordering::SeqCst);
+    }
+    Some(tocou || gen != FALA_GEN.load(Ordering::SeqCst))
+}
 /// a voz local (Piper, baixado pelo Ajustes em %LOCALAPPDATA%\WacOS\voz-local): o piper.exe recebe o texto pela entrada e
 /// devolve o áudio cru (16 bits mono) pela saída; cada pedaço toca assim que chega. true = falou
 fn fala_local(texto: &str, voz: &str, gen: i32) -> bool {
@@ -974,6 +1140,12 @@ fn fala_local(texto: &str, voz: &str, gen: i32) -> bool {
         }
     }
     let t0 = agora();
+    if let Some(ok) = fala_piper_aberto(texto, &exe, &modelo, gen, t0) {
+        if !ok {
+            log!("voz: o Piper não devolveu áudio");
+        }
+        return ok;
+    }
     let Ok(mut ch) = std::process::Command::new(&exe)
         .args(["--model", &modelo.to_string_lossy(), "--config", &config_limpa(&modelo).to_string_lossy(), "--output_raw", "--quiet"])
         .current_dir(d.join("piper"))
@@ -1032,6 +1204,21 @@ fn fala_local(texto: &str, voz: &str, gen: i32) -> bool {
     }
     FALA_FIM.store(WO.lock().unwrap().fim + 250, Ordering::SeqCst);
     true
+}
+/// lê só com o Piper e a voz `id` (a amostra da biblioteca de vozes da Ilha): sem cair em outra voz se esta não falar
+pub fn falar_piper(texto: &str, id: &str) {
+    calar();
+    if texto.is_empty() {
+        return;
+    }
+    let gen = FALA_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    FALA_FIM.store(agora() + 30000, Ordering::SeqCst);
+    let (texto, id) = (texto.to_string(), id.to_string());
+    std::thread::spawn(move || {
+        if !fala_local(&texto, &id, gen) && gen == FALA_GEN.load(Ordering::SeqCst) {
+            FALA_FIM.store(0, Ordering::SeqCst);
+        }
+    });
 }
 /// lê o texto em voz alta. motor: "windows" (no PC), "gemini" ou "openai" (realistas, com a chave da Siri; falhou: lê com
 /// a do Windows). nome_voz vazio = a padrão do motor (Windows: a padrão do Windows; Gemini: Kore; OpenAI: marin)

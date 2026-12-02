@@ -604,34 +604,11 @@ pub fn ilha_dinamica() -> Page {
                     }, &rot));
                     ia.push(note("Crie grátis um recurso \"Fala\" (Speech) no portal.azure.com, no plano F0 (500 mil caracteres por mês sem custo). Copie a CHAVE 1 e escolha aqui a mesma região do recurso; depois aperte Colar chave. A chave fica cifrada neste PC."));
                 } else if motor == "piper" {
-                    // a voz local: o Piper e o modelo só são baixados quando a pessoa aperta "Baixar"
-                    let nomes: Vec<String> = VOZES_LOCAIS.iter().map(|x| tr(x.1)).collect();
-                    ia.push(popup_v("Voz local", nomes, || {
-                        let n = setting("ilha_ia_voz_piper", VOZES_LOCAIS[0].0);
-                        VOZES_LOCAIS.iter().position(|x| x.0 == n).unwrap_or(0) as i32
-                    }, |i| {
-                        set_setting("ilha_ia_voz_piper", VOZES_LOCAIS[(i.max(0) as usize).min(VOZES_LOCAIS.len() - 1)].0);
-                        rebuild();
-                    }));
+                    // 02/12/2026: as vozes do Piper agora se escolhem na própria Ilha (página Vozes do painel): o catálogo
+                    // inteiro, com amostra, download conferido e remoção. Aqui fica só a voz em uso e o caminho
                     let id = setting("ilha_ia_voz_piper", VOZES_LOCAIS[0].0);
-                    let mb = VOZES_LOCAIS.iter().find(|x| x.0 == id).map(|x| x.3).unwrap_or(63);
-                    let st = BAIXANDO.load(std::sync::atomic::Ordering::SeqCst);
-                    if st == 1 {
-                        ia.push(note("Baixando a voz local… pode levar um ou dois minutos. Esta página atualiza sozinha quando acabar."));
-                    } else if voz_local_instalada(&id) {
-                        ia.push(note("A voz local está instalada e roda no seu PC, sem internet e sem custo. O Piper (licença MIT) e as vozes ficam em AppData\\Local\\WacOS\\voz-local."));
-                    } else {
-                        if st == 2 {
-                            ia.push(note("O download não terminou. Confira a internet e tente de novo."));
-                        }
-                        let rot = format!("{} ({} MB)", tr("Baixar"), mb + 22);
-                        let id2 = id.clone();
-                        ia.push(button("Voz local não instalada", "Baixar", move || {
-                            baixa_voz_local(&id2);
-                            rebuild();
-                        }, &rot));
-                        ia.push(note("Baixa o Piper (motor de voz neural, licença MIT, do GitHub do projeto) e a voz escolhida (do Hugging Face). Até baixar, a voz do Windows lê."));
-                    }
+                    ia.push(note(&format!("{} {}", tr("Voz em uso:"), id)));
+                    ia.push(note("Para ouvir, baixar e trocar entre as mais de 190 vozes do Piper, abra o painel da Ilha Dinâmica e vá em Vozes. Elas rodam no seu PC, sem internet e sem custo."));
                 } else if motor == "gemini" || motor == "openai" {
                     let gem = motor == "gemini";
                     // as vozes prontas de cada serviço (a primeira é a padrão)
