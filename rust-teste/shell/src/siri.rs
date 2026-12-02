@@ -140,6 +140,19 @@ pub fn acha_codex() -> Option<String> {
 /// os modelos que a conta do Codex pode usar (o próprio Codex guarda em %USERPROFILE%\.codex\models_cache.json):
 /// (id, nome), só os visíveis na lista
 pub fn modelos_codex() -> Vec<(String, String)> {
+    // guardado por 30 s: o seletor do Chat pergunta a cada quadro (02/12/2026: reler o arquivo de 586 KB pesava)
+    static CACHE: std::sync::Mutex<Option<(u64, Vec<(String, String)>)>> = std::sync::Mutex::new(None);
+    let agora = unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount64() };
+    if let Some((t, v)) = CACHE.lock().unwrap().as_ref() {
+        if agora - t < 30000 {
+            return v.clone();
+        }
+    }
+    let v = modelos_codex_le();
+    *CACHE.lock().unwrap() = Some((agora, v.clone()));
+    v
+}
+fn modelos_codex_le() -> Vec<(String, String)> {
     let Some(home) = std::env::var_os("USERPROFILE") else { return Vec::new() };
     let Ok(t) = std::fs::read_to_string(std::path::PathBuf::from(home).join(".codex").join("models_cache.json")) else { return Vec::new() };
     let campo = |obj: &str, k: &str| -> Option<String> {

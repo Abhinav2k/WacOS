@@ -864,7 +864,10 @@ fn voz_api_ajustes(ia: &mut Vec<Row>, fish: bool) {
         }
         rebuild();
     }, &rot));
-    if !k.is_empty() && setting(ch_vozes, "").is_empty() {
+    // (02/12/2026: antes buscava de novo a cada vez que a página era montada, e a busca refazia a página: com a lista
+    // vazia virava um laço que deixava tudo lento) uma busca por abertura dos Ajustes; colar a chave busca de novo
+    static BUSCOU: [std::sync::atomic::AtomicBool; 2] = [std::sync::atomic::AtomicBool::new(false), std::sync::atomic::AtomicBool::new(false)];
+    if !k.is_empty() && setting(ch_vozes, "").is_empty() && !BUSCOU[fish as usize].swap(true, std::sync::atomic::Ordering::SeqCst) {
         busca_vozes_api(fish);
     }
     drop(k);
@@ -957,9 +960,12 @@ fn busca_vozes_api(fish: bool) {
         }
         let ch = if fish { "ilha_ia_fish_vozes" } else { "ilha_ia_eleven_vozes" };
         let val = v.join(";");
+        // só grava e remonta a página quando a lista mudou
         crate::na_interface(Box::new(move || {
-            set_setting(ch, &val);
-            rebuild();
+            if setting(ch, "") != val {
+                set_setting(ch, &val);
+                rebuild();
+            }
         }));
     });
 }
