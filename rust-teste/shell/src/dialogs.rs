@@ -819,7 +819,18 @@ fn serve(r: Request) {
                 s.finder_tid.insert(r.dlg, if via_spare { 0 } else { tid });
                 s.finder_wnd.insert(r.dlg, if via_spare { hk(spare) } else { 0 });
             });
+            let mut voltou = false;
             while WaitForSingleObject(proc_, 250) == WAIT_TIMEOUT {
+                // o programa pôs a original de volta na tela (centralizou ou lembrou a posição): sai de novo; eram duas
+                // janelas de salvar, a do Windows e o Finder (issue #486)
+                let mut rr = RECT::default();
+                if IsWindowVisible(dlg).as_bool() && GetWindowRect(dlg, &mut rr).is_ok() && rr.left > -30000 && !STOPPING.load(Ordering::SeqCst) {
+                    let _ = SetWindowPos(dlg, None, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                    if !voltou {
+                        voltou = true;
+                        log!("  a original voltou para a tela; saiu de novo");
+                    }
+                }
                 if !IsWindow(dlg).as_bool() {
                     // o programa desistiu
                     if via_spare {
@@ -891,6 +902,8 @@ unsafe extern "system" fn recheck_timer(_: HWND, _: u32, _: usize, _: u32) {
         u.recheck_timer = 0;
     }
 }
+/// programas que ficam com a janela de arquivos do Windows
+const FICA_ORIGINAL: &[&str] = &["PickerHost.exe", "Illustrator.exe"];
 fn shift() -> bool {
     unsafe { GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000 != 0 }
 }
@@ -912,7 +925,8 @@ unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: 
         let Ok(hp) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
         let mut p = [0u16; 260];
         let mut n = p.len() as u32;
-        let r = QueryFullProcessImageNameW(hp, PROCESS_NAME_WIN32, PWSTR(p.as_mut_ptr()), &mut n).is_ok() && file_name(&String::from_utf16_lossy(&p[..n as usize])).eq_ignore_ascii_case("PickerHost.exe");
+        // e o Adobe Illustrator (issue #486): o Salvar Como dele abria as duas, a do Windows e o Finder
+        let r = QueryFullProcessImageNameW(hp, PROCESS_NAME_WIN32, PWSTR(p.as_mut_ptr()), &mut n).is_ok() && FICA_ORIGINAL.iter().any(|e| file_name(&String::from_utf16_lossy(&p[..n as usize])).eq_ignore_ascii_case(e));
         let _ = CloseHandle(hp);
         r
     });

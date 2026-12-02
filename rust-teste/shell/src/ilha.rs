@@ -1624,8 +1624,9 @@ fn update_timers() {
     }
     unsafe {
         let eq = st.shown && st.m.has && (st.mode == Mode::Media || (st.mode == Mode::Open && (st.tab == TAB_HOME || (ia().grande && st.tab == TAB_IA && ia().sub == SUB_INICIO)))) && (st.m.playing || st.bars.iter().any(|b| (b - 0.18).abs() > 0.01));
-        if eq {
-            SetTimer(st.wnd, TM_EQ, 33, None);
+        // issue #490: na bateria, 10 quadros por segundo; com a tela apagada, parado (energia_mudou religa)
+        if eq && !crate::leve::tela_apagada() {
+            SetTimer(st.wnd, TM_EQ, if crate::leve::economia() { 100 } else { 33 }, None);
         } else {
             let _ = KillTimer(st.wnd, TM_EQ);
         }
@@ -1653,8 +1654,8 @@ fn update_timers() {
         // timer correndo, a resposta letra a letra e o Início (o mascote e o tempo animados)
         tick = tick || (st.shown && st.mode == Mode::Open && a.grande && (px_fundo_animado() || (st.tab == TAB_IA && matches!(a.sub, SUB_MEMORIA | SUB_INICIO | 0)) || (st.tab == TAB_TIMER && st.t_run && !st.t_paused)));
         crate::espectro::liga(st.shown && st.mode == Mode::Open && a.grande && (st.tab == TAB_HOME || (st.tab == TAB_IA && a.sub == SUB_INICIO)) && st.m.has && st.m.playing);
-        if tick {
-            SetTimer(st.wnd, TM_IA, 33, None);
+        if tick && !crate::leve::tela_apagada() {
+            SetTimer(st.wnd, TM_IA, if crate::leve::economia() { 66 } else { 33 }, None);
         } else {
             let _ = KillTimer(st.wnd, TM_IA);
         }
@@ -8010,6 +8011,10 @@ pub fn caps_lock() {
 /// o ícone de privacidade do Windows na bandeja mudou (o 25H2 não grava mais o uso de todo programa no registro)
 pub fn privacidade_mudou() {
     post(WM_IL_PRIV, 0, 1);
+}
+/// tomada/bateria, tela apagada/acesa (leve.rs): os timers do visualizador e da IA no ritmo novo
+pub fn energia_mudou() {
+    post(WM_TIMER, TM_EQ, 0);
 }
 /// a Captura de Tela salvou ou copiou
 pub fn captura(copiada: bool) {

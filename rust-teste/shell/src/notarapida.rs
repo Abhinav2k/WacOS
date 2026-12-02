@@ -188,7 +188,13 @@ fn poll() {
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(hm, &mut mi);
         let m = mi.rcMonitor;
-        ritmo(if st.on || (p.x >= m.right - 240 && p.y >= m.bottom - 240) { 30 } else { 150 });
+        ritmo(if st.on || (p.x >= m.right - 240 && p.y >= m.bottom - 240) {
+            30
+        } else if crate::leve::economia() {
+            300 // na bateria (issue #490)
+        } else {
+            150
+        });
         let corner = p.x >= m.right - 3 && p.y >= m.bottom - 3;
         let button = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0;
         let now = GetTickCount();

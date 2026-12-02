@@ -2689,6 +2689,15 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 return LRESULT(0);
             }
             barra_volta();
+            // issue #489: monitor ligado depois do Shell (dock, cabo, a tela acordando no login) ou o aviso do Windows
+            // perdido: o segundo monitor ficava sem barra; confere a cada segundo
+            static REFEZ_AT: AtomicI32 = AtomicI32::new(0);
+            let agora = GetTickCount() as i32;
+            if agora.wrapping_sub(REFEZ_AT.load(Ordering::Relaxed)) > 10000 && monitores_mudaram() {
+                REFEZ_AT.store(agora, Ordering::Relaxed); // no máximo a cada 10 s (se um monitor nunca bater, não refaz sem parar)
+                log!("barra de menus: os monitores mudaram sem aviso; refazendo");
+                displays();
+            }
             refresh_status();
             assenta();
             update();
@@ -3015,6 +3024,28 @@ pub fn top_inset() -> i32 {
         height()
     }
 }
+/// as barras dos outros monitores não batem com os monitores de agora (quantos e onde)
+fn monitores_mudaram() -> bool {
+    let n = unsafe { GetSystemMetrics(SM_CMONITORS) }.max(1) as usize;
+    let quer = if all_monitors() && !embaixo() { n - 1 } else { 0 };
+    if s().extras.len() != quer {
+        return true;
+    }
+    for b in s().extras.clone() {
+        unsafe {
+            let hm = MonitorFromWindow(b, MONITOR_DEFAULTTONULL);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let mut r = RECT::default();
+            if hm.0.is_null() || !GetMonitorInfoW(hm, &mut mi).as_bool() || mi.dwFlags & MONITORINFOF_PRIMARY != 0 || GetWindowRect(b, &mut r).is_err() {
+                return true;
+            }
+            if r.left != mi.rcMonitor.left || r.top != mi.rcMonitor.top || r.right != mi.rcMonitor.right {
+                return true;
+            }
+        }
+    }
+    false
+}
 /// uma barra em cada monitor (como no Mac)
 pub fn displays() {
     if s().bar.0.is_null() {
@@ -3089,7 +3120,8 @@ pub fn displays() {
                 let _ = ShowWindow(s().bar, SW_SHOWNOACTIVATE);
             }
         }
-        log!("barra de menus: {} monitor(es) a mais", s().extras.len());
+        let lista: Vec<String> = mons.iter().map(|m| format!("{},{} {}x{}{}", m.1.left, m.1.top, m.1.right - m.1.left, m.1.bottom - m.1.top, if m.2 { " principal" } else { "" })).collect();
+        log!("barra de menus: {} monitor(es) a mais ({}){}", s().extras.len(), lista.join("; "), if !all_monitors() { ", barra_todos_monitores=0" } else if baixo { ", barra embaixo" } else { "" });
     }
     render_all();
     crate::apply_work_area();
@@ -3165,15 +3197,25 @@ pub fn update() {
         }
         s().titles.clear();
         let hm = s().hmenu;
+        // menu desenhado pelo próprio app (owner-draw, sem texto: Adobe Acrobat, issue #486): os títulos saíam todos "?";
+        // fica o menu genérico e o do app continua na janela dele
+        let mut sem_texto = false;
         if !hm.0.is_null() && IsMenu(hm).as_bool() {
             let n = GetMenuItemCount(hm);
             for k in 0..n.max(0) {
                 let mut buf = [0u16; 128];
                 GetMenuStringW(hm, k as u32, Some(&mut buf), MF_BYPOSITION);
+                if buf[0] == 0 {
+                    let mut mi = MENUITEMINFOW { cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE, ..Default::default() };
+                    if GetMenuItemInfoW(hm, k as u32, true, &mut mi).is_ok() && mi.fType.0 & MFT_OWNERDRAW.0 != 0 {
+                        sem_texto = true;
+                    }
+                }
                 let t = if buf[0] != 0 { clean(&from_w(&buf)).0 } else { "?".into() };
                 s().titles.push(t);
             }
-        } else {
+        }
+        if hm.0.is_null() || !IsMenu(hm).as_bool() || sem_texto {
             s().hmenu = HMENU::default();
             s().titles = generic_titles(a.as_deref());
         }

@@ -296,14 +296,15 @@ pub mod rg {
             static LAST: Global<f64> = Global::new(0.0);
             // só o papel de parede animado mudando: 30 por segundo
             let so_papel = w.0 == 1 && !CAP_DIRTY.load(Ordering::SeqCst) && !ST_NON_DESK.load(Ordering::SeqCst);
-            let gap = if so_papel { papel_gap() } else { 15.5 };
+            // issue #490: na bateria, até 30 montagens por segundo
+            let gap = if so_papel { papel_gap() } else if crate::leve::economia() { 32.0 } else { 15.5 };
             if crate::anim::now() - *LAST.get() >= gap {
                 *LAST.get() = crate::anim::now();
                 POLL_SO_PAPEL.store(so_papel, Ordering::SeqCst);
                 ST_NON_DESK.store(false, Ordering::SeqCst);
                 poll(w.0 != 1);
             } else {
-                SetTimer(h, T_RG + 1, if so_papel { papel_gap() as u32 } else { 16 }, None); // cedo demais: monta no próximo tique
+                SetTimer(h, T_RG + 1, if so_papel { papel_gap() as u32 } else { passo_ms() }, None); // cedo demais: monta no próximo tique
             }
             return LRESULT(0);
         }
@@ -315,7 +316,7 @@ pub mod rg {
             poll(false);
             if FRAME_DIRTY.load(Ordering::SeqCst) || CAP_DIRTY.load(Ordering::SeqCst) {
                 let lento = so && !CAP_DIRTY.load(Ordering::SeqCst);
-                SetTimer(h, T_RG + 1, if lento { papel_gap() as u32 } else { 16 }, None);
+                SetTimer(h, T_RG + 1, if lento { papel_gap() as u32 } else { passo_ms() }, None);
             }
             return LRESULT(0);
         }
@@ -372,6 +373,14 @@ pub mod rg {
         DefWindowProcW(h, m, w, l)
     }
 
+    /// o próximo tique da montagem: 16 ms; na bateria, 33 (issue #490)
+    fn passo_ms() -> u32 {
+        if crate::leve::economia() {
+            33
+        } else {
+            16
+        }
+    }
     fn ritmos() -> String {
         let (mut cheio, mut dez, mut quatro) = (0, 0, 0);
         for c in &rg().caps {
@@ -488,7 +497,7 @@ pub mod rg {
                     if touches {
                         c.toque_at.store(agora, Ordering::Relaxed);
                     }
-                    ritmo(if agora - c.toque_at.load(Ordering::Relaxed) < 1000 { 0 } else { 100 });
+                    ritmo(if agora - c.toque_at.load(Ordering::Relaxed) < 1000 { if crate::leve::economia() { 33 } else { 0 } } else { 100 });
                     if !touches {
                         ST_SKIPPED.fetch_add(1, Ordering::Relaxed);
                         return Ok(()); // o quadro fica guardado (a próxima montagem já usa o mais novo)

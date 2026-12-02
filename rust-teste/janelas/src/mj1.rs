@@ -131,6 +131,12 @@ pub struct Info {
     pub bar_cor: i32,
     /// a faixa cobriria desenho do app: a janela fica com a barra do próprio app
     pub recusa: bool,
+    /// medida que contradiz a recusa atual, esperando a confirmação (issue #497)
+    pub recusa_n: u8,
+    /// quantas vezes a recusa já trocou nesta janela
+    pub recusa_trocas: u8,
+    /// último desenho da barra por mudança de título (WM_SETTEXT)
+    pub titulo_at: u32,
     pub capas_vis: RECT,
     pub capas_at: u32,
     pub layout_at: u32,
@@ -228,6 +234,9 @@ impl Info {
             bar_glyph: 0,
             bar_cor: 0,
             recusa: false,
+            recusa_n: 0,
+            recusa_trocas: 0,
+            titulo_at: 0,
             capas_vis: RECT::default(),
             capas_at: 0,
             layout_at: 0,
@@ -401,6 +410,21 @@ pub fn no_pool(f: fn(), lendo: &'static AtomicBool) {
         lendo.store(false, Ordering::SeqCst);
     }
 }
+static G_ECONOMIA: AtomicBool = AtomicBool::new(false);
+static ECONOMIA_AT: AtomicU32 = AtomicU32::new(0);
+/// na bateria ou com a Economia de Energia do Windows (issue #490): a releitura da cor da barra vai mais devagar. Lido no
+/// máximo a cada 10 s (GetSystemPowerStatus não espera disco)
+pub fn economia() -> bool {
+    let now = tick() | 1;
+    let at = ECONOMIA_AT.load(Ordering::Relaxed);
+    if at == 0 || now.wrapping_sub(at) > 10000 {
+        ECONOMIA_AT.store(now, Ordering::Relaxed);
+        let mut ps = SYSTEM_POWER_STATUS::default();
+        let eco = unsafe { GetSystemPowerStatus(&mut ps) }.is_ok() && (ps.ACLineStatus == 0 || ps.SystemStatusFlag == 1);
+        G_ECONOMIA.store(eco, Ordering::Relaxed);
+    }
+    G_ECONOMIA.load(Ordering::Relaxed)
+}
 static G_ESCURO: AtomicBool = AtomicBool::new(false);
 static LENDO_ESCURO: AtomicBool = AtomicBool::new(false);
 static ESCURO_AT: AtomicU32 = AtomicU32::new(0);
@@ -454,6 +478,10 @@ pub fn mode(h: HWND, showing: bool) -> i32 {
     }
     let (st, ex) = (get_style(h) as u32, get_ex(h) as u32);
     if st & WS_CHILD.0 != 0 {
+        return 0;
+    }
+    // diálogo de progresso (WinRAR, 7-Zip, instaladores: issue #491, a extração congelava): fica o do Windows
+    if class_name(h) == "#32770" && unsafe { FindWindowExW(h, None, w!("msctls_progress32"), None) }.is_ok_and(|c| !c.0.is_null()) {
         return 0;
     }
     // janela de ferramenta: só a que tem barra de título e dono (plug-in do Ableton) ou, sem dono, com o fechar (Cubase)

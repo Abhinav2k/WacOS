@@ -78,7 +78,13 @@ unsafe extern "system" fn tick(_: HWND, _: u32, _: usize, _: u32) {
     let m = mi.rcMonitor;
     // 50 ms perto de um canto (a menos de 240 px); longe, 150 ms (23/11/2026)
     let perto = (p.x <= m.left + 240 || p.x >= m.right - 240) && (p.y <= m.top + 240 || p.y >= m.bottom - 240);
-    let ms = if perto || PENDING.load(Ordering::Relaxed) >= 0 { 50 } else { 150 };
+    let ms = if perto || PENDING.load(Ordering::Relaxed) >= 0 {
+        50
+    } else if crate::leve::economia() {
+        300 // na bateria (issue #490)
+    } else {
+        150
+    };
     let t = TIMER.load(Ordering::Relaxed);
     if ms != RITMO.load(Ordering::Relaxed) && t != 0 {
         RITMO.store(ms, Ordering::Relaxed);

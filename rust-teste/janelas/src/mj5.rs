@@ -11,6 +11,17 @@ unsafe extern "system" fn refaz_mostra(h: HWND, _: u32, id: usize, _: u32) {
         let _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, &off as *const _ as *const _, 4);
     })
 }
+unsafe extern "system" fn titulo_atrasado(h: HWND, _: u32, id: usize, _: u32) {
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda((), || {
+        let _ = KillTimer(h, id);
+        if let Some(i) = info_subclass(h) {
+            i.titulo_at = tick();
+            paint_nc(i);
+            paint(i);
+        }
+    })
+}
 pub fn refaz_maximizada(h: HWND) {
     if !zoomed(h) || iconic(h) {
         return;
@@ -457,8 +468,16 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
             }
             WM_SETTEXT => {
                 let r = DefSubclassProc(h, m, w_, l);
-                paint_nc(i);
-                paint(i);
+                // o título mudando muitas vezes por segundo (a % do WinRAR e de instaladores, issue #491): no máximo um
+                // desenho a cada 100 ms; o último sai pelo timer
+                let agora = tick();
+                if agora.wrapping_sub(i.titulo_at) >= 100 {
+                    i.titulo_at = agora;
+                    paint_nc(i);
+                    paint(i);
+                } else {
+                    SetTimer(h, 0x4D54, 110, Some(titulo_atrasado));
+                }
                 r
             }
             WM_DPICHANGED => {
@@ -611,6 +630,11 @@ pub fn attach(h: HWND, mode: i32) {
             SetWindowLongW(h, GWL_STYLE, i.style & !((WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0 | WS_SYSMENU.0) as i32));
             // a barra de menus vai para a barra de menus do Shell (lá em cima), como no Mac
             i.menu = GetMenu(h);
+            // menu desenhado pelo próprio app (owner-draw, sem texto: Adobe Acrobat, issue #486): a barra do Mac só
+            // mostraria "?"; o menu fica na janela
+            if !i.menu.0.is_null() && !menu_com_texto(i.menu) {
+                i.menu = HMENU::default();
+            }
             if !i.menu.0.is_null() {
                 let _ = SetPropW(h, PROP_MENU, HANDLE(i.menu.0));
                 let _ = SetMenu(h, None);
@@ -641,6 +665,7 @@ pub fn attach(h: HWND, mode: i32) {
             i.patch_r = *G_ULTIMO_PATCH.get();
             lead_w_set(lead_w(i) - *G_SETA_AJUSTE.get());
             if gancho_abas(true) {
+                let _ = SetPropW(h, w!("MacJanelaAbas"), HANDLE(1 as *mut _));
                 refaz_barra(h); // Chrome medido: as abas começam depois dos botões do Mac
             }
         }
@@ -689,6 +714,24 @@ pub fn attach(h: HWND, mode: i32) {
             let _ = PostMessageW(h, zoom, WPARAM(if zoomed(h) && i.style as u32 & WS_MAXIMIZEBOX.0 != 0 { 1 } else { 2 }), LPARAM(0));
         }
     }
+}
+/// todos os itens de cima do menu têm texto (o "ícone" do documento das janelas MDI maximizadas, só imagem, conta)
+unsafe fn menu_com_texto(m: HMENU) -> bool {
+    let n = GetMenuItemCount(m);
+    for k in 0..n.max(0) {
+        let mut buf = [0u16; 128];
+        let mut mi = MENUITEMINFOW { cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE | MIIM_STRING | MIIM_BITMAP, dwTypeData: PWSTR(buf.as_mut_ptr()), cch: 127, ..Default::default() };
+        if GetMenuItemInfoW(m, k as u32, true, &mut mi).is_err() {
+            continue;
+        }
+        if mi.fType.0 & MFT_SEPARATOR.0 != 0 || ((mi.fType.0 & MFT_BITMAP.0 != 0 || !mi.hbmpItem.0.is_null()) && mi.fType.0 & MFT_OWNERDRAW.0 == 0) {
+            continue;
+        }
+        if mi.fType.0 & MFT_OWNERDRAW.0 != 0 || buf[0] == 0 {
+            return false;
+        }
+    }
+    true
 }
 pub unsafe fn detach(h: HWND, ip: *mut Info) {
     let i = &mut *ip;
@@ -755,7 +798,7 @@ pub unsafe fn detach(h: HWND, ip: *mut Info) {
         let _ = DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &on as *const _ as *const _, 4);
     }
     if i.custom {
-        for p in [w!("MacJanelaAmpliada"), PROP, PROP_INFO, w!("MacJanelaPropria")] {
+        for p in [w!("MacJanelaAmpliada"), PROP, PROP_INFO, w!("MacJanelaPropria"), w!("MacJanelaAbas")] {
             let _ = RemovePropW(h, p);
         }
         let _ = RemoveWindowSubclass(h, Some(owner_proc), SUBCLASS_ID);

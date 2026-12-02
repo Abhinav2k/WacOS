@@ -66,6 +66,7 @@ mod mj {
     pub use comum::windows::Win32::System::ProcessStatus::*;
     pub use comum::windows::Win32::System::Registry::*;
     pub use comum::windows::Win32::System::SystemInformation::*;
+    pub use comum::windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     pub use comum::windows::Win32::System::SystemServices::*;
     pub use comum::windows::Win32::System::Threading::*;
     pub use comum::windows::Win32::UI::Accessibility::*;

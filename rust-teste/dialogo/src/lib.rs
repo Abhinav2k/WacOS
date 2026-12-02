@@ -71,6 +71,10 @@ fn allowed() -> bool {
     if exe == "arquivos.exe" || exe == "wacosfinder.exe" {
         return false;
     }
+    // Adobe Illustrator (issue #486): o Salvar Como abria as duas janelas, a do Windows e o Finder; fica a original
+    if exe == "illustrator.exe" {
+        return false;
+    }
     let Ok(t) = std::fs::read_to_string(format!("{}\\Shell\\dialogo.txt", std::env::var("APPDATA").unwrap_or_default())) else { return exe == "dialogoteste.exe" };
     // o C++ lê com ccs=UTF-8: o BOM do começo some
     t.trim_start_matches('\u{feff}').lines().map(|l| l.trim_end_matches([' ', '\r']).to_lowercase()).any(|l| l == "*" || l == exe)

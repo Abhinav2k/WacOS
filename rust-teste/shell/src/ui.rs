@@ -784,6 +784,11 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
                     c.on.store(false, Ordering::Relaxed);
                     continue;
                 }
+                // issue #490: na bateria, um relógio ligado há mais de 2 s (visualizador, mola que não assenta, painel
+                // animado) vai a ~30 quadros por segundo; as animações curtas (abrir, Dock) continuam inteiras
+                if crate::leve::economia() && GetTickCount().wrapping_sub(since) > 2000 && GetTickCount().wrapping_sub(c.posted_at.load(Ordering::Relaxed)) < 30 {
+                    continue;
+                }
                 if c.acks.load(Ordering::Relaxed) && c.pending.load(Ordering::Relaxed) && GetTickCount().wrapping_sub(c.posted_at.load(Ordering::Relaxed)) < 250 {
                     continue; // o anterior ainda não foi tratado
                 }
