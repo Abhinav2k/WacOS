@@ -314,3 +314,6 @@
 { L"Idioma desconhecido", L"未知语言" },
 { L"downloads", L"次下载" },
 { L"Isto não é uma voz do Piper", L"这不是 Piper 语音" },
+{ L"Buscar vozes no Hugging Face (ex.: pt_BR, miro, female)", L"在 Hugging Face 搜索语音（例：zh_CN, huayan, female）" },
+{ L"Buscando no Hugging Face…", L"正在搜索 Hugging Face…" },
+{ L"Nenhuma voz do Piper encontrada para essa busca", L"未找到符合的 Piper 语音" },

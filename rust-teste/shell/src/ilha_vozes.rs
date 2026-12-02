@@ -339,9 +339,15 @@ fn vz_comunidade(oficiais: &[VozPiper], codigos: &[(String, String, String)]) ->
             log!("vozes: a lista da comunidade não baixou (fica a guardada)");
         }
     }
-    let b = std::fs::read(&arq).unwrap_or_default();
+    let v = vz_pares(&std::fs::read(&arq).unwrap_or_default(), oficiais, codigos);
+    log!("vozes: {} vozes da comunidade", v.len());
+    v
+}
+
+/// os pares do Piper numa resposta da API de modelos do Hugging Face (sem as cópias das oficiais e os checkpoints)
+fn vz_pares(b: &[u8], oficiais: &[VozPiper], codigos: &[(String, String, String)]) -> Vec<VozPiper> {
     let mut i = 0;
-    let Some(J::A(ms)) = json_le(&b, &mut i) else { return Vec::new() };
+    let Some(J::A(ms)) = json_le(b, &mut i) else { return Vec::new() };
     let mut v: Vec<VozPiper> = Vec::new();
     for m in &ms {
         let repo = m.get("id").map(|j| j.s()).unwrap_or_default();
@@ -387,8 +393,94 @@ fn vz_comunidade(oficiais: &[VozPiper], codigos: &[(String, String, String)]) ->
         }
     }
     v.sort_by(|a, b| b.baixados.cmp(&a.baixados));
-    log!("vozes: {} vozes da comunidade", v.len());
     v
+}
+
+// ---- a busca no Hugging Face (o que a pessoa digita no campo da página): só os repositórios com um par do Piper
+static VZ_BUSCA: std::sync::Mutex<Option<(String, Option<Vec<VozPiper>>)>> = std::sync::Mutex::new(None);
+fn vz_url_q(q: &str) -> String {
+    q.bytes().map(|c| if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.') { (c as char).to_string() } else { format!("%{c:02X}") }).collect()
+}
+fn vz_busca_executa(q: String) {
+    let q = q.trim().to_string();
+    if q.is_empty() {
+        *VZ_BUSCA.lock().unwrap() = None;
+        vz_ui().fonte = 0;
+        return;
+    }
+    let lista: Vec<VozPiper> = VZ_CAT.lock().unwrap().as_ref().and_then(|r| r.as_ref().ok()).cloned().unwrap_or_default();
+    *VZ_BUSCA.lock().unwrap() = Some((q.clone(), None));
+    let u = vz_ui();
+    u.fonte = 3;
+    u.alvo = 0.0;
+    log!("vozes: buscando \"{q}\" no Hugging Face");
+    std::thread::spawn(move || {
+        let oficiais: Vec<VozPiper> = lista.iter().filter(|x| x.repo.is_empty() && !x.importada).cloned().collect();
+        let mut codigos: Vec<(String, String, String)> = oficiais.iter().map(|x| (x.cod.clone(), x.nativo.clone(), x.regiao.clone())).collect();
+        codigos.dedup_by(|a, b| a.0 == b.0);
+        // as oficiais e as já listadas que combinam com o texto entram primeiro
+        let ql = q.to_lowercase();
+        let mut v: Vec<VozPiper> = lista.iter().filter(|x| x.id.to_lowercase().contains(&ql) || x.nome.to_lowercase().contains(&ql) || x.repo.to_lowercase().contains(&ql) || vz_lingua(&x.cod, &x.nativo, &x.regiao).to_lowercase().contains(&ql)).cloned().collect();
+        let tmp = std::env::temp_dir().join("WacOS-busca-vozes.json");
+        for termo in [q.clone(), format!("piper {q}")] {
+            let url = format!("https://huggingface.co/api/models?search={}&limit=300&full=true", vz_url_q(&termo));
+            let ok = vz_roda("curl.exe", &["-L", "-f", "-s", "--retry", "1", "-o", &tmp.to_string_lossy(), &url]).is_some_and(|o| o.status.success());
+            if ok {
+                for mut c in vz_pares(&std::fs::read(&tmp).unwrap_or_default(), &oficiais, &codigos) {
+                    if v.iter().any(|x| x.id == c.id) {
+                        continue;
+                    }
+                    if let Some(k) = codigos.iter().find(|k| k.0 == c.cod) {
+                        c.nativo = k.1.clone();
+                        c.regiao = k.2.clone();
+                    }
+                    v.push(c);
+                }
+            }
+        }
+        let _ = std::fs::remove_file(&tmp);
+        log!("vozes: \"{q}\" achou {} vozes", v.len());
+        let mut g = VZ_BUSCA.lock().unwrap();
+        if g.as_ref().is_some_and(|x| x.0 == q) {
+            *g = Some((q, Some(v)));
+        }
+    });
+}
+/// o campo da busca usa o mesmo editor do chat (o rascunho do chat fica guardado enquanto isso)
+fn vz_buscando() -> bool {
+    VZ_UI.get().as_ref().is_some_and(|u| u.buscando)
+}
+fn vz_busca_comeca() {
+    let a = ia();
+    let u = vz_ui();
+    if a.digitando {
+        escrita_fim();
+    }
+    u.rascunho = std::mem::take(&mut a.escrito);
+    a.escrito = u.busca.clone();
+    u.buscando = true;
+    a.digitando = true;
+    a.escrito_at = anim::now();
+    (px().cur, px().ancora) = (usize::MAX, None);
+    let st = s();
+    unsafe {
+        let ex = GetWindowLongPtrW(st.wnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(st.wnd, GWL_EXSTYLE, ex & !(WS_EX_NOACTIVATE.0 as isize));
+        let _ = SetForegroundWindow(st.wnd);
+        let _ = SetFocus(st.wnd);
+    }
+    update_timers();
+}
+/// a escrita acabou (Enter, Esc ou clique fora): o texto volta a ser da busca e o rascunho do chat volta
+fn vz_busca_solta() {
+    let Some(u) = VZ_UI.get().as_mut() else { return };
+    if !u.buscando {
+        return;
+    }
+    let a = ia();
+    u.busca = std::mem::take(&mut a.escrito);
+    a.escrito = std::mem::take(&mut u.rascunho);
+    u.buscando = false;
 }
 
 // ---- o download (um por vez)
@@ -714,7 +806,10 @@ fn vz_mb(b: u64) -> String {
 #[derive(Default)]
 struct VzUi {
     lingua: String,
-    fonte: u8, // 0 oficiais, 1 comunidade, 2 baixadas
+    fonte: u8, // 0 oficiais, 1 comunidade, 2 baixadas, 3 a busca
+    busca: String,
+    buscando: bool,
+    rascunho: String,
     menu: bool,
     alvo: f32,
     max: f32,
@@ -761,7 +856,36 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         let nome = VZ_CAT.lock().unwrap().as_ref().and_then(|r| r.as_ref().ok()).and_then(|v| v.iter().find(|x| x.id == em_uso).map(|x| format!("{} ({})", vz_nome(x), vz_qualidade(&x.qual)))).unwrap_or_else(|| em_uso.clone());
         format!("{} · {} {}", tr("Roda no PC, sem internet"), tr("em uso:"), nome)
     };
-    text(dc, br, &nota, &f.small, rf(ca.left + 30.0 + largura_texto(&tr("Vozes"), &f.val) + 10.0, y + 3.0, ir.left - 8.0, y + 21.0), GRAY);
+    // a busca no Hugging Face (o mesmo editor do chat)
+    let br_ = rf(ca.left + 30.0 + largura_texto(&tr("Vozes"), &f.val) + 14.0, y - 1.0, ir.left - 8.0, y + 23.0);
+    let ativo = u.buscando;
+    br.SetColor(&col(1.0, 1.0, 1.0, if ativo { 0.12 } else { 0.06 + 0.05 * hq(HitId::VzBusca, 0).min(1.0) }));
+    dc.FillRoundedRectangle(&comum::rr(br_, 12.0, 12.0), br);
+    if ativo {
+        br.SetColor(&alfa(acc(), 0.8));
+        dc.DrawRoundedRectangle(&comum::rr(br_, 12.0, 12.0), br, 1.2, None);
+    }
+    sym(dc, br, "magnifyingglass", around(br_.left + 14.0, y + 11.0, 12.0, 12.0), GRAY);
+    let tx = rf(br_.left + 27.0, br_.top, br_.right - 26.0, br_.bottom);
+    let txt = if ativo { ia().escrito.clone() } else { u.busca.clone() };
+    if txt.is_empty() && !ativo {
+        text(dc, br, &tr("Buscar vozes no Hugging Face (ex.: pt_BR, miro, female)"), &f.small, tx, GRAY2);
+    } else {
+        text(dc, br, &txt, &f.small, tx, WHITE);
+    }
+    if ativo && (anim::now() - px().tecla_at) % 1000.0 < 550.0 {
+        let antes: String = txt.chars().take(px().cur.min(txt.chars().count())).collect();
+        let cx = (tx.left + largura_texto(&antes, &f.small)).min(tx.right);
+        br.SetColor(&acc());
+        dc.FillRectangle(&rf(cx, y + 4.0, cx + 1.5, y + 18.0), br);
+        start_frames();
+    }
+    add_hit(HitId::VzBusca, br_, 0);
+    if !txt.is_empty() || VZ_BUSCA.lock().unwrap().is_some() {
+        let xr = rf(br_.right - 24.0, br_.top + 2.0, br_.right - 4.0, br_.bottom - 2.0);
+        text(dc, br, "×", &f.sub_c, xr, if hover(HitId::VzLimpa, 0) { WHITE } else { GRAY });
+        add_hit(HitId::VzLimpa, xr, 0);
+    }
     y += 32.0;
     // o idioma (abre a grade) e "Baixadas"
     let cat = VZ_CAT.lock().unwrap().as_ref().map(|r| r.as_ref().map(|v| v.clone()).map_err(|e| e.clone()));
@@ -780,7 +904,9 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
     add_hit(HitId::VzLingua, lr, 0);
     // de onde: as oficiais, as da comunidade ou as baixadas
     let mut brr = rf(lr.right, y, lr.right, y + 26.0);
-    for (k, nome_f) in ["Oficiais", "Comunidade", "Baixadas"].iter().enumerate() {
+    let busca = VZ_BUSCA.lock().unwrap().clone();
+    let abas: &[&str] = if busca.is_some() { &["Oficiais", "Comunidade", "Baixadas", "Resultados"] } else { &["Oficiais", "Comunidade", "Baixadas"] };
+    for (k, nome_f) in abas.iter().enumerate() {
         let t = tr(nome_f);
         let bw = largura_texto(&t, &f.sub) + 26.0;
         brr = rf(brr.right + 8.0, y, brr.right + 8.0 + bw, y + 26.0);
@@ -792,11 +918,16 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
     let bx = vz_bx();
     if bx.fase == 4 && !bx.erro.is_empty() {
         text(dc, br, &bx.erro, &f.small_r, rf(brr.right + 8.0, y, ca.right, y + 26.0), col(1.0, 0.6, 0.45, 1.0));
+    } else {
+        text(dc, br, &nota, &f.small_r, rf(brr.right + 10.0, y, ca.right, y + 26.0), GRAY2);
     }
     y += 36.0;
     let area = rf(ca.left, y, ca.right, ca.bottom);
     // a lista filtrada
-    u.visiveis = lista
+    if u.fonte == 3 && busca.is_none() {
+        u.fonte = 0;
+    }
+    u.visiveis = if u.fonte == 3 { busca.as_ref().and_then(|b| b.1.clone()).unwrap_or_default() } else { lista
         .iter()
         .filter(|x| match u.fonte {
             2 => vz_instalada(&x.id),
@@ -804,13 +935,19 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
             _ => x.repo.is_empty() && !x.importada && (u.lingua.is_empty() || x.cod == u.lingua),
         })
         .cloned()
-        .collect();
+        .collect() };
     match &cat {
         None => {
             text(dc, br, &tr("Carregando o catálogo de vozes…"), &f.small_c, area, GRAY);
         }
         Some(Err(e)) => {
             text(dc, br, e, &f.small_c, area, GRAY);
+        }
+        Some(Ok(_)) if u.fonte == 3 && busca.as_ref().is_some_and(|b| b.1.is_none()) => {
+            text(dc, br, &tr("Buscando no Hugging Face…"), &f.small_c, area, GRAY);
+        }
+        Some(Ok(_)) if u.fonte == 3 && u.visiveis.is_empty() => {
+            text(dc, br, &tr("Nenhuma voz do Piper encontrada para essa busca"), &f.small_c, area, GRAY);
         }
         Some(Ok(_)) if u.visiveis.is_empty() => {
             text(dc, br, &tr(if u.fonte == 2 { "Nenhuma voz baixada ainda" } else { "Nenhuma voz neste idioma" }), &f.small_c, area, GRAY);
@@ -1024,11 +1161,25 @@ fn vz_clique(id: HitId, arg: i32) {
             u.menu = false;
         }
         HitId::VzSo => {
-            u.fonte = (arg.clamp(0, 2)) as u8;
+            u.fonte = (arg.clamp(0, 3)) as u8;
             u.alvo = 0.0;
             u.menu = false;
         }
         HitId::VzImporta => vz_importa(),
+        HitId::VzBusca => {
+            if !u.buscando {
+                vz_busca_comeca();
+            }
+        }
+        HitId::VzLimpa => {
+            if u.buscando {
+                ia().escrito.clear();
+                px().cur = 0;
+            }
+            u.busca.clear();
+            *VZ_BUSCA.lock().unwrap() = None;
+            u.fonte = 0;
+        }
         HitId::VzPlay => {
             if let Some(v) = u.visiveis.get(i).cloned() {
                 vz_amostra(&v);

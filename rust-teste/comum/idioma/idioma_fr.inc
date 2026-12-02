@@ -149,3 +149,6 @@
 { L"Idioma desconhecido", L"Langue inconnue" },
 { L"downloads", L"téléchargements" },
 { L"Isto não é uma voz do Piper", L"Ce n'est pas une voix Piper" },
+{ L"Buscar vozes no Hugging Face (ex.: pt_BR, miro, female)", L"Chercher des voix sur Hugging Face (ex. : fr_FR, siwis, female)" },
+{ L"Buscando no Hugging Face…", L"Recherche sur Hugging Face…" },
+{ L"Nenhuma voz do Piper encontrada para essa busca", L"Aucune voix Piper trouvée pour cette recherche" },

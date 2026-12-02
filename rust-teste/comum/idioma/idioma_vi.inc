@@ -113,3 +113,6 @@
 { L"Idioma desconhecido", L"Ngôn ngữ không rõ" },
 { L"downloads", L"lượt tải" },
 { L"Isto não é uma voz do Piper", L"Đây không phải giọng Piper" },
+{ L"Buscar vozes no Hugging Face (ex.: pt_BR, miro, female)", L"Tìm giọng trên Hugging Face (vd: vi_VN, vais1000, female)" },
+{ L"Buscando no Hugging Face…", L"Đang tìm trên Hugging Face…" },
+{ L"Nenhuma voz do Piper encontrada para essa busca", L"Không tìm thấy giọng Piper nào" },

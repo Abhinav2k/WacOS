@@ -282,6 +282,8 @@ enum HitId {
     VzApaga,
     VzAcao,
     VzLinha,
+    VzBusca,
+    VzLimpa,
     ChatOuvir,
     CcWifi,
     CcBt,
@@ -2059,6 +2061,7 @@ fn escrita_fim() {
         return;
     }
     a.digitando = false;
+    vz_busca_solta(); // o campo da busca de vozes usava o editor
     let st = s();
     unsafe {
         let ex = GetWindowLongPtrW(st.wnd, GWL_EXSTYLE);
@@ -6465,9 +6468,13 @@ fn click_hit(h: Hit, p: Ponto) {
     if !matches!(h.id, HitId::VzLingua | HitId::VzLinguaItem) {
         vz_fecha_menu();
     }
+    // escrevendo na busca de vozes e clicou em outra coisa: a busca solta o editor (o chat não herda o texto)
+    if vz_buscando() && !matches!(h.id, HitId::VzBusca | HitId::VzLimpa) {
+        escrita_fim();
+    }
     match h.id {
         HitId::IaProvPill | HitId::IaModPill | HitId::IaMenu => px_ia_clique(h.id, h.arg),
-        HitId::VzLingua | HitId::VzLinguaItem | HitId::VzSo | HitId::VzImporta | HitId::VzPlay | HitId::VzApaga | HitId::VzAcao | HitId::VzLinha => vz_clique(h.id, h.arg),
+        HitId::VzLingua | HitId::VzLinguaItem | HitId::VzSo | HitId::VzImporta | HitId::VzPlay | HitId::VzApaga | HitId::VzAcao | HitId::VzLinha | HitId::VzBusca | HitId::VzLimpa => vz_clique(h.id, h.arg),
         HitId::ChatOuvir => px_ouvir(h.arg),
         HitId::Tab => set_tab(h.arg as usize),
         HitId::Gear => {

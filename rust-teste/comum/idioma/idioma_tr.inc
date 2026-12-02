@@ -149,3 +149,6 @@
 { L"Idioma desconhecido", L"Bilinmeyen dil" },
 { L"downloads", L"indirme" },
 { L"Isto não é uma voz do Piper", L"Bu bir Piper sesi değil" },
+{ L"Buscar vozes no Hugging Face (ex.: pt_BR, miro, female)", L"Hugging Face'te ses ara (ör.: tr_TR, dfki, female)" },
+{ L"Buscando no Hugging Face…", L"Hugging Face'te aranıyor…" },
+{ L"Nenhuma voz do Piper encontrada para essa busca", L"Bu aramada Piper sesi bulunamadı" },

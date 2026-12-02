@@ -149,3 +149,6 @@
 { L"Idioma desconhecido", L"不明な言語" },
 { L"downloads", L"ダウンロード" },
 { L"Isto não é uma voz do Piper", L"これは Piper の音声ではありません" },
+{ L"Buscar vozes no Hugging Face (ex.: pt_BR, miro, female)", L"Hugging Face で音声を検索（例: ja_JP, female）" },
+{ L"Buscando no Hugging Face…", L"Hugging Face を検索中…" },
+{ L"Nenhuma voz do Piper encontrada para essa busca", L"この検索で Piper の音声は見つかりませんでした" },

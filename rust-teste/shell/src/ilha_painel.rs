@@ -329,6 +329,14 @@ fn ler_area_transf(h: HWND) -> String {
 fn px_char(c: u32) {
     let a = ia();
     px().tecla_at = anim::now();
+    // o campo da busca de vozes: o Enter busca (não manda para o assistente)
+    if c == 13 && vz_buscando() {
+        let q = a.escrito.trim().to_string();
+        escrita_fim();
+        vz_busca_executa(q);
+        start_frames();
+        return;
+    }
     match c {
         13 => {
             let q = a.escrito.trim().to_string();

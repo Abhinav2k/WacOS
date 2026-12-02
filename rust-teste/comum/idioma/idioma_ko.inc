@@ -149,3 +149,6 @@
 { L"Idioma desconhecido", L"알 수 없는 언어" },
 { L"downloads", L"다운로드" },
 { L"Isto não é uma voz do Piper", L"Piper 음성이 아닙니다" },
+{ L"Buscar vozes no Hugging Face (ex.: pt_BR, miro, female)", L"Hugging Face에서 음성 검색 (예: ko_KR, female)" },
+{ L"Buscando no Hugging Face…", L"Hugging Face 검색 중…" },
+{ L"Nenhuma voz do Piper encontrada para essa busca", L"이 검색으로 찾은 Piper 음성이 없습니다" },
