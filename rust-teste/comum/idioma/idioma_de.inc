@@ -187,3 +187,5 @@
 { L"O papel de parede dela se troca na mesma página.", L"Sein Hintergrundbild wechselst du auf derselben Seite." },
 { L"Correções", L"Fehlerbehebungen" },
 { L"Cerca de 30 bugs corrigidos em todo o WacOS.", L"Rund 30 Fehler in ganz WacOS behoben." },
+{ L"Fundo branco e texto escuro, como o modo claro", L"Weißer Hintergrund und dunkler Text wie im hellen Modus" },
+{ L"de", L"von" },

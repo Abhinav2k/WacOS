@@ -808,6 +808,9 @@ struct VzUi {
     lingua: String,
     fonte: u8, // 0 oficiais, 1 comunidade, 2 baixadas, 3 a busca
     busca: String,
+    barra: RectF,   // a trilha da barra de rolagem, na janela (para arrastar)
+    barra_k: f32,   // o tamanho do polegar (0..1)
+    vista: f32,
     buscando: bool,
     rascunho: String,
     menu: bool,
@@ -859,10 +862,10 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
     // a busca no Hugging Face (o mesmo editor do chat)
     let br_ = rf(ca.left + 30.0 + largura_texto(&tr("Vozes"), &f.val) + 14.0, y - 1.0, ir.left - 8.0, y + 23.0);
     let ativo = u.buscando;
-    br.SetColor(&col(1.0, 1.0, 1.0, if ativo { 0.12 } else { 0.06 + 0.05 * hq(HitId::VzBusca, 0).min(1.0) }));
+    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, if ativo { 0.12 } else { 0.06 + 0.05 * hq(HitId::VzBusca, 0).min(1.0) })));
     dc.FillRoundedRectangle(&comum::rr(br_, 12.0, 12.0), br);
     if ativo {
-        br.SetColor(&alfa(acc(), 0.8));
+        br.SetColor(&tinta(&alfa(acc(), 0.8)));
         dc.DrawRoundedRectangle(&comum::rr(br_, 12.0, 12.0), br, 1.2, None);
     }
     sym(dc, br, "magnifyingglass", around(br_.left + 14.0, y + 11.0, 12.0, 12.0), GRAY);
@@ -876,7 +879,7 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
     if ativo && (anim::now() - px().tecla_at) % 1000.0 < 550.0 {
         let antes: String = txt.chars().take(px().cur.min(txt.chars().count())).collect();
         let cx = (tx.left + largura_texto(&antes, &f.small)).min(tx.right);
-        br.SetColor(&acc());
+        br.SetColor(&tinta(&acc()));
         dc.FillRectangle(&rf(cx, y + 4.0, cx + 1.5, y + 18.0), br);
         start_frames();
     }
@@ -896,7 +899,7 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
     let rot_l = lista.iter().find(|x| x.cod == u.lingua).map(|x| vz_lingua(&x.cod, &x.nativo, &x.regiao)).unwrap_or_else(|| if u.lingua.is_empty() { tr("Todos os idiomas") } else { u.lingua.clone() });
     let lw = largura_texto(&rot_l, &f.sub) + 52.0;
     let lr = rf(ca.left, y, ca.left + lw, y + 26.0);
-    br.SetColor(&col(1.0, 1.0, 1.0, if u.menu { 0.16 } else { 0.07 + 0.06 * hq(HitId::VzLingua, 0).min(1.0) }));
+    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, if u.menu { 0.16 } else { 0.07 + 0.06 * hq(HitId::VzLingua, 0).min(1.0) })));
     dc.FillRoundedRectangle(&comum::rr(lr, 13.0, 13.0), br);
     sym(dc, br, "globe", around(lr.left + 15.0, y + 13.0, 13.0, 13.0), acc());
     text(dc, br, &rot_l, &f.sub, rf(lr.left + 28.0, y, lr.right - 18.0, y + 26.0), WHITE);
@@ -910,7 +913,7 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         let t = tr(nome_f);
         let bw = largura_texto(&t, &f.sub) + 26.0;
         brr = rf(brr.right + 8.0, y, brr.right + 8.0 + bw, y + 26.0);
-        br.SetColor(&if u.fonte == k as u8 { col(1.0, 1.0, 1.0, 0.18) } else { col(1.0, 1.0, 1.0, 0.07 + 0.06 * hq(HitId::VzSo, k as i32).min(1.0)) });
+        br.SetColor(&tinta(&if u.fonte == k as u8 { col(1.0, 1.0, 1.0, 0.18) } else { col(1.0, 1.0, 1.0, 0.07 + 0.06 * hq(HitId::VzSo, k as i32).min(1.0)) }));
         dc.FillRoundedRectangle(&comum::rr(brr, 13.0, 13.0), br);
         text(dc, br, &t, &f.sub_c, brr, WHITE);
         add_hit(HitId::VzSo, brr, k as i32);
@@ -922,7 +925,8 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         text(dc, br, &nota, &f.small_r, rf(brr.right + 10.0, y, ca.right, y + 26.0), GRAY2);
     }
     y += 36.0;
-    let area = rf(ca.left, y, ca.right, ca.bottom);
+    // a lista em cima; embaixo, o rodapé com "1–6 de 190" e as setas de página
+    let area = rf(ca.left, y, ca.right, ca.bottom - 30.0);
     // a lista filtrada
     if u.fonte == 3 && busca.is_none() {
         u.fonte = 0;
@@ -980,7 +984,7 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         let pc = pt(r.left + 25.0, (r.top + r.bottom) / 2.0);
         let tem_amostra = (inst && vz_frase(&v.familia, "x").is_some()) || (v.repo.is_empty() && !v.importada);
         let qp = hq(HitId::VzPlay, i as i32);
-        br.SetColor(&if tc != 0 { alfa(acc(), 0.9) } else if tem_amostra { col(1.0, 1.0, 1.0, 0.10 + 0.10 * qp.min(1.0)) } else { col(1.0, 1.0, 1.0, 0.04) });
+        br.SetColor(&tinta(&if tc != 0 { alfa(acc(), 0.9) } else if tem_amostra { col(1.0, 1.0, 1.0, 0.10 + 0.10 * qp.min(1.0)) } else { col(1.0, 1.0, 1.0, 0.04) }));
         dc.FillEllipse(&ell(pc, 15.0, 15.0), br);
         if !tem_amostra {
             sym(dc, br, "waveform", around(pc.x, pc.y, 13.0, 12.0), GRAY2);
@@ -999,7 +1003,7 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         let ql = if v.qual.is_empty() && !v.repo.is_empty() { tr("Comunidade") } else { vz_qualidade(&v.qual) };
         let qw = largura_texto(&ql, &f.small) + 12.0;
         let qr = rf(r.left + 56.0 + nw, r.top + 7.0, r.left + 56.0 + nw + qw, r.top + 23.0);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.09));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.09)));
         dc.FillRoundedRectangle(&comum::rr(qr, 8.0, 8.0), br);
         text(dc, br, &ql, &f.small_c, qr, GRAY);
         let meu = bx.id == v.id;
@@ -1030,10 +1034,10 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         text(dc, br, &linha2, &f.small, rf(r.left + 50.0, r.top + 25.0, r.right - 130.0, r.top + 43.0), if usa { GREEN } else { GRAY });
         if meu && ocupado && bx.total > 0 {
             let b = rf(r.left + 50.0, r.bottom - 6.0, r.right - 130.0, r.bottom - 3.0);
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.12));
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.12)));
             dc.FillRoundedRectangle(&comum::rr(b, 1.5, 1.5), br);
             let k = mola_k(K_VOZES + 7, (bx.feito as f32 / bx.total as f32).clamp(0.0, 1.0), 0.3, 0.9, 0.002, None).clamp(0.0, 1.0);
-            br.SetColor(&acc());
+            br.SetColor(&tinta(&acc()));
             dc.FillRoundedRectangle(&comum::rr(rf(b.left, b.top, b.left + (b.right - b.left) * k, b.bottom), 1.5, 1.5), br);
         }
         // o botão da direita: Baixar / Cancelar / Usar / Em uso (+ a lixeira)
@@ -1053,7 +1057,7 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         let dir = r.right - 10.0 - if lixo { 30.0 } else { 0.0 };
         let ar = rf(dir - aw, r.top + 13.0, dir, r.bottom - 13.0);
         let qa = if ativo { hq(HitId::VzAcao, i as i32) } else { 0.0 };
-        br.SetColor(&clarear(cor, 0.12 * qa.min(1.0)));
+        br.SetColor(&tinta(&clarear(cor, 0.12 * qa.min(1.0))));
         dc.FillRoundedRectangle(&comum::rr(ar, 12.0, 12.0), br);
         text(dc, br, &rot, &f.small_c, ar, if ativo || usa { WHITE } else { GRAY2 });
         if ativo {
@@ -1067,11 +1071,41 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         }
     }
     dc.PopAxisAlignedClip();
+    // a barra de rolagem de verdade (02/12/2026: "inclua uma barra pra rolarmos"): larga, arrastável, clicar na trilha
+    // pula para lá; e as setas de página embaixo dela
+    u.vista = vista;
     if u.max > 0.5 {
-        let th = (vista * vista / (vista + u.max)).max(18.0);
-        let ty = area.top + (vista - th) * (off / u.max).clamp(0.0, 1.0);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.22));
-        dc.FillRoundedRectangle(&comum::rr(rf(area.right - 3.0, ty, area.right, ty + th), 1.5, 1.5), br);
+        let trilha = rf(area.right - 7.0, area.top + 2.0, area.right, area.bottom - 2.0);
+        let altura = trilha.bottom - trilha.top;
+        let th = (altura * vista / (vista + u.max)).max(24.0).min(altura);
+        let ty = trilha.top + (altura - th) * (off / u.max).clamp(0.0, 1.0);
+        let qb = hq(HitId::VzBarra, 0).max(if s().press_hit == HitId::VzBarra { 1.0 } else { 0.0 });
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.06 + 0.05 * qb.min(1.0))));
+        dc.FillRoundedRectangle(&comum::rr(trilha, 3.5, 3.5), br);
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.35 + 0.3 * qb.min(1.0))));
+        dc.FillRoundedRectangle(&comum::rr(rf(trilha.left + 1.0, ty, trilha.right - 1.0, ty + th), 2.5, 2.5), br);
+        u.barra = xf_rect(trilha);
+        u.barra_k = th / altura;
+        add_hit(HitId::VzBarra, rf(trilha.left - 6.0, trilha.top, trilha.right + 2.0, trilha.bottom), 0);
+    }
+    let pe = rf(ca.left, ca.bottom - 24.0, ca.right, ca.bottom);
+    if n > 0 {
+        // em que parte da lista: "21–26 de 190"
+        let primeira = (off / (rh + gap)).floor().max(0.0) as usize + 1;
+        let ultima = (((off + vista) / (rh + gap)).floor() as usize).min(n).max(primeira.min(n));
+        let t = format!("{}–{ultima} {} {n}", primeira.min(n), tr("de"));
+        text(dc, br, &t, &f.small, rf(pe.left + 4.0, pe.top, pe.right - 80.0, pe.bottom), GRAY);
+    }
+    if u.max > 0.5 {
+        // as setas de página
+        for (k, simb) in ["chevron.compact.up", "chevron.down"].iter().enumerate() {
+            let b = rf(pe.right - 50.0 + k as f32 * 26.0, pe.top + 1.0, pe.right - 28.0 + k as f32 * 26.0, pe.bottom - 1.0);
+            let qp = hq(HitId::VzPagina, k as i32);
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.08 + 0.10 * qp.min(1.0))));
+            dc.FillEllipse(&ell(pt((b.left + b.right) / 2.0, (b.top + b.bottom) / 2.0), 9.5, 9.5), br);
+            sym(dc, br, simb, around((b.left + b.right) / 2.0, (b.top + b.bottom) / 2.0, 9.0, 6.0), WHITE);
+            add_hit(HitId::VzPagina, b, k as i32);
+        }
     }
     // a grade dos idiomas, por cima da lista
     if u.menu {
@@ -1091,9 +1125,9 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         dc.GetTransform(&mut old);
         let k = 0.94 + 0.06 * e;
         dc.SetTransform(&mat::mul(&mat::scale(k, k, caixa.left, caixa.top), &old));
-        br.SetColor(&col(0.10, 0.10, 0.13, 1.0));
+        br.SetColor(&tinta(&col(0.10, 0.10, 0.13, 1.0)));
         dc.FillRoundedRectangle(&comum::rr(caixa, 14.0, 14.0), br);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.12));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.12)));
         dc.DrawRoundedRectangle(&comum::rr(caixa, 14.0, 14.0), br, 0.8, None);
         let cols = 5usize;
         let linhas = ls.len().div_ceil(cols).max(1);
@@ -1106,7 +1140,7 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
             let q = hq(HitId::VzLinguaItem, j as i32);
             let on = *cod == u.lingua;
             if on || q > 0.01 {
-                br.SetColor(&if on { alfa(acc(), 0.5) } else { alfa(acc(), 0.3 * q.min(1.0)) });
+                br.SetColor(&tinta(&if on { alfa(acc(), 0.5) } else { alfa(acc(), 0.3 * q.min(1.0)) }));
                 dc.FillRoundedRectangle(&comum::rr(r, 6.0, 6.0), br);
             }
             text(dc, br, &format!("{nome}  {qtd}"), &tf, rf(r.left + 7.0, r.top, r.right - 3.0, r.bottom), if on { WHITE } else { col(1.0, 1.0, 1.0, 0.85) });
@@ -1130,8 +1164,23 @@ fn vz_catalogo_foto() {
         return;
     }
     let ex = |id: &str, nome: &str, q: &str, mb: u64, fal: u32| VozPiper { id: id.into(), nome: nome.into(), cod: "pt_BR".into(), familia: "pt".into(), nativo: "Português".into(), regiao: "BR".into(), qual: q.into(), falantes: fal, onnx: (String::new(), mb * 1_000_000, String::new()), json: (String::new(), 6000, String::new()), importada: false, ..Default::default() };
-    *g = Some(Ok(vec![ex("pt_BR-cadu-medium", "cadu", "medium", 63, 1), ex("pt_BR-edresson-low", "edresson", "low", 63, 1), ex("pt_BR-faber-medium", "faber", "medium", 63, 1), ex("pt_BR-jeff-medium", "jeff", "medium", 63, 1)]));
+    *g = Some(Ok(vec![ex("pt_BR-cadu-medium", "cadu", "medium", 63, 1), ex("pt_BR-edresson-low", "edresson", "low", 63, 1), ex("pt_BR-faber-medium", "faber", "medium", 63, 1), ex("pt_BR-jeff-medium", "jeff", "medium", 63, 1), ex("pt_BR-miro-high", "miro", "high", 114, 1), ex("pt_BR-dii-high", "dii", "high", 114, 1), ex("pt_BR-lucas-low", "lucas", "low", 28, 1), ex("pt_BR-ana-medium", "ana", "medium", 63, 1), ex("pt_BR-bia-x_low", "bia", "x_low", 20, 1), ex("pt_BR-coro-medium", "coro", "medium", 77, 12)]));
     *VZ_BX.lock().unwrap() = Some(VzBaixa { id: "pt_BR-jeff-medium".into(), fase: 2, feito: 41_000_000, total: 63_227_000, erro: String::new() });
+}
+/// arrastou/clicou na barra de rolagem (p na janela)
+fn vz_barra_ponto(p: Ponto) {
+    let u = vz_ui();
+    let (t, k) = (u.barra, u.barra_k.clamp(0.05, 1.0));
+    let alt = (t.bottom - t.top).max(1.0);
+    let f = (((p.y - t.top) / alt - k / 2.0) / (1.0 - k).max(0.01)).clamp(0.0, 1.0);
+    u.alvo = f * u.max;
+}
+/// as setas: uma tela da lista para cima (0) ou para baixo (1)
+fn vz_pagina(k: i32) {
+    let u = vz_ui();
+    let passo = (u.vista - 56.0).max(56.0);
+    u.alvo = (u.alvo + if k == 0 { -passo } else { passo }).clamp(0.0, u.max);
+    start_frames();
 }
 fn vz_rolar(d: f32) -> bool {
     let u = vz_ui();

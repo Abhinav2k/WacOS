@@ -187,3 +187,5 @@
 { L"O papel de parede dela se troca na mesma página.", L"Il suo sfondo si cambia nella stessa pagina." },
 { L"Correções", L"Correzioni" },
 { L"Cerca de 30 bugs corrigidos em todo o WacOS.", L"Circa 30 bug corretti in tutto WacOS." },
+{ L"Fundo branco e texto escuro, como o modo claro", L"Sfondo bianco e testo scuro, come la modalità chiara" },
+{ L"de", L"di" },

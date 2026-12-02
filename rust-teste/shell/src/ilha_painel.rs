@@ -199,7 +199,7 @@ unsafe fn pensando_pontos(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, x:
         let r = (2.3 + up * 0.8) * k;
         let c = hexcor(SIRI[(i + 1) % 4], 1.0);
         mancha(dc, pt(x + i as f32 * 8.5 * k, y), r * 3.2, r * 3.2, alfa(c, 0.18 + 0.3 * up));
-        br.SetColor(&clarear(c, 0.15 * up));
+        br.SetColor(&tinta(&clarear(c, 0.15 * up)));
         dc.FillEllipse(&ell(pt(x + i as f32 * 8.5 * k, y), r, r), br);
     }
 }
@@ -215,7 +215,7 @@ unsafe fn orbita(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Ponto, r
             let a = t * 2.4 + i as f32 * 2.094 - j as f32 * 0.09;
             let p = pt(c.x + a.cos() * raio, c.y + a.sin() * raio * 0.42 - a.cos() * raio * 0.12);
             let k = 1.0 - j as f32 / 7.0;
-            br.SetColor(&alfa(clarear(cor, 0.2), 0.85 * k));
+            br.SetColor(&tinta(&alfa(clarear(cor, 0.2), 0.85 * k)));
             dc.FillEllipse(&ell(p, raio * 0.06 * k + 0.6, raio * 0.06 * k + 0.6), br);
             if j == 0 {
                 mancha(dc, p, raio * 0.28, raio * 0.28, alfa(cor, 0.35));
@@ -484,7 +484,7 @@ unsafe fn px_campo_texto(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, trr
     dc.PushAxisAlignedClip(&rf(trr.left - 2.0, trr.top, trr.right, trr.bottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     if let Some((s0, s1)) = ed_sel() {
         let (x0, x1) = (prefixo(s0) - desl, prefixo(s1) - desl);
-        br.SetColor(&alfa(acc(), 0.38));
+        br.SetColor(&tinta(&alfa(acc(), 0.38)));
         dc.FillRoundedRectangle(&comum::rr(rf(trr.left + x0, cy - 9.0, trr.left + x1, cy + 9.0), 3.0, 3.0), br);
     }
     if !a.escrito.is_empty() {
@@ -495,7 +495,7 @@ unsafe fn px_campo_texto(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, trr
     let pisca = anim::now() - p.tecla_at < 600.0 || ((anim::now() - a.escrito_at) / 530.0) % 2.0 < 1.0;
     if pisca && ed_sel().is_none() {
         let x = trr.left + xc - desl + 0.5;
-        br.SetColor(&acc());
+        br.SetColor(&tinta(&acc()));
         dc.DrawLine(pt(x, cy - 8.0), pt(x, cy + 8.0), br, 1.6, None);
     }
 }
@@ -510,7 +510,7 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
     let ca = if ca.right - ca.left > 480.0 {
         let lr = rf(ca.left, ca.top, ca.left + 170.0, ca.bottom);
         px_lista_conversas(dc, br, lr);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.07));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.07)));
         dc.DrawLine(pt(lr.right + 8.0, ca.top), pt(lr.right + 8.0, ca.bottom), br, 0.8, None);
         rf(lr.right + 18.0, ca.top, ca.right, ca.bottom)
     } else {
@@ -659,17 +659,18 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
             match degrade(dc, pt(r.left, r.top), pt(r.right, r.bottom), &[(0.0, clarear(ac, 0.12 + 0.08 * quente)), (1.0, col(ac.r * 0.78, ac.g * 0.78, ac.b * 0.78, 1.0))]) {
                 Some(g) => dc.FillRoundedRectangle(&comum::rr(r, rad, rad), &g),
                 None => {
-                    br.SetColor(&ac);
+                    br.SetColor(&tinta(&ac));
                     dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
                 }
             }
         } else {
-            br.SetColor(&if *erro { col(1.0, 0.55, 0.2, 0.16) } else { col(1.0, 1.0, 1.0, 0.075 + 0.04 * quente) });
+            br.SetColor(&tinta(&if *erro { col(1.0, 0.55, 0.2, 0.16) } else { col(1.0, 1.0, 1.0, 0.075 + 0.04 * quente) }));
             dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.08));
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.08)));
             dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.4, r.top + 0.4, r.right - 0.4, r.bottom - 0.4), rad, rad), br, 0.8, None);
         }
-        br.SetColor(&if *erro { col(1.0, 0.78, 0.6, 1.0) } else { WHITE });
+        // a bolha azul (minha) segura o texto branco também no tema Claro
+        br.SetColor(&if *eu { WHITE } else { tinta(&if *erro { col(1.0, 0.78, 0.6, 1.0) } else { WHITE }) });
         dc.DrawText(&w(t), &tf, &rf(r.left + padx, r.top + pady - 0.5, r.right - padx + 4.0, r.bottom + 4.0), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         if op < 0.999 {
             dc.PopLayer();
@@ -688,7 +689,7 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
             if fala_esta || hover(HitId::ChatMsg, *i as i32) || hover(HitId::ChatOuvir, *i as i32) {
                 let b = rf(r.right + 4.0, r.bottom - 26.0, r.right + 30.0, r.bottom);
                 let qo = hq(HitId::ChatOuvir, *i as i32);
-                br.SetColor(&if fala_esta { alfa(ac, 0.85) } else { col(1.0, 1.0, 1.0, 0.08 + 0.10 * qo.min(1.0)) });
+                br.SetColor(&tinta(&if fala_esta { alfa(ac, 0.85) } else { col(1.0, 1.0, 1.0, 0.08 + 0.10 * qo.min(1.0)) }));
                 dc.FillEllipse(&ell(pt((b.left + b.right) / 2.0, (b.top + b.bottom) / 2.0), 12.0, 12.0), br);
                 sym(dc, br, if fala_esta { "pause.fill" } else { "speaker.wave.2.fill" }, around((b.left + b.right) / 2.0, (b.top + b.bottom) / 2.0, 12.0, 11.0), WHITE);
                 add_hit(HitId::ChatOuvir, rf(b.left - 4.0, b.top - 2.0, b.right + 6.0, b.bottom + 2.0), *i as i32);
@@ -703,9 +704,9 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
         text(dc, br, &a.nome.clone(), &f.small, rf(area.left + 4.0, ty - rot, area.left + 200.0, ty - 2.0), ac);
         let e = surge(K_BOLHA ^ 0xFFFF ^ ((n as u64) << 40));
         let r = rf(area.left, ty, area.left + 30.0 + 34.0 * e, ty + 30.0);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.075));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.075)));
         dc.FillRoundedRectangle(&comum::rr(r, 15.0, 15.0), br);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.08));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.08)));
         dc.DrawRoundedRectangle(&comum::rr(r, 15.0, 15.0), br, 0.8, None);
         pensando_pontos(dc, br, r.left + 16.0, ty + 16.0, 1.0);
     }
@@ -717,7 +718,7 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
         // a barrinha de rolagem
         let th = (vista * vista / (vista + max)).max(18.0);
         let ty = area.top + (vista - th) * (off / max).clamp(0.0, 1.0);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.22));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.22)));
         dc.FillRoundedRectangle(&comum::rr(rf(area.right - 3.0, ty, area.right, ty + th), 1.5, 1.5), br);
     }
     px_menu_ia(dc, br);
@@ -740,7 +741,7 @@ unsafe fn sinapse(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p0: Ponto,
     sk.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: c, point2: p1 });
     sk.EndFigure(D2D1_FIGURE_END_OPEN);
     let _ = sk.Close();
-    br.SetColor(&cor);
+    br.SetColor(&tinta(&cor));
     dc.DrawGeometry(&g, br, esp, redondo().as_ref());
 }
 /// o controle da curva: o meio, empurrado para o lado e ondulando devagar
@@ -766,7 +767,7 @@ unsafe fn px_memoria(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Rect
         let x = r.left + ((h1 + t * 0.006 * (1.0 + h2)) % 1.0) * (r.right - r.left);
         let y = r.top + ((h2 + (t * 0.4 + i as f32).sin() * 0.01) % 1.0) * (r.bottom - r.top);
         let a = 0.05 + 0.10 * (0.5 + 0.5 * (t * (0.6 + h1) + i as f32).sin());
-        br.SetColor(&col(0.75, 0.8, 1.0, a));
+        br.SetColor(&tinta(&col(0.75, 0.8, 1.0, a)));
         dc.FillEllipse(&ell(pt(x, y), 0.9 + h2, 0.9 + h2), br);
     }
     let respira = 1.0 + 0.08 * (t * 1.6).sin();
@@ -774,7 +775,7 @@ unsafe fn px_memoria(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Rect
     let centro = pt(cx + (t * 0.5).sin() * 2.0, cy + (t * 0.37).cos() * 2.0);
     if mem.is_empty() {
         mancha(dc, centro, 60.0 * respira, 60.0 * respira, alfa(acc(), 0.25));
-        br.SetColor(&WHITE);
+        br.SetColor(&tinta(&WHITE));
         dc.FillEllipse(&ell(centro, 7.0 * respira, 7.0 * respira), br);
         text(dc, br, &tr("Nada guardado. Diga: “lembra que eu prefiro respostas curtas”."), &f.small_c, rf(r.left, centro.y + 22.0, r.right, centro.y + 40.0), GRAY);
         return;
@@ -841,7 +842,7 @@ unsafe fn px_memoria(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Rect
             let q = bez(centro, ctl, pc[k], ph);
             let c = clarear(MEM_CAT[k].1, 0.4);
             mancha(dc, q, 9.0, 9.0, alfa(c, 0.55 * (ph * pi).sin()));
-            br.SetColor(&alfa(WHITE, 0.9 * (ph * pi).sin()));
+            br.SetColor(&tinta(&alfa(WHITE, 0.9 * (ph * pi).sin())));
             dc.FillEllipse(&ell(q, 1.6, 1.6), br);
         }
         for i in 0..n {
@@ -852,7 +853,7 @@ unsafe fn px_memoria(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Rect
                 let q = bez(pc[cat[i]], ctl, pf[i], ph);
                 let c = clarear(MEM_CAT[cat[i]].1, 0.45);
                 mancha(dc, q, 7.0, 7.0, alfa(c, 0.5 * (ph * pi).sin()));
-                br.SetColor(&alfa(WHITE, 0.8 * (ph * pi).sin()));
+                br.SetColor(&tinta(&alfa(WHITE, 0.8 * (ph * pi).sin())));
                 dc.FillEllipse(&ell(q, 1.3, 1.3), br);
             } else if ph < 1.6 {
                 brilho[i] = 1.0 - (ph - 1.0) / 0.6;
@@ -867,12 +868,12 @@ unsafe fn px_memoria(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Rect
         let sel = p.mem_sel == i as i32;
         let rr = 3.4 + 2.2 * q + if sel { 1.5 } else { 0.0 } + brilho[i] * 1.2;
         mancha(dc, pf[i], rr * 3.6, rr * 3.6, alfa(c, 0.22 + 0.3 * brilho[i] + 0.25 * q));
-        br.SetColor(&clarear(c, 0.1 + 0.3 * brilho[i]));
+        br.SetColor(&tinta(&clarear(c, 0.1 + 0.3 * brilho[i])));
         dc.FillEllipse(&ell(pf[i], rr, rr), br);
-        br.SetColor(&alfa(WHITE, 0.75));
+        br.SetColor(&tinta(&alfa(WHITE, 0.75)));
         dc.FillEllipse(&ell(pt(pf[i].x - rr * 0.3, pf[i].y - rr * 0.3), rr * 0.32, rr * 0.32), br);
         if sel {
-            br.SetColor(&alfa(c, 0.9));
+            br.SetColor(&tinta(&alfa(c, 0.9)));
             dc.DrawEllipse(&ell(pf[i], rr + 3.5, rr + 3.5), br, 1.2, None);
         }
         if poucos && foco != i as i32 {
@@ -898,14 +899,14 @@ unsafe fn px_memoria(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Rect
         let c = MEM_CAT[k].1;
         let pul = 1.0 + 0.1 * (t * 2.0 + k as f32).sin();
         mancha(dc, pc[k], 22.0 * pul, 22.0 * pul, alfa(c, 0.35));
-        br.SetColor(&c);
+        br.SetColor(&tinta(&c));
         dc.FillEllipse(&ell(pc[k], 6.0 * pul, 6.0 * pul), br);
-        br.SetColor(&alfa(WHITE, 0.8));
+        br.SetColor(&tinta(&alfa(WHITE, 0.8)));
         dc.FillEllipse(&ell(pt(pc[k].x - 1.8, pc[k].y - 1.8), 1.8, 1.8), br);
         text(dc, br, &tr(MEM_CAT[k].0), &f.small_c, rf(pc[k].x - 70.0, pc[k].y + 9.0, pc[k].x + 70.0, pc[k].y + 23.0), WHITE);
     }
     mancha(dc, centro, 34.0 * respira, 34.0 * respira, alfa(acc(), 0.45));
-    br.SetColor(&WHITE);
+    br.SetColor(&tinta(&WHITE));
     dc.FillEllipse(&ell(centro, 7.5 * respira, 7.5 * respira), br);
     text(dc, br, &if nome.is_empty() { tr("Você") } else { nome }, &f.small_c, rf(centro.x - 60.0, centro.y + 11.0, centro.x + 60.0, centro.y + 25.0), WHITE);
     dc.PopAxisAlignedClip();
@@ -926,14 +927,14 @@ unsafe fn px_memoria(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Rect
         let k = 0.85 + 0.15 * e;
         dc.SetTransform(&mat::mul(&mat::scale(k, k, pf[i].x, pf[i].y), &old));
         let card = rf(x, y, x + cw, y + ch);
-        br.SetColor(&col(0.07, 0.07, 0.1, 0.94));
+        br.SetColor(&tinta(&col(0.07, 0.07, 0.1, 0.94)));
         dc.FillRoundedRectangle(&comum::rr(card, 12.0, 12.0), br);
-        br.SetColor(&alfa(c, 0.55));
+        br.SetColor(&tinta(&alfa(c, 0.55)));
         dc.DrawRoundedRectangle(&comum::rr(rf(card.left + 0.5, card.top + 0.5, card.right - 0.5, card.bottom - 0.5), 12.0, 12.0), br, 1.0, None);
-        br.SetColor(&c);
+        br.SetColor(&tinta(&c));
         dc.FillEllipse(&ell(pt(card.left + 15.0, card.top + 15.0), 3.5, 3.5), br);
         text(dc, br, &tr(MEM_CAT[cat[i]].0).to_uppercase(), &fonte_n(9.5, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING), rf(card.left + 24.0, card.top + 7.0, card.right - 10.0, card.top + 23.0), clarear(c, 0.4));
-        br.SetColor(&WHITE);
+        br.SetColor(&tinta(&WHITE));
         dc.DrawText(&w(&mem_texto(&mem[i])), &tf, &rf(card.left + 12.0, card.top + 28.0, card.right - 10.0, card.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         dc.SetTransform(&old);
     }
@@ -1010,9 +1011,9 @@ unsafe fn botao_redondo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: P
     let q = hq(id, 0);
     let k = if apertado(id, 0) { 0.92 } else { 1.0 + 0.04 * q };
     let rr = r * k;
-    br.SetColor(&fundo);
+    br.SetColor(&tinta(&fundo));
     dc.FillEllipse(&ell(c, rr, rr), br);
-    br.SetColor(&alfa(fundo, (fundo.a * 1.6).min(1.0)));
+    br.SetColor(&tinta(&alfa(fundo, (fundo.a * 1.6).min(1.0))));
     dc.DrawEllipse(&ell(c, rr - 3.0, rr - 3.0), br, 1.4, None);
     text(dc, br, txt, &fonte_n(12.5 * k, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER), rf(c.x - rr, c.y - 10.0, c.x + rr, c.y + 10.0), cor_txt);
     add_hit(id, around(c.x, c.y, r * 2.0, r * 2.0), 0);
@@ -1043,7 +1044,7 @@ unsafe fn px_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         let cy = ca.top + 6.0 + rh * 2.5;
         let x0 = ca.left + ((rx - 24.0 - ca.left) - (3.0 * cw + 2.0 * gap)).max(0.0) / 2.0;
         let faixa = rf(x0 - 2.0, cy - rh / 2.0, x0 + 3.0 * cw + 2.0 * gap + 2.0, cy + rh / 2.0);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.09));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.09)));
         dc.FillRoundedRectangle(&comum::rr(faixa, 10.0, 10.0), br);
         const ROT: [&str; 3] = ["horas", "min", "seg"];
         let fnum = fonte_n(26.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -1108,7 +1109,7 @@ unsafe fn px_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
                 cartao(dc, br, r, 12.0, q > 0.5);
                 let k = 1.0 + 0.06 * q;
                 let c = pt(r.left + 18.0, (r.top + r.bottom) / 2.0);
-                br.SetColor(&alfa(laranja, 0.22 + 0.15 * q));
+                br.SetColor(&tinta(&alfa(laranja, 0.22 + 0.15 * q)));
                 dc.FillEllipse(&ell(c, 10.0 * k, 10.0 * k), br);
                 sym(dc, br, "play.fill", around(c.x + 1.0, c.y, 8.0, 9.0), laranja);
                 text(dc, br, &dur_txt(secs), &fonte_n(13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING), rf(r.left + 36.0, r.top, r.right - 8.0, r.bottom), WHITE);
@@ -1124,7 +1125,7 @@ unsafe fn px_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
     let e = surge(K_ANEL ^ (st.t_total as u64));
     let raio = ((sr.top - ca.top - 16.0) / 2.0).min(96.0);
     let c = pt(ca.left + raio + 8.0, ca.top + raio + 4.0);
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.10));
+    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.10)));
     dc.DrawEllipse(&ell(c, raio, raio), br, 9.0, None);
     let fv = (fr * e.min(1.0)).clamp(0.0, 1.0);
     if fv > 0.001 {
@@ -1141,7 +1142,7 @@ unsafe fn px_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
                 if !st.t_paused {
                     mancha(dc, pp, 16.0, 16.0, alfa(laranja, 0.55 + 0.2 * ((anim::now() / 300.0) as f32).sin()));
                 }
-                br.SetColor(&WHITE);
+                br.SetColor(&tinta(&WHITE));
                 dc.FillEllipse(&ell(pp, 3.0, 3.0), br);
             }
         }
@@ -1221,7 +1222,7 @@ unsafe fn px_copiados(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
         dc.SetTransform(&mat::mul(&mat::scale(k, k, (r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0), &old));
         cartao(dc, br, r, 13.0, q > 0.4);
         if q > 0.01 {
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.04 * q));
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.04 * q)));
             dc.FillRoundedRectangle(&comum::rr(r, 13.0, 13.0), br);
         }
         let mut t = st.clips[i].clone();
@@ -1241,12 +1242,12 @@ unsafe fn px_copiados(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
         if flash {
             text(dc, br, &tr("Copiado"), &f.title, rf(tr_.left, r.top, tr_.right, r.bottom), GREEN);
         } else {
-            br.SetColor(&WHITE);
+            br.SetColor(&tinta(&WHITE));
             dc.DrawText(&w(&t), &tf, &tr_, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         }
         if q > 0.05 && !flash {
             let cr = rf(r.right - 56.0, r.top + 13.0, r.right - 10.0, r.bottom - 13.0);
-            br.SetColor(&alfa(acc(), 0.3 * q.min(1.0)));
+            br.SetColor(&tinta(&alfa(acc(), 0.3 * q.min(1.0))));
             dc.FillRoundedRectangle(&comum::rr(cr, 12.0, 12.0), br);
             text(dc, br, &tr("Copiar"), &f.small_c, cr, alfa(WHITE, q.min(1.0)));
         }
@@ -1257,7 +1258,7 @@ unsafe fn px_copiados(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
     if max > 0.5 {
         let th = (vista * vista / (vista + max)).max(18.0);
         let ty = ca.top + (vista - th) * (off / max).clamp(0.0, 1.0);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.22));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.22)));
         dc.FillRoundedRectangle(&comum::rr(rf(ca.right - 3.0, ty, ca.right, ty + th), 1.5, 1.5), br);
     }
 }
@@ -1467,7 +1468,7 @@ const WM_IL_PCINFO: u32 = WM_APP + 77;
 /// o gráfico vivo: linha suave com degradê embaixo e o ponto de agora brilhando
 unsafe fn linha_viva(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, d: &VecDeque<f32>, r: RectF, mx: f32, c: Cor) {
     if d.len() < 2 {
-        br.SetColor(&alfa(c, 0.25));
+        br.SetColor(&tinta(&alfa(c, 0.25)));
         dc.DrawLine(pt(r.left, r.bottom - 0.5), pt(r.right, r.bottom - 0.5), br, 1.0, None);
         return;
     }
@@ -1499,12 +1500,12 @@ unsafe fn linha_viva(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, d: &Vec
         dc.FillGeometry(&g, &gr, None);
     }
     if let Some(g) = faz(false) {
-        br.SetColor(&c);
+        br.SetColor(&tinta(&c));
         dc.DrawGeometry(&g, br, 1.6, redondo().as_ref());
     }
     let ult = *pts.last().unwrap();
     mancha(dc, ult, 8.0, 8.0, alfa(c, 0.6));
-    br.SetColor(&WHITE);
+    br.SetColor(&tinta(&WHITE));
     dc.FillEllipse(&ell(ult, 2.0, 2.0), br);
 }
 fn bytes_txt(b: u64) -> String {
@@ -1572,7 +1573,7 @@ unsafe fn px_pc(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
         let bx = r.left + 206.0;
         let bw = (r.right - bx - 150.0).max(40.0);
         let barra = rf(bx, r.top + 17.0, bx + bw, r.top + 23.0);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.12));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.12)));
         dc.FillRoundedRectangle(&comum::rr(barra, 3.0, 3.0), br);
         let cu = if uso > 0.9 { RED } else if uso > 0.75 { ORANGE } else { azul };
         if let Some(g) = degrade(dc, pt(barra.left, 0.0), pt(barra.right, 0.0), &[(0.0, clarear(cu, 0.25)), (1.0, cu)]) {
@@ -1615,7 +1616,7 @@ unsafe fn px_pc(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
 // ---- o Início com widgets
 /// uma nuvem simples (o tempo não tem símbolo de nuvem no pacote)
 unsafe fn nuvem(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Ponto, k: f32, cor: Cor) {
-    br.SetColor(&cor);
+    br.SetColor(&tinta(&cor));
     dc.FillEllipse(&ell(pt(c.x - 5.0 * k, c.y + 2.0 * k), 6.0 * k, 5.0 * k), br);
     dc.FillEllipse(&ell(pt(c.x + 1.0 * k, c.y - 2.0 * k), 7.5 * k, 7.0 * k), br);
     dc.FillEllipse(&ell(pt(c.x + 7.0 * k, c.y + 2.5 * k), 5.5 * k, 4.5 * k), br);
@@ -1648,7 +1649,7 @@ unsafe fn icone_tempo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Pon
             // as estrelinhas piscando em volta
             for (i, (ex, ey)) in [(-13.0f32, -10.0f32), (12.0, -13.0), (15.0, 3.0), (-15.0, 6.0)].iter().enumerate() {
                 let a = (0.5 + 0.5 * (t * (1.6 + i as f32 * 0.4) + i as f32 * 1.7).sin()).powf(2.0);
-                br.SetColor(&col(1.0, 1.0, 1.0, 0.15 + 0.8 * a));
+                br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.15 + 0.8 * a)));
                 let q = pt(p.x + ex * k, p.y + ey * k);
                 let r = (0.7 + 0.8 * a) * k;
                 dc.FillEllipse(&ell(q, r, r), br);
@@ -1678,19 +1679,19 @@ unsafe fn icone_tempo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Pon
     nuvem(dc, br, pt(c.x + deriva, c.y - 2.0), 1.0, col(tom, tom * 1.02, tom * 1.08, 1.0));
     if tempestade && (t % 3.2) < 0.32 {
         // o raio
-        br.SetColor(&hexcor(0xffd60a, 1.0));
+        br.SetColor(&tinta(&hexcor(0xffd60a, 1.0)));
         let z = [pt(c.x + 1.0, c.y + 6.0), pt(c.x - 3.0, c.y + 12.0), pt(c.x + 1.0, c.y + 12.0), pt(c.x - 2.0, c.y + 19.0)];
         for w in z.windows(2) {
             dc.DrawLine(w[0], w[1], br, 1.8, redondo().as_ref());
         }
     }
     if chuva {
-        br.SetColor(&hexcor(0x5aa9ff, 1.0));
+        br.SetColor(&tinta(&hexcor(0x5aa9ff, 1.0)));
         for i in 0..4 {
             let f = (t * 1.5 + i as f32 * 0.27) % 1.0;
             let x = c.x - 8.0 + i as f32 * 5.5 - f * 2.0;
             let y = c.y + 8.0 + f * 11.0;
-            br.SetColor(&hexcor(0x5aa9ff, (1.0 - f).min(f * 4.0).min(1.0)));
+            br.SetColor(&tinta(&hexcor(0x5aa9ff, (1.0 - f).min(f * 4.0).min(1.0))));
             dc.DrawLine(pt(x, y), pt(x - 1.4, y + 4.0), br, 1.5, redondo().as_ref());
         }
     } else if neve {
@@ -1698,13 +1699,13 @@ unsafe fn icone_tempo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Pon
             let f = (t * 0.55 + i as f32 * 0.29) % 1.0;
             let x = c.x - 8.0 + i as f32 * 5.5 + (t * 2.0 + i as f32).sin() * 1.6;
             let y = c.y + 8.0 + f * 12.0;
-            br.SetColor(&col(1.0, 1.0, 1.0, (1.0 - f).min(f * 4.0).min(1.0)));
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, (1.0 - f).min(f * 4.0).min(1.0))));
             dc.FillEllipse(&ell(pt(x, y), 1.6, 1.6), br);
         }
     } else if nevoa {
         for i in 0..3 {
             let dx = ((t * 0.6 + i as f32 * 0.7) * pi).sin() * 3.0;
-            br.SetColor(&col(0.85, 0.88, 0.94, 0.55 - i as f32 * 0.12));
+            br.SetColor(&tinta(&col(0.85, 0.88, 0.94, 0.55 - i as f32 * 0.12)));
             let y = c.y + 9.0 + i as f32 * 4.0;
             dc.DrawLine(pt(c.x - 10.0 + dx, y), pt(c.x + 10.0 + dx, y), br, 1.6, redondo().as_ref());
         }
@@ -1760,9 +1761,9 @@ unsafe fn px_inicio(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rect
         let mut old = Default::default();
         dc.GetTransform(&mut old);
         dc.SetTransform(&mat::mul(&mat::scale(k, k, (q.left + q.right) / 2.0, (q.top + q.bottom) / 2.0), &old));
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.05 + 0.06 * quente));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.05 + 0.06 * quente)));
         dc.FillRoundedRectangle(&comum::rr(q, 11.5, 11.5), br);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.10 + 0.08 * quente));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.10 + 0.08 * quente)));
         dc.DrawRoundedRectangle(&comum::rr(rf(q.left + 0.4, q.top + 0.4, q.right - 0.4, q.bottom - 0.4), 11.5, 11.5), br, 0.8, None);
         text(dc, br, &tx, &fs, q, col(0.9, 0.9, 0.93, 1.0));
         dc.SetTransform(&old);
@@ -1819,7 +1820,7 @@ unsafe fn px_inicio(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rect
         for (j, m) in [5, 10, 25].iter().enumerate() {
             let q = rf(wb.left + 11.0 + j as f32 * (qw + 4.0), wb.bottom - 32.0, wb.left + 11.0 + j as f32 * (qw + 4.0) + qw, wb.bottom - 10.0);
             let h = hq(HitId::Quick, *m);
-            br.SetColor(&col(1.0, 0.62, 0.04, 0.16 + 0.14 * h));
+            br.SetColor(&tinta(&col(1.0, 0.62, 0.04, 0.16 + 0.14 * h)));
             dc.FillRoundedRectangle(&comum::rr(q, 11.0, 11.0), br);
             text(dc, br, &m.to_string(), &fonte_n(11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER), q, hexcor(0xffb340, 1.0));
             add_hit(HitId::Quick, q, *m);
@@ -1854,7 +1855,7 @@ unsafe fn px_inicio(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rect
     text(dc, br, &tr("Tarefas"), &f.title, rf(tk.left + 38.0, tk.top + 11.0, tk.right - 40.0, tk.top + 31.0), WHITE);
     if rs.tarefas_abertas > 0 {
         let bb = rf(tk.right - 36.0, tk.top + 14.0, tk.right - 10.0, tk.top + 28.0);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.12));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.12)));
         dc.FillRoundedRectangle(&comum::rr(bb, 7.0, 7.0), br);
         text(dc, br, &rs.tarefas_abertas.to_string(), &f.small_c, bb, GRAY);
     }
@@ -1873,11 +1874,11 @@ unsafe fn px_inicio(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rect
         let rw = rf(tk.left + 6.0, yy, tk.right - 6.0, yy + 22.0);
         let q = hq(HitId::Tarefa, i as i32);
         if q > 0.01 {
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.06 * q.min(1.0)));
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.06 * q.min(1.0))));
             dc.FillRoundedRectangle(&comum::rr(rw, 8.0, 8.0), br);
         }
         let cc = pt(rw.left + 11.0, (rw.top + rw.bottom) / 2.0);
-        br.SetColor(&if q > 0.5 { GREEN } else { GRAY });
+        br.SetColor(&tinta(&if q > 0.5 { GREEN } else { GRAY }));
         dc.DrawEllipse(&ell(cc, 5.5 + 0.8 * q, 5.5 + 0.8 * q), br, 1.3, None);
         text(dc, br, &d.tarefas[i].texto.clone(), &f.sub, rf(rw.left + 24.0, rw.top, rw.right - 4.0, rw.bottom), WHITE);
         add_hit(HitId::Tarefa, rw, i as i32);
@@ -1892,7 +1893,7 @@ unsafe fn px_card_musica(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, k1:
     let has = st.m.has;
     add_hit(HitId::Painel, k1, 7);
     let q = hq(HitId::Painel, 7);
-    br.SetColor(&if has { col(tc.r * 0.16 + 0.03, tc.g * 0.16 + 0.02, tc.b * 0.16 + 0.02, 1.0) } else { col(1.0, 1.0, 1.0, 0.045 + 0.02 * q) });
+    br.SetColor(&tinta(&if has { col(tc.r * 0.16 + 0.03, tc.g * 0.16 + 0.02, tc.b * 0.16 + 0.02, 1.0) } else { col(1.0, 1.0, 1.0, 0.045 + 0.02 * q) }));
     dc.FillRoundedRectangle(&comum::rr(k1, 15.0, 15.0), br);
     if has {
         dc.PushAxisAlignedClip(&k1, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -1921,13 +1922,13 @@ unsafe fn px_card_musica(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, k1:
         let v = if vivo { bandas[(i * 2 + 2).min(crate::espectro::N - 1)] } else if st.m.playing { st.bars[i % 4] * (0.6 + 0.4 * (t * 3.0 + i as f32).sin()) } else { 0.12 };
         let h = 4.0 + v.clamp(0.0, 1.0) * ((k1.bottom - capa.bottom) - 22.0).clamp(8.0, 30.0);
         let bx = k1.left + 12.0 + i as f32 * 6.5;
-        br.SetColor(&if i % 2 == 0 { clarear(tc, 0.35) } else { clarear(tc, 0.5) });
+        br.SetColor(&tinta(&if i % 2 == 0 { clarear(tc, 0.35) } else { clarear(tc, 0.5) }));
         dc.FillRoundedRectangle(&comum::rr(rf(bx, bb - h, bx + 3.8, bb), 1.9, 1.9), br);
     }
     let pc_ = pt(k1.right - 12.0 - pr, bb - pr);
     let hp = hq(HitId::Play, 0);
     let rr = pr * if apertado(HitId::Play, 0) { 0.9 } else { 1.0 + 0.08 * hp };
-    br.SetColor(&if has { WHITE } else { col(1.0, 1.0, 1.0, 0.25) });
+    br.SetColor(&tinta(&if has { WHITE } else { col(1.0, 1.0, 1.0, 0.25) }));
     dc.FillEllipse(&ell(pc_, rr, rr), br);
     let escuro = col(tc.r * 0.15, tc.g * 0.1, tc.b * 0.1, 1.0);
     sym(dc, br, if st.m.playing { "pause.fill" } else { "play.fill" }, around(pc_.x + if st.m.playing { 0.0 } else { 1.0 }, pc_.y, 10.0, 12.0), escuro);
@@ -2222,21 +2223,21 @@ unsafe fn px_trilho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
     let rt_ = (h + 8.0) / 2.0;
     match vis_t {
         1 => {
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.045));
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.045)));
             dc.FillRoundedRectangle(&comum::rr(trilho, rt_, rt_), br);
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.07));
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.07)));
             dc.DrawRoundedRectangle(&comum::rr(rf(trilho.left + 0.4, trilho.top + 0.4, trilho.right - 0.4, trilho.bottom - 0.4), rt_, rt_), br, 0.8, None);
         }
         2 => {
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.14));
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.14)));
             dc.DrawRoundedRectangle(&comum::rr(rf(trilho.left + 0.5, trilho.top + 0.5, trilho.right - 0.5, trilho.bottom - 0.5), rt_, rt_), br, 1.0, None);
         }
         3 => {
-            br.SetColor(&alfa(NAVY, 0.14));
+            br.SetColor(&tinta(&alfa(NAVY, 0.14)));
             dc.FillRoundedRectangle(&comum::rr(trilho, rt_, rt_), br);
         }
         _ => {
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.07));
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.07)));
             dc.FillRoundedRectangle(&comum::rr(trilho, rt_, rt_), br);
         }
     }
@@ -2250,27 +2251,27 @@ unsafe fn px_trilho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
         if on {
             match vis_t {
                 1 => {
-                    br.SetColor(&alfa(cor, 0.24));
+                    br.SetColor(&tinta(&alfa(cor, 0.24)));
                     dc.FillRoundedRectangle(&comum::rr(r, h / 2.0, h / 2.0), br);
-                    br.SetColor(&alfa(cor, 0.5));
+                    br.SetColor(&tinta(&alfa(cor, 0.5)));
                     dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), h / 2.0, h / 2.0), br, 1.0, None);
                 }
                 2 => {
-                    br.SetColor(&col(1.0, 1.0, 1.0, 0.7));
+                    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.7)));
                     dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), h / 2.0, h / 2.0), br, 1.0, None);
                 }
                 3 => {
-                    br.SetColor(&alfa(acc(), 0.9));
+                    br.SetColor(&tinta(&alfa(acc(), 0.9)));
                     dc.FillRoundedRectangle(&comum::rr(r, h / 2.0, h / 2.0), br);
                 }
                 _ => {
                     // (estilo Apple: a escolhida em cinza claro, como o controle segmentado)
-                    br.SetColor(&col(1.0, 1.0, 1.0, 0.18));
+                    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.18)));
                     dc.FillRoundedRectangle(&comum::rr(r, h / 2.0, h / 2.0), br);
                 }
             }
         } else if q > 0.01 {
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.08 * q.min(1.2)));
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.08 * q.min(1.2))));
             dc.FillEllipse(&ell(pt(r.left + h / 2.0, y0 + h / 2.0), h / 2.0 * (0.8 + 0.2 * q.min(1.2)), h / 2.0 * (0.8 + 0.2 * q.min(1.2))), br);
         }
         let k = if apertado(HitId::Painel, i as i32) { 0.82 } else { 1.0 + 0.16 * q };
@@ -2293,7 +2294,7 @@ unsafe fn px_trilho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
         let lw = largura_texto(&nome, &f.small) + 16.0;
         let x0 = (cx - lw / 2.0).min(b.right - 6.0 - lw);
         let r = rf(x0, y0 + h + 7.0, x0 + lw, y0 + h + 25.0);
-        br.SetColor(&col(0.1, 0.1, 0.13, 0.95 * q));
+        br.SetColor(&tinta(&col(0.1, 0.1, 0.13, 0.95 * q)));
         dc.FillRoundedRectangle(&comum::rr(r, 9.0, 9.0), br);
         text(dc, br, &nome, &f.small_c, r, alfa(WHITE, q));
     }
@@ -2464,7 +2465,7 @@ fn px_cc_clique(id: HitId, q: Ponto) {
 }
 /// um módulo de vidro do Tahoe: claro e translúcido, com o brilho em cima e a borda fina mais clara no alto
 unsafe fn vidro_mod(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, rad: f32, quente: f32) {
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.085 + 0.035 * quente.clamp(0.0, 1.0)));
+    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.085 + 0.035 * quente.clamp(0.0, 1.0))));
     dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
     if let Some(g) = degrade(dc, pt(0.0, r.top), pt(0.0, r.top + (r.bottom - r.top) * 0.6), &[(0.0, col(1.0, 1.0, 1.0, 0.10)), (1.0, col(1.0, 1.0, 1.0, 0.0))]) {
         dc.FillRoundedRectangle(&comum::rr(r, rad, rad), &g);
@@ -2482,9 +2483,9 @@ unsafe fn cc_redondo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Pont
     if on > 0.02 {
         mancha(dc, c, r * 1.7, r * 1.7, alfa(cor_on, 0.38 * on));
     }
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.16 * (1.0 - on)));
+    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.16 * (1.0 - on))));
     dc.FillEllipse(&ell(c, r, r), br);
-    br.SetColor(&alfa(cor_on, on));
+    br.SetColor(&tinta(&alfa(cor_on, on)));
     dc.FillEllipse(&ell(c, r, r), br);
     sym(dc, br, simb, around(c.x, c.y, 17.0 * k, 17.0 * k), if liga < 0 { GRAY2 } else { WHITE });
 }
@@ -2503,11 +2504,11 @@ unsafe fn cc_faixa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, tile: Rec
     let vv = mola_k(K_VOL + 10 + k as u64, v, 0.26, 0.8, 0.002, None).clamp(0.0, 1.0);
     let esp = 2.0 + 2.5 * q.clamp(0.0, 1.0);
     let b = rf(b.left, cy - esp, b.right, cy + esp);
-    br.SetColor(&col(1.0, 1.0, 1.0, if ativo { 0.22 } else { 0.08 }));
+    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, if ativo { 0.22 } else { 0.08 })));
     dc.FillRoundedRectangle(&comum::rr(b, esp, esp), br);
     if ativo {
         let kx = b.left + (b.right - b.left) * vv;
-        br.SetColor(&WHITE);
+        br.SetColor(&tinta(&WHITE));
         dc.FillRoundedRectangle(&comum::rr(rf(b.left, b.top, kx.max(b.left + 2.0 * esp), b.bottom), esp, esp), br);
         if s().press_hit == id || q > 0.5 {
             dc.FillEllipse(&ell(pt(kx, cy), 7.0, 7.0), br);
@@ -2589,7 +2590,7 @@ unsafe fn px_controle(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
             let k = if apertado(id, 0) { 0.85 } else { 1.0 + 0.1 * q };
             let c = pt(cx + dx, cy);
             if q > 0.01 {
-                br.SetColor(&col(1.0, 1.0, 1.0, 0.12 * q.min(1.0)));
+                br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.12 * q.min(1.0))));
                 dc.FillEllipse(&ell(c, 18.0, 18.0), br);
             }
             let (w_, h_) = if id == HitId::Play { (16.0 * k, 18.0 * k) } else { (22.0 * k, 13.0 * k) };
@@ -2711,10 +2712,10 @@ unsafe fn interruptor(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Rec
     let v = mola(k, if on { 1.0 } else { 0.0 });
     let verde = hexcor(0x34c759, 1.0);
     let rad = (r.bottom - r.top) / 2.0;
-    br.SetColor(&col(1.0 + (verde.r - 1.0) * v.clamp(0.0, 1.0), 1.0 + (verde.g - 1.0) * v.clamp(0.0, 1.0), 1.0 + (verde.b - 1.0) * v.clamp(0.0, 1.0), 0.2 + 0.8 * v.clamp(0.0, 1.0)));
+    br.SetColor(&tinta(&col(1.0 + (verde.r - 1.0) * v.clamp(0.0, 1.0), 1.0 + (verde.g - 1.0) * v.clamp(0.0, 1.0), 1.0 + (verde.b - 1.0) * v.clamp(0.0, 1.0), 0.2 + 0.8 * v.clamp(0.0, 1.0))));
     dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
     let x = r.left + rad + (r.right - r.left - 2.0 * rad) * v;
-    br.SetColor(&WHITE);
+    br.SetColor(&tinta(&WHITE));
     dc.FillEllipse(&ell(pt(x, (r.top + r.bottom) / 2.0), rad - 2.0, rad - 2.0), br);
 }
 /// uma ficha que liga/desliga (as páginas e os módulos): o símbolo e o nome, acesa quando ligada
@@ -2727,22 +2728,22 @@ unsafe fn ficha(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, si
     dc.SetTransform(&mat::mul(&mat::scale(k, k, (r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0), &old));
     let rad = (r.bottom - r.top) / 2.0;
     let vf = visual_ilha();
-    br.SetColor(&match (vf, on) {
+    br.SetColor(&tinta(&match (vf, on) {
         (1, true) => alfa(cor, 0.22 + 0.08 * q),
         (2, _) => col(1.0, 1.0, 1.0, 0.02 + 0.03 * q),
         (3, true) => alfa(acc(), 0.8 + 0.1 * q),
         (3, false) => alfa(NAVY, 0.10 + 0.05 * q),
         (_, true) => col(1.0, 1.0, 1.0, 0.16 + 0.05 * q),
         _ => col(1.0, 1.0, 1.0, 0.05 + 0.04 * q),
-    });
+    }));
     dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
-    br.SetColor(&match (vf, on) {
+    br.SetColor(&tinta(&match (vf, on) {
         (1, true) => alfa(cor, 0.55),
         (1, false) => col(1.0, 1.0, 1.0, 0.10),
         (2, true) => col(1.0, 1.0, 1.0, 0.75),
         (2, false) => col(1.0, 1.0, 1.0, 0.14),
         _ => col(0.0, 0.0, 0.0, 0.0),
-    });
+    }));
     dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), rad, rad), br, 0.9, None);
     sym(dc, br, simb, around(r.left + 16.0, (r.top + r.bottom) / 2.0, 13.0, 13.0), if on && vf == 1 { clarear(cor, 0.3) } else if on { WHITE } else { GRAY2 });
     text(dc, br, nome, &f.sub, rf(r.left + 30.0, r.top, r.right - 6.0, r.bottom), if on { WHITE } else { GRAY });
@@ -2789,10 +2790,10 @@ unsafe fn px_ajustes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rec
         let vv = mola_k(K_VOL + 20 + k as u64, v, 0.26, 0.8, 0.002, None).clamp(0.0, 1.0);
         let esp = 2.0 + 2.0 * q.clamp(0.0, 1.0);
         let b = rf(b.left, cy - esp, b.right, cy + esp);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.2));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.2)));
         dc.FillRoundedRectangle(&comum::rr(b, esp, esp), br);
         let kx = b.left + (b.right - b.left) * vv;
-        br.SetColor(&WHITE);
+        br.SetColor(&tinta(&WHITE));
         dc.FillRoundedRectangle(&comum::rr(rf(b.left, b.top, kx.max(b.left + 2.0 * esp), b.bottom), esp, esp), br);
         dc.FillEllipse(&ell(pt(kx, cy), 5.0 + 2.0 * q.clamp(0.0, 1.0), 5.0 + 2.0 * q.clamp(0.0, 1.0)), br);
         add_hit(HitId::AjSlider, rf(r.left + 28.0, r.top + 26.0, r.right - 8.0, r.bottom), k as i32);
@@ -2859,7 +2860,7 @@ unsafe fn voz_aviso_etiqueta(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     let t = format!("{} · {}", tr("Voz do Gemini sem cota agora"), tr("Esta resposta fica só em texto; o Gemini tenta de novo na próxima."));
     let w = (largura_texto(&t, &f.small) + 34.0).min(larg);
     let r = rf(x, y, x + w, y + 20.0);
-    br.SetColor(&col(1.0, 0.62, 0.04, 0.18 * a));
+    br.SetColor(&tinta(&col(1.0, 0.62, 0.04, 0.18 * a)));
     dc.FillRoundedRectangle(&comum::rr(r, 10.0, 10.0), br);
     sym(dc, br, "info.circle.fill", around(r.left + 13.0, y + 10.0, 11.0, 11.0), alfa(ORANGE, a));
     text(dc, br, &t, &f.small, rf(r.left + 24.0, r.top, r.right - 8.0, r.bottom), alfa(WHITE, a));
@@ -3071,7 +3072,7 @@ unsafe fn px_lista_conversas(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     let mut old = Default::default();
     dc.GetTransform(&mut old);
     dc.SetTransform(&mat::mul(&mat::scale(k, k, (nr.left + nr.right) / 2.0, (nr.top + nr.bottom) / 2.0), &old));
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.075 + 0.05 * q.min(1.0)));
+    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.075 + 0.05 * q.min(1.0))));
     dc.FillRoundedRectangle(&comum::rr(nr, 10.0, 10.0), br);
     sym(dc, br, "square.and.pencil", around(nr.left + 16.0, (nr.top + nr.bottom) / 2.0, 13.0, 13.0), acc());
     text(dc, br, &tr("Nova conversa"), &f.title, rf(nr.left + 30.0, nr.top, nr.right - 6.0, nr.bottom), WHITE);
@@ -3082,7 +3083,7 @@ unsafe fn px_lista_conversas(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     let ql = hq(HitId::LigaIni, 0);
     let kl = if apertado(HitId::LigaIni, 0) { 0.96 } else { 1.0 };
     dc.SetTransform(&mat::mul(&mat::scale(kl, kl, (lr.left + lr.right) / 2.0, (lr.top + lr.bottom) / 2.0), &old));
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.075 + 0.05 * ql.min(1.0)));
+    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.075 + 0.05 * ql.min(1.0))));
     dc.FillRoundedRectangle(&comum::rr(lr, 10.0, 10.0), br);
     sym(dc, br, "waveform", around(lr.left + 16.0, (lr.top + lr.bottom) / 2.0, 14.0, 13.0), acc());
     text(dc, br, &tr("Conversa por voz"), &f.title, rf(lr.left + 30.0, lr.top, lr.right - 6.0, lr.bottom), WHITE);
@@ -3111,7 +3112,7 @@ unsafe fn px_lista_conversas(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
         let q = hq(HitId::ConvItem, i as i32);
         let on = i == cur;
         if on || q > 0.01 {
-            br.SetColor(&col(1.0, 1.0, 1.0, if on { 0.10 } else { 0.06 * q.min(1.0) }));
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, if on { 0.10 } else { 0.06 * q.min(1.0) })));
             dc.FillRoundedRectangle(&comum::rr(rw, 9.0, 9.0), br);
         }
         let titulo = if v[i].titulo.is_empty() { tr("Nova conversa") } else { v[i].titulo.clone() };
@@ -3123,7 +3124,7 @@ unsafe fn px_lista_conversas(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
             let lx = around(rw.right - 14.0, (rw.top + rw.bottom) / 2.0, 20.0, 20.0);
             let qa = hq(HitId::ConvApaga, i as i32);
             if qa > 0.01 {
-                br.SetColor(&col(1.0, 0.3, 0.3, 0.22 * qa.min(1.0)));
+                br.SetColor(&tinta(&col(1.0, 0.3, 0.3, 0.22 * qa.min(1.0))));
                 dc.FillEllipse(&ell(pt((lx.left + lx.right) / 2.0, (lx.top + lx.bottom) / 2.0), 10.0, 10.0), br);
             }
             sym(dc, br, "trash", around((lx.left + lx.right) / 2.0, (lx.top + lx.bottom) / 2.0, 11.0, 12.0), if qa > 0.3 { RED } else { GRAY });
@@ -3276,7 +3277,7 @@ unsafe fn px_ligacao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rec
     for i in 0..3 {
         let fz = (t * 0.6 + i as f32 / 3.0) % 1.0;
         let r = 58.0 + fz * 46.0 + k * 10.0;
-        br.SetColor(&alfa(cor, (1.0 - fz) * (0.25 + 0.4 * k)));
+        br.SetColor(&tinta(&alfa(cor, (1.0 - fz) * (0.25 + 0.4 * k))));
         dc.DrawEllipse(&ell(c, r, r), br, 1.6, None);
     }
     let (hm, ad) = match a.fase {
@@ -3310,7 +3311,7 @@ unsafe fn px_ligacao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rec
         let (_, th) = medir(&frase, &tf, lw);
         let tr_ = rf(cx - lw / 2.0, ey + 24.0, cx + lw / 2.0, ey + 24.0 + th.min(52.0));
         let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.85));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.85)));
         dc.DrawText(&w(&frase), &tf, &tr_, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     } else if falando || a.fase == IaFase::Pensando {
@@ -3324,23 +3325,23 @@ unsafe fn px_ligacao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rec
         let kk = if apertado(*id, 0) { 0.88 } else { 1.0 + 0.08 * q };
         let r = 27.0 * kk;
         if i == 0 {
-            br.SetColor(&if p.liga_mudo { col(1.0, 1.0, 1.0, 0.92) } else { col(1.0, 1.0, 1.0, 0.16 + 0.06 * q) });
+            br.SetColor(&tinta(&if p.liga_mudo { col(1.0, 1.0, 1.0, 0.92) } else { col(1.0, 1.0, 1.0, 0.16 + 0.06 * q) }));
             dc.FillEllipse(&ell(bc, r, r), br);
             sym(dc, br, "microphone.fill", around(bc.x, bc.y, 18.0 * kk, 18.0 * kk), if p.liga_mudo { col(0.1, 0.1, 0.12, 1.0) } else { WHITE });
             if p.liga_mudo {
-                br.SetColor(&col(0.1, 0.1, 0.12, 1.0));
+                br.SetColor(&tinta(&col(0.1, 0.1, 0.12, 1.0)));
                 dc.DrawLine(pt(bc.x - 9.0, bc.y - 9.0), pt(bc.x + 9.0, bc.y + 9.0), br, 2.2, redondo().as_ref());
             }
             text(dc, br, &tr("Mudo"), &f.small_c, rf(bc.x - 50.0, by + 30.0, bc.x + 50.0, by + 44.0), GRAY);
         } else {
             mancha(dc, bc, r * 1.6, r * 1.6, col(1.0, 0.23, 0.19, 0.25 * q.clamp(0.0, 1.0)));
-            br.SetColor(&hexcor(0xff3b30, 1.0));
+            br.SetColor(&tinta(&hexcor(0xff3b30, 1.0)));
             dc.FillEllipse(&ell(bc, r, r), br);
             // o telefone no gancho: um arco grosso branco
             let mut old = Default::default();
             dc.GetTransform(&mut old);
             dc.SetTransform(&mat::mul(&mat::rot(135.0, bc.x, bc.y), &old));
-            br.SetColor(&WHITE);
+            br.SetColor(&tinta(&WHITE));
             dc.FillRoundedRectangle(&comum::rr(around(bc.x, bc.y, 7.0 * kk, 22.0 * kk), 3.0, 3.0), br);
             dc.FillRoundedRectangle(&comum::rr(rf(bc.x - 3.5 * kk, bc.y - 11.0 * kk, bc.x + 5.5 * kk, bc.y - 5.0 * kk), 2.5, 2.5), br);
             dc.FillRoundedRectangle(&comum::rr(rf(bc.x - 3.5 * kk, bc.y + 5.0 * kk, bc.x + 5.5 * kk, bc.y + 11.0 * kk), 2.5, 2.5), br);

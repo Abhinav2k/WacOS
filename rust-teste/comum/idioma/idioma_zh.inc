@@ -352,3 +352,5 @@
 { L"O papel de parede dela se troca na mesma página.", L"可在同一页面更换其墙纸。" },
 { L"Correções", L"修复" },
 { L"Cerca de 30 bugs corrigidos em todo o WacOS.", L"修复了整个 WacOS 中约 30 个错误。" },
+{ L"Fundo branco e texto escuro, como o modo claro", L"白色背景和深色文字，像浅色模式" },
+{ L"de", L"/" },

@@ -115,7 +115,7 @@ unsafe fn px_seletor_ia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: R
         let q = rf(x - w, r.top, x, r.bottom);
         let h = hq(*id, 0);
         let aberto = menu_ia().qual == i as u8 + 1;
-        br.SetColor(&col(1.0, 1.0, 1.0, if aberto { 0.16 } else { 0.07 + 0.06 * h.min(1.0) }));
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, if aberto { 0.16 } else { 0.07 + 0.06 * h.min(1.0) })));
         dc.FillRoundedRectangle(&comum::rr(q, 12.0, 12.0), br);
         let mut tx = q.left + 12.0;
         if i == 0 {
@@ -156,9 +156,9 @@ unsafe fn px_menu_ia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush) {
     dc.GetTransform(&mut old);
     let k = 0.9 + 0.1 * e;
     dc.SetTransform(&mat::mul(&mat::scale(k, k, caixa.right, caixa.top), &old));
-    br.SetColor(&col(0.11, 0.11, 0.14, 1.0));
+    br.SetColor(&tinta(&col(0.11, 0.11, 0.14, 1.0)));
     dc.FillRoundedRectangle(&comum::rr(caixa, 12.0, 12.0), br);
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.12));
+    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.12)));
     dc.DrawRoundedRectangle(&comum::rr(caixa, 12.0, 12.0), br, 0.8, None);
     if itens.is_empty() {
         text(dc, br, &tr("Nenhuma IA configurada"), &f.small_c, rf(caixa.left, caixa.top, caixa.right, caixa.bottom), GRAY);
@@ -167,7 +167,7 @@ unsafe fn px_menu_ia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush) {
         let r = rf(caixa.left + 4.0, caixa.top + pad + i as f32 * rh, caixa.right - 4.0, caixa.top + pad + (i + 1) as f32 * rh);
         let q = hq(HitId::IaMenu, i as i32);
         if q > 0.01 {
-            br.SetColor(&alfa(acc(), 0.55 * q.min(1.0)));
+            br.SetColor(&tinta(&alfa(acc(), 0.55 * q.min(1.0))));
             dc.FillRoundedRectangle(&comum::rr(r, 7.0, 7.0), br);
         }
         if *on {

@@ -151,3 +151,5 @@
 { L"O papel de parede dela se troca na mesma página.", L"Đổi hình nền của nó ngay trên cùng trang." },
 { L"Correções", L"Sửa lỗi" },
 { L"Cerca de 30 bugs corrigidos em todo o WacOS.", L"Khoảng 30 lỗi đã được sửa trên toàn WacOS." },
+{ L"Fundo branco e texto escuro, como o modo claro", L"Nền trắng chữ tối, như chế độ sáng" },
+{ L"de", L"trên" },

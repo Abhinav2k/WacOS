@@ -187,3 +187,5 @@
 { L"O papel de parede dela se troca na mesma página.", L"배경화면은 같은 페이지에서 바꿀 수 있습니다." },
 { L"Correções", L"수정 사항" },
 { L"Cerca de 30 bugs corrigidos em todo o WacOS.", L"WacOS 전반에서 약 30개의 버그를 수정했습니다." },
+{ L"Fundo branco e texto escuro, como o modo claro", L"흰 배경과 어두운 글자, 라이트 모드처럼" },
+{ L"de", L"/" },

@@ -187,3 +187,5 @@
 { L"O papel de parede dela se troca na mesma página.", L"Обои для него меняются на той же странице." },
 { L"Correções", L"Исправления" },
 { L"Cerca de 30 bugs corrigidos em todo o WacOS.", L"Исправлено около 30 ошибок во всём WacOS." },
+{ L"Fundo branco e texto escuro, como o modo claro", L"Белый фон и тёмный текст, как светлая тема" },
+{ L"de", L"из" },

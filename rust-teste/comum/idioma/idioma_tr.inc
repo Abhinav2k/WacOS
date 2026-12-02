@@ -187,3 +187,5 @@
 { L"O papel de parede dela se troca na mesma página.", L"Duvar kâğıdı aynı sayfadan değiştirilir." },
 { L"Correções", L"Düzeltmeler" },
 { L"Cerca de 30 bugs corrigidos em todo o WacOS.", L"WacOS genelinde yaklaşık 30 hata düzeltildi." },
+{ L"Fundo branco e texto escuro, como o modo claro", L"Beyaz arka plan ve koyu yazı, açık mod gibi" },
+{ L"de", L"/" },
