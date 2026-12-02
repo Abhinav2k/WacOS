@@ -71,3 +71,7 @@
 { L"Usar", L"Kullan" },
 { L"Voltar ao fundo padrão", L"Varsayılan arka plana dön" },
 { L"Usar o Padrão", L"Varsayılanı Kullan" },
+{ L"horas", L"saat" },
+{ L"seg", L"sn" },
+{ L"Discos", L"Diskler" },
+{ L"Ao terminar", L"Bitince" },

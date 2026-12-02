@@ -239,6 +239,15 @@ enum HitId {
     AppVol,
     AppMute,
     Sugestao,
+    // o painel (ilha_painel.rs)
+    Roda,
+    TIniciar,
+    TRecente,
+    TSom,
+    Tarefa,
+    Quick,
+    ChatMsg,
+    MemFundo,
 }
 #[derive(Clone, Copy)]
 struct Hit {
@@ -1588,6 +1597,8 @@ fn update_timers() {
         // a prévia das expressões, o cursor piscando e a conversa no painel
         tick = tick || (st.shown && st.mode == Mode::Open && st.tab == TAB_IA && a.mascote && a.sub == SUB_PERSONALIZAR);
         tick = tick || (st.shown && st.mode == Mode::Open && (a.digitando || (a.no_painel && a.fase != IaFase::Nada)));
+        // o painel: a memória viva, o anel do timer correndo, a resposta letra a letra e o Início (o mascote respira)
+        tick = tick || (st.shown && st.mode == Mode::Open && a.grande && ((st.tab == TAB_IA && matches!(a.sub, SUB_MEMORIA | SUB_INICIO | 0)) || (st.tab == TAB_TIMER && st.t_run && !st.t_paused)));
         crate::espectro::liga(st.shown && st.mode == Mode::Open && a.grande && (st.tab == TAB_HOME || (st.tab == TAB_IA && a.sub == SUB_INICIO)) && st.m.has && st.m.playing);
         if tick {
             SetTimer(st.wnd, TM_IA, 33, None);
@@ -1989,6 +2000,7 @@ fn escrita_comeca() {
     }
     a.digitando = true;
     a.escrito_at = anim::now();
+    (px().cur, px().ancora) = (usize::MAX, None); // o cursor no fim
     let st = s();
     unsafe {
         let ex = GetWindowLongPtrW(st.wnd, GWL_EXSTYLE);
@@ -2574,7 +2586,7 @@ fn add_hit(id: HitId, r: RectF, arg: i32) {
 }
 fn hover(id: HitId, arg: i32) -> bool {
     let st = s();
-    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao))
+    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao | HitId::Roda | HitId::TRecente | HitId::Tarefa | HitId::Quick | HitId::ChatMsg))
 }
 fn layer_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry>, opb: Option<ID2D1Brush>, bounds: RectF) {
     let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: bounds, geometricMask: std::mem::ManuallyDrop::new(mask), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: op, opacityBrush: std::mem::ManuallyDrop::new(opb), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
@@ -3178,6 +3190,8 @@ enum Adereco {
     Pc,
     Festa,
     Aponta,
+    /// digitando num tecladinho (o painel: a pessoa escreve ou a resposta chega)
+    Teclado,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Cena {
@@ -3640,6 +3654,11 @@ unsafe fn draw_mascote(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Po
         lx = s_ * 0.04;
         ly = s_ * 0.01;
     }
+    if ad == Adereco::Teclado {
+        // olha o teclado, correndo os olhos pela linha
+        lx = (t * 1.3).sin() * s_ * 0.035;
+        ly = s_ * 0.035;
+    }
     // os olhos
     let mut pisca = 1.0f32;
     let dp = anim::now() - ia().pisca_at;
@@ -3861,6 +3880,13 @@ unsafe fn draw_mascote(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Po
             }
         }
         Adereco::Abrir | Adereco::Aponta => mao_d = pt(ombro_d.x + s_ * 0.26, ombro_d.y - s_ * 0.06),
+        Adereco::Teclado => {
+            // as duas mãos batendo nas teclas, uma de cada vez
+            let topo = cy + h * 0.40;
+            let bate = (t * 11.0).sin();
+            mao_e = pt(c.x - w * 0.2 + (t * 3.1).sin() * s_ * 0.03, topo - bate.max(0.0) * s_ * 0.07);
+            mao_d = pt(c.x + w * 0.2 + (t * 2.3).cos() * s_ * 0.03, topo - (-bate).max(0.0) * s_ * 0.07);
+        }
         _ => mao_d = pt(ombro_d.x + s_ * 0.16, ombro_d.y + s_ * 0.02),
     }
     let alvo = pt(mao_d.x + s_ * 0.20, mao_d.y - s_ * 0.04);
@@ -4086,6 +4112,28 @@ unsafe fn draw_mascote(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Po
             }
         }
         Adereco::Aponta => {}
+        Adereco::Teclado => {
+            // o tecladinho na frente da barriga, com as teclas acendendo no ritmo das mãos
+            let (kw, kh) = (w * 1.12, s_ * 0.2);
+            let kb = rf(c.x - kw / 2.0, cy + h * 0.36, c.x + kw / 2.0, cy + h * 0.36 + kh);
+            br.SetColor(&col(0.12, 0.12, 0.16, 1.0));
+            dc.FillRoundedRectangle(&comum::rr(kb, kh * 0.22, kh * 0.22), br);
+            br.SetColor(&col(1.0, 1.0, 1.0, 0.18));
+            dc.DrawRoundedRectangle(&comum::rr(kb, kh * 0.22, kh * 0.22), br, (s_ * 0.015).max(0.6), None);
+            let n = 7;
+            let pad = kh * 0.14;
+            let kx = (kw - 2.0 * pad) / n as f32;
+            let ky = (kh - 2.0 * pad) / 2.0;
+            let passo = (t * 11.0 / std::f32::consts::PI) as i32;
+            let acesas = [(passo * 5 + 2).rem_euclid(14), (passo * 3 + 9).rem_euclid(14)];
+            let ac_ = { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
+            for k in 0..14 {
+                let (row, i) = (k / n, k % n);
+                let r = rf(kb.left + pad + i as f32 * kx + kx * 0.1, kb.top + pad + row as f32 * ky + ky * 0.12, kb.left + pad + (i + 1) as f32 * kx - kx * 0.1, kb.top + pad + (row + 1) as f32 * ky - ky * 0.12);
+                br.SetColor(&if acesas.contains(&(k as i32)) { ac_ } else { col(1.0, 1.0, 1.0, 0.26) });
+                dc.FillRoundedRectangle(&comum::rr(r, kx * 0.15, kx * 0.15), br);
+            }
+        }
     }
     // os braços por cima do adereço (a mão segura)
     br.SetColor(&cor_mao);
@@ -4472,10 +4520,10 @@ unsafe fn draw_ia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) 
     // barrinhas (ouvindo: o microfone; falando: a voz) ou os três pontinhos (pensando)
     let zl = zr - 30.0;
     if a.fase == IaFase::Pensando {
-        for i in 0..3 {
-            let al = 0.3 + 0.7 * (0.5 + 0.5 * (now * 7.0 - i as f32 * 0.9).sin());
-            br.SetColor(&col(ac.r, ac.g, ac.b, al));
-            dc.FillEllipse(&ell(pt(zl + 6.0 + i as f32 * 9.0, cy), 2.6, 2.6), br);
+        // os pontinhos pulando em onda, nas cores da Siri, e as luzes em órbita do mascote
+        pensando_pontos(dc, br, zl + 6.0, cy + 2.0, 1.0);
+        if a.mascote {
+            orbita(dc, br, pt(ox, cy - 1.0), 24.0);
         }
     } else if a.fase == IaFase::Ouvindo || falando {
         br.SetColor(&if a.fase == IaFase::Ouvindo { RED } else { ac });
@@ -4773,6 +4821,7 @@ fn spotify_no_comando() -> bool {
 }
 fn app_vol_poe(v: f32) {
     let v = v.clamp(0.0, 1.0);
+    px_vol_pede(v); // a barra mostra o valor pedido até o app confirmar (sem pular de volta no arrasto)
     if spotify_no_comando() {
         crate::spotify::pede_volume(v);
         return;
@@ -4828,9 +4877,12 @@ fn app_vol_mudo() {
         av().at = unsafe { GetTickCount64() };
     }
 }
-/// o clique ou o arrasto na barra do volume
+/// o clique ou o arrasto na barra do volume: a fração pela barra de verdade (a área de clique tem folga dos lados, e o
+/// volume saía deslocado; 01/12/2026)
 fn app_vol_do_ponto(p: Ponto) {
-    if let Some(h) = s().hits.iter().find(|h| h.id == HitId::AppVol && h.r.right > h.r.left).copied() {
+    if let Some(f) = px_vol_fracao(p) {
+        app_vol_poe(f);
+    } else if let Some(h) = s().hits.iter().find(|h| h.id == HitId::AppVol && h.r.right > h.r.left).copied() {
         app_vol_poe((p.x - h.r.left) / (h.r.right - h.r.left));
     }
 }
@@ -5173,7 +5225,8 @@ unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     let sp = has && spotify_no_comando();
     // com mídia, o volume sempre aparece: o do Spotify (UIA), o do app no mixer ou, sem sessão, o geral do Windows
     if has {
-        let v = if sp { crate::spotify::volume().unwrap_or(if a.tem && !a.mudo { a.v } else { 0.5 }) } else if !a.tem { 1.0 } else if a.mudo { 0.0 } else { a.v };
+        let lido = if sp { crate::spotify::volume().unwrap_or(if a.tem && !a.mudo { a.v } else { 0.5 }) } else if !a.tem { 1.0 } else if a.mudo { 0.0 } else { a.v };
+        let v = px_vol_mostra(lido);
         let mudo = if sp { v < 0.005 } else { a.mudo };
         let ic = rf(r - 128.0, cy - 9.0, r - 108.0, cy + 9.0);
         if hover(HitId::AppMute, 0) {
@@ -5183,16 +5236,22 @@ unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
         sym(dc, br, s_, around((ic.left + ic.right) / 2.0, cy, 14.0, 11.0), clarear(tc, 0.85));
         add_hit(HitId::AppMute, ic, 0);
         let vr = rf(r - 100.0, cy - 1.8, r, cy + 1.8);
+        px().vol_barra = xf_rect(vr);
         let ativo = hover(HitId::AppVol, 0) || st.press_hit == HitId::AppVol;
+        // a barra engrossa e a bolinha cresce com mola no hover/arrasto; o valor anda com mola (o Spotify vai de 0,1 em 0,1)
+        let q = mola(K_VOL, if ativo { 1.0 } else { 0.0 });
+        let vv = mola_k(K_VOL + 1, v, 0.28, 0.8, 0.002, None).clamp(0.0, 1.0);
+        let esp = 1.8 + 1.2 * q.max(0.0);
+        let vr = rf(vr.left, cy - esp, vr.right, cy + esp);
         br.SetColor(&col(1.0, 1.0, 1.0, 0.16));
-        dc.FillRoundedRectangle(&comum::rr(vr, 1.8, 1.8), br);
-        let kx = vr.left + (vr.right - vr.left) * v;
+        dc.FillRoundedRectangle(&comum::rr(vr, esp, esp), br);
+        let kx = vr.left + (vr.right - vr.left) * vv;
         br.SetColor(&WHITE);
-        dc.FillRoundedRectangle(&comum::rr(rf(vr.left, vr.top, kx, vr.bottom), 1.8, 1.8), br);
-        if ativo {
-            dc.FillEllipse(&ell(pt(kx, cy), 5.5, 5.5), br);
-        }
-        add_hit(HitId::AppVol, rf(vr.left - 6.0, cy - 9.0, vr.right + 6.0, cy + 9.0), 0);
+        dc.FillRoundedRectangle(&comum::rr(rf(vr.left, vr.top, kx.max(vr.left + 2.0 * esp), vr.bottom), esp, esp), br);
+        let kr = 3.2 + 3.0 * q.max(0.0);
+        mancha(dc, pt(kx, cy), kr * 2.4, kr * 2.4, col(1.0, 1.0, 1.0, 0.25 * q.clamp(0.0, 1.0)));
+        dc.FillEllipse(&ell(pt(kx, cy), kr, kr), br);
+        add_hit(HitId::AppVol, rf(vr.left - 6.0, cy - 11.0, vr.right + 6.0, cy + 11.0), 0);
     }
     // a letra (se ligada) e o visualizador embaixo
     let mut vt = cy + 32.0;
@@ -5414,7 +5473,6 @@ fn largura_texto(t: &str, tf: &IDWriteTextFormat) -> f32 {
 /// o campo "Escreva ou fale com ...": borda de 1,5 pt no degradê laranja→rosa→roxo→azul, que gira devagar quando a IA
 /// ouve ou pensa (como a luz da Siri), o texto com o cursor, o botão de mandar e o microfone redondo laranja→rosa
 unsafe fn draw_entrada(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF) {
-    let f = fonts();
     let a = ia();
     let ac = { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
     let (h, cy, cxr) = (r.bottom - r.top, (r.top + r.bottom) / 2.0, (r.left + r.right) / 2.0);
@@ -5459,17 +5517,12 @@ unsafe fn draw_entrada(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Re
         t = format!("{} {}…", tr("Escreva ou fale com"), a.nome);
         c = col(1.0, 1.0, 1.0, 0.45);
     }
-    if a.digitando {
-        // o fim do que está sendo escrito fica à vista
-        while t.chars().count() > 1 && largura_texto(&t, &f.sub) > trr.right - trr.left - 4.0 {
-            t.remove(0);
-        }
-    }
-    text(dc, br, &t, &f.sub, trr, c);
-    if a.digitando && ((anim::now() - a.escrito_at) / 530.0) % 2.0 < 1.0 {
-        let x = trr.left + if a.escrito.is_empty() { 0.0 } else { largura_texto(&t, &f.sub) } + 1.0;
-        br.SetColor(&ac);
-        dc.DrawLine(pt(x, cy - 7.0), pt(x, cy + 7.0), br, 1.4, None);
+    // o texto com o cursor, a seleção e a rolagem até o cursor (ilha_painel.rs)
+    let _ = (&mut t, ac);
+    if a.digitando && a.escrito.is_empty() {
+        px_campo_texto(dc, br, trr, cy, "", c);
+    } else {
+        px_campo_texto(dc, br, trr, cy, &t, c);
     }
     add_hit(HitId::Entrada, rf(r.left, r.top, fim_txt, r.bottom), 0);
 }
@@ -5652,15 +5705,12 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
     if eh < 1.0 {
         layer_op(dc, eh, None, None, INF);
     }
-    let (sw, top) = (158.0, b.top);
-    let (l, xs) = (b.left + 10.0, b.left + sw);
-    // o fundo: manchas grandes e suaves (a cor do mascote, ou a da capa na Música) e a barra lateral mais clara
+    let top = b.top;
+    let l = b.left + 10.0;
+    // o fundo: manchas grandes e suaves (a cor do mascote, ou a da capa na Música). Desde 01/12/2026 sem a barra lateral
+    // de seções (pedido: "mudar um pouco pra não ficar igual ao vídeo"): em cima, o mascote com o nome e o estado à
+    // esquerda e o trilho de ícones redondos à direita, com a seção escolhida virando uma pílula com o nome
     draw_manchas(dc, rf(b.left, b.top - 8.0, b.right, b.bottom + 8.0));
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.025));
-    dc.FillRectangle(&rf(b.left, b.top - 8.0, xs, b.bottom + 8.0), br);
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.06));
-    dc.DrawLine(pt(xs, b.top - 8.0), pt(xs, b.bottom + 8.0), br, 0.8, None);
-    // a barra lateral: o mascote (ou a bolinha), o nome, o estado e o nível
     let a = ia();
     if a.mascote {
         // com a conversa no painel, o mascote ouve, pensa e fala aqui
@@ -5686,81 +5736,52 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
                 }
             }
         }
+        // escrevendo no campo ou a resposta chegando: digita no tecladinho; pensando: as luzes em órbita
+        if let Some((h2, a2, l2)) = px_humor() {
+            (hm, ad, lv) = (h2, a2, l2.max(lv));
+        }
         draw_mascote(dc, br, pt(l + 17.0, top + 19.0), 30.0, hm, lv, ad, -1.0);
+        if a.fase == IaFase::Pensando && a.no_painel {
+            orbita(dc, br, pt(l + 17.0, top + 17.0), 19.0);
+        }
     } else {
         br.SetColor(&col(ac.r, ac.g, ac.b, 0.25));
         dc.FillEllipse(&ell(pt(l + 17.0, top + 19.0), 15.0, 15.0), br);
         sym(dc, br, "sparkles", rf(l + 9.0, top + 11.0, l + 25.0, top + 27.0), WHITE);
     }
-    text(dc, br, &if a.on { a.nome.clone() } else { tr("Ilha Dinâmica") }, &f.title, rf(l + 38.0, top + 3.0, xs - 8.0, top + 19.0), WHITE);
-    // o estado: a bolinha com brilho e "Pronto · Nível N"
+    let nome_r = l + 150.0;
+    text(dc, br, &if a.on { a.nome.clone() } else { tr("Ilha Dinâmica") }, &f.title, rf(l + 38.0, top + 3.0, nome_r, top + 19.0), WHITE);
+    // o estado: só a bolinha e a palavra
     let (ouv, pens) = (a.fase == IaFase::Ouvindo, a.fase == IaFase::Pensando);
-    let cor_est = if ouv { RED } else if pens { ORANGE } else { col(0.24, 0.86, 0.52, 1.0) };
+    let escreve = a.digitando && !ouv && !pens;
+    let cor_est = if ouv { RED } else if pens { ORANGE } else if escreve { ac } else { col(0.24, 0.86, 0.52, 1.0) };
     br.SetColor(&col(cor_est.r, cor_est.g, cor_est.b, 0.35));
     dc.FillEllipse(&ell(pt(l + 42.0, top + 27.0), 5.0, 5.0), br);
     br.SetColor(&cor_est);
     dc.FillEllipse(&ell(pt(l + 42.0, top + 27.0), 2.6, 2.6), br);
-    let estado = tr(if ouv { "Ouvindo" } else if pens { "Pensando" } else { "Pronto" });
-    let estado = if a.on { format!("{estado} · {} {}", tr("Nível"), crate::assistente::nivel(crate::assistente::xp())) } else { estado };
-    text(dc, br, &estado, &f.small, rf(l + 49.0, top + 20.0, xs - 6.0, top + 34.0), col(0.61, 0.9, 0.69, 1.0));
-    let mut y = top + 48.0;
+    let estado = tr(if ouv { "Ouvindo" } else if pens { "Pensando" } else if escreve { "Escrevendo…" } else { "Pronto" });
+    text(dc, br, &estado, &f.small, rf(l + 49.0, top + 20.0, nome_r, top + 34.0), clarear(cor_est, 0.35));
     let cur = secao_atual();
-    for i in 0..SECOES.len() {
-        if !secao_visivel(i) {
-            continue;
-        }
-        let (nome, sy, tab, sub) = SECOES[i];
-        let r = rf(b.left + 6.0, y, xs - 8.0, y + 20.0);
-        let on = cur == Some(i);
-        if on || hover(HitId::Painel, i as i32) {
-            br.SetColor(&col(1.0, 1.0, 1.0, if on { 0.09 } else { 0.05 }));
-            dc.FillRoundedRectangle(&comum::rr(r, 7.0, 7.0), br);
-        }
-        quadradinho(dc, br, rf(r.left + 4.0, r.top + 1.5, r.left + 21.0, r.top + 18.5), SECAO_COR[i], sy);
-        text(dc, br, &tr(nome), &f.sub, rf(r.left + 28.0, r.top + 2.0, r.right - 30.0, r.bottom - 1.0), if on { WHITE } else { col(0.84, 0.84, 0.87, 1.0) });
-        // as contas ao lado, como no app do vídeo
-        let d = crate::assistente::dados();
-        let badge = if tab != TAB_IA {
-            String::new()
-        } else if sub == 1 {
-            let n = d.tarefas.iter().filter(|x| !x.feita).count();
-            if n > 0 { n.to_string() } else { String::new() }
-        } else if sub == 3 && !d.habitos.is_empty() {
-            let rs = crate::assistente::resumo();
-            format!("{}/{}", rs.habitos_hoje, rs.habitos)
-        } else if sub == 2 {
-            let n = ia_qtd(2);
-            if n > 0 { n.to_string() } else { String::new() }
-        } else {
-            String::new()
-        };
-        if !badge.is_empty() {
-            let bb = rf(r.right - 30.0, r.top + 3.0, r.right - 4.0, r.bottom - 3.0);
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.12));
-            dc.FillRoundedRectangle(&comum::rr(bb, 6.5, 6.5), br);
-            text(dc, br, &badge, &f.small_c, bb, GRAY);
-        }
-        add_hit(HitId::Painel, r, i as i32);
-        y += 21.0;
-    }
+    px_trilho(dc, br, b, top, nome_r + 6.0);
     if eh < 1.0 {
         dc.PopLayer();
     }
     // a seção escolhida (entra deslizando um tiquinho, como a troca de aba)
-    let (cx0, cx1, cy1) = (xs + 14.0, b.right - 14.0, b.bottom - 10.0);
-    let eb = anim::ease_out(((t - 70.0) / 230.0).clamp(0.0, 1.0) as f32);
-    let et = anim::ease_out(((anim::now() - st.tab_at) / 220.0).clamp(0.0, 1.0) as f32);
-    let e = eb.min(et);
-    if e < 1.0 {
-        dc.SetTransform(&mat::mul(&mat::trans(0.0, (1.0 - e) * 10.0), &old));
-        layer_op(dc, e, None, None, INF);
+    let (cx0, cx1, cy1) = (b.left + 14.0, b.right - 14.0, b.bottom - 10.0);
+    // entra com mola (passa um tiquinho e volta) e um leve zoom
+    let fixo = anim::reduce_motion() || st.foto.is_some();
+    let ms = (t - 60.0).min(anim::now() - st.tab_at);
+    let e = if fixo { 1.0 } else { anim::spring((ms.max(0.0) / 1000.0) as f32, 0.46, 0.6) };
+    let opv = if fixo { 1.0 } else { (ms / 170.0).clamp(0.0, 1.0) as f32 };
+    let anima = !fixo && ms < 900.0;
+    if anima {
+        let cxm = (b.left + b.right) / 2.0;
+        let z = 0.965 + 0.035 * e;
+        dc.SetTransform(&mat::mul(&mat::mul(&mat::scale(z, z, cxm, top + 50.0), &mat::trans(0.0, (1.0 - e) * 18.0)), &old));
+        layer_op(dc, opv, None, None, INF);
     }
-    let inicio = (st.tab == TAB_IA && a.sub == SUB_INICIO) || st.tab == TAB_HOME;
-    if let (Some(i), false) = (cur, inicio) {
-        sym(dc, br, SECOES[i].1, rf(cx0, top + 3.0, cx0 + 16.0, top + 19.0), ac);
-        text(dc, br, &tr(SECOES[i].0), &f.val, rf(cx0 + 24.0, top - 1.0, cx1, top + 23.0), WHITE);
-    }
-    let ca = rf(cx0, if inicio { top } else { top + 32.0 }, cx1, cy1);
+    let _ = cur;
+    let ca = rf(cx0, top + 48.0, cx1, cy1);
     let (cw, ch) = (ca.right - ca.left, ca.bottom - ca.top);
     // as abas de sempre, maiores
     let aba = |fun: unsafe fn(&ID2D1DeviceContext, &ID2D1SolidColorBrush, RectF, f32), altura: f32| {
@@ -5769,14 +5790,15 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
     };
     match st.tab {
         TAB_HOME => draw_musica_grande(dc, br, ca),
-        TAB_TIMER => aba(draw_timer, BODY_H),
-        TAB_CLIP => aba(draw_clip, BODY_H),
+        TAB_TIMER => px_timer(dc, br, ca),
+        TAB_CLIP => px_copiados(dc, br, ca),
         TAB_SHELF => aba(draw_shelf, BODY_H),
-        TAB_STATS => draw_painel_pc(dc, br, ca),
+        TAB_STATS => px_pc(dc, br, ca),
         TAB_IA => match a.sub {
-            SUB_INICIO => draw_inicio_grande(dc, br, ca),
-            SUB_MEMORIA => draw_memoria(dc, br, ca),
+            SUB_INICIO => px_inicio(dc, br, ca),
+            SUB_MEMORIA => px_memoria(dc, br, ca),
             SUB_PERSONALIZAR => draw_personalizar(dc, br, ca),
+            0 => px_conversa(dc, br, ca),
             sub => {
                 // a Conversa tem o campo de escrever embaixo
                 let k = 1.15;
@@ -5790,7 +5812,7 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
         },
         _ => {}
     }
-    if e < 1.0 {
+    if anima {
         dc.PopLayer();
         dc.SetTransform(&old);
     }
@@ -6228,10 +6250,11 @@ fn frame() {
     let dt = (now - st.frame_at).clamp(1.0, 50.0) as f32;
     st.frame_at = now;
     // abrindo: a mola com um pulinho; fechando: sem quicar; troca de atividade fechada: firme
+    // (01/12/2026: "mais bouncy, com molas") abrir quica mais; fechar dá um tiquinho de quique; o resto, leve
     let (mut resp, mut damp) = match st.spring_kind {
-        1 => (0.42, 0.78),
-        2 => (0.45, 1.0),
-        _ => (0.34, 0.88),
+        1 => (0.5, 0.64),
+        2 => (0.42, 0.86),
+        _ => (0.36, 0.72),
     };
     if st.theme == Theme::Leopard {
         resp = if st.spring_kind == 1 { 0.36 } else { 0.32 };
@@ -6247,12 +6270,13 @@ fn frame() {
     moving |= st.rt.step(dt, resp, damp, 0.05);
     moving |= st.rb.step(dt, resp, damp, 0.05);
     moving |= st.a.step(dt, 0.25, 1.0, 0.004);
-    moving |= now - st.mode_at < 320.0 || now - st.tab_at < 230.0;
+    moving |= now - st.mode_at < if ia().grande { 900.0 } else { 320.0 } || now - st.tab_at < if ia().grande { 900.0 } else { 230.0 };
     moving |= st.mode == Mode::Peek && st.peek.ola && now - st.mode_at < 1500.0;
     if matches!(st.mode, Mode::Open | Mode::Media) {
         step_bars();
     }
     paint();
+    moving |= px_movendo(); // as molas do painel (hover, rolagem, rodas) se mexendo depois deste quadro
     if !moving {
         st.running = false;
         ui::frame_clock(st.wnd, WM_IL_FRAME, false);
@@ -6346,7 +6370,36 @@ fn click_hit(h: Hit, p: Ponto) {
             close();
             activate(&st.m.aumid.clone());
         }
-        HitId::Preset => timer_start(h.arg as f64),
+        HitId::Preset => px_timer_inicia(h.arg.max(0) as u32 * 60),
+        HitId::Roda => px_roda_clique(h, p),
+        HitId::TIniciar => {
+            let secs = px_sel_secs();
+            if secs > 0 && st.foto.is_none() {
+                let v = px_sel();
+                shell::set_setting("ilha_timer_sel", &format!("{},{},{}", v[0], v[1], v[2]));
+            }
+            px_timer_inicia(secs);
+        }
+        HitId::TRecente => px_timer_inicia(h.arg.max(0) as u32),
+        HitId::Quick => px_timer_inicia(h.arg.max(0) as u32 * 60),
+        HitId::TSom => {
+            // o próximo som da lista, tocando para ouvir
+            let atual = px_som_timer();
+            let i = SONS_TIMER.iter().position(|x| *x == atual).unwrap_or(0);
+            let novo = SONS_TIMER[(i + 1) % SONS_TIMER.len()];
+            shell::set_setting("ilha_timer_som", novo);
+            shell::sound(novo);
+        }
+        HitId::Tarefa => px_tarefa(h.arg.max(0) as usize),
+        HitId::ChatMsg => {
+            if let Some(t) = px().chat_txt.get(h.arg.max(0) as usize).cloned() {
+                copy_text(&t);
+                px().copiado_i = h.arg;
+                px().copiado_at = anim::now();
+                start_frames();
+            }
+        }
+        HitId::MemFundo => px().mem_sel = -1,
         HitId::TPause => {
             if st.t_paused {
                 st.t_end = anim::now() + st.t_left;
@@ -6460,6 +6513,7 @@ fn click_hit(h: Hit, p: Ponto) {
                 ia_escreve(q);
             }
         }
+        HitId::IaItem if st.tab == TAB_IA && ia().sub == SUB_MEMORIA => px_mem_clica(h.arg),
         HitId::IaItem => ia_item(h.arg.max(0) as usize, false),
         _ => {}
     }
@@ -6500,6 +6554,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             return LRESULT(0);
         }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        WM_IL_PCINFO => {
+            // chegaram a GPU e os discos (ilha_painel.rs)
+            if st.shown && st.mode == Mode::Open && st.tab == TAB_STATS && !st.running {
+                paint();
+            }
+            return LRESULT(0);
+        }
         WM_IL_FRAME => {
             ui::frame_ack(h, WM_IL_FRAME);
             if st.running {
@@ -6931,7 +6992,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                     if st.t_run && !st.t_paused && timer_left() <= 0.0 {
                         st.t_run = false;
                         let _ = KillTimer(h, TM_TICK);
-                        shell::sound("Glass");
+                        shell::sound(&px_som_timer()); // o som escolhido no Timer do painel
                         log!("ilha: timer concluído");
                         if st.on {
                             show_peek(Peek { title: tr("Timer concluído"), sub: clock(st.t_total / 1000.0), glyph: 0xE916, color: ORANGE, ..Default::default() }, 6000);
@@ -6946,53 +7007,20 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             }
             return LRESULT(0);
         }
-        WM_CHAR => {
-            // o campo de escrever do painel
-            let a = ia();
-            if a.digitando {
-                match wp.0 as u32 {
-                    13 => {
-                        let q = a.escrito.trim().to_string();
-                        a.escrito.clear();
-                        escrita_fim();
-                        if !q.is_empty() {
-                            ia_escreve(q);
-                        }
-                    }
-                    27 => escrita_fim(),
-                    8 => {
-                        a.escrito.pop();
-                    }
-                    22 => {
-                        // Ctrl+V
-                        if OpenClipboard(h).is_ok() {
-                            if let Ok(hh) = GetClipboardData(13) {
-                                let p = GlobalLock(HGLOBAL(hh.0)) as *const u16;
-                                if !p.is_null() {
-                                    let mut n = 0;
-                                    while *p.add(n) != 0 && n < 2000 {
-                                        n += 1;
-                                    }
-                                    for c in String::from_utf16_lossy(std::slice::from_raw_parts(p, n)).chars() {
-                                        if a.escrito.chars().count() >= 500 {
-                                            break;
-                                        }
-                                        a.escrito.push(if matches!(c, '\r' | '\n' | '\t') { ' ' } else { c });
-                                    }
-                                    let _ = GlobalUnlock(HGLOBAL(hh.0));
-                                }
-                            }
-                            let _ = CloseClipboard();
-                        }
-                    }
-                    c if c >= 32 && a.escrito.chars().count() < 500 => {
-                        if let Some(ch) = char::from_u32(c) {
-                            a.escrito.push(ch);
-                        }
-                    }
-                    _ => {}
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            // o campo de escrever do painel: Ctrl/Alt+A/C/X/V, setas, Home/End, Delete (ilha_painel.rs)
+            if px_tecla(h, wp.0 as u32) {
+                if !st.running {
+                    paint();
                 }
-                a.escrito_at = anim::now();
+                return LRESULT(0);
+            }
+        }
+        WM_SYSCHAR if ia().digitando => return LRESULT(0), // Alt+letra: sem o bipe
+        WM_CHAR => {
+            // o campo de escrever do painel: o cursor, a seleção e os atalhos ficam no ilha_painel.rs
+            if ia().digitando {
+                px_char(wp.0 as u32);
                 if !st.running {
                     paint();
                 }
@@ -7009,6 +7037,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             }
         }
         WM_MOUSEWHEEL => {
+            if px_roda(wp, l) {
+                return LRESULT(0);
+            }
             if st.mode == Mode::Open && st.tab == TAB_IA {
                 let a = ia();
                 let d = ((wp.0 >> 16) as u16 as i16) as i32 / 120;
@@ -7044,6 +7075,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 }
             }
             let _ = KillTimer(h, TM_LEAVE);
+            if st.press_hit == HitId::Roda && wp.0 & 1 != 0 && px_arrasta(p) {
+                // arrastando uma roda do timer
+                if !st.running {
+                    paint();
+                }
+                return LRESULT(0);
+            }
             if st.press_hit == HitId::AppVol && wp.0 & 1 != 0 {
                 // arrastando o volume do app
                 app_vol_do_ponto(p);
@@ -7073,7 +7111,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             if id != st.hover_hit || arg != st.hover_arg {
                 st.hover_hit = id;
                 st.hover_arg = arg;
-                if !st.running {
+                if ia().grande && st.mode == Mode::Open {
+                    start_frames(); // o hover do painel anima com mola
+                } else if !st.running {
                     paint();
                 }
             }
@@ -7105,6 +7145,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             if st.press_hit == HitId::AppVol {
                 app_vol_do_ponto(lp(l));
             }
+            if st.press_hit == HitId::Roda {
+                let p = lp(l);
+                let g = px().giro[st.press_arg.clamp(0, 2) as usize] as f32;
+                px().arrasto = Some((st.press_arg.clamp(0, 2) as usize, p.y, g, g, false));
+            }
             if st.press_hit != HitId::None {
                 SetCapture(h);
                 if !st.running {
@@ -7119,6 +7164,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             st.press_hit = HitId::None;
             if GetCapture() == h {
                 let _ = ReleaseCapture();
+            }
+            if pressed == HitId::Roda && px_solta() {
+                start_frames();
+                return LRESULT(0); // arrastou a roda: não é clique
             }
             if pressed != HitId::None {
                 match hit_at(p) {
@@ -7732,6 +7781,7 @@ pub fn foto(tela_w: f32, estilo: &str, modo: &str) {
             st.peek_on = true;
         }
         // o painel do assistente (ilha_tamanho=grande): o Início ou a Música
+        m if m.starts_with("painel-") && m != "painel-musica" => px_foto(m),
         "painel" | "painel-musica" => {
             st.m = musica();
             st.open_on = true;
@@ -7760,3 +7810,6 @@ pub fn foto(tela_w: f32, estilo: &str, modo: &str) {
     st.shown = st.mode != Mode::Hidden;
     paint();
 }
+
+// ---- o painel: chat, memória, timer, copiados, Meu PC, Início, edição do campo e molas
+include!("ilha_painel.rs");

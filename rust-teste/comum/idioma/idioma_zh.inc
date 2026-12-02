@@ -236,3 +236,7 @@
 { L"Usar", L"使用" },
 { L"Voltar ao fundo padrão", L"恢复默认背景" },
 { L"Usar o Padrão", L"使用默认" },
+{ L"horas", L"小时" },
+{ L"seg", L"秒" },
+{ L"Discos", L"磁盘" },
+{ L"Ao terminar", L"结束时" },

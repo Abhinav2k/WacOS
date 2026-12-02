@@ -71,3 +71,7 @@
 { L"Usar", L"使用" },
 { L"Voltar ao fundo padrão", L"標準の背景に戻す" },
 { L"Usar o Padrão", L"標準を使用" },
+{ L"horas", L"時間" },
+{ L"seg", L"秒" },
+{ L"Discos", L"ディスク" },
+{ L"Ao terminar", L"終了時" },

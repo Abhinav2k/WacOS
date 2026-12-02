@@ -71,3 +71,7 @@
 { L"Usar", L"Użyj" },
 { L"Voltar ao fundo padrão", L"Wróć do domyślnego tła" },
 { L"Usar o Padrão", L"Użyj domyślnego" },
+{ L"horas", L"godz." },
+{ L"seg", L"s" },
+{ L"Discos", L"Dyski" },
+{ L"Ao terminar", L"Po zakończeniu" },

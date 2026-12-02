@@ -35,3 +35,7 @@
 { L"Usar", L"Dùng" },
 { L"Voltar ao fundo padrão", L"Quay về nền mặc định" },
 { L"Usar o Padrão", L"Dùng mặc định" },
+{ L"horas", L"giờ" },
+{ L"seg", L"giây" },
+{ L"Discos", L"Ổ đĩa" },
+{ L"Ao terminar", L"Khi kết thúc" },

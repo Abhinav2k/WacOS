@@ -230,6 +230,12 @@ fn unidade_f() -> bool {
 fn tf_(c: f32) -> f32 {
     comum::temperatura::mostra(c, unidade_f())
 }
+/// o tempo agora para o Início do painel da Ilha (temperatura na unidade escolhida, código WMO, dia, máxima, mínima);
+/// None se o tempo ainda não chegou
+pub fn clima_agora() -> Option<(f32, i32, bool, f32, f32)> {
+    let w = wx();
+    w.ok.then(|| (tf_(w.temp), w.code, w.day, tf_(w.hi), tf_(w.lo)))
+}
 pub fn resumo_tempo() -> String {
     let w = wx();
     if !w.ok {

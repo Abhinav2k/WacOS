@@ -71,3 +71,7 @@
 { L"Usar", L"사용" },
 { L"Voltar ao fundo padrão", L"기본 배경으로 되돌리기" },
 { L"Usar o Padrão", L"기본값 사용" },
+{ L"horas", L"시간" },
+{ L"seg", L"초" },
+{ L"Discos", L"디스크" },
+{ L"Ao terminar", L"종료 시" },

@@ -71,3 +71,7 @@
 { L"Usar", L"Usa" },
 { L"Voltar ao fundo padrão", L"Torna allo sfondo predefinito" },
 { L"Usar o Padrão", L"Usa predefinito" },
+{ L"horas", L"ore" },
+{ L"seg", L"s" },
+{ L"Discos", L"Dischi" },
+{ L"Ao terminar", L"Alla fine" },

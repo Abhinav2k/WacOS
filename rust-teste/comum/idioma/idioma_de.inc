@@ -71,3 +71,7 @@
 { L"Usar", L"Verwenden" },
 { L"Voltar ao fundo padrão", L"Zum Standardhintergrund zurück" },
 { L"Usar o Padrão", L"Standard verwenden" },
+{ L"horas", L"Std." },
+{ L"seg", L"Sek." },
+{ L"Discos", L"Laufwerke" },
+{ L"Ao terminar", L"Am Ende" },

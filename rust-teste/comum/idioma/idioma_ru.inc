@@ -71,3 +71,7 @@
 { L"Usar", L"Использовать" },
 { L"Voltar ao fundo padrão", L"Вернуть фон по умолчанию" },
 { L"Usar o Padrão", L"По умолчанию" },
+{ L"horas", L"ч" },
+{ L"seg", L"с" },
+{ L"Discos", L"Диски" },
+{ L"Ao terminar", L"По окончании" },

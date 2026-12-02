@@ -267,3 +267,7 @@
 { L"Usar", L"Use" },
 { L"Voltar ao fundo padrão", L"Go back to the default background" },
 { L"Usar o Padrão", L"Use Default" },
+{ L"horas", L"hours" },
+{ L"seg", L"sec" },
+{ L"Discos", L"Disks" },
+{ L"Ao terminar", L"When done" },
