@@ -2742,7 +2742,7 @@ pub fn voz_reserva(motivo: &str) {
     p.voz_aviso_at = agora;
     let st = s();
     if primeira && !(ia().grande && st.mode == Mode::Open) && st.on {
-        show_peek(Peek { title: tr("Voz do Gemini sem cota agora"), sub: tr("Falando com outra voz; o Gemini volta na próxima resposta."), glyph: 0xE767, color: ORANGE, ..Default::default() }, 4500);
+        show_peek(Peek { title: tr("Voz do Gemini sem cota agora"), sub: tr("Esta resposta fica só em texto; o Gemini tenta de novo na próxima."), glyph: 0xE767, color: ORANGE, ..Default::default() }, 4500);
     } else if !st.running {
         start_frames();
     }
@@ -2755,7 +2755,7 @@ unsafe fn voz_aviso_etiqueta(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     }
     let f = fonts();
     let a = (d / 300.0).min((8000.0 - d) / 400.0).clamp(0.0, 1.0) as f32;
-    let t = format!("{} · {}", tr("Voz do Gemini sem cota agora"), tr("Falando com outra voz; o Gemini volta na próxima resposta."));
+    let t = format!("{} · {}", tr("Voz do Gemini sem cota agora"), tr("Esta resposta fica só em texto; o Gemini tenta de novo na próxima."));
     let w = (largura_texto(&t, &f.small) + 34.0).min(larg);
     let r = rf(x, y, x + w, y + 20.0);
     br.SetColor(&col(1.0, 0.62, 0.04, 0.18 * a));

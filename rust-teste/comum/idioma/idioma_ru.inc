@@ -92,3 +92,4 @@
 { L"Em ligação", L"Идёт разговор" },
 { L"Toque para interromper", L"Нажмите, чтобы прервать" },
 { L"Encerrar ligação", L"Завершить" },
+{ L"Esta resposta fica só em texto; o Gemini tenta de novo na próxima.", L"Этот ответ только текстом; Gemini попробует снова в следующем." },

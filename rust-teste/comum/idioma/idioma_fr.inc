@@ -92,3 +92,4 @@
 { L"Em ligação", L"En appel" },
 { L"Toque para interromper", L"Touchez pour interrompre" },
 { L"Encerrar ligação", L"Raccrocher" },
+{ L"Esta resposta fica só em texto; o Gemini tenta de novo na próxima.", L"Cette réponse reste en texte ; Gemini réessaie à la prochaine." },

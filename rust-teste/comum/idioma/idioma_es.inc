@@ -92,3 +92,4 @@
 { L"Em ligação", L"En llamada" },
 { L"Toque para interromper", L"Toca para interrumpir" },
 { L"Encerrar ligação", L"Colgar" },
+{ L"Esta resposta fica só em texto; o Gemini tenta de novo na próxima.", L"Esta respuesta queda solo en texto; Gemini lo intenta de nuevo en la próxima." },

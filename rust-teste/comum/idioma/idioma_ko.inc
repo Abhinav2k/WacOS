@@ -92,3 +92,4 @@
 { L"Em ligação", L"통화 중" },
 { L"Toque para interromper", L"탭하여 중단" },
 { L"Encerrar ligação", L"통화 종료" },
+{ L"Esta resposta fica só em texto; o Gemini tenta de novo na próxima.", L"이번 답변은 텍스트로만 표시됩니다. 다음 답변에서 Gemini를 다시 시도합니다." },

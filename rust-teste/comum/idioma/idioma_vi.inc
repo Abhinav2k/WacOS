@@ -56,3 +56,4 @@
 { L"Em ligação", L"Đang gọi" },
 { L"Toque para interromper", L"Chạm để ngắt lời" },
 { L"Encerrar ligação", L"Kết thúc" },
+{ L"Esta resposta fica só em texto; o Gemini tenta de novo na próxima.", L"Câu trả lời này chỉ hiện chữ; Gemini sẽ thử lại ở câu sau." },

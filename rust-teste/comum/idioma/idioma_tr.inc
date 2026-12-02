@@ -92,3 +92,4 @@
 { L"Em ligação", L"Görüşmede" },
 { L"Toque para interromper", L"Kesmek için dokun" },
 { L"Encerrar ligação", L"Kapat" },
+{ L"Esta resposta fica só em texto; o Gemini tenta de novo na próxima.", L"Bu yanıt yalnızca metin olarak kalır; Gemini bir sonrakinde yeniden dener." },

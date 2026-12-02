@@ -288,3 +288,4 @@
 { L"Em ligação", L"On a call" },
 { L"Toque para interromper", L"Tap to interrupt" },
 { L"Encerrar ligação", L"End call" },
+{ L"Esta resposta fica só em texto; o Gemini tenta de novo na próxima.", L"This reply stays as text; Gemini tries again on the next one." },

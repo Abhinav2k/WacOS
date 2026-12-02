@@ -257,3 +257,4 @@
 { L"Em ligação", L"通话中" },
 { L"Toque para interromper", L"轻点以打断" },
 { L"Encerrar ligação", L"结束通话" },
+{ L"Esta resposta fica só em texto; o Gemini tenta de novo na próxima.", L"本次回复只显示文字；下次回复会再试 Gemini。" },

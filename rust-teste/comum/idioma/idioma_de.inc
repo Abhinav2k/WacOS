@@ -92,3 +92,4 @@
 { L"Em ligação", L"Im Gespräch" },
 { L"Toque para interromper", L"Zum Unterbrechen tippen" },
 { L"Encerrar ligação", L"Auflegen" },
+{ L"Esta resposta fica só em texto; o Gemini tenta de novo na próxima.", L"Diese Antwort bleibt Text; Gemini versucht es bei der nächsten erneut." },

@@ -92,3 +92,4 @@
 { L"Em ligação", L"通話中" },
 { L"Toque para interromper", L"タップして中断" },
 { L"Encerrar ligação", L"通話を終了" },
+{ L"Esta resposta fica só em texto; o Gemini tenta de novo na próxima.", L"この返答はテキストのみです。次の返答で Gemini を再試行します。" },

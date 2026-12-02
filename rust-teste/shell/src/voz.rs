@@ -664,6 +664,39 @@ fn lista_tts_gemini(pv: &siri::Provedor, cab: &str) -> Vec<String> {
 }
 /// os modelos do Gemini sem cota agora e até quando (o "retryDelay" do erro 429, ou 60 s)
 static SEM_COTA: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+/// a fala que passou do prazo (a nuvem larga) e a que já começou a tocar (o prazo não vale mais)
+static DESISTE: AtomicI32 = AtomicI32::new(0);
+static COMECOU: AtomicI32 = AtomicI32::new(0);
+/// os modelos sem cota sobrevivem ao reinício (%APPDATA%\Shell\voz-sem-cota.txt, "modelo	segundos-unix"): senão cada
+/// Shell novo gastava um 429 por modelo antes de achar um que fala
+fn sem_cota_arq() -> String {
+    crate::menubar::known_folder(&comum::windows::Win32::UI::Shell::FOLDERID_RoamingAppData) + "\\Shell\\voz-sem-cota.txt"
+}
+fn unix_s() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+fn sem_cota_le() {
+    static LIDO: AtomicBool = AtomicBool::new(false);
+    if LIDO.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (agora_u, agora_t) = (unix_s(), agora());
+    let mut g = SEM_COTA.lock().unwrap();
+    for l in std::fs::read_to_string(sem_cota_arq()).unwrap_or_default().lines() {
+        if let Some((m, s)) = l.split_once('\t') {
+            if let Ok(ate) = s.trim().parse::<u64>() {
+                if ate > agora_u {
+                    g.push((m.to_string(), agora_t + (ate - agora_u) * 1000));
+                }
+            }
+        }
+    }
+}
+fn sem_cota_grava() {
+    let (agora_u, agora_t) = (unix_s(), agora());
+    let t: String = SEM_COTA.lock().unwrap().iter().filter(|x| x.1 > agora_t).map(|(m, ate)| format!("{m}\t{}\n", agora_u + (ate - agora_t) / 1000)).collect();
+    let _ = std::fs::write(sem_cota_arq(), t);
+}
 /// o tempo que o 429 pede para esperar ("retryDelay": "12s")
 fn espera_do_429(corpo: &str) -> Option<u64> {
     let i = corpo.find("retryDelay")?;
@@ -684,6 +717,7 @@ fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
         log!("voz: gemini sem a chave do {}; outra voz", pv.nome);
         return false;
     }
+    sem_cota_le();
     let modelos = modelos_tts_gemini(pv, &siri::cabecalhos(pv, &chave));
     drop(chave);
     let mut motivo = String::new();
@@ -702,9 +736,12 @@ fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
                 }
                 Err((429, corpo)) => {
                     let d = espera_do_429(&corpo).unwrap_or(60_000).clamp(1000, 24 * 3600 * 1000);
-                    let mut g = SEM_COTA.lock().unwrap();
-                    g.retain(|x| x.0 != *m);
-                    g.push((m.clone(), agora() + d));
+                    {
+                        let mut g = SEM_COTA.lock().unwrap();
+                        g.retain(|x| x.0 != *m);
+                        g.push((m.clone(), agora() + d));
+                    }
+                    sem_cota_grava();
                     menor = menor.min(d);
                     motivo = format!("sem cota no {m} (espera {} s)", d / 1000);
                     log!("voz: gemini {motivo}; tenta outro modelo");
@@ -720,6 +757,9 @@ fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
             if gen != FALA_GEN.load(Ordering::SeqCst) {
                 return true;
             }
+        }
+        if DESISTE.load(Ordering::SeqCst) == gen {
+            return false; // passou do prazo: a voz local já fala
         }
         if rodada == 0 && menor <= 6000 {
             log!("voz: gemini pede {menor} ms; espera e tenta de novo");
@@ -760,11 +800,13 @@ fn fala_nuvem_um(texto: &str, motor: &str, nome_voz: &str, gen: i32, modelo: &st
             return;
         }
         let n = pend.len() & !1;
-        if !wo_toca(&pend[..n], gen) {
+        // o prazo passou e a voz local já fala: esta não toca mais
+        if DESISTE.load(Ordering::SeqCst) == gen || !wo_toca(&pend[..n], gen) {
             *parar = true;
             return;
         }
         if !*tocou {
+            COMECOU.store(gen, Ordering::SeqCst);
             log!("voz: {motor} começou a falar em {} ms", agora() - t0);
         }
         *tocou = true;
@@ -803,7 +845,7 @@ fn fala_nuvem_um(texto: &str, motor: &str, nome_voz: &str, gen: i32, modelo: &st
                 }
                 solta(&mut pend, false, &mut tocou, &mut parar);
             }
-            !parar && gen == FALA_GEN.load(Ordering::SeqCst)
+            !parar && gen == FALA_GEN.load(Ordering::SeqCst) && DESISTE.load(Ordering::SeqCst) != gen
         }, &mut erro_corpo)
     } else {
         let body = format!(
@@ -814,7 +856,7 @@ fn fala_nuvem_um(texto: &str, motor: &str, nome_voz: &str, gen: i32, modelo: &st
         http_aos_pedacos(pv, "/v1/audio/speech", &cab, body.as_bytes(), &mut |d: &[u8]| {
             pend.extend_from_slice(d);
             solta(&mut pend, false, &mut tocou, &mut parar);
-            !parar && gen == FALA_GEN.load(Ordering::SeqCst)
+            !parar && gen == FALA_GEN.load(Ordering::SeqCst) && DESISTE.load(Ordering::SeqCst) != gen
         }, &mut erro_corpo)
     };
     drop(cab);
@@ -991,16 +1033,19 @@ pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
     let (texto, motor, nome_voz) = (texto.to_string(), motor.to_string(), nome_voz.to_string());
     // a escolhida pode não falar (sem chave, sem cota, sem internet, voz local não baixada): antes da voz do Windows,
     // as outras naturais (01/12/2026: com a OpenAI sem chave, a pessoa ouvia a do Windows e achava que a troca não pegava)
+    // (01/12/2026: "sem voz local, elas são péssimas") com uma voz da nuvem escolhida, a reserva é só a outra da nuvem; sem
+    // nenhuma falar, a resposta fica em texto (a próxima tenta de novo). O Piper e a voz do Windows só quando escolhidos
+    let nuvem = motor == "gemini" || motor == "openai";
     let alternativas: Vec<(String, String)> = if motor == "windows" {
         Vec::new()
     } else {
-        ["gemini", "openai", "piper"].iter().filter(|m| **m != motor).map(|m| (m.to_string(), shell::setting(&format!("ilha_ia_voz_{m}"), ""))).collect()
+        ["gemini", "openai", "piper"].iter().filter(|m| **m != motor && (!nuvem || **m != "piper")).map(|m| (m.to_string(), shell::setting(&format!("ilha_ia_voz_{m}"), ""))).collect()
     };
     std::thread::spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        if (motor == "gemini" || motor == "openai") && fala_nuvem(&texto, &motor, &nome_voz, gen) {
+        if nuvem && fala_nuvem(&texto, &motor, &nome_voz, gen) {
             return;
         }
         if motor == "piper" && fala_local(&texto, &nome_voz, gen) {
@@ -1015,6 +1060,11 @@ pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
                 log!("voz: {motor} não falou; {alt} falou no lugar");
                 return;
             }
+        }
+        if nuvem {
+            log!("voz: nenhuma voz da nuvem falou; resposta só em texto");
+            FALA_FIM.store(0, Ordering::SeqCst);
+            return;
         }
         if gen == FALA_GEN.load(Ordering::SeqCst) {
             fala_windows(&texto, if motor == "windows" { &nome_voz } else { "" }, gen);
