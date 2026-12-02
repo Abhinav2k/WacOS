@@ -1757,7 +1757,15 @@ unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, 
     let m = w_ * 0.10;
     let b = w_ - 2.0 * m;
     let body = rf(iw.left + m, iw.top + m, iw.right - m, iw.bottom - m);
-    br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+    // pedido de 02/12/2026: com os ícones Escuros (ou Transparentes) do macOS 26/27 o calendário branco destoava no
+    // Dock. Escuro: corpo grafite e número claro, como o Calendário escuro do Mac; Transparente/Tingido: vidro claro
+    let estilo = ui::icon_style();
+    let (corpo, semana, numero) = match estilo.as_str() {
+        "escuro" => (col(0.11, 0.11, 0.12, 1.0), col(1.0, 0.27, 0.25, 1.0), col(0.96, 0.96, 0.97, 1.0)),
+        "transparente" | "tingido" => (col(1.0, 1.0, 1.0, 0.22), col(1.0, 0.55, 0.52, 1.0), col(1.0, 1.0, 1.0, 0.95)),
+        _ => (col(1.0, 1.0, 1.0, 1.0), col(0.96, 0.23, 0.21, 1.0), col(0.16, 0.16, 0.17, 1.0)),
+    };
+    br.SetColor(&corpo);
     rt.FillRoundedRectangle(&comum::rr(body, b * 0.225, b * 0.225), br);
     let mut antes = Default::default();
     rt.GetTransform(&mut antes);
@@ -1765,9 +1773,9 @@ unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, 
     let t = comum::windows::Foundation::Numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: body.left, M32: body.top };
     rt.SetTransform(&(t * antes));
     TF.with(|(tf_dia, tf_sem)| {
-        br.SetColor(&col(0.96, 0.23, 0.21, 1.0));
+        br.SetColor(&semana);
         rt.DrawText(&w_str(&sem), tf_sem, &rf(0.0, 8.0, 100.0, 30.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
-        br.SetColor(&col(0.16, 0.16, 0.17, 1.0));
+        br.SetColor(&numero);
         rt.DrawText(&w_str(&dia), tf_dia, &rf(0.0, 22.0, 100.0, 96.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     });
     rt.SetTransform(&antes);
