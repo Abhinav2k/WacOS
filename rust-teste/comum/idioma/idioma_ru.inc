@@ -279,3 +279,4 @@
 { L"Expandir ", L"Распаковать " },
 { L"Wi-Fi: Não conectado", L"Wi-Fi: Не подключено" },
 { L"Barra de Menus", L"Строка меню" },
+{ L"A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:", L"Экран блокировки Mac не установлен (ничего не изменено). Код выхода:" },

@@ -279,3 +279,4 @@
 { L"Expandir ", L"Aç: " },
 { L"Wi-Fi: Não conectado", L"Wi-Fi: Bağlı değil" },
 { L"Barra de Menus", L"Menü Çubuğu" },
+{ L"A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:", L"Mac kilit ekranı yüklenmedi (hiçbir şey değiştirilmedi). Çıkış kodu:" },

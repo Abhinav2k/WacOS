@@ -279,3 +279,4 @@
 { L"Expandir ", L"Espandi " },
 { L"Wi-Fi: Não conectado", L"Wi-Fi: Non connesso" },
 { L"Barra de Menus", L"Barra dei menu" },
+{ L"A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:", L"La schermata di blocco Mac non è stata installata (non è stato modificato nulla). Codice di uscita:" },

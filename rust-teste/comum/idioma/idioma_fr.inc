@@ -279,3 +279,4 @@
 { L"Expandir ", L"Développer " },
 { L"Wi-Fi: Não conectado", L"Wi-Fi : non connecté" },
 { L"Barra de Menus", L"Barre des menus" },
+{ L"A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:", L"L'écran de verrouillage Mac n'a pas été installé (rien n'a été modifié). Code de sortie :" },

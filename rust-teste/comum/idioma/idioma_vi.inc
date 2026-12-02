@@ -243,3 +243,4 @@
 { L"Expandir ", L"Giải nén " },
 { L"Wi-Fi: Não conectado", L"Wi-Fi: Chưa kết nối" },
 { L"Barra de Menus", L"Thanh menu" },
+{ L"A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:", L"Màn hình khóa Mac chưa được cài đặt (không có gì thay đổi). Mã thoát:" },

@@ -279,3 +279,4 @@
 { L"Expandir ", L"展開: " },
 { L"Wi-Fi: Não conectado", L"Wi-Fi: 未接続" },
 { L"Barra de Menus", L"メニューバー" },
+{ L"A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:", L"Macのロック画面はインストールされませんでした（何も変更されていません）。終了コード:" },

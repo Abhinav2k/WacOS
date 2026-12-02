@@ -474,3 +474,4 @@
 { L"Expandir ", L"Expand " },
 { L"Wi-Fi: Não conectado", L"Wi-Fi: Not Connected" },
 { L"Barra de Menus", L"Menu Bar" },
+{ L"A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:", L"The Mac lock screen was not installed (nothing was changed). Exit code:" },

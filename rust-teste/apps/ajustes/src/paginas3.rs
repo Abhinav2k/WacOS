@@ -1095,10 +1095,31 @@ pub fn experimental() -> Page {
                     return;
                 }
                 let script = format!("{pa}\\{}", if on { "instalar.ps1" } else { "desinstalar.ps1" });
-                let args = wz(&format!("-NoProfile -ExecutionPolicy Bypass -File \"{script}\""));
-                unsafe {
-                    let _ = comum::windows::Win32::UI::Shell::ShellExecuteW(None, w!("runas"), w!("powershell.exe"), pc(&args), None, SW_SHOWNORMAL);
-                }
+                // issue #543: o instalador recusava a versão do Windows (código 2) e a janela fechava sem dizer o porquê.
+                // Agora o código de saída é lido e, se não for 0, o fim do C:\AuthUX-backup\install.log aparece num aviso
+                std::thread::spawn(move || unsafe {
+                    use comum::windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
+                    use comum::windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+                    let args = wz(&format!("-NoProfile -ExecutionPolicy Bypass -File \"{script}\""));
+                    let mut sei = SHELLEXECUTEINFOW { cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_NOCLOSEPROCESS, lpVerb: w!("runas"), lpFile: w!("powershell.exe"), lpParameters: pc(&args), nShow: SW_SHOWNORMAL.0, ..Default::default() };
+                    if ShellExecuteExW(&mut sei).is_err() || sei.hProcess.is_invalid() {
+                        return; // UAC recusado: nada mudou
+                    }
+                    WaitForSingleObject(sei.hProcess, INFINITE);
+                    let mut code = 0u32;
+                    let _ = GetExitCodeProcess(sei.hProcess, &mut code);
+                    let _ = CloseHandle(sei.hProcess);
+                    if code == 0 {
+                        return;
+                    }
+                    let log = std::fs::read("C:\\AuthUX-backup\\install.log").map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+                    let fim: Vec<&str> = log.lines().rev().take(8).collect();
+                    let fim = fim.into_iter().rev().collect::<Vec<_>>().join("\n");
+                    let txt = format!("{} {code}\n\n{fim}", tr("A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:"));
+                    let t = wz(&txt);
+                    let c = wz(&tr("Tela de bloqueio do Mac"));
+                    MessageBoxW(None, pc(&t), pc(&c), MB_OK | MB_ICONWARNING | MB_TOPMOST);
+                });
             },
             "Experimental. Troca a tela de bloqueio e de login do Windows pela do Mac. Precisa de administrador e só funciona nas versões do Windows testadas.",
         );

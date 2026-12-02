@@ -279,3 +279,4 @@
 { L"Expandir ", L"Entpacken: " },
 { L"Wi-Fi: Não conectado", L"WLAN: Nicht verbunden" },
 { L"Barra de Menus", L"Menüleiste" },
+{ L"A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:", L"Der Mac-Sperrbildschirm wurde nicht installiert (nichts wurde geändert). Exit-Code:" },

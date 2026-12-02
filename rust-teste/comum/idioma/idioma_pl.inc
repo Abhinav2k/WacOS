@@ -279,3 +279,4 @@
 { L"Expandir ", L"Rozpakuj " },
 { L"Wi-Fi: Não conectado", L"Wi-Fi: Nie połączono" },
 { L"Barra de Menus", L"Pasek menu" },
+{ L"A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:", L"Ekran blokady Maca nie został zainstalowany (nic nie zmieniono). Kod wyjścia:" },

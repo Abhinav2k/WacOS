@@ -444,3 +444,4 @@
 { L"Expandir ", L"展开 " },
 { L"Wi-Fi: Não conectado", L"Wi-Fi：未连接" },
 { L"Barra de Menus", L"菜单栏" },
+{ L"A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:", L"未安装 Mac 锁屏（未做任何更改）。退出代码：" },

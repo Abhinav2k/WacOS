@@ -279,3 +279,4 @@
 { L"Expandir ", L"확장: " },
 { L"Wi-Fi: Não conectado", L"Wi-Fi: 연결되지 않음" },
 { L"Barra de Menus", L"메뉴 막대" },
+{ L"A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:", L"Mac 잠금 화면이 설치되지 않았습니다(변경된 내용 없음). 종료 코드:" },
