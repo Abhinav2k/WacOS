@@ -1762,7 +1762,12 @@ unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, 
     let estilo = ui::icon_style();
     let (corpo, semana, numero) = match estilo.as_str() {
         "escuro" => (col(0.11, 0.11, 0.12, 1.0), col(1.0, 0.27, 0.25, 1.0), col(0.96, 0.96, 0.97, 1.0)),
-        "transparente" | "tingido" => (col(1.0, 1.0, 1.0, 0.22), col(1.0, 0.55, 0.52, 1.0), col(1.0, 1.0, 1.0, 0.95)),
+        // opaco: o ícone de vidro do pacote traz a data fixa gravada e ela aparecia por baixo (foto de 02/12/2026).
+        // O cinza é o do corpo dos outros ícones de vidro: mais escuro no Tahoe, mais claro no Golden Gate
+        "transparente" | "tingido" => {
+            let g = if crate::liquid::golden() { 0.19 } else { 0.15 };
+            (col(g, g, g + 0.02, 1.0), col(1.0, 1.0, 1.0, 0.80), col(1.0, 1.0, 1.0, 0.96))
+        }
         _ => (col(1.0, 1.0, 1.0, 1.0), col(0.96, 0.23, 0.21, 1.0), col(0.16, 0.16, 0.17, 1.0)),
     };
     br.SetColor(&corpo);
