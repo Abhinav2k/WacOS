@@ -563,16 +563,47 @@ pub fn ilha_dinamica() -> Page {
             ia.push(toggle("Ler a resposta em voz alta", is1("ilha_ia_voz", "1"), flag_set_rb("ilha_ia_voz"), ""));
             if setting("ilha_ia_voz", "1") == "1" {
                 // o motor da voz: a do Windows (no PC) ou uma realista na nuvem com a chave já colada para a Siri
-                const MOTORES: [&str; 4] = ["windows", "gemini", "openai", "piper"];
-                ia.push(popup("Voz", &["Windows (no PC, grátis)", "Gemini (realista)", "OpenAI (realista)", "Local natural (Piper, no PC, grátis)"], || {
+                const MOTORES: [&str; 5] = ["windows", "gemini", "openai", "piper", "azure"];
+                ia.push(popup("Voz", &["Windows (no PC, grátis)", "Gemini (realista)", "OpenAI (realista)", "Local natural (Piper, no PC, grátis)", "Azure (Microsoft, realista)"], || {
                     let v = setting("ilha_ia_motor", "windows");
                     MOTORES.iter().position(|x| *x == v).unwrap_or(0) as i32
                 }, |i| {
-                    set_setting("ilha_ia_motor", MOTORES[(i.max(0) as usize).min(3)]);
+                    set_setting("ilha_ia_motor", MOTORES[(i.max(0) as usize).min(4)]);
                     rebuild();
                 }));
                 let motor = setting("ilha_ia_motor", "windows");
-                if motor == "piper" {
+                if motor == "azure" {
+                    // 01/12/2026: as vozes neurais da Microsoft pela API oficial (Azure Speech); o plano F0 é grátis
+                    const VOZES_AZ: [(&str, &str); 8] = [
+                        ("pt-BR-FranciscaNeural", "Francisca (português)"),
+                        ("pt-BR-AntonioNeural", "Antonio (português)"),
+                        ("pt-BR-ThalitaMultilingualNeural", "Thalita (português, multilíngue)"),
+                        ("pt-BR-MacerioMultilingualNeural", "Macerio (português, multilíngue)"),
+                        ("en-US-AvaMultilingualNeural", "Ava (inglês, multilíngue)"),
+                        ("en-US-AndrewMultilingualNeural", "Andrew (inglês, multilíngue)"),
+                        ("es-ES-ElviraNeural", "Elvira (espanhol)"),
+                        ("fr-FR-DeniseNeural", "Denise (francês)"),
+                    ];
+                    ia.push(popup_v("Voz do Azure", VOZES_AZ.iter().map(|v| tr(v.1)).collect(), || {
+                        let n = setting("ilha_ia_voz_azure", VOZES_AZ[0].0);
+                        VOZES_AZ.iter().position(|v| v.0 == n).unwrap_or(0) as i32
+                    }, |i| set_setting("ilha_ia_voz_azure", VOZES_AZ[(i.max(0) as usize).min(VOZES_AZ.len() - 1)].0)));
+                    const REGIOES: [&str; 10] = ["eastus", "eastus2", "westus2", "centralus", "southcentralus", "brazilsouth", "westeurope", "northeurope", "uksouth", "southeastasia"];
+                    ia.push(popup("Região do recurso", &REGIOES, || {
+                        let r = setting("ilha_ia_azure_regiao", "eastus");
+                        REGIOES.iter().position(|x| *x == r).unwrap_or(0) as i32
+                    }, |i| set_setting("ilha_ia_azure_regiao", REGIOES[(i.max(0) as usize).min(REGIOES.len() - 1)])));
+                    let k = comum::siri::le_chave(100);
+                    let rot = if k.is_empty() { tr("Nenhuma chave") } else { comum::siri::chave_mascarada(&k) };
+                    ia.push(button("Chave do Azure", "Colar chave", || {
+                        let t = texto_copiado();
+                        if !t.is_empty() && t.len() < 200 && !t.contains(char::is_whitespace) {
+                            comum::siri::grava_chave(100, &t);
+                        }
+                        rebuild();
+                    }, &rot));
+                    ia.push(note("Crie grátis um recurso \"Fala\" (Speech) no portal.azure.com, no plano F0 (500 mil caracteres por mês sem custo). Copie a CHAVE 1 e escolha aqui a mesma região do recurso; depois aperte Colar chave. A chave fica cifrada neste PC."));
+                } else if motor == "piper" {
                     // a voz local: o Piper e o modelo só são baixados quando a pessoa aperta "Baixar"
                     let nomes: Vec<String> = VOZES_LOCAIS.iter().map(|x| tr(x.1)).collect();
                     ia.push(popup_v("Voz local", nomes, || {

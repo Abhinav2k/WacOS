@@ -462,6 +462,7 @@ fn wo_toca_taxa(pcm: &[u8], gen: i32, taxa: u32) -> bool {
     }
     true
 }
+include!("voz_azure.rs");
 /// o volume da voz do assistente (Ajustes da Ilha, ilha_ia_volume 0..100)
 pub fn volume_voz() -> f32 {
     shell::setting("ilha_ia_volume", "100").parse::<f32>().unwrap_or(100.0).clamp(0.0, 100.0) / 100.0
@@ -575,12 +576,15 @@ fn de_base64(t: &str) -> Vec<u8> {
 }
 /// o pedido com a resposta lida aos pedaços: `cada(pedaço)` assim que chega. Devolve o status (0 = sem conexão)
 fn http_aos_pedacos(pv: &siri::Provedor, caminho: &str, cab: &str, corpo: &[u8], cada: &mut dyn FnMut(&[u8]) -> bool, erro_corpo: &mut Vec<u8>) -> u32 {
+    http_aos_pedacos_em(pv.host, pv.porta, caminho, cab, corpo, cada, erro_corpo)
+}
+fn http_aos_pedacos_em(host: &str, porta: u16, caminho: &str, cab: &str, corpo: &[u8], cada: &mut dyn FnMut(&[u8]) -> bool, erro_corpo: &mut Vec<u8>) -> u32 {
     use comum::windows::Win32::Networking::WinHttp::*;
     let mut status = 0u32;
     unsafe {
         let s = WinHttpOpen(w!("WacOS-Voz/1.0"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
-        let hz = wz(pv.host);
-        let c = if s.is_null() { std::ptr::null_mut() } else { WinHttpConnect(s, pc(&hz), pv.porta, 0) };
+        let hz = wz(host);
+        let c = if s.is_null() { std::ptr::null_mut() } else { WinHttpConnect(s, pc(&hz), porta, 0) };
         let cz = wz(caminho);
         let q = if c.is_null() { std::ptr::null_mut() } else { WinHttpOpenRequest(c, w!("POST"), pc(&cz), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE) };
         if !s.is_null() {
@@ -708,6 +712,9 @@ fn espera_do_429(corpo: &str) -> Option<u64> {
 /// outros modelos de voz do Gemini e, se a espera pedida for curta (até 6 s), espera e tenta de novo; só então cai nas
 /// outras vozes desta resposta, e a próxima resposta tenta o Gemini outra vez. true = falou
 fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
+    if motor == "azure" {
+        return fala_azure(texto, nome_voz, gen);
+    }
     if motor != "gemini" {
         return fala_nuvem_um(texto, motor, nome_voz, gen, "").unwrap_or(false);
     }
@@ -1040,11 +1047,11 @@ pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
     // as outras naturais (01/12/2026: com a OpenAI sem chave, a pessoa ouvia a do Windows e achava que a troca não pegava)
     // (01/12/2026: "sem voz local, elas são péssimas") com uma voz da nuvem escolhida, a reserva é só a outra da nuvem; sem
     // nenhuma falar, a resposta fica em texto (a próxima tenta de novo). O Piper e a voz do Windows só quando escolhidos
-    let nuvem = motor == "gemini" || motor == "openai";
+    let nuvem = motor == "gemini" || motor == "openai" || motor == "azure";
     let alternativas: Vec<(String, String)> = if motor == "windows" {
         Vec::new()
     } else {
-        ["gemini", "openai", "piper"].iter().filter(|m| **m != motor && (!nuvem || **m != "piper")).map(|m| (m.to_string(), shell::setting(&format!("ilha_ia_voz_{m}"), ""))).collect()
+        ["azure", "gemini", "openai", "piper"].iter().filter(|m| **m != motor && (!nuvem || **m != "piper")).map(|m| (m.to_string(), shell::setting(&format!("ilha_ia_voz_{m}"), ""))).collect()
     };
     std::thread::spawn(move || {
         unsafe {
