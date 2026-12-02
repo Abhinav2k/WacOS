@@ -42,7 +42,7 @@ pub fn teste_falar(motor: &str) -> i32 {
     while agora() < FALA_FIM.load(Ordering::SeqCst) && agora() - t0 < 20000 {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    let r = format!("{motor}: {} em {} ms {}", if ok { "falou" } else { "NÃO falou" }, agora() - t0, motivo_de(motor));
+    let r = format!("{motor}: {} em {} ms {} | modelo grátis: {} | 402: {}", if ok { "falou" } else { "NÃO falou" }, agora() - t0, motivo_de(motor), FISH_GRATIS.load(Ordering::SeqCst), motivo_de("fish-402"));
     let _ = std::fs::write(std::env::temp_dir().join("wacos-teste-falar.txt"), r);
     if ok { 0 } else { 1 }
 }
@@ -123,9 +123,10 @@ fn fala_fish(texto: &str, voz: &str, gen: i32) -> bool {
         let cab = format!("Authorization: Bearer {chave}\r\nContent-Type: application/json\r\nUser-Agent: WacOS\r\n{}", if gratis { "model: s2.1-pro-free\r\n" } else { "" });
         match fala_pcm_stream(if gratis { "fish (grátis)" } else { "fish" }, "api.fish.audio", "/v1/tts", &cab, corpo.as_bytes(), gen, 24000) {
             Ok(b) => return b,
-            Err((402, _)) if !gratis && tentativa == 0 => {
+            Err((402, e)) if !gratis && tentativa == 0 => {
                 // sem crédito: o modelo grátis de desenvolvedor do Fish (s2.1-pro-free) daqui em diante
-                log!("voz: fish sem crédito na conta; tenta o modelo grátis (s2.1-pro-free)");
+                log!("voz: fish sem crédito na conta ({}); tenta o modelo grátis (s2.1-pro-free)", e.chars().take(200).collect::<String>());
+                nao_falou("fish-402", &e.chars().take(300).collect::<String>());
                 FISH_GRATIS.store(true, Ordering::SeqCst);
             }
             Err((st, e)) => {
