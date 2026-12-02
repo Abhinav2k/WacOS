@@ -1316,8 +1316,16 @@ fn papel_bloqueio(src: Option<String>) {
     if std::fs::write(&script, format!("\u{feff}{corpo}")).is_err() {
         return;
     }
-    let args = wz(&format!("-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{}\"", script.display()));
-    unsafe {
-        let _ = comum::windows::Win32::UI::Shell::ShellExecuteW(None, w!("runas"), w!("powershell.exe"), pc(&args), None, SW_HIDE);
-    }
+    runas_powershell(format!("-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{}\"", script.display()), SW_HIDE);
+}
+/// powershell como administrador numa thread à parte (issue #508): o ShellExecute "runas" só volta depois do UAC, e na
+/// thread da janela o Ajustes ficava parado (sem responder) enquanto o pedido de administrador estava na tela
+fn runas_powershell(args: String, mostrar: SHOW_WINDOW_CMD) {
+    std::thread::spawn(move || unsafe {
+        use comum::windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let a = wz(&args);
+        let _ = comum::windows::Win32::UI::Shell::ShellExecuteW(None, w!("runas"), w!("powershell.exe"), pc(&a), None, mostrar);
+        crate::rebuild(); // a opção mostra o estado novo
+    });
 }
