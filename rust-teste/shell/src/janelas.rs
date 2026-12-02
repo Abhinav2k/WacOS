@@ -90,7 +90,17 @@ pub fn fora_de_tudo(h: HWND) -> bool {
         if pid == 0 {
             return false;
         }
-        let exe = crate::apps::exe_of_pid(pid).to_lowercase();
+        // sem crate::apps: este arquivo também entra no WacOSTitleBars
+        use comum::windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+        let Ok(ph) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut buf = [0u16; 260];
+        let mut n = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(ph, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n).is_ok();
+        let _ = CloseHandle(ph);
+        if !ok {
+            return false;
+        }
+        let exe = String::from_utf16_lossy(&buf[..n as usize]).to_lowercase();
         let nome = exe.rsplit('\\').next().unwrap_or("");
         FORA_DE_TUDO.contains(&nome)
     }
