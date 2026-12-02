@@ -1317,6 +1317,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             16 => dashboard::toggle(),
             17 => espacos::toggle(),
             18 => tempo::enter(),
+            19 => crate::novidades::show(), // Ajustes > Geral > Novidades desta versão
             _ => {}
         }
         if att {
@@ -1804,6 +1805,9 @@ pub fn rodar(args: &[String]) -> i32 {
             restore();
             return 1;
         }
+        if !crate::novidades::create(hi) {
+            log!("novidades: janela não criada");
+        }
         // "Só Dock e barra de menus": o que não é a barra nem o Dock fica de fora
         let so_dock = shell::so_dock();
         if so_dock {
@@ -1877,6 +1881,7 @@ pub fn rodar(args: &[String]) -> i32 {
             let _ = std::fs::write(std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("Shell").join("beta-ok.txt"), std::process::id().to_string());
         }
         boot::done();
+        crate::novidades::ao_iniciar(); // uma vez por versão, alguns segundos depois de subir
         mesa::run_startup_apps();
         preload_apps();
         sentinela::start(g_msg);

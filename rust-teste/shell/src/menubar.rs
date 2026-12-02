@@ -1938,6 +1938,7 @@ fn logo_menu() -> Vec<Item> {
     }
     vec![
         it(&tr("Sobre Este Mac"), 100),
+        it(&tr("Novidades do WacOS"), 110),
         sep(),
         it(&tr("Ajustes do Sistema…"), 101),
         it(&tr("Microsoft Store…"), 102),
@@ -2011,6 +2012,7 @@ fn run(id: i32, app: Option<&mut App>) {
     unsafe {
         match id {
             100 => sobre::show(),
+            110 => crate::novidades::show(),
             101 => shell::open_settings(""),
             102 => open("ms-windows-store:", ""),
             103 => shell::open_force_quit(false),

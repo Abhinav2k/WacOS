@@ -66,6 +66,7 @@ mod seletor;
 mod sentinela;
 mod shell;
 mod sobre;
+mod novidades; // "Novidades do WacOS" depois de atualizar
 mod siri;
 mod som;
 mod sombras;

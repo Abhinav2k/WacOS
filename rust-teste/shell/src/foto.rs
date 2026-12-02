@@ -46,6 +46,10 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         }
     }
     shell::settings_foto(&trocas);
+    // --ajuste=idioma=<código> fotografa noutro idioma
+    if let Some((_, l)) = trocas.iter().find(|(k, _)| *k == "idioma") {
+        comum::idioma::set(comum::idioma::from_code(l));
+    }
     let st = backdrop::current();
     semaforo::forcar(semaforo::Estado { grafite: shell::setting("destaque", "azul").starts_with("grafite"), aqua: st.golden, liquid: st.liquid, leopard: st.leopard });
     if !ui::init() {
@@ -111,6 +115,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::boot::foto(w, h, extra.parse::<f32>().unwrap_or(0.4));
         } else if nome == "sobre" {
             crate::sobre::foto(w, h);
+        } else if nome == "novidades" {
+            crate::novidades::foto(w, h, extra.parse::<usize>().unwrap_or(1).max(1) - 1); // --painel=novidades:<1..7>
         } else if nome == "menucontexto" {
             // o menu de contexto do Mac (comum::ctxmenu, o mesmo dos apps), com itens como os da mesa
             use comum::ctxmenu::{Dot, Item};

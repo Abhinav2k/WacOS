@@ -947,6 +947,14 @@ pub fn shell_reiniciar() {
         }
     }
 }
+/// a janela "Novidades do WacOS" do Shell (ShellAbrirPainel 19)
+fn abrir_novidades() {
+    if let Some(sh) = crate::paginas2::shell_msg_window() {
+        unsafe {
+            let _ = PostMessageW(sh, reg_msg("ShellAbrirPainel"), WPARAM(19), LPARAM(0));
+        }
+    }
+}
 pub fn geral() -> Page {
     let mut p = Page::default();
     if setting("liquid_glass", "0") == "1" && setting("golden_gate", "0") == "1" {
@@ -965,7 +973,7 @@ pub fn geral() -> Page {
         });
         p.groups.push(g0(vec![hero]));
     }
-    p.groups.push(g0(vec![link("Sobre", || push_page("Sobre", sobre), 0xE7F4, C_GRAY), link("Atualização de Software", || push_page("Atualização de Software", atualizacao), 0xE895, C_GRAY)]));
+    p.groups.push(g0(vec![link("Sobre", || push_page("Sobre", sobre), 0xE7F4, C_GRAY), link("Atualização de Software", || push_page("Atualização de Software", atualizacao), 0xE895, C_GRAY), link("Novidades desta versão", abrir_novidades, 0xE734, C_ORANGE)]));
     p.groups.push(g0(vec![link("Armazenamento", || push_page("Armazenamento", armazenamento), 0xEDA2, C_GRAY)]));
     p.groups.push(g0(vec![uri("Compartilhamento por Proximidade", "ms-settings:crossdevice", 0xE72D, C_BLUE), link("Itens de Início", || push_page("Itens de Início", inicio), 0xE8FD, C_GRAY)]));
     // Idioma do WacOS (idioma=<código> no ajustes.txt): o Shell troca na hora; este app também; os outros ao abrir
