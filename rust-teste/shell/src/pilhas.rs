@@ -37,7 +37,12 @@ const FOOT: f32 = 30.0;
 const ICON: f32 = 52.0;
 const ARROW: f32 = 9.0;
 const FAN_MAX: usize = 10;
-const FAN_W: f32 = 460.0;
+/// Leque: x (DIP) do ícone no Dock dentro da janela; à esquerda ficam as etiquetas, à direita o arco (fan_right)
+const FAN_LEFT: f32 = 390.0;
+/// a pasta muda com o leque aberto (download terminando, arquivo apagado): relê a cada segundo
+const TIMER_PASTA: usize = 7;
+/// arquivos de download ainda em andamento: some quando terminam e o nome definitivo aparece
+const PARCIAIS: [&str; 7] = [".crdownload", ".part", ".partial", ".download", ".opdownload", ".tmp", ".!ut"];
 const FAN_ITEM: f32 = 56.0;
 const FAN_ICON: f32 = 46.0;
 const FAN_BOTTOM: f32 = 18.0;
@@ -51,6 +56,35 @@ struct File {
     name: String,
     img: Option<ui::Img>,
     bmp: Option<ID2D1Bitmap>,
+    dir: bool,
+}
+/// miniaturas já lidas (caminho|px|tema -> tamanho, data, imagem): reabrir a pilha mostra os ícones na hora, sem o
+/// quadrado azul de espera de cada um (o vídeo da pilha piscando em azul ao reabrir)
+struct Cache {
+    len: u64,
+    modi: std::time::SystemTime,
+    img: ui::Img,
+}
+static CACHE: Mutex<Option<std::collections::HashMap<String, Cache>>> = Mutex::new(None);
+fn copia(i: &ui::Img) -> ui::Img {
+    ui::Img { w: i.w, h: i.h, px: i.px.clone() }
+}
+fn assinatura(p: &str) -> (u64, std::time::SystemTime) {
+    std::fs::metadata(p).map(|m| (m.len(), m.modified().unwrap_or(std::time::UNIX_EPOCH))).unwrap_or((0, std::time::UNIX_EPOCH))
+}
+fn cache_get(k: &str, p: &str) -> Option<ui::Img> {
+    let (len, modi) = assinatura(p);
+    let c = CACHE.lock().unwrap();
+    c.as_ref()?.get(k).filter(|e| e.len == len && e.modi == modi).map(|e| copia(&e.img))
+}
+fn cache_put(k: String, p: &str, img: &ui::Img) {
+    let (len, modi) = assinatura(p);
+    let mut c = CACHE.lock().unwrap();
+    let m = c.get_or_insert_with(Default::default);
+    if m.len() > 300 {
+        m.clear();
+    }
+    m.insert(k, Cache { len, modi, img: copia(img) });
 }
 #[derive(Default)]
 struct S {
@@ -72,8 +106,18 @@ struct S {
     /// Leopard: a pasta Aplicativos como Pilha em Grade (os atalhos do Menu Iniciar)
     apps: bool,
     maxn: usize,
-    tf: Option<[IDWriteTextFormat; 3]>,
+    tf: Option<[IDWriteTextFormat; 4]>,
     foto: bool,
+    /// Leque: quanto o arco vai para a direita (menos perto da borda da tela, para o de cima não sair dela)
+    curve: f32,
+    /// onde a pilha abriu (para pôr no lugar de novo quando a pasta muda com ela aberta)
+    anchor: POINT,
+    /// quantos itens a lista pediu ao abrir (o Leque cabe na altura da tela)
+    pedidos: usize,
+    /// a pasta como estava na última leitura (caminho, tamanho, data)
+    sig: Vec<(String, u64, std::time::SystemTime)>,
+    /// modo foto: a largura da tela em px (a borda direita)
+    foto_w: i32,
 }
 static FILES: Mutex<Vec<File>> = Mutex::new(Vec::new());
 static GEN: AtomicI32 = AtomicI32::new(0);
@@ -81,7 +125,7 @@ static GEN: AtomicI32 = AtomicI32::new(0);
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
-    SS.get().get_or_insert_with(|| S { hover: H_NONE, maxn: 18, ..Default::default() })
+    SS.get().get_or_insert_with(|| S { hover: H_NONE, maxn: 18, curve: 0.9, ..Default::default() })
 }
 fn sc() -> f32 {
     if s().foto {
@@ -142,24 +186,44 @@ fn grow_y(hpx: i32) -> f32 {
 fn fan_h() -> f32 {
     FAN_BOTTOM + (n_files() + 1) as f32 * FAN_ITEM + 24.0
 }
+/// o arco à direita do ícone no Dock: cabe o de cima inteiro ("Abrir no Finder"; antes ele saía da janela e só a
+/// etiqueta aparecia)
+fn fan_right() -> f32 {
+    let n = n_files() as f32;
+    (s().curve * n * n + FAN_ICON / 2.0 + 10.0).max(70.0)
+}
+fn fan_w() -> f32 {
+    FAN_LEFT + fan_right()
+}
 /// posição final do item i (0 = o de baixo, mais perto do Dock; n = "Abrir no Finder"), em DIP
 fn fan_pos(i: usize) -> Ponto {
     let fi = i as f32;
-    pt(FAN_W - 70.0 + 0.9 * fi * fi, fan_h() - FAN_BOTTOM - (fi + 0.5) * FAN_ITEM) // o arco: sobe e vai para a direita
+    pt(FAN_LEFT + s().curve * fi * fi, fan_h() - FAN_BOTTOM - (fi + 0.5) * FAN_ITEM) // o arco: sobe e vai para a direita
 }
-fn tfs() -> &'static [IDWriteTextFormat; 3] {
+fn tfs() -> &'static [IDWriteTextFormat; 4] {
     s().tf.get_or_insert_with(|| {
         let c = DWRITE_TEXT_ALIGNMENT_CENTER;
         let title = ui::format(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, c);
         let name = ui::format(10.0, DWRITE_FONT_WEIGHT_NORMAL, false, c);
         let btn = ui::format(11.5, DWRITE_FONT_WEIGHT_NORMAL, false, c);
+        // etiqueta do Leque: uma linha só, com "…" no nome comprido (antes quebrava em duas e a caixa de 22 px mostrava
+        // só o meio do nome, "serves a Great Space — Find Yours in These Fre")
+        let label = ui::format(11.5, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_LEADING);
+        unsafe {
+            let _ = label.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = label.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let dots = ui::dw().CreateEllipsisTrimmingSign(&label).ok();
+            let _ = label.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, dots.as_ref());
+        }
         unsafe {
             let _ = title.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
             let _ = name.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-            let _ = name.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-            let _ = name.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, None);
+            // a célula só tem uma linha: quebrar mostrava só as primeiras palavras ("Outro nome"); agora com "…"
+            let _ = name.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let dots = ui::dw().CreateEllipsisTrimmingSign(&name).ok();
+            let _ = name.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, dots.as_ref());
         }
-        [title, name, btn]
+        [title, name, btn, label]
     })
 }
 fn hide(restore: bool) {
@@ -182,6 +246,7 @@ fn hide_now() {
     st.closing = false;
     ui::frame_clock(st.wnd, WM_PL_FRAME, false);
     unsafe {
+        let _ = KillTimer(st.wnd, TIMER_PASTA);
         let _ = ShowWindow(st.wnd, SW_HIDE);
         let _ = ShowWindow(st.back, SW_HIDE);
     }
@@ -221,8 +286,17 @@ unsafe fn draw_icon(dc: &ID2D1DeviceContext, f: &mut File, cx: f32, cy: f32, siz
         let kk = (size / sz.width).min(size / sz.height);
         let (w_, hh) = (sz.width * kk, sz.height * kk);
         dc.DrawBitmap(b, Some(&rf(cx - w_ / 2.0, cy - hh / 2.0, cx + w_ / 2.0, cy + hh / 2.0)), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
-    } else {
+    } else if f.dir {
         ui::draw_folder(&rt, ir, 0);
+    } else {
+        // enquanto a miniatura não chega: uma folha clara (antes todo arquivo virava uma pasta azul)
+        let (pw_, ph_) = (size * 0.70, size * 0.90);
+        let pg = rf(cx - pw_ / 2.0, cy - ph_ / 2.0, cx + pw_ / 2.0, cy + ph_ / 2.0);
+        if let Ok(br) = dc.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 0.92), None) {
+            dc.FillRoundedRectangle(&rr(pg, size * 0.05, size * 0.05), &br);
+            br.SetColor(&col(0.0, 0.0, 0.0, 0.18));
+            dc.DrawRoundedRectangle(&rr(pg, size * 0.05, size * 0.05), &br, 1.0, None);
+        }
     }
 }
 unsafe fn txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: &IDWriteTextFormat, r: RectF) {
@@ -438,7 +512,7 @@ fn fan_done() -> bool {
     }
 }
 fn fan_label(t: &str, c: Ponto) -> RectF {
-    let tw = (ui::text_width(&tfs()[2], t) + 22.0).min(260.0);
+    let tw = (ui::text_width(&tfs()[3], t) + 22.0).min(260.0);
     rf(c.x - FAN_ICON / 2.0 - 10.0 - tw, c.y - 11.0, c.x - FAN_ICON / 2.0 - 10.0, c.y + 11.0)
 }
 unsafe fn paint_fan_on(dc: &ID2D1DeviceContext) {
@@ -485,7 +559,7 @@ unsafe fn paint_fan_on(dc: &ID2D1DeviceContext) {
         br.SetColor(&if hot { col(0.04, 0.48, 1.0, 0.95) } else { col(0.12, 0.12, 0.13, 0.82) });
         dc.FillRoundedRectangle(&rr(lr, 11.0, 11.0), &br);
         br.SetColor(&col(1.0, 1.0, 1.0, 0.95));
-        txt(dc, &br, &name, &tf[2], rf(lr.left + 10.0, lr.top, lr.right - 8.0, lr.bottom));
+        txt(dc, &br, &name, &tf[3], rf(lr.left + 11.0, lr.top, lr.right - 9.0, lr.bottom));
         dc.PopLayer();
         dc.SetTransform(&base);
     }
@@ -493,7 +567,7 @@ unsafe fn paint_fan_on(dc: &ID2D1DeviceContext) {
 fn paint_fan() {
     let st = s();
     let k = sc();
-    let (wpx, hpx) = ((FAN_W * k).round() as i32, (fan_h() * k).round() as i32);
+    let (wpx, hpx) = ((fan_w() * k).round() as i32, (fan_h() * k).round() as i32);
     let Some(dc) = ui::gpu_begin(&mut st.s, wpx, hpx, k) else { return };
     unsafe { paint_fan_on(&dc) };
     ui::gpu_end(&mut st.s);
@@ -526,6 +600,10 @@ fn open_in_finder() {
     shell::abrir(Some("open"), &finder, if s().apps { "shell:Programs" } else { "shell:Downloads" }, "", SW_SHOWNORMAL);
 }
 fn open_file(p: &str) {
+    if !p.is_empty() && !std::path::Path::new(p).exists() {
+        log!("pilha: {p} não existe mais (apagado ou renomeado com a pilha aberta)");
+        return;
+    }
     if !p.is_empty() && !comum::nomes::abrir_no_app_mac(p) {
         shell::abrir(Some("open"), p, "", "", SW_SHOWNORMAL);
     }
@@ -547,6 +625,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             if w_.0 as i32 == GEN.load(Ordering::Relaxed) {
                 paint();
             }
+            LRESULT(0)
+        }
+        WM_TIMER if w_.0 == TIMER_PASTA => {
+            rele_pasta();
             LRESULT(0)
         }
         WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR => match ctxmenu::forward_owner_msg(m, w_, l) {
@@ -741,7 +823,9 @@ fn list(max: usize) -> Vec<String> {
     if s().apps {
         return list_apps(max);
     }
-    let d = menubar::known_folder(&FOLDERID_Downloads);
+    // modo foto: --ajuste=pilha_pasta_teste=<pasta> fotografa outra pasta (nomes longos, muitos arquivos)
+    let teste = if shell::foto() { shell::setting("pilha_pasta_teste", "") } else { String::new() };
+    let d = if teste.is_empty() { menubar::known_folder(&FOLDERID_Downloads) } else { teste };
     let order = shell::setting("pilha_ordem", "adicao");
     struct E {
         path: String,
@@ -758,6 +842,10 @@ fn list(max: usize) -> Vec<String> {
             let Ok(md) = e.metadata() else { continue };
             if name.starts_with('.') || md.file_attributes() & 0x6 != 0 {
                 continue; // escondidos e do sistema
+            }
+            let low = name.to_lowercase();
+            if !md.is_dir() && PARCIAIS.iter().any(|x| low.ends_with(x)) {
+                continue; // ainda baixando: entra quando terminar (a pilha relê a pasta)
             }
             let ext = if md.is_dir() { String::new() } else { name.rfind('.').map(|i| name[i..].to_lowercase()).unwrap_or_default() };
             let made = md.created().unwrap_or(std::time::UNIX_EPOCH);
@@ -852,26 +940,48 @@ pub fn is_open() -> bool {
     s().open && !s().closing
 }
 /// carrega os arquivos e manda as miniaturas numa thread (as que já vierem aparecem enquanto o painel abre)
-fn load_files(files: &[String], px: i32) {
+fn load_files(files: &[String], px: i32, manter: bool) {
     let st = s();
     let gen = GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    let apps_icons = st.apps;
+    let leo = liquid::leopard();
+    let chave = move |p: &str| format!("{p}|{px}|{}{}", leo as u8, apps_icons as u8);
+    let mut falta: Vec<(usize, String)> = Vec::new();
     {
         let mut v = FILES.lock().unwrap();
-        v.clear();
-        for p in files.iter().take(st.maxn) {
+        // a pasta mudou com a pilha aberta: os ícones que já estavam desenhados continuam (sem piscar)
+        // (só com ela aberta: outra abertura pode desenhar em outra superfície, vidro ou não)
+        let mut velhos: Vec<File> = std::mem::take(&mut *v);
+        if !manter {
+            velhos.clear();
+        }
+        for (i, p) in files.iter().take(st.maxn).enumerate() {
             let mut name = p.rsplit('\\').next().unwrap_or("").to_string();
             if st.apps && name.to_lowercase().ends_with(".lnk") {
                 name.truncate(name.len() - 4); // Aplicativos: sem o ".lnk"
             }
-            v.push(File { path: p.clone(), name, ..Default::default() });
+            let dir = std::path::Path::new(p).is_dir();
+            let mut f = File { path: p.clone(), name, dir, ..Default::default() };
+            match cache_get(&chave(p), p) {
+                Some(img) => {
+                    // o mesmo arquivo, sem mudança: reaproveita o bitmap pronto; senão a imagem guardada
+                    match velhos.iter().position(|o| o.path == *p && o.bmp.is_some()) {
+                        Some(j) => f.bmp = velhos.swap_remove(j).bmp,
+                        None => f.img = Some(img),
+                    }
+                }
+                None => falta.push((i, p.clone())),
+            }
+            v.push(f);
         }
         COUNT.store(v.len(), Ordering::Relaxed);
     }
-    let paths: Vec<String> = files.iter().take(st.maxn).cloned().collect();
-    let apps_icons = st.apps;
-    let leo = liquid::leopard();
+    if falta.is_empty() {
+        return;
+    }
     let job = move || {
-        for (i, p) in paths.iter().enumerate() {
+        for (i, p) in falta.iter() {
+            let (i, p) = (*i, p);
             let mut img = None;
             if apps_icons {
                 // Aplicativos: o ícone do tema quando o pacote conhece o app
@@ -894,12 +1004,14 @@ fn load_files(files: &[String], px: i32) {
                 img = ui::file_image(p, px);
             }
             let Some(img) = img else { continue };
+            cache_put(chave(p), p, &img);
             {
                 let mut v = FILES.lock().unwrap();
-                if gen != GEN.load(Ordering::Relaxed) || i >= v.len() {
+                if gen != GEN.load(Ordering::Relaxed) || i >= v.len() || v[i].path != *p {
                     break;
                 }
                 v[i].img = Some(img);
+                v[i].bmp = None;
             }
             if !s().foto {
                 unsafe {
@@ -923,13 +1035,33 @@ fn load_files(files: &[String], px: i32) {
 fn show_stack(anchor: POINT, apps_: bool) {
     let st = s();
     log!("pilha: abrir {} (aberta={} fechando={})", if apps_ { "Aplicativos" } else { "Downloads" }, st.open as i32, st.closing as i32);
+    let agora = anim::now();
     if st.open && !st.closing {
         let same = st.apps == apps_;
+        if same && agora - st.open_at < 350.0 {
+            // o segundo clique de um duplo clique no ícone: antes fechava o leque logo depois de abrir
+            log!("pilha: clique duplo no ícone; continua aberta");
+            return;
+        }
         hide(true);
         if same {
             return;
         }
         hide_now();
+    }
+    if st.closing && st.apps == apps_ && agora - st.close_at < 500.0 {
+        // o clique no ícone já fechou a pilha ao apertar (a janela perdeu o foco): soltar não pode abrir de novo,
+        // senão ela some e volta (o log mostrava "aberta=1 fechando=1" e a pilha reaparecendo)
+        if st.close_at - st.open_at < 350.0 {
+            // ...a menos que seja o segundo clique de um duplo clique: aí ela fica aberta
+            log!("pilha: clique duplo fechou a pilha ao perder o foco; abrindo de volta");
+            st.closing = false;
+            pega_foco();
+            ui::frame_clock(st.wnd, WM_PL_FRAME, true);
+        } else {
+            log!("pilha: o clique no ícone fechou a pilha; não abre de novo");
+        }
+        return;
     }
     if st.closing {
         hide_now();
@@ -945,7 +1077,8 @@ fn show_stack(anchor: POINT, apps_: bool) {
         return;
     }
     st.fan = ver != "grade" && dock::posicao() == 0; // Automático: o Leque; Dock do lado: a Grade (no Mac também)
-    let files = list(if st.fan { FAN_MAX } else { st.maxn });
+    st.pedidos = if st.fan { fan_cabe(anchor) } else { st.maxn };
+    let files = list(st.pedidos);
     unsafe {
         // quem estava na frente (não o Shell): volta para ela ao fechar sem abrir nada
         let fg = GetForegroundWindow();
@@ -956,9 +1089,11 @@ fn show_stack(anchor: POINT, apps_: bool) {
         st.prev_fg = if !fg.0.is_null() && pid != GetCurrentProcessId() { fg } else { HWND::default() };
     }
     let k = sc();
-    load_files(&files, (ICON * k).round() as i32);
+    load_files(&files, (ICON * k).round() as i32, false);
+    st.sig = assinaturas(&files);
+    st.anchor = anchor;
     place(anchor);
-    let (wpx, hpx) = (((if st.fan { FAN_W } else { pw() }) * k).round() as i32, ((if st.fan { fan_h() } else { ph() }) * k).round() as i32);
+    let (wpx, hpx) = (((if st.fan { fan_w() } else { pw() }) * k).round() as i32, ((if st.fan { fan_h() } else { ph() }) * k).round() as i32);
     st.open = true;
     st.hover = H_NONE;
     st.open_at = anim::now();
@@ -970,6 +1105,18 @@ fn show_stack(anchor: POINT, apps_: bool) {
     unsafe {
         let _ = ShowWindow(st.back, if st.fan { SW_HIDE } else { SW_SHOWNOACTIVATE });
         let _ = ShowWindow(st.wnd, SW_SHOW);
+    }
+    pega_foco();
+    ui::frame_clock(st.wnd, WM_PL_FRAME, true);
+    if !st.apps {
+        unsafe {
+            let _ = SetTimer(st.wnd, TIMER_PASTA, 1000, None);
+        }
+    }
+}
+fn pega_foco() {
+    let st = s();
+    unsafe {
         let fg = GetForegroundWindow();
         let ft = if fg.0.is_null() { 0 } else { GetWindowThreadProcessId(fg, None) };
         let me = GetCurrentThreadId();
@@ -980,25 +1127,72 @@ fn show_stack(anchor: POINT, apps_: bool) {
             let _ = AttachThreadInput(me, ft, false);
         }
     }
-    ui::frame_clock(st.wnd, WM_PL_FRAME, true);
+}
+fn assinaturas(files: &[String]) -> Vec<(String, u64, std::time::SystemTime)> {
+    files.iter().map(|p| {
+        let (l, m) = assinatura(p);
+        (p.clone(), l, m)
+    }).collect()
+}
+/// a área de trabalho do monitor do ícone (no modo foto, a tela da foto)
+fn area(anchor: POINT) -> RECT {
+    if s().foto {
+        return RECT { left: 0, top: 0, right: if s().foto_w > 0 { s().foto_w } else { i32::MAX / 4 }, bottom: anchor.y };
+    }
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+    }
+    mi.rcWork
+}
+/// quantos arquivos o Leque mostra sem passar do alto da tela (o de cima é o "Abrir no Finder")
+fn fan_cabe(anchor: POINT) -> usize {
+    if s().foto {
+        return FAN_MAX;
+    }
+    let k = sc();
+    let alto = (anchor.y - area(anchor).top) as f32 / k - FAN_BOTTOM - 24.0 - 6.0;
+    ((alto / FAN_ITEM).floor() as i64 - 1).clamp(1, FAN_MAX as i64) as usize
+}
+/// a pasta mudou com a pilha aberta (download terminou, arquivo apagado ou trocado): relê e redesenha sem animar
+/// de novo; os ícones que não mudaram continuam
+fn rele_pasta() {
+    let st = s();
+    if !st.open || st.closing || st.apps {
+        return;
+    }
+    let files = list(st.pedidos);
+    let sig = assinaturas(&files);
+    if sig == st.sig {
+        return;
+    }
+    log!("pilha: a pasta mudou com a pilha aberta ({} -> {} itens); relendo", st.sig.len(), sig.len());
+    st.sig = sig;
+    let k = sc();
+    load_files(&files, (ICON * k).round() as i32, true);
+    st.hover = H_NONE;
+    place(st.anchor);
+    paint();
 }
 /// põe o painel no lugar (px de tela; no modo foto, a posição da foto)
 fn place(anchor: POINT) {
     let st = s();
     let k = sc();
-    let (wpx, hpx) = (((if st.fan { FAN_W } else { pw() }) * k).round() as i32, ((if st.fan { fan_h() } else { ph() }) * k).round() as i32);
-    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-    unsafe {
-        let _ = GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+    let work = area(anchor);
+    if st.fan {
+        // o arco vai para a direita; perto da borda da tela ele fecha para o de cima caber inteiro
+        let n = n_files() as f32;
+        let cabe = (work.right - anchor.x) as f32 / k - FAN_ICON / 2.0 - 6.0;
+        st.curve = if n < 1.0 { 0.9 } else { (cabe / (n * n)).clamp(0.0, 0.9) };
     }
-    let work = if st.foto { RECT { left: 0, top: 0, right: i32::MAX / 4, bottom: anchor.y } } else { mi.rcWork };
+    let (wpx, hpx) = (((if st.fan { fan_w() } else { pw() }) * k).round() as i32, ((if st.fan { fan_h() } else { ph() }) * k).round() as i32);
     st.side = 0;
     let (x, y);
     if st.fan {
-        // o arco sai do ícone: o ícone fica embaixo, perto da borda direita da janela
-        x = anchor.x - ((FAN_W - 70.0) * k).round() as i32;
+        // o arco sai do ícone: o ícone fica embaixo, a FAN_LEFT da borda esquerda da janela
+        x = anchor.x - (FAN_LEFT * k).round() as i32;
         y = anchor.y - hpx;
-        st.arrow_x = FAN_W - 70.0;
+        st.arrow_x = FAN_LEFT;
     } else if !st.foto && dock::posicao() != 0 {
         // Dock à esquerda ou à direita: a Grade abre ao lado do ícone, na altura dele (sem a setinha de baixo)
         let pos = dock::posicao();
@@ -1007,7 +1201,7 @@ fn place(anchor: POINT) {
         st.arrow_x = 0.0;
         st.side = pos;
     } else {
-        let right = if st.foto { (ui::foto_scale() * 100000.0) as i32 } else { work.right };
+        let right = work.right; // no modo foto, a borda da tela da foto
         x = (anchor.x - wpx / 2).clamp(work.left + 8, (work.left + 8).max(right - wpx - 8));
         y = anchor.y - hpx - (2.0 * k).round() as i32;
         st.arrow_x = (anchor.x - x) as f32 / k;
@@ -1029,10 +1223,19 @@ pub fn foto(tela_w: f32, tela_h: f32, modo: &str) {
     st.maxn = if st.apps { 42 } else { 18 };
     st.fan = modo != "grade" && !st.apps;
     let k = ui::foto_scale();
+    st.foto_w = (tela_w * k) as i32;
     // o ícone de Downloads fica perto da ponta direita do Dock, antes da Lixeira
     let anchor = POINT { x: (tela_w * 0.86 * k) as i32, y: ((tela_h - 78.0) * k) as i32 };
-    let files = list(if st.fan { FAN_MAX } else { st.maxn });
-    load_files(&files, (ICON * k).round() as i32);
+    st.pedidos = if st.fan { FAN_MAX } else { st.maxn };
+    let files = list(st.pedidos);
+    load_files(&files, (ICON * k).round() as i32, false);
+    // --ajuste=pilha_foto_x=0.97: o ícone perto da borda direita da tela (o arco fecha para caber)
+    let fx = shell::setting("pilha_foto_x", "").parse::<f32>().ok();
+    let anchor = match fx {
+        Some(f) => POINT { x: (tela_w * f * k) as i32, y: anchor.y },
+        None => anchor,
+    };
+    st.anchor = anchor;
     place(anchor);
     st.open = true;
     paint();
