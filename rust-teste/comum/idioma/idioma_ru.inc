@@ -78,3 +78,8 @@
 { L"Sons da Ilha", L"Звуки острова" },
 { L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"Щелчок при прокрутке колёс таймера, звук при ответе ассистента и при уведомлениях острова." },
 { L"Controles", L"Управление" },
+{ L"Ajustes da Ilha", L"Настройки острова" },
+{ L"Fundo animado", L"Анимированный фон" },
+{ L"Páginas", L"Страницы" },
+{ L"Voz do Gemini sem cota agora", L"У голоса Gemini сейчас закончилась квота" },
+{ L"Falando com outra voz; o Gemini volta na próxima resposta.", L"Говорит другой голос; Gemini попробуем снова в следующем ответе." },

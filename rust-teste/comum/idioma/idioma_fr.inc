@@ -78,3 +78,8 @@
 { L"Sons da Ilha", L"Sons de l’île" },
 { L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"Un tic en tournant les roues du minuteur, un son quand l’assistant répond et pour les notifications de l’île." },
 { L"Controles", L"Commandes" },
+{ L"Ajustes da Ilha", L"Réglages de l’île" },
+{ L"Fundo animado", L"Fond animé" },
+{ L"Páginas", L"Pages" },
+{ L"Voz do Gemini sem cota agora", L"Voix Gemini : quota épuisé pour l’instant" },
+{ L"Falando com outra voz; o Gemini volta na próxima resposta.", L"Une autre voix parle ; Gemini sera réessayé à la prochaine réponse." },

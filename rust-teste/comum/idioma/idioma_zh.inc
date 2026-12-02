@@ -243,3 +243,8 @@
 { L"Sons da Ilha", L"灵动岛声音" },
 { L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"转动计时器滚轮时发出滴答声，助手回复和灵动岛通知时播放声音。" },
 { L"Controles", L"控制" },
+{ L"Ajustes da Ilha", L"灵动岛设置" },
+{ L"Fundo animado", L"动态背景" },
+{ L"Páginas", L"页面" },
+{ L"Voz do Gemini sem cota agora", L"Gemini 语音暂时超出配额" },
+{ L"Falando com outra voz; o Gemini volta na próxima resposta.", L"正在使用其他语音；下次回复时会再次尝试 Gemini。" },

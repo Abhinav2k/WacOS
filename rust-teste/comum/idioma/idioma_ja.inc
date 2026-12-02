@@ -78,3 +78,8 @@
 { L"Sons da Ilha", L"アイランドのサウンド" },
 { L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"タイマーのホイールを回すとカチッと鳴り、アシスタントの返答やアイランドの通知でも音が鳴ります。" },
 { L"Controles", L"コントロール" },
+{ L"Ajustes da Ilha", L"アイランドの設定" },
+{ L"Fundo animado", L"アニメーション背景" },
+{ L"Páginas", L"ページ" },
+{ L"Voz do Gemini sem cota agora", L"Gemini の音声は現在クォータ切れです" },
+{ L"Falando com outra voz; o Gemini volta na próxima resposta.", L"別の音声で話しています。次の返答で Gemini を再試行します。" },

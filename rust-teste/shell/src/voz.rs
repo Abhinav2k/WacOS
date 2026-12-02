@@ -600,42 +600,126 @@ fn http_aos_pedacos(pv: &siri::Provedor, caminho: &str, cab: &str, corpo: &[u8],
 }
 /// o modelo de voz do Gemini desta conta (da lista do serviço: o "flash lite" de voz mais novo; 01/12/2026: começou a falar
 /// em 0,6 s, o flash em 1,8 s); guardado até reiniciar. ilha_ia_gemini_modelo escolhe um à mão
-fn modelo_tts_gemini(pv: &siri::Provedor, cab: &str) -> String {
+/// (01/12/2026: devolve a lista inteira, o preferido primeiro; cada modelo tem a sua cota no plano grátis, e com um sem
+/// cota (HTTP 429) a voz tenta o próximo antes de cair na voz local)
+fn modelos_tts_gemini(pv: &siri::Provedor, cab: &str) -> Vec<String> {
     let mao = shell::setting("ilha_ia_gemini_modelo", "");
-    if !mao.is_empty() {
-        return mao;
-    }
-    static ACHADO: Mutex<String> = Mutex::new(String::new());
+    static ACHADO: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let mut a = ACHADO.lock().unwrap();
-    if !a.is_empty() {
-        return a.clone();
+    if a.is_empty() {
+        *a = lista_tts_gemini(pv, cab);
     }
+    let mut v = a.clone();
+    if !mao.is_empty() {
+        v.retain(|m| *m != mao);
+        v.insert(0, mao);
+    }
+    v
+}
+fn lista_tts_gemini(pv: &siri::Provedor, cab: &str) -> Vec<String> {
     let r = siri::http(pv, "GET", pv.caminho_modelos, cab, b"", 20000);
     let mut v = Vec::new();
     let mut at = 0;
     while let Some((n, fim)) = siri::jle(&r.corpo, "name", at) {
         at = fim + 1;
         if let Some(m) = n.strip_prefix("models/") {
-            if m.contains("tts") && !m.contains("pro") {
+            if m.contains("tts") {
                 v.push(m.to_string());
             }
         }
     }
-    let peso = |m: &str| (if m.contains("preview") { 2 } else { 0 }) + (if m.contains("lite") { 0 } else { 1 });
+    // o "flash lite" primeiro (começa a falar mais rápido), o "pro" por último (a cota grátis dele é a menor)
+    let peso = |m: &str| (if m.contains("pro") { 4 } else { 0 }) + (if m.contains("preview") { 2 } else { 0 }) + (if m.contains("lite") { 0 } else { 1 });
     v.sort_by(|a, b| peso(a).cmp(&peso(b)).then(b.cmp(a)));
-    *a = v.first().cloned().unwrap_or_else(|| "gemini-2.5-flash-preview-tts".into());
-    log!("voz: modelo de voz do Gemini {} (lista: {})", a, v.join(", "));
-    a.clone()
+    if v.is_empty() {
+        v.push("gemini-2.5-flash-preview-tts".into());
+    }
+    log!("voz: modelos de voz do Gemini: {}", v.join(", "));
+    v
 }
-/// a voz realista: um pedido só, tocando cada pedaço de áudio assim que chega. true = falou (mesmo que só uma parte)
+/// os modelos do Gemini sem cota agora e até quando (o "retryDelay" do erro 429, ou 60 s)
+static SEM_COTA: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+/// o tempo que o 429 pede para esperar ("retryDelay": "12s")
+fn espera_do_429(corpo: &str) -> Option<u64> {
+    let i = corpo.find("retryDelay")?;
+    let r = &corpo[i + 10..];
+    let n: String = r.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    n.parse::<f64>().ok().map(|s| (s * 1000.0) as u64)
+}
+/// a voz realista. No Gemini, um 429 (cota) não troca a voz de vez (01/12/2026: "a voz do Jarvis não fixa"): tenta os
+/// outros modelos de voz do Gemini e, se a espera pedida for curta (até 6 s), espera e tenta de novo; só então cai nas
+/// outras vozes desta resposta, e a próxima resposta tenta o Gemini outra vez. true = falou
 fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
+    if motor != "gemini" {
+        return fala_nuvem_um(texto, motor, nome_voz, gen, "").unwrap_or(false);
+    }
+    let pv = &siri::PROVEDORES[1];
+    let chave = siri::le_chave(1);
+    if chave.is_empty() {
+        log!("voz: gemini sem a chave do {}; outra voz", pv.nome);
+        return false;
+    }
+    let modelos = modelos_tts_gemini(pv, &siri::cabecalhos(pv, &chave));
+    drop(chave);
+    let mut motivo = String::new();
+    for rodada in 0..2 {
+        let mut menor = u64::MAX;
+        for m in &modelos {
+            let ate = SEM_COTA.lock().unwrap().iter().find(|x| x.0 == *m).map(|x| x.1).unwrap_or(0);
+            if ate > agora() {
+                menor = menor.min(ate - agora());
+                continue;
+            }
+            match fala_nuvem_um(texto, motor, nome_voz, gen, m) {
+                Ok(b) => {
+                    SEM_COTA.lock().unwrap().retain(|x| x.0 != *m);
+                    return b;
+                }
+                Err((429, corpo)) => {
+                    let d = espera_do_429(&corpo).unwrap_or(60_000).clamp(1000, 24 * 3600 * 1000);
+                    let mut g = SEM_COTA.lock().unwrap();
+                    g.retain(|x| x.0 != *m);
+                    g.push((m.clone(), agora() + d));
+                    menor = menor.min(d);
+                    motivo = format!("sem cota no {m} (espera {} s)", d / 1000);
+                    log!("voz: gemini {motivo}; tenta outro modelo");
+                }
+                Err((st, corpo)) => {
+                    motivo = format!("HTTP {st} {}", corpo.chars().take(120).collect::<String>());
+                    log!("voz: gemini {m} não falou ({motivo})");
+                    if st == 0 {
+                        break; // sem conexão: os outros modelos também não
+                    }
+                }
+            }
+            if gen != FALA_GEN.load(Ordering::SeqCst) {
+                return true;
+            }
+        }
+        if rodada == 0 && menor <= 6000 {
+            log!("voz: gemini pede {menor} ms; espera e tenta de novo");
+            std::thread::sleep(std::time::Duration::from_millis(menor + 150));
+            if gen != FALA_GEN.load(Ordering::SeqCst) {
+                return true;
+            }
+            continue;
+        }
+        break;
+    }
+    log!("voz: gemini não falou nesta resposta ({motivo}); outra voz agora, o Gemini de novo na próxima");
+    let m = motivo.clone();
+    shell::na_interface(Box::new(move || crate::ilha::voz_reserva(&m)));
+    false
+}
+/// um pedido de voz (Gemini no `modelo` dado, ou OpenAI). Ok(true) = falou; Err((status, erro)) = não falou
+fn fala_nuvem_um(texto: &str, motor: &str, nome_voz: &str, gen: i32, modelo: &str) -> std::result::Result<bool, (u32, String)> {
     let gemini = motor == "gemini";
     let p = if gemini { 1 } else { 3 }; // os índices de PROVEDORES: Google Gemini e OpenAI
     let pv = &siri::PROVEDORES[p];
     let chave = siri::le_chave(p);
     if chave.is_empty() {
         log!("voz: {motor} sem a chave do {}; voz do Windows", pv.nome);
-        return false;
+        return Err((0, "sem chave".into()));
     }
     let cab = siri::cabecalhos(pv, &chave);
     drop(chave);
@@ -666,7 +750,7 @@ fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
     let voz = |padrao: &str| if nome_voz.is_empty() { padrao.to_string() } else { nome_voz.to_string() };
     let mut erro_corpo = Vec::new();
     let st = if gemini {
-        let caminho = format!("/v1beta/models/{}:streamGenerateContent?alt=sse", modelo_tts_gemini(pv, &cab));
+        let caminho = format!("/v1beta/models/{modelo}:streamGenerateContent?alt=sse");
         let body = format!(
             "{{\"contents\":[{{\"parts\":[{{\"text\":{}}}]}}],\"generationConfig\":{{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{{\"voiceConfig\":{{\"prebuiltVoiceConfig\":{{\"voiceName\":{}}}}}}}}}}}",
             siri::jstr(texto),
@@ -710,17 +794,21 @@ fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
     };
     drop(cab);
     if gen != FALA_GEN.load(Ordering::SeqCst) {
-        return true;
+        return Ok(true);
     }
     solta(&mut pend, true, &mut tocou, &mut parar);
     if !tocou {
-        let e = if st == 0 { "sem conexão".to_string() } else { format!("HTTP {st} {}", siri::erro_do_servico(&String::from_utf8_lossy(&erro_corpo)).chars().take(160).collect::<String>()) };
-        log!("voz: {motor} não falou ({e}); voz do Windows");
-        return false;
+        let bruto = String::from_utf8_lossy(&erro_corpo).to_string();
+        if !gemini {
+            let e = if st == 0 { "sem conexão".to_string() } else { format!("HTTP {st} {}", siri::erro_do_servico(&bruto).chars().take(160).collect::<String>()) };
+            log!("voz: {motor} não falou ({e}); outra voz");
+        }
+        // o 429 leva o corpo inteiro (o retryDelay); os outros, a mensagem do serviço
+        return Err((st, if st == 429 { bruto } else { siri::erro_do_servico(&bruto) }));
     }
     FALA_FIM.store(WO.lock().unwrap().fim + 250, Ordering::SeqCst);
-    log!("voz: {motor} terminou de receber em {} ms", agora() - t0);
-    true
+    log!("voz: {motor} ({}) terminou de receber em {} ms", if modelo.is_empty() { "-" } else { modelo }, agora() - t0);
+    Ok(true)
 }
 /// as vozes novas do Piper (feitas para o piper1) trazem no phoneme_id_map fonemas de mais de um caractere ("aɪ"), que o
 /// piper.exe de 2023 recusa ("is not a single codepoint") e sai sem falar. A cópia <voz>.piper.json fica sem essas entradas

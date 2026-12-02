@@ -78,3 +78,8 @@
 { L"Sons da Ilha", L"Ada sesleri" },
 { L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"Zamanlayıcı çarklarını çevirirken tık sesi, asistan yanıtlarında ve ada bildirimlerinde ses." },
 { L"Controles", L"Kontroller" },
+{ L"Ajustes da Ilha", L"Ada ayarları" },
+{ L"Fundo animado", L"Hareketli arka plan" },
+{ L"Páginas", L"Sayfalar" },
+{ L"Voz do Gemini sem cota agora", L"Gemini sesinin kotası şu an doldu" },
+{ L"Falando com outra voz; o Gemini volta na próxima resposta.", L"Başka bir sesle konuşuluyor; Gemini bir sonraki yanıtta yeniden denenecek." },

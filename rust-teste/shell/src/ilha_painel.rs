@@ -47,6 +47,7 @@ struct Px {
     cc_v: [f32; 2],
     cc_at: [f64; 2],
     cc_lido: f64,
+    voz_aviso_at: f64,
     arrasto: Option<(usize, f32, f32, f32, bool)>,
     // o volume do app: a barra (na janela) e o valor que a pessoa acabou de pôr
     vol_barra: RectF,
@@ -55,7 +56,7 @@ struct Px {
 }
 static PX: Global<Option<Px>> = Global::new(None);
 fn px() -> &'static mut Px {
-    PX.get().get_or_insert_with(|| Px { chat_seguir: true, mem_sel: -1, copiado_i: -1, rev_i: usize::MAX, giro: [0, 5, 0], ..Default::default() })
+    PX.get().get_or_insert_with(|| Px { voz_aviso_at: -1e9, chat_seguir: true, mem_sel: -1, copiado_i: -1, rev_i: usize::MAX, giro: [0, 5, 0], ..Default::default() })
 }
 
 // ---- molas por chave
@@ -509,7 +510,8 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
             orbita(dc, br, pt(c.x, c.y - 2.0), 22.0);
         }
     }
-    let area = rf(ca.left, ca.top, ca.right, campo.top - 10.0);
+    voz_aviso_etiqueta(dc, br, campo.left, campo.top - 26.0, campo.right - campo.left);
+    let area = rf(ca.left, ca.top, ca.right, campo.top - if anim::now() - px().voz_aviso_at < 8000.0 { 32.0 } else { 10.0 });
     // as mensagens: (minha?, texto, erro)
     let mut msgs: Vec<(bool, String, bool)> = Vec::new();
     for (u, r) in &a.hist {
@@ -1563,38 +1565,92 @@ unsafe fn nuvem(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Ponto, k:
     dc.FillEllipse(&ell(pt(c.x + 7.0 * k, c.y + 2.5 * k), 5.5 * k, 4.5 * k), br);
     dc.FillRoundedRectangle(&comum::rr(rf(c.x - 10.0 * k, c.y + 1.0 * k, c.x + 12.0 * k, c.y + 7.0 * k), 3.0 * k, 3.0 * k), br);
 }
+/// o ícone do tempo, animado em laço suave (pedido de 01/12/2026): as nuvens andam devagar, o sol gira e pulsa, a chuva
+/// e a neve caem, o raio pisca na tempestade, a névoa escorre e, à noite, a lua brilha com estrelinhas piscando.
+/// Códigos WMO do Open-Meteo: 0 limpo, 1-2 poucas nuvens, 3 nublado, 45/48 névoa, 51-67 e 80-82 chuva, 71-77 e 85-86
+/// neve, 95+ tempestade
 unsafe fn icone_tempo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Ponto, code: i32, dia: bool) {
-    let t = (anim::now() / 1000.0) as f32;
-    let sol = code <= 2;
-    if sol {
+    let t = if anim::reduce_motion() || s().foto.is_some() { 1.3 } else { (anim::now() / 1000.0) as f32 };
+    let pi = std::f32::consts::PI;
+    let claro = code <= 2;
+    let deriva = (t * 0.5).sin() * 2.2;
+    // o astro (sol ou lua), sozinho ou atrás da nuvem
+    let astro = |dx: f32, dy: f32, k: f32| {
+        let p = pt(c.x + dx, c.y + dy);
         if dia {
-            mancha(dc, c, 20.0, 20.0, hexcor(0xffcf4a, 0.45));
+            let pulso = 1.0 + 0.08 * (t * 1.8).sin();
+            mancha(dc, p, 20.0 * k * pulso, 20.0 * k * pulso, hexcor(0xffcf4a, 0.45));
             let mut old = Default::default();
             dc.GetTransform(&mut old);
-            dc.SetTransform(&mat::mul(&mat::rot(t * 12.0, c.x - if code > 0 { 4.0 } else { 0.0 }, c.y - if code > 0 { 4.0 } else { 0.0 }), &old));
-            sym(dc, br, "sun.max.fill", around(c.x - if code > 0 { 4.0 } else { 0.0 }, c.y - if code > 0 { 4.0 } else { 0.0 }, 24.0, 24.0), hexcor(0xffcf4a, 1.0));
+            dc.SetTransform(&mat::mul(&mat::rot(t * 14.0, p.x, p.y), &old));
+            sym(dc, br, "sun.max.fill", around(p.x, p.y, 24.0 * k * pulso, 24.0 * k * pulso), hexcor(0xffcf4a, 1.0));
             dc.SetTransform(&old);
         } else {
-            sym(dc, br, "moon.fill", around(c.x - 3.0, c.y - 3.0, 20.0, 20.0), hexcor(0xd8dcff, 1.0));
+            let brilho = 0.5 + 0.5 * (t * 1.2).sin();
+            mancha(dc, p, 18.0 * k, 18.0 * k, hexcor(0xc8d0ff, 0.22 + 0.15 * brilho));
+            sym(dc, br, "moon.fill", around(p.x, p.y, 19.0 * k, 19.0 * k), hexcor(0xe4e8ff, 1.0));
+            // as estrelinhas piscando em volta
+            for (i, (ex, ey)) in [(-13.0f32, -10.0f32), (12.0, -13.0), (15.0, 3.0), (-15.0, 6.0)].iter().enumerate() {
+                let a = (0.5 + 0.5 * (t * (1.6 + i as f32 * 0.4) + i as f32 * 1.7).sin()).powf(2.0);
+                br.SetColor(&col(1.0, 1.0, 1.0, 0.15 + 0.8 * a));
+                let q = pt(p.x + ex * k, p.y + ey * k);
+                let r = (0.7 + 0.8 * a) * k;
+                dc.FillEllipse(&ell(q, r, r), br);
+            }
         }
-        if code > 0 {
-            nuvem(dc, br, pt(c.x + 5.0 + (t * 0.6).sin() * 1.5, c.y + 6.0), 0.85, col(0.92, 0.94, 0.98, 1.0));
+    };
+    if claro {
+        if code == 0 {
+            astro(0.0, 0.0, 1.0);
+        } else {
+            astro(-4.0, -4.0, 0.9);
+            nuvem(dc, br, pt(c.x + 5.0 + deriva, c.y + 6.0), 0.85, col(0.92, 0.94, 0.98, 1.0));
         }
         return;
     }
-    nuvem(dc, br, pt(c.x + (t * 0.6).sin() * 1.5, c.y - 2.0), 1.0, col(0.85, 0.88, 0.94, 1.0));
-    if (51..=82).contains(&code) || code >= 95 {
-        br.SetColor(&hexcor(0x5aa9ff, 1.0));
-        for i in 0..3 {
-            let f = (t * 1.6 + i as f32 * 0.33) % 1.0;
-            let x = c.x - 6.0 + i as f32 * 6.0;
-            dc.DrawLine(pt(x, c.y + 8.0 + f * 8.0), pt(x - 1.5, c.y + 12.0 + f * 8.0), br, 1.6, redondo().as_ref());
+    let neve = (71..=77).contains(&code) || (85..=86).contains(&code);
+    let chuva = (51..=67).contains(&code) || (80..=82).contains(&code) || code >= 95;
+    let nevoa = (45..=48).contains(&code);
+    let tempestade = code >= 95;
+    // tempestade: a nuvem fica mais escura e pisca com o raio
+    let flash = if tempestade { let f = t % 3.2; if f < 0.08 || (0.18..0.24).contains(&f) { 1.0 } else { 0.0 } } else { 0.0 };
+    if flash > 0.0 {
+        mancha(dc, c, 26.0, 22.0, col(0.85, 0.9, 1.0, 0.45));
+    }
+    let tom = if tempestade { 0.62 + 0.35 * flash } else { 0.86 };
+    nuvem(dc, br, pt(c.x - 5.0 + deriva * 0.6, c.y - 6.0), 0.7, col(tom * 0.82, tom * 0.85, tom * 0.92, 1.0));
+    nuvem(dc, br, pt(c.x + deriva, c.y - 2.0), 1.0, col(tom, tom * 1.02, tom * 1.08, 1.0));
+    if tempestade && (t % 3.2) < 0.32 {
+        // o raio
+        br.SetColor(&hexcor(0xffd60a, 1.0));
+        let z = [pt(c.x + 1.0, c.y + 6.0), pt(c.x - 3.0, c.y + 12.0), pt(c.x + 1.0, c.y + 12.0), pt(c.x - 2.0, c.y + 19.0)];
+        for w in z.windows(2) {
+            dc.DrawLine(w[0], w[1], br, 1.8, redondo().as_ref());
         }
-    } else if (71..=86).contains(&code) {
-        br.SetColor(&WHITE);
+    }
+    if chuva {
+        br.SetColor(&hexcor(0x5aa9ff, 1.0));
+        for i in 0..4 {
+            let f = (t * 1.5 + i as f32 * 0.27) % 1.0;
+            let x = c.x - 8.0 + i as f32 * 5.5 - f * 2.0;
+            let y = c.y + 8.0 + f * 11.0;
+            br.SetColor(&hexcor(0x5aa9ff, (1.0 - f).min(f * 4.0).min(1.0)));
+            dc.DrawLine(pt(x, y), pt(x - 1.4, y + 4.0), br, 1.5, redondo().as_ref());
+        }
+    } else if neve {
+        for i in 0..4 {
+            let f = (t * 0.55 + i as f32 * 0.29) % 1.0;
+            let x = c.x - 8.0 + i as f32 * 5.5 + (t * 2.0 + i as f32).sin() * 1.6;
+            let y = c.y + 8.0 + f * 12.0;
+            br.SetColor(&col(1.0, 1.0, 1.0, (1.0 - f).min(f * 4.0).min(1.0)));
+            dc.FillEllipse(&ell(pt(x, y), 1.6, 1.6), br);
+        }
+    } else if nevoa {
         for i in 0..3 {
-            let f = (t * 0.8 + i as f32 * 0.33) % 1.0;
-            dc.FillEllipse(&ell(pt(c.x - 6.0 + i as f32 * 6.0, c.y + 9.0 + f * 8.0), 1.6, 1.6), br);
+            let dx = ((t * 0.6 + i as f32 * 0.7) * pi).sin() * 3.0;
+            br.SetColor(&col(0.85, 0.88, 0.94, 0.55 - i as f32 * 0.12));
+            let y = c.y + 9.0 + i as f32 * 4.0;
+            dc.DrawLine(pt(c.x - 10.0 + dx, y), pt(c.x + 10.0 + dx, y), br, 1.6, redondo().as_ref());
         }
     }
 }
@@ -1969,6 +2025,23 @@ fn px_foto(modo: &str) {
             }
         }
         "painel-timer" => st.tab = TAB_TIMER,
+        m if m.starts_with("painel-tempo-") => {
+            st.tab = TAB_IA;
+            a.sub = SUB_INICIO;
+            let (code, dia) = match &m[13..] {
+                "sol" => (0, true),
+                "nuvem" => (2, true),
+                "chuva" => (63, true),
+                "neve" => (73, true),
+                "raio" => (95, true),
+                _ => (0, false),
+            };
+            crate::widgets::clima_exemplo(code, dia);
+        }
+        "painel-ajustes" => {
+            st.tab = TAB_IA;
+            a.sub = SUB_AJUSTES;
+        }
         "painel-controle" => {
             st.tab = TAB_IA;
             a.sub = SUB_CONTROLE;
@@ -2031,7 +2104,8 @@ const K_PILL: u64 = 0xA400_0000_0000_0000;
 unsafe fn px_trilho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF, top: f32, x_min: f32) {
     let cur = secao_atual();
     let fl = fonte_n(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING);
-    let vis: Vec<usize> = (0..SECOES.len()).filter(|&i| secao_visivel(i)).collect();
+    // os Ajustes da Ilha só aparecem no trilho quando abertos (pela engrenagem)
+    let vis: Vec<usize> = (0..SECOES.len()).filter(|&i| secao_visivel(i) && !(SECOES[i].3 == SUB_AJUSTES && SECOES[i].2 == TAB_IA && cur != Some(i))).collect();
     let (h, gap) = (26.0f32, 2.0f32);
     let largura_max = b.right - 14.0 - x_min;
     let fixos = vis.len() as f32 * h + gap * (vis.len().saturating_sub(1)) as f32;
@@ -2202,103 +2276,362 @@ fn px_cc_clique(id: HitId, q: Ponto) {
     }
     start_frames();
 }
-/// um botão redondo com o nome e o estado embaixo
-unsafe fn cc_botao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, id: HitId, simb: &str, nome: &str, estado: &str, liga: i32, cor_on: Cor) {
-    let f = fonts();
-    let q = hq(id, 0);
-    let c = pt(r.left + 22.0, (r.top + r.bottom) / 2.0);
-    let k = if apertado(id, 0) { 0.88 } else { 1.0 + 0.07 * q };
-    let on = mola(chave(id, 1000), if liga == 1 { 1.0 } else { 0.0 }).clamp(0.0, 1.2);
-    let fundo = col(1.0 + (cor_on.r - 1.0) * on.min(1.0), 1.0 + (cor_on.g - 1.0) * on.min(1.0), 1.0 + (cor_on.b - 1.0) * on.min(1.0), 0.14 + 0.86 * on.min(1.0));
-    if on > 0.05 {
-        mancha(dc, c, 26.0 * k, 26.0 * k, alfa(cor_on, 0.35 * on.min(1.0)));
+/// um módulo de vidro do Tahoe: claro e translúcido, com o brilho em cima e a borda fina mais clara no alto
+unsafe fn vidro_mod(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, rad: f32, quente: f32) {
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.085 + 0.035 * quente.clamp(0.0, 1.0)));
+    dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
+    if let Some(g) = degrade(dc, pt(0.0, r.top), pt(0.0, r.top + (r.bottom - r.top) * 0.6), &[(0.0, col(1.0, 1.0, 1.0, 0.10)), (1.0, col(1.0, 1.0, 1.0, 0.0))]) {
+        dc.FillRoundedRectangle(&comum::rr(r, rad, rad), &g);
     }
-    br.SetColor(&fundo);
-    dc.FillEllipse(&ell(c, 16.0 * k, 16.0 * k), br);
-    sym(dc, br, simb, around(c.x, c.y, 15.0 * k, 15.0 * k), if liga < 0 { GRAY2 } else { WHITE });
-    text(dc, br, nome, &f.title, rf(c.x + 24.0, r.top + 6.0, r.right - 6.0, (r.top + r.bottom) / 2.0 + 1.0), WHITE);
-    text(dc, br, estado, &f.small, rf(c.x + 24.0, (r.top + r.bottom) / 2.0, r.right - 6.0, r.bottom - 6.0), GRAY);
-    add_hit(id, r, 0);
+    if let Some(g) = degrade(dc, pt(0.0, r.top), pt(0.0, r.bottom), &[(0.0, col(1.0, 1.0, 1.0, 0.34)), (0.5, col(1.0, 1.0, 1.0, 0.08)), (1.0, col(1.0, 1.0, 1.0, 0.16))]) {
+        dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), rad, rad), &g, 1.0, None);
+    }
 }
-/// a barra grossa com o símbolo dentro, como o Brilho e o Som do macOS
-unsafe fn cc_barra(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, tile: RectF, k: usize, titulo: &str, v: f32, simb: &str, ativo: bool) {
+/// o botão redondo do Tahoe (38 pt): azul quando ligado, vidro quando não; o nome e o estado ao lado
+unsafe fn cc_redondo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Ponto, id: HitId, simb: &str, liga: i32, cor_on: Cor) {
+    let q = hq(id, 0);
+    let k = if apertado(id, 0) { 0.86 } else { 1.0 + 0.08 * q };
+    let on = mola(chave(id, 1000), if liga == 1 { 1.0 } else { 0.0 }).clamp(0.0, 1.0);
+    let r = 19.0 * k;
+    if on > 0.02 {
+        mancha(dc, c, r * 1.7, r * 1.7, alfa(cor_on, 0.38 * on));
+    }
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.16 * (1.0 - on)));
+    dc.FillEllipse(&ell(c, r, r), br);
+    br.SetColor(&alfa(cor_on, on));
+    dc.FillEllipse(&ell(c, r, r), br);
+    sym(dc, br, simb, around(c.x, c.y, 17.0 * k, 17.0 * k), if liga < 0 { GRAY2 } else { WHITE });
+}
+/// a faixa de Tela/Som do Tahoe (canto 18): o nome em cima e o trilho branco de ~4 pt (a bolinha só ao arrastar)
+unsafe fn cc_faixa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, tile: RectF, k: usize, titulo: &str, v: f32, simb: &str, ativo: bool) {
     let f = fonts();
-    text(dc, br, titulo, &f.title, rf(tile.left + 14.0, tile.top + 8.0, tile.right - 10.0, tile.top + 26.0), WHITE);
-    let b = rf(tile.left + 14.0, tile.top + 34.0, tile.right - 14.0, tile.top + 58.0);
     let id = if k == 0 { HitId::CcBrilho } else { HitId::CcVolume };
+    let q = hq(id, 0);
+    vidro_mod(dc, br, tile, 18.0, q);
+    text(dc, br, titulo, &f.title, rf(tile.left + 16.0, tile.top + 10.0, tile.right - 60.0, tile.top + 28.0), WHITE);
+    let cy = tile.top + 46.0;
+    let ic = around(tile.left + 24.0, cy, 15.0, 15.0);
+    sym(dc, br, simb, ic, if ativo { WHITE } else { GRAY2 });
+    let b = rf(tile.left + 42.0, cy - 2.0, tile.right - 18.0, cy + 2.0);
     px().cc_barra[k] = xf_rect(b);
     let vv = mola_k(K_VOL + 10 + k as u64, v, 0.26, 0.8, 0.002, None).clamp(0.0, 1.0);
-    let rad = (b.bottom - b.top) / 2.0;
-    br.SetColor(&col(1.0, 1.0, 1.0, if ativo { 0.14 } else { 0.06 }));
-    dc.FillRoundedRectangle(&comum::rr(b, rad, rad), br);
+    let esp = 2.0 + 2.5 * q.clamp(0.0, 1.0);
+    let b = rf(b.left, cy - esp, b.right, cy + esp);
+    br.SetColor(&col(1.0, 1.0, 1.0, if ativo { 0.22 } else { 0.08 }));
+    dc.FillRoundedRectangle(&comum::rr(b, esp, esp), br);
     if ativo {
-        let cheio = rf(b.left, b.top, (b.left + (b.right - b.left) * vv).max(b.left + 2.0 * rad), b.bottom);
-        br.SetColor(&col(1.0, 1.0, 1.0, 0.92));
-        dc.FillRoundedRectangle(&comum::rr(cheio, rad, rad), br);
-        let q = hq(id, 0);
-        if q > 0.01 {
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.18 * q.min(1.0)));
-            dc.DrawRoundedRectangle(&comum::rr(b, rad, rad), br, 1.5, None);
+        let kx = b.left + (b.right - b.left) * vv;
+        br.SetColor(&WHITE);
+        dc.FillRoundedRectangle(&comum::rr(rf(b.left, b.top, kx.max(b.left + 2.0 * esp), b.bottom), esp, esp), br);
+        if s().press_hit == id || q > 0.5 {
+            dc.FillEllipse(&ell(pt(kx, cy), 7.0, 7.0), br);
         }
-    }
-    let ic = around(b.left + rad + 1.0, (b.top + b.bottom) / 2.0, 14.0, 14.0);
-    sym(dc, br, simb, ic, if ativo { col(0.25, 0.25, 0.3, 1.0) } else { GRAY2 });
-    if ativo {
-        add_hit(id, rf(b.left, b.top - 6.0, b.right, b.bottom + 6.0), 0);
+        add_hit(id, rf(tile.left + 36.0, tile.top + 30.0, tile.right - 8.0, tile.bottom - 4.0), 0);
         if k == 1 {
-            add_hit(HitId::CcMudo, ic, 0);
+            add_hit(HitId::CcMudo, around(ic.left + 7.5, cy, 24.0, 24.0), 0);
         }
     }
 }
+fn cc_oculto(chave_: &str) -> bool {
+    shell::setting("ilha_cc_ocultos", "").split(',').any(|x| x.trim() == chave_)
+}
+const CC_MODS: [(&str, &str); 7] = [("wifi", "Wi-Fi"), ("bt", "Bluetooth"), ("foco", "Foco"), ("escuro", "Modo Escuro"), ("tela", "Tela"), ("som", "Som"), ("musica", "Tocando Agora")];
+/// a Central de Controle no estilo do Tahoe / Golden Gate (MEDIDAS.md): módulos soltos de vidro numa grade de células
+/// (64 pt e 12 entre elas no Mac, aqui esticadas na largura do painel): conectividade e Tocando Agora em cima, Foco e
+/// Modo Escuro no meio, as faixas de Tela e Som embaixo
 unsafe fn px_controle(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
     let p = px();
-    // lê o estado ao abrir e a cada 2 s com a página à vista
+    let f = fonts();
     if anim::now() - p.cc_lido > 2000.0 {
         p.cc_lido = anim::now();
         crate::central::ilha_atualiza(s().wnd.0 as isize, WM_IL_CC);
     }
     let e = crate::central::ilha_estado();
     let azul = hexcor(0x0a84ff, 1.0);
-    let gap = 10.0;
-    let lw = ((ca.right - ca.left - gap) * 0.48).floor();
-    // à esquerda: os quatro botões num cartão
-    let esq = rf(ca.left, ca.top, ca.left + lw, ca.top + 4.0 * 48.0 + 12.0);
-    cartao(dc, br, esq, 18.0, false);
+    let gap = 12.0;
+    let cw = (ca.right - ca.left - 3.0 * gap) / 4.0;
+    let rh = ((ca.bottom - ca.top - 3.0 * gap) / 4.0).min(74.0);
+    let cel = |c: usize, r: usize, w: usize, h: usize| rf(ca.left + c as f32 * (cw + gap), ca.top + r as f32 * (rh + gap), ca.left + (c + w) as f32 * (cw + gap) - gap, ca.top + (r + h) as f32 * (rh + gap) - gap);
+    // conectividade (2x2): Wi-Fi e Bluetooth com o nome e o estado
     let estado_radio = |v: i32, on_txt: String| match v {
         1 => on_txt,
         0 => tr("Desligado"),
         -2 => "…".into(),
         _ => tr("Indisponível"),
     };
-    let wifi_txt = if e.radio[0] == 1 && !e.ssid.is_empty() { e.ssid.clone() } else if e.radio[0] == 1 { tr("Não conectado") } else { estado_radio(e.radio[0], String::new()) };
-    let linhas: [(HitId, &str, String, String, i32, Cor); 4] = [
-        (HitId::CcWifi, if e.radio[0] == 0 { "wifi.slash" } else { "wifi" }, "Wi-Fi".into(), wifi_txt, e.radio[0], azul),
-        (HitId::CcBt, "dot.radiowaves.left.and.right", tr("Bluetooth"), estado_radio(e.radio[1], tr("Ligado")), e.radio[1], azul),
-        (HitId::CcFoco, "moon.fill", tr("Foco"), tr(if e.focus { "Ligado" } else { "Desligado" }), e.focus as i32, hexcor(0x5e5ce6, 1.0)),
-        (HitId::CcEscuro, "circle.lefthalf.filled", tr("Modo Escuro"), tr(if e.escuro { "Ligado" } else { "Desligado" }), e.escuro as i32, hexcor(0x8e8e9a, 1.0)),
-    ];
-    for (i, (id, simb, nome, est, liga, cor)) in linhas.iter().enumerate() {
-        let r = rf(esq.left + 6.0, esq.top + 6.0 + i as f32 * 48.0, esq.right - 6.0, esq.top + 6.0 + (i + 1) as f32 * 48.0);
-        cc_botao(dc, br, r, *id, simb, nome, est, *liga, *cor);
+    let con = cel(0, 0, 2, 2);
+    let (vw, vb) = (!cc_oculto("wifi"), !cc_oculto("bt"));
+    if vw || vb {
+        vidro_mod(dc, br, con, 27.0, 0.0);
+        let mut linhas: Vec<(HitId, &str, String, String, i32)> = Vec::new();
+        if vw {
+            let wifi_txt = if e.radio[0] == 1 && !e.ssid.is_empty() { e.ssid.clone() } else if e.radio[0] == 1 { tr("Não conectado") } else { estado_radio(e.radio[0], String::new()) };
+            linhas.push((HitId::CcWifi, if e.radio[0] == 0 { "wifi.slash" } else { "wifi" }, "Wi-Fi".into(), wifi_txt, e.radio[0]));
+        }
+        if vb {
+            linhas.push((HitId::CcBt, "dot.radiowaves.left.and.right", tr("Bluetooth"), estado_radio(e.radio[1], tr("Ligado")), e.radio[1]));
+        }
+        let lh = (con.bottom - con.top - 16.0) / linhas.len() as f32;
+        for (i, (id, simb, nome, est, liga)) in linhas.iter().enumerate() {
+            let y0 = con.top + 8.0 + i as f32 * lh;
+            let r = rf(con.left + 6.0, y0, con.right - 6.0, y0 + lh);
+            let cy = (r.top + r.bottom) / 2.0;
+            cc_redondo(dc, br, pt(r.left + 30.0, cy), *id, simb, *liga, azul);
+            text(dc, br, nome, &f.title, rf(r.left + 58.0, cy - 17.0, r.right - 8.0, cy + 1.0), WHITE);
+            text(dc, br, est, &f.small, rf(r.left + 58.0, cy + 1.0, r.right - 8.0, cy + 16.0), GRAY);
+            add_hit(*id, r, 0);
+        }
     }
-    // à direita: Tela (brilho) e Som (volume)
-    let x = ca.left + lw + gap;
-    let t1 = rf(x, ca.top, ca.right, ca.top + 70.0);
-    cartao(dc, br, t1, 18.0, false);
-    let tem_brilho = e.bright >= 0.0;
-    cc_barra(dc, br, t1, 0, &tr("Tela"), px_cc_valor(0, e.bright.max(0.0)), "sun.max.fill", tem_brilho);
-    if !tem_brilho {
-        text(dc, br, &tr("Indisponível"), &fonts().small_r, rf(t1.left, t1.top + 8.0, t1.right - 14.0, t1.top + 26.0), GRAY);
+    // Tocando Agora (2x2, canto 28)
+    let tp = cel(2, 0, 2, 2);
+    if !cc_oculto("musica") {
+        let st = s();
+        vidro_mod(dc, br, tp, 28.0, hq(HitId::Painel, 7));
+        add_hit(HitId::Painel, tp, 7);
+        let capa = rf(tp.left + 16.0, tp.top + 16.0, tp.left + 70.0, tp.top + 70.0);
+        draw_art(dc, br, capa, 12.0);
+        if st.m.has {
+            text(dc, br, &st.m.title.clone(), &f.title, rf(capa.right + 12.0, capa.top + 8.0, tp.right - 12.0, capa.top + 26.0), WHITE);
+            text(dc, br, &st.m.artist.clone(), &f.small, rf(capa.right + 12.0, capa.top + 27.0, tp.right - 12.0, capa.top + 42.0), GRAY);
+        } else {
+            text(dc, br, &tr("Nada tocando"), &f.title, rf(capa.right + 12.0, capa.top + 16.0, tp.right - 12.0, capa.top + 34.0), GRAY);
+        }
+        let cy = (capa.bottom + tp.bottom) / 2.0 + 2.0;
+        let cx = (tp.left + tp.right) / 2.0;
+        for (id, dx, simb) in [(HitId::Prev, -52.0f32, "forward.fill"), (HitId::Play, 0.0, if st.m.playing { "pause.fill" } else { "play.fill" }), (HitId::Next, 52.0, "forward.fill")] {
+            let q = hq(id, 0);
+            let k = if apertado(id, 0) { 0.85 } else { 1.0 + 0.1 * q };
+            let c = pt(cx + dx, cy);
+            if q > 0.01 {
+                br.SetColor(&col(1.0, 1.0, 1.0, 0.12 * q.min(1.0)));
+                dc.FillEllipse(&ell(c, 18.0, 18.0), br);
+            }
+            let (w_, h_) = if id == HitId::Play { (16.0 * k, 18.0 * k) } else { (22.0 * k, 13.0 * k) };
+            let cor = if st.m.has { WHITE } else { GRAY2 };
+            if id == HitId::Prev {
+                let mut old = Default::default();
+                dc.GetTransform(&mut old);
+                dc.SetTransform(&mat::mul(&mat::scale(-1.0, 1.0, c.x, c.y), &old));
+                sym(dc, br, simb, around(c.x, c.y, w_, h_), cor);
+                dc.SetTransform(&old);
+            } else {
+                sym(dc, br, simb, around(c.x, c.y, w_, h_), cor);
+            }
+            if st.m.has {
+                add_hit(id, around(c.x, c.y, 36.0, 36.0), 0);
+            }
+        }
     }
-    let t2 = rf(x, t1.bottom + gap, ca.right, t1.bottom + gap + 70.0);
-    cartao(dc, br, t2, 18.0, false);
-    let vol = px_cc_valor(1, if e.mute { 0.0 } else { e.volume });
-    let sv = if vol < 0.01 { "speaker.slash.fill" } else if vol < 0.34 { "speaker.wave.1.fill" } else if vol < 0.67 { "speaker.wave.2.fill" } else { "speaker.wave.3.fill" };
-    cc_barra(dc, br, t2, 1, &tr("Som"), vol, sv, true);
-    text(dc, br, &format!("{}%", (vol * 100.0).round()), &fonts().small_r, rf(t2.left, t2.top + 8.0, t2.right - 14.0, t2.top + 26.0), GRAY);
-    // embaixo, na largura toda: a música tocando (o mesmo cartão do Início)
-    let t3 = rf(ca.left, esq.bottom.max(t2.bottom) + gap, ca.right, ca.bottom);
-    if t3.bottom - t3.top > 70.0 {
-        px_card_musica(dc, br, t3);
+    // Foco (cápsula larga) e Modo Escuro (quadrado)
+    let fo = cel(0, 2, 2, 1);
+    if !cc_oculto("foco") {
+        let q = hq(HitId::CcFoco, 0);
+        vidro_mod(dc, br, fo, 27.0, q);
+        let cy = (fo.top + fo.bottom) / 2.0;
+        cc_redondo(dc, br, pt(fo.left + 34.0, cy), HitId::CcFoco, "moon.fill", e.focus as i32, hexcor(0x5e5ce6, 1.0));
+        text(dc, br, &tr("Foco"), &f.title, rf(fo.left + 62.0, cy - 17.0, fo.right - 10.0, cy + 1.0), WHITE);
+        text(dc, br, &tr(if e.focus { "Ligado" } else { "Desligado" }), &f.small, rf(fo.left + 62.0, cy + 1.0, fo.right - 10.0, cy + 16.0), GRAY);
+        add_hit(HitId::CcFoco, fo, 0);
     }
+    let de = cel(2, 2, 1, 1);
+    if !cc_oculto("escuro") {
+        let q = hq(HitId::CcEscuro, 0);
+        vidro_mod(dc, br, de, 27.0, q);
+        cc_redondo(dc, br, pt((de.left + de.right) / 2.0, de.top + (de.bottom - de.top) * 0.42), HitId::CcEscuro, "circle.lefthalf.filled", e.escuro as i32, hexcor(0x8e8e9a, 1.0));
+        text(dc, br, &tr("Modo Escuro"), &f.small_c, rf(de.left + 4.0, de.bottom - 20.0, de.right - 4.0, de.bottom - 5.0), WHITE);
+        add_hit(HitId::CcEscuro, de, 0);
+    }
+    // o atalho para os Ajustes da Ilha
+    let aj = cel(3, 2, 1, 1);
+    let q = hq(HitId::Gear, 1);
+    vidro_mod(dc, br, aj, 27.0, q);
+    let k = 1.0 + 0.12 * q;
+    sym(dc, br, "gearshape.fill", around((aj.left + aj.right) / 2.0, aj.top + (aj.bottom - aj.top) * 0.42, 22.0 * k, 22.0 * k), WHITE);
+    text(dc, br, &tr("Ajustes da Ilha"), &f.small_c, rf(aj.left + 4.0, aj.bottom - 20.0, aj.right - 4.0, aj.bottom - 5.0), WHITE);
+    add_hit(HitId::Gear, aj, 1);
+    // Tela e Som
+    if !cc_oculto("tela") {
+        let t1 = cel(0, 3, 2, 1);
+        let tem = e.bright >= 0.0;
+        cc_faixa(dc, br, t1, 0, &tr("Tela"), px_cc_valor(0, e.bright.max(0.0)), "sun.max.fill", tem);
+        if !tem {
+            text(dc, br, &tr("Indisponível"), &f.small_r, rf(t1.left, t1.top + 10.0, t1.right - 16.0, t1.top + 28.0), GRAY);
+        }
+    }
+    if !cc_oculto("som") {
+        let t2 = cel(2, 3, 2, 1);
+        let vol = px_cc_valor(1, if e.mute { 0.0 } else { e.volume });
+        let sv = if vol < 0.01 { "speaker.slash.fill" } else if vol < 0.34 { "speaker.wave.1.fill" } else if vol < 0.67 { "speaker.wave.2.fill" } else { "speaker.wave.3.fill" };
+        cc_faixa(dc, br, t2, 1, &tr("Som"), vol, sv, true);
+        text(dc, br, &format!("{}%", (vol * 100.0).round()), &f.small_r, rf(t2.left, t2.top + 10.0, t2.right - 16.0, t2.top + 28.0), GRAY);
+    }
+}
+
+// ---- os Ajustes da Ilha (a engrenagem do painel): sons, fundo animado, as páginas do trilho e os módulos dos Controles
+const SUB_AJUSTES: usize = 9;
+fn px_fundo_animado() -> bool {
+    shell::setting("ilha_fundo_animado", "1") != "0"
+}
+/// a página i do trilho está escondida (o Início, a Música e os Ajustes nunca)
+fn px_pagina_oculta(i: usize) -> bool {
+    let (nome, _, tab, sub) = SECOES[i];
+    if tab == TAB_HOME || (tab == TAB_IA && matches!(sub, SUB_INICIO | SUB_AJUSTES)) {
+        return false;
+    }
+    shell::setting("ilha_ocultas", "").split('|').any(|x| x == nome)
+}
+fn lista_alterna(chave_: &str, sep: char, item: &str) {
+    let mut v: Vec<String> = shell::setting(chave_, "").split(sep).filter(|x| !x.is_empty()).map(|x| x.to_string()).collect();
+    if let Some(i) = v.iter().position(|x| x == item) {
+        v.remove(i);
+    } else {
+        v.push(item.to_string());
+    }
+    shell::set_setting(chave_, &v.join(&sep.to_string()));
+}
+const AJ_TOGGLES: [(&str, &str, &str); 2] = [("Sons da Ilha", "ilha_sons", "speaker.wave.2.fill"), ("Fundo animado", "ilha_fundo_animado", "sparkles")];
+fn px_aj_clique(id: HitId, arg: i32) {
+    if s().foto.is_some() {
+        return;
+    }
+    match id {
+        HitId::AjToggle => {
+            if let Some((_, k, _)) = AJ_TOGGLES.get(arg.max(0) as usize) {
+                let on = shell::setting(k, "1") != "0";
+                shell::set_setting(k, if on { "0" } else { "1" });
+            }
+        }
+        HitId::AjPagina => {
+            if let Some(s_) = SECOES.get(arg.max(0) as usize) {
+                lista_alterna("ilha_ocultas", '|', s_.0);
+            }
+        }
+        HitId::AjCc => {
+            if let Some((k, _)) = CC_MODS.get(arg.max(0) as usize) {
+                lista_alterna("ilha_cc_ocultos", ',', k);
+            }
+        }
+        _ => {}
+    }
+    update_timers();
+    start_frames();
+}
+/// o interruptor do iOS: verde ligado, a bolinha anda com mola
+unsafe fn interruptor(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, on: bool, k: u64) {
+    let v = mola(k, if on { 1.0 } else { 0.0 });
+    let verde = hexcor(0x34c759, 1.0);
+    let rad = (r.bottom - r.top) / 2.0;
+    br.SetColor(&col(1.0 + (verde.r - 1.0) * v.clamp(0.0, 1.0), 1.0 + (verde.g - 1.0) * v.clamp(0.0, 1.0), 1.0 + (verde.b - 1.0) * v.clamp(0.0, 1.0), 0.2 + 0.8 * v.clamp(0.0, 1.0)));
+    dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
+    let x = r.left + rad + (r.right - r.left - 2.0 * rad) * v;
+    br.SetColor(&WHITE);
+    dc.FillEllipse(&ell(pt(x, (r.top + r.bottom) / 2.0), rad - 2.0, rad - 2.0), br);
+}
+/// uma ficha que liga/desliga (as páginas e os módulos): o símbolo e o nome, acesa quando ligada
+unsafe fn ficha(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, simb: &str, nome: &str, on: bool, id: HitId, arg: i32, cor: Cor) {
+    let f = fonts();
+    let q = hq(id, arg);
+    let k = if apertado(id, arg) { 0.95 } else { 1.0 + 0.03 * q };
+    let mut old = Default::default();
+    dc.GetTransform(&mut old);
+    dc.SetTransform(&mat::mul(&mat::scale(k, k, (r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0), &old));
+    let rad = (r.bottom - r.top) / 2.0;
+    br.SetColor(&if on { alfa(cor, 0.22 + 0.08 * q) } else { col(1.0, 1.0, 1.0, 0.04 + 0.04 * q) });
+    dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
+    br.SetColor(&if on { alfa(cor, 0.55) } else { col(1.0, 1.0, 1.0, 0.10) });
+    dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), rad, rad), br, 0.9, None);
+    sym(dc, br, simb, around(r.left + 16.0, (r.top + r.bottom) / 2.0, 13.0, 13.0), if on { clarear(cor, 0.3) } else { GRAY2 });
+    text(dc, br, nome, &f.sub, rf(r.left + 30.0, r.top, r.right - 6.0, r.bottom), if on { WHITE } else { GRAY });
+    dc.SetTransform(&old);
+    add_hit(id, r, arg);
+}
+unsafe fn px_ajustes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
+    let f = fonts();
+    let mut y = ca.top;
+    sym(dc, br, "gearshape.fill", around(ca.left + 8.0, y + 11.0, 15.0, 15.0), acc());
+    text(dc, br, &tr("Ajustes da Ilha"), &f.val, rf(ca.left + 24.0, y - 1.0, ca.right - 200.0, y + 23.0), WHITE);
+    let mais = tr("Abrir Ajustes");
+    let mw = largura_texto(&mais, &f.small) + 26.0;
+    let mr = rf(ca.right - mw, y, ca.right, y + 22.0);
+    chip(dc, br, mr, 11.0, hq(HitId::AjMais, 0));
+    text(dc, br, &mais, &f.small_c, mr, WHITE);
+    add_hit(HitId::AjMais, mr, 0);
+    y += 34.0;
+    // os interruptores
+    let gw = (ca.right - ca.left - 10.0) / 2.0;
+    for (i, (nome, k, simb)) in AJ_TOGGLES.iter().enumerate() {
+        let r = rf(ca.left + i as f32 * (gw + 10.0), y, ca.left + i as f32 * (gw + 10.0) + gw, y + 44.0);
+        let q = hq(HitId::AjToggle, i as i32);
+        cartao(dc, br, r, 14.0, q > 0.5);
+        quadradinho(dc, br, rf(r.left + 10.0, r.top + 11.0, r.left + 32.0, r.top + 33.0), if i == 0 { (0xff7ab8, 0xe0438f) } else { (0x5aa9ff, 0x2f6bff) }, simb);
+        text(dc, br, &tr(nome), &f.title, rf(r.left + 42.0, r.top, r.right - 60.0, r.bottom), WHITE);
+        interruptor(dc, br, rf(r.right - 52.0, r.top + 12.0, r.right - 12.0, r.top + 32.0), shell::setting(k, "1") != "0", chave(HitId::AjToggle, 100 + i as i32));
+        add_hit(HitId::AjToggle, r, i as i32);
+    }
+    y += 56.0;
+    // as páginas do trilho
+    text(dc, br, &tr("Páginas"), &f.small, rf(ca.left + 2.0, y, ca.right, y + 14.0), GRAY);
+    y += 20.0;
+    let (fh, fg) = (28.0, 6.0);
+    let mut x = ca.left;
+    for i in 0..SECOES.len() {
+        let (nome, simb, tab, sub) = SECOES[i];
+        if tab == TAB_HOME || (tab == TAB_IA && matches!(sub, SUB_INICIO | SUB_AJUSTES)) {
+            continue;
+        }
+        let w = largura_texto(&tr(nome), &f.sub) + 42.0;
+        if x + w > ca.right {
+            x = ca.left;
+            y += fh + fg;
+        }
+        ficha(dc, br, rf(x, y, x + w, y + fh), simb, &tr(nome), !px_pagina_oculta(i), HitId::AjPagina, i as i32, hexcor(SECAO_COR[i].0, 1.0));
+        x += w + fg;
+    }
+    y += fh + 16.0;
+    // os módulos dos Controles
+    text(dc, br, &tr("Controles"), &f.small, rf(ca.left + 2.0, y, ca.right, y + 14.0), GRAY);
+    y += 20.0;
+    x = ca.left;
+    const SIMB: [&str; 7] = ["wifi", "dot.radiowaves.left.and.right", "moon.fill", "circle.lefthalf.filled", "sun.max.fill", "speaker.wave.2.fill", "music.note"];
+    for (i, (k, nome)) in CC_MODS.iter().enumerate() {
+        let nm = if *nome == "Wi-Fi" { nome.to_string() } else { tr(nome) };
+        let w = largura_texto(&nm, &f.sub) + 42.0;
+        if x + w > ca.right {
+            x = ca.left;
+            y += fh + fg;
+        }
+        ficha(dc, br, rf(x, y, x + w, y + fh), SIMB[i], &nm, !cc_oculto(k), HitId::AjCc, i as i32, hexcor(0x0a84ff, 1.0));
+        x += w + fg;
+    }
+}
+
+// ---- a voz do Gemini sem cota: aviso curto (01/12/2026: "a voz do Jarvis não fixa"; era o limite do plano grátis)
+pub fn voz_reserva(motivo: &str) {
+    let p = px();
+    let agora = anim::now();
+    log!("ilha: aviso de voz reserva ({motivo})");
+    let primeira = agora - p.voz_aviso_at > 10.0 * 60000.0;
+    p.voz_aviso_at = agora;
+    let st = s();
+    if primeira && !(ia().grande && st.mode == Mode::Open) && st.on {
+        show_peek(Peek { title: tr("Voz do Gemini sem cota agora"), sub: tr("Falando com outra voz; o Gemini volta na próxima resposta."), glyph: 0xE767, color: ORANGE, ..Default::default() }, 4500);
+    } else if !st.running {
+        start_frames();
+    }
+}
+/// a etiqueta do aviso no painel (8 s)
+unsafe fn voz_aviso_etiqueta(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, x: f32, y: f32, larg: f32) {
+    let d = anim::now() - px().voz_aviso_at;
+    if !(0.0..8000.0).contains(&d) {
+        return;
+    }
+    let f = fonts();
+    let a = (d / 300.0).min((8000.0 - d) / 400.0).clamp(0.0, 1.0) as f32;
+    let t = format!("{} · {}", tr("Voz do Gemini sem cota agora"), tr("Falando com outra voz; o Gemini volta na próxima resposta."));
+    let w = (largura_texto(&t, &f.small) + 34.0).min(larg);
+    let r = rf(x, y, x + w, y + 20.0);
+    br.SetColor(&col(1.0, 0.62, 0.04, 0.18 * a));
+    dc.FillRoundedRectangle(&comum::rr(r, 10.0, 10.0), br);
+    sym(dc, br, "info.circle.fill", around(r.left + 13.0, y + 10.0, 11.0, 11.0), alfa(ORANGE, a));
+    text(dc, br, &t, &f.small, rf(r.left + 24.0, r.top, r.right - 8.0, r.bottom), alfa(WHITE, a));
 }

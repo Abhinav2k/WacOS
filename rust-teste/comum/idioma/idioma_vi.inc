@@ -42,3 +42,8 @@
 { L"Sons da Ilha", L"Âm thanh của Đảo" },
 { L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"Tiếng tích khi xoay bánh xe hẹn giờ, âm thanh khi trợ lý trả lời và khi có thông báo trên Đảo." },
 { L"Controles", L"Điều khiển" },
+{ L"Ajustes da Ilha", L"Cài đặt Đảo" },
+{ L"Fundo animado", L"Nền động" },
+{ L"Páginas", L"Trang" },
+{ L"Voz do Gemini sem cota agora", L"Giọng Gemini tạm hết hạn mức" },
+{ L"Falando com outra voz; o Gemini volta na próxima resposta.", L"Đang dùng giọng khác; Gemini sẽ được thử lại ở câu trả lời sau." },

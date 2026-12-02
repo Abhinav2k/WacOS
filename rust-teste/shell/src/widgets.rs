@@ -236,6 +236,10 @@ pub fn clima_agora() -> Option<(f32, i32, bool, f32, f32, String)> {
     let w = wx();
     w.ok.then(|| (tf_(w.temp), w.code, w.day, tf_(w.hi), tf_(w.lo), city()))
 }
+/// modo foto da Ilha: um tempo de exemplo (nada é buscado nem gravado)
+pub fn clima_exemplo(code: i32, dia: bool) {
+    *WX.lock().unwrap() = Some(Weather { ok: true, temp: 23.0, code, day: dia, hi: 27.0, lo: 18.0, ..Default::default() });
+}
 pub fn resumo_tempo() -> String {
     let w = wx();
     if !w.ok {

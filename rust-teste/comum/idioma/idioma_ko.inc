@@ -78,3 +78,8 @@
 { L"Sons da Ilha", L"아일랜드 사운드" },
 { L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"타이머 휠을 돌릴 때 틱 소리, 어시스턴트가 답할 때와 아일랜드 알림에서 소리가 납니다." },
 { L"Controles", L"제어" },
+{ L"Ajustes da Ilha", L"아일랜드 설정" },
+{ L"Fundo animado", L"움직이는 배경" },
+{ L"Páginas", L"페이지" },
+{ L"Voz do Gemini sem cota agora", L"지금은 Gemini 음성 할당량이 없습니다" },
+{ L"Falando com outra voz; o Gemini volta na próxima resposta.", L"다른 음성으로 말합니다. 다음 답변에서 Gemini를 다시 시도합니다." },
