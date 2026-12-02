@@ -447,3 +447,5 @@
 { L"v3 (mais expressivo)", L"v3 (most expressive)" },
 { L"Crie a chave em fish.audio/app/api-keys e aperte Colar chave (fica cifrada neste PC). Para usar uma voz da biblioteca, abra a voz em fish.audio, copie o endereço da página e aperte Colar ID da voz. A API do Fish Audio cobra por uso.", L"Create the key at fish.audio/app/api-keys and press Paste key (it is stored encrypted on this PC). To use a library voice, open it on fish.audio, copy the page address and press Paste voice ID. The Fish Audio API is pay-per-use." },
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"Create the key at elevenlabs.io (Developers > API Keys) and press Paste key (stored encrypted on this PC); your account's voices show up in the list. The free plan gives 10,000 characters a month. For another voice, copy its ID and press Paste voice ID." },
+{ L"não falou", L"didn't speak" },
+{ L"Esta resposta fica só em texto.", L"This reply stays as text." },

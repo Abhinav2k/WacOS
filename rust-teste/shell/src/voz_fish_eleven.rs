@@ -7,6 +7,45 @@
 
 pub const CHAVE_FISH: usize = 102;
 pub const CHAVE_ELEVEN: usize = 103;
+/// o motivo da última falha de cada voz da nuvem (para o aviso dizer qual falhou e por quê)
+static MOTIVOS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+fn nao_falou(motor: &str, motivo: &str) {
+    let mut g = MOTIVOS.lock().unwrap();
+    g.retain(|x| x.0 != motor);
+    g.push((motor.to_string(), motivo.to_string()));
+}
+fn motivo_de(motor: &str) -> String {
+    MOTIVOS.lock().unwrap().iter().find(|x| x.0 == motor).map(|x| x.1.clone()).unwrap_or_default()
+}
+/// o nome de cada voz da nuvem
+fn nome_motor(m: &str) -> &'static str {
+    match m {
+        "fish" => "Fish Audio",
+        "eleven" => "ElevenLabs",
+        "azure" => "Azure",
+        "gemini" => "Gemini",
+        "openai" => "OpenAI",
+        "piper" => "Piper",
+        _ => "Windows",
+    }
+}
+/// o Fish recusou por falta de crédito: daqui em diante usa o modelo grátis de desenvolvedor
+static FISH_GRATIS: AtomicBool = AtomicBool::new(false);
+/// o teste sem conversa: --teste-falar=<motor> fala uma frase curta com a voz guardada e grava o resultado em
+/// %TEMP%\wacos-teste-falar.txt
+pub fn teste_falar(motor: &str) -> i32 {
+    let gen = FALA_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let voz = shell::setting(&format!("ilha_ia_voz_{motor}"), "");
+    let t0 = agora();
+    let ok = fala_nuvem("Olá, Alex! Este é um teste da voz do WacOS.", motor, &voz, gen);
+    // espera tocar até o fim
+    while agora() < FALA_FIM.load(Ordering::SeqCst) && agora() - t0 < 20000 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let r = format!("{motor}: {} em {} ms {}", if ok { "falou" } else { "NÃO falou" }, agora() - t0, motivo_de(motor));
+    let _ = std::fs::write(std::env::temp_dir().join("wacos-teste-falar.txt"), r);
+    if ok { 0 } else { 1 }
+}
 
 /// recebe PCM aos pedaços de um POST e toca; true = falou. Um cabeçalho WAV no começo é pulado
 fn fala_pcm_stream(nome: &str, host: &str, caminho: &str, cab: &str, corpo: &[u8], gen: i32, taxa: u32) -> std::result::Result<bool, (u32, String)> {
@@ -79,15 +118,25 @@ fn fala_fish(texto: &str, voz: &str, gen: i32) -> bool {
         corpo += &format!(",\"reference_id\":\"{voz}\"");
     }
     corpo.push('}');
-    let cab = format!("Authorization: Bearer {chave}\r\nContent-Type: application/json\r\nUser-Agent: WacOS\r\n");
-    drop(chave);
-    match fala_pcm_stream("fish", "api.fish.audio", "/v1/tts", &cab, corpo.as_bytes(), gen, 24000) {
-        Ok(b) => b,
-        Err((st, e)) => {
-            log!("voz: fish não falou ({})", motivo_http(st, &e));
-            false
+    for tentativa in 0..2 {
+        let gratis = FISH_GRATIS.load(Ordering::SeqCst);
+        let cab = format!("Authorization: Bearer {chave}\r\nContent-Type: application/json\r\nUser-Agent: WacOS\r\n{}", if gratis { "model: s2.1-pro-free\r\n" } else { "" });
+        match fala_pcm_stream(if gratis { "fish (grátis)" } else { "fish" }, "api.fish.audio", "/v1/tts", &cab, corpo.as_bytes(), gen, 24000) {
+            Ok(b) => return b,
+            Err((402, _)) if !gratis && tentativa == 0 => {
+                // sem crédito: o modelo grátis de desenvolvedor do Fish (s2.1-pro-free) daqui em diante
+                log!("voz: fish sem crédito na conta; tenta o modelo grátis (s2.1-pro-free)");
+                FISH_GRATIS.store(true, Ordering::SeqCst);
+            }
+            Err((st, e)) => {
+                let m = motivo_http(st, &e);
+                log!("voz: fish não falou ({m})");
+                nao_falou("fish", &m);
+                return false;
+            }
         }
     }
+    false
 }
 fn fala_eleven(texto: &str, voz: &str, gen: i32) -> bool {
     let chave = siri::le_chave(CHAVE_ELEVEN);
@@ -112,7 +161,9 @@ fn fala_eleven(texto: &str, voz: &str, gen: i32) -> bool {
     match fala_pcm_stream("elevenlabs", "api.elevenlabs.io", &format!("/v1/text-to-speech/{voz}/stream?output_format=pcm_24000"), &cab, corpo.as_bytes(), gen, 24000) {
         Ok(b) => b,
         Err((st, e)) => {
-            log!("voz: elevenlabs não falou ({})", motivo_http(st, &e));
+            let m = motivo_http(st, &e);
+            log!("voz: elevenlabs não falou ({m})");
+            nao_falou("eleven", &m);
             false
         }
     }

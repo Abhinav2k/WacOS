@@ -252,3 +252,5 @@
 { L"v3 (mais expressivo)", L"v3 (najbardziej ekspresyjny)" },
 { L"Crie a chave em fish.audio/app/api-keys e aperte Colar chave (fica cifrada neste PC). Para usar uma voz da biblioteca, abra a voz em fish.audio, copie o endereço da página e aperte Colar ID da voz. A API do Fish Audio cobra por uso.", L"Utwórz klucz na fish.audio/app/api-keys i naciśnij Wklej klucz (szyfrowany na tym PC). Aby użyć głosu z biblioteki, otwórz go na fish.audio, skopiuj adres strony i naciśnij Wklej ID głosu. API Fish Audio jest płatne za użycie." },
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"Utwórz klucz na elevenlabs.io (Developers > API Keys) i naciśnij Wklej klucz (szyfrowany na tym PC); głosy z twojego konta pojawią się na liście. Darmowy plan daje 10 000 znaków miesięcznie. Dla innego głosu skopiuj jego ID i naciśnij Wklej ID głosu." },
+{ L"não falou", L"nie przemówił" },
+{ L"Esta resposta fica só em texto.", L"Ta odpowiedź zostaje tylko tekstem." },

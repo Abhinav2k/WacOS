@@ -2915,6 +2915,23 @@ pub fn voz_reserva(motivo: &str) {
         start_frames();
     }
 }
+/// a voz escolhida não falou (02/12/2026): "Fish Audio não falou · sem crédito na conta · Esta resposta fica só em texto."
+pub fn voz_aviso(nome: &str, motivo: &str) {
+    let p = px();
+    let agora = anim::now();
+    log!("ilha: aviso de voz ({nome}: {motivo})");
+    let primeira = agora - p.voz_aviso_at > 10.0 * 60000.0;
+    p.voz_aviso_at = agora;
+    let titulo = format!("{nome} {}", tr("não falou"));
+    let sub = if motivo.is_empty() { tr("Esta resposta fica só em texto.") } else { format!("{motivo} · {}", tr("Esta resposta fica só em texto.")) };
+    p.voz_aviso_txt = format!("{titulo} · {sub}");
+    let st = s();
+    if primeira && !(ia().grande && st.mode == Mode::Open) && st.on {
+        show_peek(Peek { title: titulo, sub, glyph: 0xE767, color: ORANGE, ..Default::default() }, 4500);
+    } else if !st.running {
+        start_frames();
+    }
+}
 /// a transcrição caiu para a reserva (02/12/2026): "Fala entendida pelo Groq · Whisper (no PC): o modelo não está baixado"
 pub fn ouvir_aviso(de: &str, para: &str, motivo: &str) {
     let p = px();

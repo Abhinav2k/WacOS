@@ -252,3 +252,5 @@
 { L"v3 (mais expressivo)", L"v3 (가장 표현력 있음)" },
 { L"Crie a chave em fish.audio/app/api-keys e aperte Colar chave (fica cifrada neste PC). Para usar uma voz da biblioteca, abra a voz em fish.audio, copie o endereço da página e aperte Colar ID da voz. A API do Fish Audio cobra por uso.", L"fish.audio/app/api-keys에서 키를 만들고 키 붙여넣기를 누르세요(이 PC에 암호화 저장). 라이브러리 음성은 fish.audio에서 열고 페이지 주소를 복사한 뒤 음성 ID 붙여넣기를 누르세요. Fish Audio API는 사용량 과금입니다." },
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"elevenlabs.io(Developers > API Keys)에서 키를 만들고 키 붙여넣기를 누르세요(이 PC에 암호화 저장). 계정의 음성이 목록에 나타납니다. 무료 요금제는 월 1만 자입니다. 다른 음성은 ID를 복사해 음성 ID 붙여넣기를 누르세요." },
+{ L"não falou", L"가 말하지 않았습니다" },
+{ L"Esta resposta fica só em texto.", L"이 답변은 텍스트로만 표시됩니다." },

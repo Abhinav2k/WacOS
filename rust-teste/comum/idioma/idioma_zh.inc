@@ -417,3 +417,5 @@
 { L"v3 (mais expressivo)", L"v3（最富表现力）" },
 { L"Crie a chave em fish.audio/app/api-keys e aperte Colar chave (fica cifrada neste PC). Para usar uma voz da biblioteca, abra a voz em fish.audio, copie o endereço da página e aperte Colar ID da voz. A API do Fish Audio cobra por uso.", L"在 fish.audio/app/api-keys 创建密钥后点“粘贴密钥”（加密保存在这台电脑上）。要用库中的语音，在 fish.audio 打开它，复制页面地址后点“粘贴语音 ID”。Fish Audio API 按用量付费。" },
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"在 elevenlabs.io（Developers > API Keys）创建密钥后点“粘贴密钥”（加密保存在这台电脑上），你账户里的语音会出现在列表中。免费套餐每月 1 万字符。要用其他语音，复制其 ID 后点“粘贴语音 ID”。" },
+{ L"não falou", L"未能朗读" },
+{ L"Esta resposta fica só em texto.", L"此回复仅显示文字。" },

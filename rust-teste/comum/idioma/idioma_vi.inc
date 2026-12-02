@@ -216,3 +216,5 @@
 { L"v3 (mais expressivo)", L"v3 (biểu cảm nhất)" },
 { L"Crie a chave em fish.audio/app/api-keys e aperte Colar chave (fica cifrada neste PC). Para usar uma voz da biblioteca, abra a voz em fish.audio, copie o endereço da página e aperte Colar ID da voz. A API do Fish Audio cobra por uso.", L"Tạo khóa tại fish.audio/app/api-keys rồi bấm Dán khóa (được mã hóa trên máy này). Để dùng giọng trong thư viện, mở giọng trên fish.audio, sao chép địa chỉ trang rồi bấm Dán ID giọng. API Fish Audio tính phí theo mức dùng." },
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"Tạo khóa tại elevenlabs.io (Developers > API Keys) rồi bấm Dán khóa (mã hóa trên máy này); các giọng trong tài khoản sẽ hiện trong danh sách. Gói miễn phí cho 10.000 ký tự mỗi tháng. Với giọng khác, sao chép ID rồi bấm Dán ID giọng." },
+{ L"não falou", L"không nói được" },
+{ L"Esta resposta fica só em texto.", L"Câu trả lời này chỉ ở dạng chữ." },

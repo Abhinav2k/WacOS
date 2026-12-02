@@ -795,8 +795,7 @@ fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
         motivo = format!("todos os modelos de voz sem cota; o primeiro volta em ~{} h {} min", ate / 60, ate % 60);
     }
     log!("voz: gemini não falou nesta resposta ({motivo}); tenta de novo na próxima");
-    let m = motivo.clone();
-    shell::na_interface(Box::new(move || crate::ilha::voz_reserva(&m)));
+    nao_falou("gemini", &motivo);
     false
 }
 /// um pedido de voz (Gemini no `modelo` dado, ou OpenAI). Ok(true) = falou; Err((status, erro)) = não falou
@@ -1273,6 +1272,11 @@ pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
         }
         if nuvem {
             log!("voz: nenhuma voz da nuvem falou; resposta só em texto");
+            // o aviso diz qual voz (a escolhida) falhou e por quê (02/12/2026: dizia "Gemini sem cota" com o Fish escolhido)
+            let (nome, motivo) = (nome_motor(&motor), motivo_de(&motor));
+            if gen == FALA_GEN.load(Ordering::SeqCst) {
+                shell::na_interface(Box::new(move || crate::ilha::voz_aviso(nome, &motivo)));
+            }
             FALA_FIM.store(0, Ordering::SeqCst);
             return;
         }

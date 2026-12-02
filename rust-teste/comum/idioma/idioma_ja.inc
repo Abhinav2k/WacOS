@@ -252,3 +252,5 @@
 { L"v3 (mais expressivo)", L"v3（最も表情豊か）" },
 { L"Crie a chave em fish.audio/app/api-keys e aperte Colar chave (fica cifrada neste PC). Para usar uma voz da biblioteca, abra a voz em fish.audio, copie o endereço da página e aperte Colar ID da voz. A API do Fish Audio cobra por uso.", L"fish.audio/app/api-keys でキーを作成し「キーを貼り付け」を押します（この PC に暗号化して保存）。ライブラリの音声は fish.audio で開き、ページのアドレスをコピーして「音声 ID を貼り付け」を押します。Fish Audio の API は従量課金です。" },
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"elevenlabs.io（Developers > API Keys）でキーを作成し「キーを貼り付け」を押します（この PC に暗号化して保存）。アカウントの音声がリストに出ます。無料プランは月 1 万文字。別の音声は ID をコピーして「音声 ID を貼り付け」。" },
+{ L"não falou", L"は話しませんでした" },
+{ L"Esta resposta fica só em texto.", L"この返答はテキストのみです。" },
