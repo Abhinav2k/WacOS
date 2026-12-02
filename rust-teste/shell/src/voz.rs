@@ -771,7 +771,12 @@ fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
         }
         break;
     }
-    log!("voz: gemini não falou nesta resposta ({motivo}); outra voz agora, o Gemini de novo na próxima");
+    if motivo.is_empty() {
+        // nenhum pedido feito: todos os modelos de voz estão sem cota (guardados) até a hora que o Google disse
+        let ate = SEM_COTA.lock().unwrap().iter().map(|x| x.1).min().unwrap_or(0).saturating_sub(agora()) / 60000;
+        motivo = format!("todos os modelos de voz sem cota; o primeiro volta em ~{} h {} min", ate / 60, ate % 60);
+    }
+    log!("voz: gemini não falou nesta resposta ({motivo}); tenta de novo na próxima");
     let m = motivo.clone();
     shell::na_interface(Box::new(move || crate::ilha::voz_reserva(&m)));
     false
@@ -783,7 +788,7 @@ fn fala_nuvem_um(texto: &str, motor: &str, nome_voz: &str, gen: i32, modelo: &st
     let pv = &siri::PROVEDORES[p];
     let chave = siri::le_chave(p);
     if chave.is_empty() {
-        log!("voz: {motor} sem a chave do {}; voz do Windows", pv.nome);
+        log!("voz: {motor} sem a chave do {} (cole a chave em Ajustes > Apple Intelligence e Siri)", pv.nome);
         return Err((0, "sem chave".into()));
     }
     let cab = siri::cabecalhos(pv, &chave);
