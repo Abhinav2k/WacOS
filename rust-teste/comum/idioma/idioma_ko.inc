@@ -277,3 +277,5 @@
 { L"Não foi possível expandir", L"확장할 수 없음" },
 { L"Expandir “", L"확장: " },
 { L"Expandir ", L"확장: " },
+{ L"Wi-Fi: Não conectado", L"Wi-Fi: 연결되지 않음" },
+{ L"Barra de Menus", L"메뉴 막대" },

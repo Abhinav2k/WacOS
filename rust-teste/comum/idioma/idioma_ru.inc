@@ -277,3 +277,5 @@
 { L"Não foi possível expandir", L"Не удалось распаковать" },
 { L"Expandir “", L"Распаковать «" },
 { L"Expandir ", L"Распаковать " },
+{ L"Wi-Fi: Não conectado", L"Wi-Fi: Не подключено" },
+{ L"Barra de Menus", L"Строка меню" },

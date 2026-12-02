@@ -241,3 +241,5 @@
 { L"Não foi possível expandir", L"Không thể giải nén" },
 { L"Expandir “", L"Giải nén “" },
 { L"Expandir ", L"Giải nén " },
+{ L"Wi-Fi: Não conectado", L"Wi-Fi: Chưa kết nối" },
+{ L"Barra de Menus", L"Thanh menu" },

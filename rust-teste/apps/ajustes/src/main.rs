@@ -2122,7 +2122,22 @@ fn barra_geo(max_s: f32) -> (f32, f32, f32, f32) {
     let by = top + (h - bh) * (a().scroll / max_s).clamp(0.0, 1.0);
     (top, h, by, bh)
 }
+/// PR #456 (Enesuygurs): a página encolheu (ex.: "Mostrar todas as resoluções" desligado em Telas). O content_h só é
+/// medido ao desenhar, e a rolagem ficava além do fim, com o pé da janela vazio até rolar de novo: volta e redesenha
+fn prende_rolo() {
+    let m = max_scroll();
+    if a().scroll <= m && a().scroll_target <= m {
+        return;
+    }
+    a().scroll = a().scroll.min(m);
+    a().scroll_target = a().scroll_target.min(m);
+    invalidate();
+}
 fn render(rt: &ID2D1RenderTarget) {
+    render_pagina(rt);
+    prende_rolo();
+}
+fn render_pagina(rt: &ID2D1RenderTarget) {
     if leo() {
         render_leopard(rt);
         return;

@@ -472,3 +472,5 @@
 { L"Não foi possível expandir", L"Couldn’t expand" },
 { L"Expandir “", L"Expand “" },
 { L"Expandir ", L"Expand " },
+{ L"Wi-Fi: Não conectado", L"Wi-Fi: Not Connected" },
+{ L"Barra de Menus", L"Menu Bar" },

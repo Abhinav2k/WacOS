@@ -277,3 +277,5 @@
 { L"Não foi possível expandir", L"展開できませんでした" },
 { L"Expandir “", L"展開: " },
 { L"Expandir ", L"展開: " },
+{ L"Wi-Fi: Não conectado", L"Wi-Fi: 未接続" },
+{ L"Barra de Menus", L"メニューバー" },

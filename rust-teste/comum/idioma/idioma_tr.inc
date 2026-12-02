@@ -277,3 +277,5 @@
 { L"Não foi possível expandir", L"Açılamadı" },
 { L"Expandir “", L"Aç: " },
 { L"Expandir ", L"Aç: " },
+{ L"Wi-Fi: Não conectado", L"Wi-Fi: Bağlı değil" },
+{ L"Barra de Menus", L"Menü Çubuğu" },

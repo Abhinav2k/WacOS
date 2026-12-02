@@ -277,3 +277,5 @@
 { L"Não foi possível expandir", L"Impossible de développer" },
 { L"Expandir “", L"Développer « " },
 { L"Expandir ", L"Développer " },
+{ L"Wi-Fi: Não conectado", L"Wi-Fi : non connecté" },
+{ L"Barra de Menus", L"Barre des menus" },

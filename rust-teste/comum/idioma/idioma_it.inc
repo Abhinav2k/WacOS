@@ -277,3 +277,5 @@
 { L"Não foi possível expandir", L"Impossibile espandere" },
 { L"Expandir “", L"Espandi “" },
 { L"Expandir ", L"Espandi " },
+{ L"Wi-Fi: Não conectado", L"Wi-Fi: Non connesso" },
+{ L"Barra de Menus", L"Barra dei menu" },

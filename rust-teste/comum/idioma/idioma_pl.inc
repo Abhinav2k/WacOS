@@ -277,3 +277,5 @@
 { L"Não foi possível expandir", L"Nie można rozpakować" },
 { L"Expandir “", L"Rozpakuj „" },
 { L"Expandir ", L"Rozpakuj " },
+{ L"Wi-Fi: Não conectado", L"Wi-Fi: Nie połączono" },
+{ L"Barra de Menus", L"Pasek menu" },

@@ -277,3 +277,5 @@
 { L"Não foi possível expandir", L"Entpacken nicht möglich" },
 { L"Expandir “", L"Entpacken: " },
 { L"Expandir ", L"Entpacken: " },
+{ L"Wi-Fi: Não conectado", L"WLAN: Nicht verbunden" },
+{ L"Barra de Menus", L"Menüleiste" },

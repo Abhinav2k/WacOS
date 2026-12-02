@@ -442,3 +442,5 @@
 { L"Não foi possível expandir", L"无法展开" },
 { L"Expandir “", L"展开“" },
 { L"Expandir ", L"展开 " },
+{ L"Wi-Fi: Não conectado", L"Wi-Fi：未连接" },
+{ L"Barra de Menus", L"菜单栏" },
