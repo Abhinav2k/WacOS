@@ -638,28 +638,38 @@ unsafe extern "system" fn vigia_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> 
     if (t.wrapping_sub(visto) as i32) <= 300 {
         return DefWindowProcW(h, m, w_, l);
     }
+    // build-63 (#539 #530 #535): repor o gancho a cada duas teclas perdidas punha o WacOS na frente de outras
+    // ferramentas com gancho próprio (ExplorerPatcher, PowerToys, AutoHotkey), que comem algumas teclas antes dele, e a
+    // tecla Windows virava Launchpad + Iniciar. Agora só um gancho morto de verdade é reposto: 8+ teclas físicas seguidas,
+    // ao longo de 2 s ou mais, sem o gancho ver nenhuma tecla nesse tempo
     static FALTAS: AtomicU32 = AtomicU32::new(0);
+    static FALTA_DESDE: AtomicU32 = AtomicU32::new(0);
+    static VISTO_NA_1A: AtomicU32 = AtomicU32::new(0);
     static ULT_LOG: AtomicU32 = AtomicU32::new(0);
     static ULT_POS: AtomicU32 = AtomicU32::new(0);
     let alt_tab = kb.VKey == VK_TAB.0 && GetAsyncKeyState(VK_MENU.0 as i32) < 0;
     let agora = GetTickCount();
     if let Some(exe) = frente_elevada() {
-        if alt_tab || agora.wrapping_sub(ULT_LOG.load(Ordering::Relaxed)) > 60000 {
+        FALTAS.store(0, Ordering::Relaxed);
+        if alt_tab && agora.wrapping_sub(ULT_LOG.load(Ordering::Relaxed)) > 10000 {
             ULT_LOG.store(agora, Ordering::Relaxed);
-            log_fora(format!("teclado: {exe} (de administrador) na frente: o Windows não passa as teclas dela ao Shell{}", if alt_tab { "; o Alt+Tab foi o do Windows" } else { "" }));
+            log_fora(format!("teclado: {exe} (de administrador) na frente: o Windows não passa as teclas dela ao Shell; o Alt+Tab foi o do Windows"));
         }
         return DefWindowProcW(h, m, w_, l);
     }
+    // a sequência recomeça se o gancho viu qualquer tecla desde a primeira falta (então ele está vivo)
+    if FALTAS.load(Ordering::Relaxed) == 0 || VISTO_NA_1A.load(Ordering::Relaxed) != visto {
+        FALTAS.store(0, Ordering::Relaxed);
+        FALTA_DESDE.store(t, Ordering::Relaxed);
+        VISTO_NA_1A.store(visto, Ordering::Relaxed);
+    }
     let f = FALTAS.fetch_add(1, Ordering::Relaxed) + 1;
-    // duas teclas seguidas fora do gancho (uma pode ser só um atraso): põe de novo, no máximo a cada 5 s
-    if f >= 2 || alt_tab {
-        if agora.wrapping_sub(ULT_POS.load(Ordering::Relaxed)) > 5000 {
-            ULT_POS.store(agora, Ordering::Relaxed);
-            FALTAS.store(0, Ordering::Relaxed);
-            poe_gancho();
-            GANCHO_VISTO.store(agora, Ordering::Relaxed);
-            log_fora(format!("teclado: o Windows tirou o gancho do teclado (tempo esgotado: Shell ou PC ocupado); posto de novo{}", if alt_tab { ". Este Alt+Tab foi o do Windows" } else { "" }));
-        }
+    if f >= 8 && t.wrapping_sub(FALTA_DESDE.load(Ordering::Relaxed)) >= 2000 && agora.wrapping_sub(ULT_POS.load(Ordering::Relaxed)) > 30000 {
+        ULT_POS.store(agora, Ordering::Relaxed);
+        FALTAS.store(0, Ordering::Relaxed);
+        poe_gancho();
+        GANCHO_VISTO.store(agora, Ordering::Relaxed);
+        log_fora(format!("teclado: o gancho do teclado parou de receber as teclas ({f} seguidas sem ele): posto de novo"));
     }
     DefWindowProcW(h, m, w_, l)
 }

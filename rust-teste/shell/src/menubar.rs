@@ -3024,27 +3024,12 @@ pub fn top_inset() -> i32 {
         height()
     }
 }
-/// as barras dos outros monitores não batem com os monitores de agora (quantos e onde)
+/// quantas barras dos outros monitores faltam ou sobram (só a contagem: a posição é do WM_DISPLAYCHANGE; comparar a
+/// posição refazia as barras a cada 10 s se uma nunca batesse, e cada refazer as punha por cima de tudo: #536)
 fn monitores_mudaram() -> bool {
     let n = unsafe { GetSystemMetrics(SM_CMONITORS) }.max(1) as usize;
     let quer = if all_monitors() && !embaixo() { n - 1 } else { 0 };
-    if s().extras.len() != quer {
-        return true;
-    }
-    for b in s().extras.clone() {
-        unsafe {
-            let hm = MonitorFromWindow(b, MONITOR_DEFAULTTONULL);
-            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let mut r = RECT::default();
-            if hm.0.is_null() || !GetMonitorInfoW(hm, &mut mi).as_bool() || mi.dwFlags & MONITORINFOF_PRIMARY != 0 || GetWindowRect(b, &mut r).is_err() {
-                return true;
-            }
-            if r.left != mi.rcMonitor.left || r.top != mi.rcMonitor.top || r.right != mi.rcMonitor.right {
-                return true;
-            }
-        }
-    }
-    false
+    s().extras.len() != quer
 }
 /// uma barra em cada monitor (como no Mac)
 pub fn displays() {
