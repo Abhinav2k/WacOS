@@ -488,6 +488,9 @@ pub fn ganha_xp(n: i32) -> bool {
 }
 /// o nome da conta do Windows (o primeiro), como o "Olá, ..." do app do vídeo
 pub fn primeiro_nome() -> String {
+    if shell::foto() {
+        return "Alex".into(); // as fotos (guia, GitHub) com um perfil de exemplo, nunca o nome da conta
+    }
     static N: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     N.get_or_init(|| unsafe {
         use comum::windows::Win32::NetworkManagement::NetManagement::*;

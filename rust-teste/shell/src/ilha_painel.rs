@@ -2123,8 +2123,8 @@ fn px_foto(modo: &str) {
             let d = crate::assistente::dados();
             d.memoria = vec![
                 "[Other] O plano Claude Max custa 100 dólares por mês no nível 5x e 200 dólares no nível 20x".into(),
-                "[People] A mãe do Alex se chama Ana e faz aniversário em março".into(),
-                "[Work] Alex mantém o projeto WacOS no GitHub (renzyxx/WacOS)".into(),
+                "[People] A irmã do Alex se chama Bia e faz aniversário em março".into(),
+                "[Work] Alex usa o WacOS todo dia".into(),
                 "[Likes] Alex prefere respostas curtas e diretas".into(),
                 "[Likes] Gosta de Trippie Redd e de playlists de foco".into(),
                 "[Health] Treina na academia às terças e quintas".into(),
