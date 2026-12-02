@@ -287,6 +287,9 @@ enum HitId {
     TemaIlha,
     VzBarra,
     VzPagina,
+    GuiaAnt,
+    GuiaProx,
+    GuiaPonto,
     ChatOuvir,
     CcWifi,
     CcBt,
@@ -1894,7 +1897,7 @@ struct Ia {
     /// a aba Assistente: a lista escolhida (Conversa, Tarefas, Lembretes, Hábitos, Memória, Início, Rotinas, Personalizar)
     /// e a rolagem de cada uma
     sub: usize,
-    rol: [usize; 12],
+    rol: [usize; 14],
     /// linhas à vista nas listas (no painel, mais; 0 = IA_LINHAS)
     linhas: usize,
     /// o humor extra da resposta (rindo de uma piada, carinho com um obrigado, bravo com xingamento)
@@ -2676,7 +2679,7 @@ fn add_hit(id: HitId, r: RectF, arg: i32) {
 }
 fn hover(id: HitId, arg: i32) -> bool {
     let st = s();
-    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao | HitId::Roda | HitId::TRecente | HitId::Tarefa | HitId::Quick | HitId::ChatMsg | HitId::AjToggle | HitId::AjPagina | HitId::AjCc | HitId::AjSlider | HitId::ConvItem | HitId::ConvApaga | HitId::IaMenu | HitId::VzSo | HitId::VzLinguaItem | HitId::VzPlay | HitId::VzApaga | HitId::VzAcao | HitId::VzLinha | HitId::ChatOuvir | HitId::TemaIlha | HitId::VzPagina))
+    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao | HitId::Roda | HitId::TRecente | HitId::Tarefa | HitId::Quick | HitId::ChatMsg | HitId::AjToggle | HitId::AjPagina | HitId::AjCc | HitId::AjSlider | HitId::ConvItem | HitId::ConvApaga | HitId::IaMenu | HitId::VzSo | HitId::VzLinguaItem | HitId::VzPlay | HitId::VzApaga | HitId::VzAcao | HitId::VzLinha | HitId::ChatOuvir | HitId::TemaIlha | HitId::VzPagina | HitId::GuiaPonto))
 }
 fn layer_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry>, opb: Option<ID2D1Brush>, bounds: RectF) {
     let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: bounds, geometricMask: std::mem::ManuallyDrop::new(mask), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: op, opacityBrush: std::mem::ManuallyDrop::new(opb), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
@@ -4987,7 +4990,7 @@ fn app_vol_do_ponto(p: Ponto) {
 // ---- o visual premium do painel (aprovado pelo usuário em 01/12/2026, artboards "Início" e "Música"): ícones em
 // quadradinhos com degradê, manchas de cor no fundo, o campo com a borda da Siri, cartões e a música tingida pela capa
 /// as cores dos quadradinhos de cada seção (de cima para baixo), na ordem de SECOES
-const SECAO_COR: [(u32, u32); 17] = [
+const SECAO_COR: [(u32, u32); 18] = [
     (0xff9f5a, 0xff6a3d),
     (0x5aa9ff, 0x2f6bff),
     (0xff7ab8, 0xe0438f),
@@ -5004,6 +5007,7 @@ const SECAO_COR: [(u32, u32); 17] = [
     (0xb18cff, 0x7a4dff),
     (0x5ac8fa, 0x2f8fff),
     (0xb18cff, 0x7a4dff),
+    (0x5aa9ff, 0x2f6bff),
     (0x8e8e9a, 0x5b5b66),
 ];
 const fn hexcor(h: u32, a: f32) -> Cor {
@@ -5409,7 +5413,7 @@ unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
 // ---- o painel (ilha_tamanho=grande, pedido de 01/12/2026: "a ilha se expanda igual à do vídeo"): a ilha aberta vira o
 // app do assistente, com a barra lateral (mascote, nome, estado, nível e as seções) e a seção escolhida à direita. Cada
 // seção é uma aba ou lista que já existe, desenhada maior (hitxf leva os cliques junto com a escala).
-const SECOES: [(&str, &str, usize, usize); 17] = [
+const SECOES: [(&str, &str, usize, usize); 18] = [
     ("Início", "sparkles", TAB_IA, SUB_INICIO),
     ("Conversa", "captions.bubble.fill", TAB_IA, 0),
     ("Memória", "pin.fill", TAB_IA, SUB_MEMORIA),
@@ -5426,6 +5430,7 @@ const SECOES: [(&str, &str, usize, usize); 17] = [
     ("Personalizar", "slider.horizontal.3", TAB_IA, SUB_PERSONALIZAR),
     ("Vozes", "waveform", TAB_IA, SUB_VOZES),
     ("Temas", "circle.lefthalf.filled", TAB_IA, SUB_TEMAS),
+    ("Guia", "info.circle.fill", TAB_IA, SUB_GUIA),
     ("Ajustes da Ilha", "gearshape.fill", TAB_IA, SUB_AJUSTES),
 ];
 fn secao_visivel(i: usize) -> bool {
@@ -5439,7 +5444,7 @@ fn secao_visivel(i: usize) -> bool {
     if sub == SUB_AJUSTES {
         return true;
     }
-    if sub == SUB_CONTROLE || sub == SUB_VOZES || sub == SUB_TEMAS {
+    if sub == SUB_CONTROLE || sub == SUB_VOZES || sub == SUB_TEMAS || sub == SUB_GUIA {
         return true;
     }
     if sub == SUB_PERSONALIZAR { ia().mascote } else { ia().on }
@@ -6054,6 +6059,7 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
             SUB_AJUSTES => px_ajustes(dc, br, ca),
             SUB_VOZES => px_vozes(dc, br, ca),
             SUB_TEMAS => px_temas(dc, br, ca),
+            SUB_GUIA => px_guia(dc, br, ca),
             0 => px_conversa(dc, br, ca),
             sub => {
                 // a Conversa tem o campo de escrever embaixo
@@ -6694,6 +6700,7 @@ fn click_hit(h: Hit, p: Ponto) {
             start_frames();
         }
         HitId::VzPagina => vz_pagina(h.arg),
+        HitId::GuiaAnt | HitId::GuiaProx | HitId::GuiaPonto => guia_clique(h.id, h.arg),
         HitId::AjSlider => {
             px_aj_ponto(h.arg, p);
             if h.arg == 1 {

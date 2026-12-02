@@ -177,19 +177,24 @@ fn comando_cli(pv: &sr::Provedor) -> String {
         // com espaço no caminho, o cmd /c precisa das aspas de fora
         let exe_q = if exe.contains(' ') { format!("\"{exe}\"") } else { exe };
         let modelo = if seguro && !m.starts_with("claude") && !matches!(m.as_str(), "opus" | "sonnet" | "haiku" | "fable") { format!("-m {m} ") } else { String::new() };
-        let resto = resto.replacen("exec ", &format!("exec {modelo}"), 1);
+        // --search: a busca na web do Codex (sem ela, perguntas de agora ficavam sem resposta)
+        let resto = resto.replacen("exec ", &format!("--search exec {modelo}"), 1);
         let c = format!("{exe_q} {resto}");
         return if c.starts_with('"') { format!("\"{c}\"") } else { c };
     }
-    if pv.caminho.starts_with("claude ") && seguro && (m.starts_with("claude-") || matches!(m.as_str(), "opus" | "sonnet" | "haiku" | "fable")) {
-        return format!("claude --model {m} -p");
+    if pv.caminho.starts_with("claude ") {
+        // 02/12/2026: no modo -p o Claude Code pede permissão para a busca na web e, sem ninguém para dizer sim, respondia
+        // "a permissão para a busca na web foi negada". Só a pesquisa e a leitura de páginas ficam liberadas (nada de
+        // comandos nem arquivos)
+        let modelo = if seguro && (m.starts_with("claude-") || matches!(m.as_str(), "opus" | "sonnet" | "haiku" | "fable")) { format!("--model {m} ") } else { String::new() };
+        return format!("claude {modelo}--allowedTools WebSearch,WebFetch -p");
     }
     pv.caminho.to_string()
 }
 fn pergunta_cli(pv: &sr::Provedor, q: &str, num: i32, proprio: Option<&str>) -> (String, bool) {
     let instr = match proprio {
-        Some(p) => format!("{p}\n\nDo not run commands or edit files yourself.\n\nUser: "),
-        None => sr::com_instrucoes(&format!("Answer briefly and clearly, in the same language as the question, in plain text without Markdown. Do not run commands or edit files. {}", contexto())) + "\n\nQuestion: ",
+        Some(p) => format!("{p}\n\nDo not run commands or edit files yourself. When the question needs current information (news, prices, versions, weather, results), search the web first and answer in plain words without links.\n\nUser: "),
+        None => sr::com_instrucoes(&format!("Answer briefly and clearly, in the same language as the question, in plain text without Markdown. Do not run commands or edit files. When the question needs current information, search the web first and answer without links. {}", contexto())) + "\n\nQuestion: ",
     };
     let ultima = std::env::temp_dir().join("WacOS-Siri").join("ultima.txt");
     let _ = std::fs::remove_file(&ultima);

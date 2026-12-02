@@ -2133,6 +2133,11 @@ fn px_foto(modo: &str) {
             st.tab = TAB_IA;
             a.sub = SUB_AJUSTES;
         }
+        m if m.starts_with("painel-guia") => {
+            st.tab = TAB_IA;
+            a.sub = SUB_GUIA;
+            GUIA_PASSO.get().0 = m.trim_start_matches("painel-guia").trim_start_matches('-').parse::<usize>().unwrap_or(1).saturating_sub(1);
+        }
         "painel-temas" => {
             st.tab = TAB_IA;
             a.sub = SUB_TEMAS;
@@ -3355,6 +3360,7 @@ unsafe fn px_ligacao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rec
 include!("ilha_ia_seletor.rs");
 include!("ilha_vozes.rs");
 include!("ilha_temas.rs");
+include!("ilha_guia.rs");
 
 /// a resposta que está sendo lida pelo Ouvir (-1 = nenhuma)
 static OUVINDO: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
