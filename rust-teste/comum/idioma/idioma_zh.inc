@@ -309,3 +309,8 @@
 { L"Muito baixa", L"很低" },
 { L"Importada", L"已导入" },
 { L"Para ouvir, baixar e trocar entre as mais de 190 vozes do Piper, abra o painel da Ilha Dinâmica e vá em Vozes. Elas rodam no seu PC, sem internet e sem custo.", L"要试听、下载和切换 Piper 的 190 多种语音，请打开灵动岛面板并进入“语音”。它们在电脑上离线免费运行。" },
+{ L"Oficiais", L"官方" },
+{ L"Comunidade", L"社区" },
+{ L"Idioma desconhecido", L"未知语言" },
+{ L"downloads", L"次下载" },
+{ L"Isto não é uma voz do Piper", L"这不是 Piper 语音" },

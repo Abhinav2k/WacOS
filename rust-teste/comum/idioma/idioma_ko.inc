@@ -144,3 +144,8 @@
 { L"Muito baixa", L"매우 낮음" },
 { L"Importada", L"가져옴" },
 { L"Para ouvir, baixar e trocar entre as mais de 190 vozes do Piper, abra o painel da Ilha Dinâmica e vá em Vozes. Elas rodam no seu PC, sem internet e sem custo.", L"Piper의 190개 이상 음성을 듣고, 다운로드하고, 바꾸려면 다이내믹 아일랜드 패널을 열고 음성으로 가세요. PC에서 오프라인으로 무료 실행됩니다." },
+{ L"Oficiais", L"공식" },
+{ L"Comunidade", L"커뮤니티" },
+{ L"Idioma desconhecido", L"알 수 없는 언어" },
+{ L"downloads", L"다운로드" },
+{ L"Isto não é uma voz do Piper", L"Piper 음성이 아닙니다" },

@@ -144,3 +144,8 @@
 { L"Muito baixa", L"Muy baja" },
 { L"Importada", L"Importada" },
 { L"Para ouvir, baixar e trocar entre as mais de 190 vozes do Piper, abra o painel da Ilha Dinâmica e vá em Vozes. Elas rodam no seu PC, sem internet e sem custo.", L"Para escuchar, descargar y cambiar entre las más de 190 voces de Piper, abre el panel de la Isla Dinámica y ve a Voces. Funcionan en tu PC, sin internet y gratis." },
+{ L"Oficiais", L"Oficiales" },
+{ L"Comunidade", L"Comunidad" },
+{ L"Idioma desconhecido", L"Idioma desconocido" },
+{ L"downloads", L"descargas" },
+{ L"Isto não é uma voz do Piper", L"Esto no es una voz de Piper" },

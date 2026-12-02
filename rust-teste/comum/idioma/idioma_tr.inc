@@ -144,3 +144,8 @@
 { L"Muito baixa", L"Çok düşük" },
 { L"Importada", L"İçe aktarıldı" },
 { L"Para ouvir, baixar e trocar entre as mais de 190 vozes do Piper, abra o painel da Ilha Dinâmica e vá em Vozes. Elas rodam no seu PC, sem internet e sem custo.", L"Piper'ın 190'dan fazla sesini dinlemek, indirmek ve değiştirmek için Dinamik Ada panelini açıp Sesler'e gidin. Bilgisayarda, internetsiz ve ücretsiz çalışır." },
+{ L"Oficiais", L"Resmi" },
+{ L"Comunidade", L"Topluluk" },
+{ L"Idioma desconhecido", L"Bilinmeyen dil" },
+{ L"downloads", L"indirme" },
+{ L"Isto não é uma voz do Piper", L"Bu bir Piper sesi değil" },

@@ -144,3 +144,8 @@
 { L"Muito baixa", L"非常に低い" },
 { L"Importada", L"読み込み済み" },
 { L"Para ouvir, baixar e trocar entre as mais de 190 vozes do Piper, abra o painel da Ilha Dinâmica e vá em Vozes. Elas rodam no seu PC, sem internet e sem custo.", L"Piper の 190 以上の音声を試聴・ダウンロード・切り替えするには、ダイナミックアイランドのパネルを開いて「音声」へ。PC 上でオフライン・無料で動作します。" },
+{ L"Oficiais", L"公式" },
+{ L"Comunidade", L"コミュニティ" },
+{ L"Idioma desconhecido", L"不明な言語" },
+{ L"downloads", L"ダウンロード" },
+{ L"Isto não é uma voz do Piper", L"これは Piper の音声ではありません" },

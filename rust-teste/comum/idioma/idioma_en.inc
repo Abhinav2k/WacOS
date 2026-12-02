@@ -340,3 +340,8 @@
 { L"Muito baixa", L"Very low" },
 { L"Importada", L"Imported" },
 { L"Para ouvir, baixar e trocar entre as mais de 190 vozes do Piper, abra o painel da Ilha Dinâmica e vá em Vozes. Elas rodam no seu PC, sem internet e sem custo.", L"To listen to, download and switch between Piper's 190+ voices, open the Dynamic Island panel and go to Voices. They run on your PC, offline and free." },
+{ L"Oficiais", L"Official" },
+{ L"Comunidade", L"Community" },
+{ L"Idioma desconhecido", L"Unknown language" },
+{ L"downloads", L"downloads" },
+{ L"Isto não é uma voz do Piper", L"This isn't a Piper voice" },
