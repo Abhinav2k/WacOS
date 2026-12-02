@@ -4457,6 +4457,7 @@ fn ia_item(k: usize, apagar: bool) {
         _ => {
             if apagar {
                 a.hist.clear();
+                conversa_limpa();
             }
         }
     }
@@ -6782,6 +6783,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             }
             if !f.erro {
                 a.hist.push_back((a.ouvido.clone(), f.bruto.clone()));
+                conversa_poe(&a.ouvido, &f.bruto); // a conversa do painel, guardada em disco
                 while a.hist.len() > 6 {
                     a.hist.pop_front();
                 }

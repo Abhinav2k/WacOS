@@ -218,10 +218,12 @@ unsafe fn orbita(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Ponto, r
 fn px_revelando() -> bool {
     let p = px();
     let a = ia();
-    if p.rev_i >= a.hist.len() || s().foto.is_some() {
+    let a_hist = conversa();
+    if p.rev_i >= a_hist.len() || s().foto.is_some() {
         return false;
     }
-    let n = sem_comandos(&a.hist[p.rev_i].1).chars().count();
+    let _ = &a;
+    let n = sem_comandos(&a_hist[p.rev_i].1).chars().count();
     ((anim::now() - p.rev_at) / 1000.0 * 85.0) < n as f64
 }
 /// o humor do mascote no painel: digitando (a pessoa escreve ou a resposta chega), pensando, ouvindo, falando
@@ -514,7 +516,9 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
     let area = rf(ca.left, ca.top, ca.right, campo.top - if anim::now() - px().voz_aviso_at < 8000.0 { 32.0 } else { 10.0 });
     // as mensagens: (minha?, texto, erro)
     let mut msgs: Vec<(bool, String, bool)> = Vec::new();
-    for (u, r) in &a.hist {
+    // a conversa guardada em disco (sobrevive ao reinício; 01/12/2026)
+    let hist = conversa().clone();
+    for (u, r) in &hist {
         msgs.push((true, u.clone(), false));
         msgs.push((false, sem_comandos(r), false));
     }
@@ -525,7 +529,7 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
         msgs.push((false, a.resp.clone(), true));
     }
     // a resposta nova: letra a letra
-    let n = a.hist.len();
+    let n = hist.len();
     match p.chat_n {
         Some(v) if n > v => {
             p.rev_at = now;
@@ -556,7 +560,7 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
             t = "…".into();
         }
         // a última resposta guardada aparece aos poucos
-        if !*eu && i % 2 == 1 && i / 2 == p.rev_i && i / 2 < a.hist.len() && s().foto.is_none() {
+        if !*eu && i % 2 == 1 && i / 2 == p.rev_i && i / 2 < hist.len() && s().foto.is_none() {
             let k = ((now - p.rev_at) / 1000.0 * 85.0) as usize + 1;
             if k < t.chars().count() {
                 t = t.chars().take(k).collect();
@@ -1990,6 +1994,7 @@ fn px_foto(modo: &str) {
             st.tab = TAB_IA;
             a.sub = 0;
             exemplo_chat();
+            *conversa() = a.hist.iter().cloned().collect();
             px().chat_n = Some(a.hist.len());
             if modo == "painel-chat-pensando" {
                 a.fase = IaFase::Pensando;
@@ -2634,4 +2639,72 @@ unsafe fn voz_aviso_etiqueta(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     dc.FillRoundedRectangle(&comum::rr(r, 10.0, 10.0), br);
     sym(dc, br, "info.circle.fill", around(r.left + 13.0, y + 10.0, 11.0, 11.0), alfa(ORANGE, a));
     text(dc, br, &t, &f.small, rf(r.left + 24.0, r.top, r.right - 8.0, r.bottom), alfa(WHITE, a));
+}
+
+// ---- a conversa do painel guardada em disco (pedido de 01/12/2026: "deixar as mensagens salvas no chat"): as últimas
+// 60 trocas em %APPDATA%\Shell\ilha-conversa.txt ("U\t..." e "R\t..." por linha, com \n e \t escapados). O contexto que
+// vai para a IA continua sendo só as trocas dos últimos 5 minutos (a.hist)
+static CONVERSA: Global<Option<Vec<(String, String)>>> = Global::new(None);
+fn conversa_arq() -> String {
+    menubar::known_folder(&FOLDERID_RoamingAppData) + "\\Shell\\ilha-conversa.txt"
+}
+fn esc(t: &str) -> String {
+    t.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "").replace('\t', "\\t")
+}
+fn desesc(t: &str) -> String {
+    let mut o = String::new();
+    let mut it = t.chars();
+    while let Some(c) = it.next() {
+        if c == '\\' {
+            match it.next() {
+                Some('n') => o.push('\n'),
+                Some('t') => o.push('\t'),
+                Some(x) => o.push(x),
+                None => {}
+            }
+        } else {
+            o.push(c);
+        }
+    }
+    o
+}
+fn conversa() -> &'static mut Vec<(String, String)> {
+    CONVERSA.get().get_or_insert_with(|| {
+        let mut v = Vec::new();
+        if s().foto.is_none() {
+            let mut u: Option<String> = None;
+            for l in std::fs::read_to_string(conversa_arq()).unwrap_or_default().lines() {
+                if let Some(x) = l.strip_prefix("U\t") {
+                    u = Some(desesc(x));
+                } else if let (Some(x), Some(q)) = (l.strip_prefix("R\t"), u.take()) {
+                    v.push((q, desesc(x)));
+                }
+            }
+        }
+        v
+    })
+}
+fn conversa_grava() {
+    if s().foto.is_some() {
+        return;
+    }
+    let mut t = String::new();
+    for (u, r) in conversa().iter() {
+        t += &format!("U\t{}\nR\t{}\n", esc(u), esc(r));
+    }
+    let _ = std::fs::write(conversa_arq(), t);
+}
+/// uma troca nova (a pergunta e a resposta bruta, com as linhas @ que a tela esconde)
+fn conversa_poe(u: &str, r: &str) {
+    let c = conversa();
+    c.push((u.to_string(), r.to_string()));
+    while c.len() > 60 {
+        c.remove(0);
+    }
+    conversa_grava();
+}
+fn conversa_limpa() {
+    conversa().clear();
+    px().chat_n = Some(0);
+    conversa_grava();
 }
