@@ -192,6 +192,8 @@ fn comando_cli(pv: &sr::Provedor) -> String {
         let modelo = if seguro && !m.starts_with("claude") && !matches!(m.as_str(), "opus" | "sonnet" | "haiku" | "fable") { format!("-m {m} ") } else { String::new() };
         // --search: a busca na web do Codex (sem ela, perguntas de agora ficavam sem resposta)
         let resto = resto.replacen("exec ", &format!("--search exec {modelo}"), 1);
+        // o modo agente: o Codex pode agir no PC (sem a caixa de areia só de leitura)
+        let resto = if agente() { resto.replace("--sandbox read-only", "--sandbox danger-full-access") } else { resto };
         let c = format!("{exe_q} {resto}");
         return if c.starts_with('"') { format!("\"{c}\"") } else { c };
     }
@@ -200,12 +202,25 @@ fn comando_cli(pv: &sr::Provedor) -> String {
         // "a permissão para a busca na web foi negada". Só a pesquisa e a leitura de páginas ficam liberadas (nada de
         // comandos nem arquivos)
         let modelo = if seguro && (m.starts_with("claude-") || matches!(m.as_str(), "opus" | "sonnet" | "haiku" | "fable")) { format!("--model {m} ") } else { String::new() };
+        if agente() {
+            // o modo agente (02/12/2026, "igual você faz aqui"): todas as ferramentas, sem pedir permissão a cada passo;
+            // o que for destrutivo ele descreve e pede confirmação na conversa (instruções em pergunta_cli)
+            return format!("claude {modelo}--permission-mode bypassPermissions -p");
+        }
         return format!("claude {modelo}--allowedTools WebSearch,WebFetch -p");
     }
     pv.caminho.to_string()
 }
+/// o modo agente da Ilha (ajuste ilha_ia_agente, desligado): o Claude Code / Codex pode rodar comandos, abrir apps e
+/// mexer em arquivos para fazer o que a pessoa pede
+fn agente() -> bool {
+    shell::setting("ilha_ia_agente", "0") == "1"
+}
 fn pergunta_cli(pv: &sr::Provedor, q: &str, num: i32, proprio: Option<&str>) -> (String, bool) {
+    let ag = agente() && proprio.is_some();
+    sr::LIMITE_CLI.store(if ag { 600 } else { 180 }, Ordering::Relaxed);
     let instr = match proprio {
+        Some(p) if ag => format!("{p}\n\nYou are running on the user's own Windows PC, in agent mode, with permission to run PowerShell commands, open apps and websites, and read, create and edit files in order to do what the user asks (their home folder is {}). Do the task yourself, then answer in one or two short sentences saying what you did. Before anything destructive or hard to undo (deleting or overwriting files, uninstalling, changing system or security settings, sending messages or e-mails, buying or paying, publishing, closing apps with unsaved work), do NOT do it: say exactly what you would do and ask the user to confirm; they will answer in the next message. Never type passwords. When the question needs current information, search the web first. Answer in plain words without links.\n\nUser: ", std::env::var("USERPROFILE").unwrap_or_default()),
         Some(p) => format!("{p}\n\nDo not run commands or edit files yourself. When the question needs current information (news, prices, versions, weather, results), search the web first and answer in plain words without links.\n\nUser: "),
         None => sr::com_instrucoes(&format!("Answer briefly and clearly, in the same language as the question, in plain text without Markdown. Do not run commands or edit files. When the question needs current information, search the web first and answer without links. {}", contexto())) + "\n\nQuestion: ",
     };

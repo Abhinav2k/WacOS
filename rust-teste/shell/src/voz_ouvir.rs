@@ -538,3 +538,137 @@ fn falando_agora() -> bool {
 fn palavra_pelo_whisper() -> bool {
     shell::setting("ilha_ia_ouvir", "auto") != "windows" && comum::whisper::pronto(&whisper_modelo())
 }
+
+// ---- interromper falando por cima (02/12/2026: "tem que ter a opção de interromper o bot enquanto ele está falando,
+// falando outra coisa por cima"; ajuste ilha_ia_interromper, ligado). Enquanto a resposta toca, o microfone fica aberto:
+// o nível da própria voz da Ilha voltando pela caixa de som (o "eco") é acompanhado devagar, e fala de verdade é o som
+// bem acima dele (3x e pelo menos 0,02) por 0,3 s seguidos. Aí a Ilha se cala na hora, avisa a interface (msg_int) e a
+// mesma gravação continua (com os 0,3 s antes, para não perder o começo) até a pessoa parar de falar; o texto vai pela
+// cadeia de transcrição e chega como uma fala normal (msg_voz). Com fone de ouvido o eco quase não existe.
+static VIGIA_INT: AtomicBool = AtomicBool::new(false);
+pub fn vigia_interrupcao(to: HWND, msg_voz: u32, msg_int: u32) {
+    if shell::setting("ilha_ia_interromper", "1") == "0" {
+        return;
+    }
+    let cad = cadeia();
+    if cad.is_empty() || VIGIA_INT.swap(true, Ordering::SeqCst) {
+        return; // sem transcrição própria (reconhecimento do Windows), ou já vigiando
+    }
+    let fg = FALA_GEN.load(Ordering::SeqCst);
+    let to = to.0 as isize;
+    std::thread::spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        vigia_interrupcao_laco(to, msg_voz, msg_int, fg, cad);
+        VIGIA_INT.store(false, Ordering::SeqCst);
+    });
+}
+fn vigia_interrupcao_laco(to: isize, msg_voz: u32, msg_int: u32, fg: i32, cad: Vec<Fonte>) {
+    unsafe {
+        let wf = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: 16000, nAvgBytesPerSec: 32000, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+        let mut wi = HWAVEIN::default();
+        if waveInOpen(Some(&mut wi), WAVE_MAPPER, &wf, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR {
+            return;
+        }
+        const N: usize = 8;
+        const B: usize = 3200;
+        let tam = std::mem::size_of::<WAVEHDR>() as u32;
+        let mut mem: Vec<Vec<u8>> = (0..N).map(|_| vec![0u8; B]).collect();
+        let mut hd: Vec<WAVEHDR> = (0..N).map(|_| WAVEHDR::default()).collect();
+        for i in 0..N {
+            hd[i].lpData = PSTR(mem[i].as_mut_ptr());
+            hd[i].dwBufferLength = B as u32;
+            waveInPrepareHeader(wi, &mut hd[i], tam);
+            waveInAddBuffer(wi, &mut hd[i], tam);
+        }
+        waveInStart(wi);
+        let t0 = agora();
+        let mut idx = 0usize;
+        let mut eco = 0.01f64;
+        let mut pre: std::collections::VecDeque<Vec<u8>> = std::collections::VecDeque::new();
+        let mut seguidos = 0;
+        let mut fala: Option<Vec<u8>> = None; // Some depois da interrupção
+        let (mut piso, mut silencio, mut falou) = (1.0f64, 0, false);
+        let mut gen = 0;
+        loop {
+            if fala.is_none() && (FALA_GEN.load(Ordering::SeqCst) != fg || (!falando_agora() && agora() - t0 > 1500)) {
+                break; // a resposta acabou (ou outra começou) sem interrupção
+            }
+            if fala.is_some() && gen != GEN.load(Ordering::SeqCst) {
+                break; // a pessoa fechou a Ilha no meio
+            }
+            std::sync::atomic::compiler_fence(Ordering::SeqCst);
+            let flags = std::ptr::addr_of!((*hd.as_ptr().add(idx)).dwFlags).read_unaligned();
+            if flags & WHDR_DONE == 0 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                continue;
+            }
+            let n = hd[idx].dwBytesRecorded as usize;
+            let pedaco = mem[idx][..n].to_vec();
+            hd[idx].dwFlags &= !WHDR_DONE;
+            waveInAddBuffer(wi, &mut hd[idx], tam);
+            idx = (idx + 1) % N;
+            let a = std::slice::from_raw_parts(pedaco.as_ptr() as *const i16, pedaco.len() / 2);
+            let rms = if a.is_empty() { 0.0 } else { (a.iter().map(|&x| x as f64 * x as f64).sum::<f64>() / a.len() as f64).sqrt() / 32768.0 };
+            match fala.as_mut() {
+                None => {
+                    // o eco da própria voz: acompanha devagar (a fala de verdade não puxa o nível para cima)
+                    if rms < eco * 2.0 {
+                        eco = eco * 0.95 + rms * 0.05;
+                    }
+                    pre.push_back(pedaco);
+                    if pre.len() > 4 {
+                        pre.pop_front();
+                    }
+                    if agora() - t0 < 600 {
+                        continue; // o começo da resposta só mede o eco
+                    }
+                    if rms > (eco * 3.0).max(0.02) {
+                        seguidos += 1;
+                    } else {
+                        seguidos = 0;
+                    }
+                    if seguidos >= 3 {
+                        log!("voz: interrompida falando por cima (nível {rms:.3}, eco {eco:.3})");
+                        calar();
+                        gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
+                        ATIVA.store(true, Ordering::SeqCst);
+                        let _ = PostMessageW(HWND(to as *mut _), msg_int, WPARAM(0), LPARAM(0));
+                        fala = Some(pre.iter().flatten().copied().collect());
+                        falou = true;
+                    }
+                }
+                Some(f) => {
+                    f.extend_from_slice(&pedaco);
+                    // agora sem a voz da Ilha: o ruído da sala é o menor nível visto
+                    piso = piso.min(rms.max(0.0002));
+                    let lim = (piso * 3.0).max(0.006);
+                    silencio = if rms > lim { 0 } else { silencio + 1 };
+                    if silencio >= 16 || f.len() >= 32000 * 25 {
+                        break;
+                    }
+                }
+            }
+        }
+        waveInStop(wi);
+        waveInReset(wi);
+        for h in hd.iter_mut() {
+            waveInUnprepareHeader(wi, h, tam);
+        }
+        waveInClose(wi);
+        let Some(f) = fala else { return };
+        if !falou || gen != GEN.load(Ordering::SeqCst) {
+            ATIVA.store(false, Ordering::SeqCst);
+            return;
+        }
+        manda(to, msg_voz, gen, Tipo::Parcial, tr("Entendendo…"));
+        match transcreve_cadeia(&f, &cad) {
+            Ok(t) => manda(to, msg_voz, gen, Tipo::Final, t),
+            Err(e) => manda(to, msg_voz, gen, Tipo::Erro, e),
+        }
+        if gen == GEN.load(Ordering::SeqCst) {
+            ATIVA.store(false, Ordering::SeqCst);
+        }
+    }
+}

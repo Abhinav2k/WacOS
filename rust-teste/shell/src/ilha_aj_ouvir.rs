@@ -33,7 +33,20 @@ unsafe fn aj_ouvir(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
     let w = largura_texto(&nm, &f.sub) + 42.0;
     ficha(dc, br, rf(ca.left, y, ca.left + w, y + fh), "arrow.counterclockwise", &nm, cont, HitId::AjOuvir, 100, hexcor(0x34c759, 1.0));
     text(dc, br, &tr("Depois de responder, volta a ouvir. Para com um silêncio ou \"pode parar\"."), &f.small, rf(ca.left + w + 10.0, y, ca.right, y + fh), GRAY);
-    y += fh + 12.0;
+    y += fh + 8.0;
+    // interromper falando por cima (ligado) e o modo agente (desligado, com aviso)
+    for (arg, chave_, pad, nome, simb, nota, cor) in [
+        (101, "ilha_ia_interromper", "1", "Interromper falando", "waveform", "Fale por cima da resposta e ela se cala e ouve você.", 0x0a84ff),
+        (102, "ilha_ia_agente", "0", "Modo agente", "desktopcomputer", "Claude Code/Codex podem rodar comandos e mexer em arquivos no PC. Antes de algo destrutivo, perguntam.", 0xff9f0a),
+    ] {
+        let on = shell::setting(chave_, pad) == "1";
+        let nm = tr(nome);
+        let w = largura_texto(&nm, &f.sub) + 42.0;
+        ficha(dc, br, rf(ca.left, y, ca.left + w, y + fh), simb, &nm, on, HitId::AjOuvir, arg, hexcor(cor, 1.0));
+        text(dc, br, &tr(nota), &f.small, rf(ca.left + w + 10.0, y, ca.right, y + fh), if arg == 102 && on { ORANGE } else { GRAY });
+        y += fh + 8.0;
+    }
+    y += 4.0;
     if atual == "windows" {
         return y;
     }
@@ -122,6 +135,12 @@ fn aj_ouvir_clique(id: HitId, arg: i32) {
         return;
     }
     match id {
+        HitId::AjOuvir if arg == 101 || arg == 102 => {
+            let (k, pad) = if arg == 101 { ("ilha_ia_interromper", "1") } else { ("ilha_ia_agente", "0") };
+            let on = shell::setting(k, pad) == "1";
+            shell::set_setting(k, if on { "0" } else { "1" });
+            log!("ilha: {k} = {}", if on { "0" } else { "1" });
+        }
         HitId::AjOuvir if arg == 100 => {
             let on = shell::setting("ilha_ia_continuo", "0") == "1";
             shell::set_setting("ilha_ia_continuo", if on { "0" } else { "1" });

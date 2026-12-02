@@ -343,6 +343,8 @@ pub fn lista_modelos(p: usize, erro: &mut String) -> Vec<String> {
 }
 
 // ---- CLI local (Codex, Claude Code): a pergunta pela entrada padrão, numa pasta temporária, sem janela, num job
+/// quanto um app de linha de comando pode demorar, em segundos (o modo agente da Ilha sobe para 10 min)
+pub static LIMITE_CLI: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(180);
 /// (saída, código, passou do tempo)
 pub fn roda_cli(comando: &str, pergunta: &str, cancelado: Option<&dyn Fn() -> bool>) -> (String, u32, bool) {
     let (mut codigo, mut tempo) = (0u32, false);
@@ -394,7 +396,7 @@ pub fn roda_cli(comando: &str, pergunta: &str, cancelado: Option<&dyn Fn() -> bo
         let _ = CloseHandle(in_w); // fim da entrada: o CLI começa
         let mut saida = Vec::new();
         let mut b = [0u8; 4096];
-        let ate = std::time::Instant::now() + std::time::Duration::from_secs(180);
+        let ate = std::time::Instant::now() + std::time::Duration::from_secs(LIMITE_CLI.load(std::sync::atomic::Ordering::Relaxed));
         loop {
             let mut disp = 0u32;
             if PeekNamedPipe(out_r, None, 0, None, Some(&mut disp), None).is_err() {

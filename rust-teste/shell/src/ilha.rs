@@ -91,6 +91,9 @@ const TM_SAIDA: usize = 143;
 /// sem parar"; ajuste ilha_ia_continuo): acabou de falar a resposta, volta a ouvir sozinha. Para com um silêncio
 /// (ninguém falou), com "pode parar"/"tchau"/"é só isso", com Esc/o X ou um clique fora
 const TM_CONT: usize = 145;
+/// a pessoa falou por cima da resposta (voz::vigia_interrupcao): a Ilha já se calou e a gravação segue
+const WM_IL_INTERROMPE: u32 = WM_APP + 31;
+static SEM_OUVIR: AtomicBool = AtomicBool::new(false);
 static CONTINUO: AtomicBool = AtomicBool::new(false);
 static REOUVIR: AtomicBool = AtomicBool::new(false);
 fn continuo_ligado() -> bool {
@@ -2100,8 +2103,15 @@ fn ia_comeca() {
             let _ = KillTimer(st.wnd, TM_HOVER);
         }
     }
-    if !px().liga {
-        shell::sound("Tink"); // na ligação, sem o "tink" a cada vez que volta a ouvir
+    // interrompida falando por cima: a gravação já está acontecendo (voz::vigia_interrupcao), só a interface muda
+    if SEM_OUVIR.swap(false, Ordering::SeqCst) {
+        log!("ilha: IA ouvindo (interrompeu a fala)");
+        update();
+        start_frames();
+        return;
+    }
+    if !px().liga && !CONTINUO.load(Ordering::SeqCst) {
+        shell::sound("Tink"); // na ligação e na conversa contínua, sem o "tink" a cada vez que volta a ouvir
     }
     crate::voz::ouvir(st.wnd, WM_IL_VOZ);
     log!("ilha: IA ouvindo");
@@ -2206,6 +2216,8 @@ fn ia_resposta(texto: String, erro: bool, falar: bool) {
     if falar && !texto.is_empty() {
         a.fim_marcado = false;
         crate::voz::falar(&texto, &a.motor, &a.voz_nome);
+        // falar por cima interrompe (o microfone fica atento enquanto ela fala)
+        crate::voz::vigia_interrupcao(s().wnd, WM_IL_VOZ, WM_IL_INTERROMPE);
     } else {
         // sem voz: o tempo de ler
         a.fim_marcado = true;
@@ -7059,6 +7071,23 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 return LRESULT(0);
             }
             ia_comeca();
+            return LRESULT(0);
+        }
+        WM_IL_INTERROMPE => {
+            let a = ia();
+            if a.on && matches!(a.fase, IaFase::Resposta | IaFase::Pensando) {
+                if px().liga {
+                    // na ligação, a mesma coisa: volta a ouvir (a gravação já começou)
+                    SEM_OUVIR.store(true, Ordering::SeqCst);
+                    a.fase = IaFase::Nada;
+                    ia_comeca();
+                } else {
+                    REOUVIR.store(CONTINUO.load(Ordering::SeqCst), Ordering::SeqCst);
+                    SEM_OUVIR.store(true, Ordering::SeqCst);
+                    a.fase = IaFase::Nada;
+                    ia_comeca();
+                }
+            }
             return LRESULT(0);
         }
         WM_IL_PALAVRA => {
