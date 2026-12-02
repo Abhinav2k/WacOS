@@ -494,38 +494,50 @@ unsafe extern "system" fn on_create(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32,
     }
     hook(h, tid, is32, "na criação");
 }
-fn obj_dir() -> String {
-    let d = format!("{}\\obj", shell::dir());
-    let _ = std::fs::create_dir_all(format!("{d}\\mj"));
-    format!("{d}\\mj")
-}
-/// cópia da carregadora com o nome pelo CONTEÚDO (não pela data): recompilar sem mudar o código dá o mesmo nome, e o
-/// Windows continua usando o mesmo lugar da tabela de ganchos
-fn copia_por_conteudo(file: &str, prefix: &str) -> String {
-    let copies = obj_dir();
-    let src = format!("{}\\{file}", shell::dir());
-    let Ok(b) = std::fs::read(&src) else { return String::new() };
-    let mut hsh: u64 = 1469598103934665603;
-    for &x in &b {
-        hsh ^= x as u64;
-        hsh = hsh.wrapping_mul(1099511628211);
+/// as cópias da WacOSWindow.dll ficam em bin\janelas. Até 01/12/2026 ficavam em bin\obj\mj com nome em hexadecimal, e
+/// a carregadora também era copiada para lá com o hash do conteúdo no nome (WacOSGancho-<hash>.dll): DLL pequena, sem
+/// assinatura, com nome aleatório, criada em tempo de execução numa pasta "obj" e posta em todos os programas: o
+/// Microsoft Defender marcou uma delas como Trojan:Win32/Malgent (falso positivo). As cópias velhas saem daqui (as
+/// presas em algum programa ficam até ele fechar).
+fn copias_dir() -> String {
+    let d = format!("{}\\janelas", shell::dir());
+    let _ = std::fs::create_dir_all(&d);
+    let velha = format!("{}\\obj\\mj", shell::dir());
+    if let Ok(rd) = std::fs::read_dir(&velha) {
+        for e in rd.flatten() {
+            let _ = std::fs::remove_file(e.path());
+        }
+        let _ = std::fs::remove_dir(&velha);
+        let _ = std::fs::remove_dir(format!("{}\\obj", shell::dir()));
     }
-    let copy = format!("{copies}\\{prefix}-{hsh:016x}.dll");
-    if !std::path::Path::new(&copy).exists() && std::fs::copy(&src, &copy).is_err() {
-        return String::new();
-    }
-    copy
+    d
 }
-/// cópia com nome próprio em bin\obj\mj (pela data do arquivo): os apps que já têm uma versão antiga presa carregam
-/// esta como outro módulo; reabrir o Shell reaproveita a mesma cópia
+/// a carregadora (WacOSGancho.dll) entra no gancho com o nome fixo de bin\, sem cópia: ela é a do C++ (determinística,
+/// muda quase nunca) e só lê no mapa qual WacOSWindow usar, então o caminho no gancho é sempre o mesmo e não gasta
+/// outro lugar da tabela de ganchos. Presa em algum programa, o WacOSSetup a renomeia para a pasta de antigos e copia a
+/// nova (copy_one), e os programas que já têm a velha continuam com ela, que lê o mesmo mapa.
+fn carregadora(file: &str) -> String {
+    let p = format!("{}\\{file}", shell::dir());
+    if std::path::Path::new(&p).exists() {
+        p
+    } else {
+        String::new()
+    }
+}
+/// cópia com nome próprio em bin\janelas (pela data do arquivo, legível: WacOSWindow-20261201-215518-123.dll): os apps
+/// que já têm uma versão antiga presa carregam esta como outro módulo; reabrir o Shell reaproveita a mesma cópia
 fn own_copy(file: &str, prefix: &str) -> String {
-    let copies = obj_dir();
+    let copies = copias_dir();
     let src = format!("{}\\{file}", shell::dir());
     let mut fa = WIN32_FILE_ATTRIBUTE_DATA::default();
     if unsafe { GetFileAttributesExW(pc(&wz(&src)), GetFileExInfoStandard, &mut fa as *mut _ as *mut _) }.is_err() {
         return String::new();
     }
-    let name = format!("{prefix}-{:08x}{:08x}.dll", fa.ftLastWriteTime.dwHighDateTime, fa.ftLastWriteTime.dwLowDateTime);
+    let mut t = comum::windows::Win32::Foundation::SYSTEMTIME::default();
+    if unsafe { comum::windows::Win32::System::Time::FileTimeToSystemTime(&fa.ftLastWriteTime, &mut t) }.is_err() {
+        return String::new();
+    }
+    let name = format!("{prefix}-{:04}{:02}{:02}-{:02}{:02}{:02}-{:03}.dll", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
     if let Ok(rd) = std::fs::read_dir(&copies) {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().to_string();
@@ -609,8 +621,8 @@ pub fn start() {
         let tem32 = GetSystemWow64DirectoryW(Some(&mut wow)) > 0;
         let wow = from_w(&wow);
         let copy32 = if tem32 { own_copy(DLL_WINDOW32, "WacOSWindow32") } else { String::new() };
-        let gancho = copia_por_conteudo(DLL_GANCHO, "WacOSGancho");
-        let gancho32 = if tem32 { copia_por_conteudo(DLL_GANCHO32, "WacOSGancho32") } else { String::new() };
+        let gancho = carregadora(DLL_GANCHO);
+        let gancho32 = if tem32 { carregadora(DLL_GANCHO32) } else { String::new() };
         if st.mapa_h.is_invalid() {
             if let Ok(m) = CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, std::mem::size_of::<GanchoMapa>() as u32, w!("Local\\WacOSGanchoMapa1")) {
                 st.mapa_h = m;
