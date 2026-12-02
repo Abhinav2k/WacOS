@@ -80,6 +80,10 @@ const TM_ARRASTO: usize = 13;
 const TM_TEMPOFF: usize = 14;
 const TM_FLASH: usize = 108;
 const TM_CLIP: usize = 120;
+/// a Ilha aberta fica aberta até um clique fora dela (pedido de 02/12/2026: "tem que ficar até o usuário clicar fora
+/// ou fechar por ele mesmo, isso vale pro notch todo"): antes ela fechava quando o ponteiro saía. Este relógio olha os
+/// botões do mouse enquanto ela está aberta e fecha no clique que cai fora da janela dela.
+const TM_FORA: usize = 142;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Style {
@@ -1663,11 +1667,34 @@ fn start_frames() {
     st.frame_at = anim::now();
     ui::frame_clock(st.wnd, WM_IL_FRAME, true);
 }
+/// aberta: liga o relógio que espera o clique fora (uma vez só; o SetTimer repetido adiaria o disparo)
+fn fora_vigia() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static LIGADO: AtomicBool = AtomicBool::new(false);
+    let st = s();
+    if st.foto.is_some() {
+        return;
+    }
+    if st.open_on != LIGADO.swap(st.open_on, Ordering::Relaxed) {
+        unsafe {
+            if st.open_on {
+                // o bit "apertado desde a última vez" do clique que abriu não conta
+                for k in [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON] {
+                    let _ = GetAsyncKeyState(k.0 as i32);
+                }
+                SetTimer(st.wnd, TM_FORA, 50, None);
+            } else {
+                let _ = KillTimer(st.wnd, TM_FORA);
+            }
+        }
+    }
+}
 fn update() {
     let st = s();
     if st.wnd.0.is_null() && st.foto.is_none() {
         return;
     }
+    fora_vigia();
     let mut m = want();
     // ia aparecer do nada: confere antes se não há algo em tela cheia
     if m != Mode::Hidden && !st.shown && st.foto.is_none() && full_on_primary() {
@@ -6953,7 +6980,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 }
                 TM_LEAVE => {
                     let _ = KillTimer(h, TM_LEAVE);
-                    if !st.hover_in && !st.drag_in && !ia().digitando && !px().liga {
+                    if st.open_on && st.foto.is_none() {
+                        // aberta: não fecha porque o ponteiro saiu; espera um clique fora (TM_FORA)
+                        fora_vigia();
+                    } else if !st.hover_in && !st.drag_in && !ia().digitando && !px().liga {
                         log!("ilha: ponteiro saiu, fecha");
                         close();
                         if st.peek_on {
@@ -6961,6 +6991,29 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                         }
                         if st.temp {
                             SetTimer(h, TM_TEMPOFF, 700, None);
+                        }
+                    }
+                }
+                TM_FORA => {
+                    if !st.open_on {
+                        fora_vigia();
+                    } else {
+                        let apertado = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|k| GetAsyncKeyState(k.0 as i32) as u16 & 0x8001 != 0);
+                        let mut c = POINT::default();
+                        let _ = GetCursorPos(&mut c);
+                        let sob = WindowFromPoint(c);
+                        // a janela da Ilha (ou algo dela) sob o ponteiro: não é fora
+                        let dela = sob == h || GetAncestor(sob, GA_ROOT) == h || sob == st.faixa;
+                        if apertado && !dela && !st.drag_in && !px().liga {
+                            let _ = KillTimer(h, TM_FORA);
+                            log!("ilha: clique fora, fecha");
+                            close();
+                            if st.peek_on {
+                                SetTimer(h, TM_PEEK, 1500, None);
+                            }
+                            if st.temp {
+                                SetTimer(h, TM_TEMPOFF, 700, None);
+                            }
                         }
                     }
                 }
