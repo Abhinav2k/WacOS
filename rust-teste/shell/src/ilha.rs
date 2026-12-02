@@ -6212,7 +6212,8 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
     }
     // o painel grande no estilo Ilha: preto sólido como no Tahoe, sem o brilho de vidro em cima (01/12/2026: no Golden
     // Gate ficava cinza translúcido, com cara de Leopard)
-    let painel_grande = pill && ia().grande && (st.mode == Mode::Open || st.prev == Mode::Open && anim::now() - st.mode_at < 400.0) && st.theme != Theme::Leopard;
+    // (mesmo dia: a pílula fechada também, "deixe o preto todo preto": nada de brilho nem cinza fora do Leopard)
+    let painel_grande = pill && st.theme != Theme::Leopard;
     if painel_grande {
         fill = col(0.0, 0.0, 0.0, 1.0);
     }
