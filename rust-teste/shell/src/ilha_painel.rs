@@ -536,6 +536,9 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
         }
     }
     voz_aviso_etiqueta(dc, br, campo.left, campo.top - 26.0, campo.right - campo.left);
+    // a IA e o modelo em uso, em cima (clicar abre a lista)
+    px_seletor_ia(dc, br, rf(ca.left, ca.top, ca.right, ca.top + 24.0));
+    let ca = rf(ca.left, ca.top + 32.0, ca.right, ca.bottom);
     let area = rf(ca.left, ca.top, ca.right, campo.top - if anim::now() - px().voz_aviso_at < 8000.0 { 32.0 } else { 10.0 });
     // as mensagens: (minha?, texto, erro)
     let mut msgs: Vec<(bool, String, bool)> = Vec::new();
@@ -567,6 +570,7 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
         let my = (area.top + area.bottom) / 2.0;
         sym(dc, br, "captions.bubble.fill", around((area.left + area.right) / 2.0, my - 22.0, 34.0, 30.0), col(1.0, 1.0, 1.0, 0.18));
         text(dc, br, &tr("Aperte Win+J e fale com a IA."), &fonte_n(12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER), rf(area.left, my + 2.0, area.right, my + 20.0), GRAY);
+        px_menu_ia(dc, br);
         return;
     }
     let tf = fonte_q(12.5, DWRITE_FONT_WEIGHT_NORMAL);
@@ -693,6 +697,7 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
         br.SetColor(&col(1.0, 1.0, 1.0, 0.22));
         dc.FillRoundedRectangle(&comum::rr(rf(area.right - 3.0, ty, area.right, ty + th), 1.5, 1.5), br);
     }
+    px_menu_ia(dc, br);
 }
 
 // ---- a Memória como neurônios
@@ -2018,7 +2023,8 @@ fn px_foto(modo: &str) {
         a.hist.push_back(("obrigado! salvou na memoria?".into(), "Salvou sim, Alex. Está na sua memória: Claude Max a 100 dólares por mês (5x) ou 200 dólares (20x). É só perguntar quando precisar.".into()));
     };
     match modo {
-        "painel-chat" | "painel-chat-pensando" | "painel-chat-digitando" => {
+        "painel-chat" | "painel-chat-pensando" | "painel-chat-digitando" | "painel-chat-ia" | "painel-chat-modelo" => {
+            menu_ia().qual = if modo == "painel-chat-ia" { 1 } else if modo == "painel-chat-modelo" { 2 } else { 0 };
             st.tab = TAB_IA;
             a.sub = 0;
             exemplo_chat();
@@ -3254,3 +3260,5 @@ unsafe fn px_ligacao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rec
         add_hit(*id, around(bc.x, bc.y, 56.0, 56.0), 0);
     }
 }
+
+include!("ilha_ia_seletor.rs");

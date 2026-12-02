@@ -107,3 +107,6 @@
 { L"Elvira (espanhol)", L"Elvira (스페인어)" },
 { L"Denise (francês)", L"Denise (프랑스어)" },
 { L"Crie grátis um recurso \"Fala\" (Speech) no portal.azure.com, no plano F0 (500 mil caracteres por mês sem custo). Copie a CHAVE 1 e escolha aqui a mesma região do recurso; depois aperte Colar chave. A chave fica cifrada neste PC.", L"portal.azure.com에서 F0 요금제(매월 50만 자 무료)로 \"Speech\" 리소스를 무료로 만드세요. 키 1을 복사하고 여기서 같은 지역을 고른 뒤 키 붙여넣기를 누르세요. 키는 이 PC에 암호화되어 저장됩니다." },
+{ L"Padrão", L"기본값" },
+{ L"Nenhuma IA", L"AI 없음" },
+{ L"Nenhuma IA configurada", L"설정된 AI 없음" },

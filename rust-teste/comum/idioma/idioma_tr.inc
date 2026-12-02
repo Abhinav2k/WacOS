@@ -107,3 +107,6 @@
 { L"Elvira (espanhol)", L"Elvira (İspanyolca)" },
 { L"Denise (francês)", L"Denise (Fransızca)" },
 { L"Crie grátis um recurso \"Fala\" (Speech) no portal.azure.com, no plano F0 (500 mil caracteres por mês sem custo). Copie a CHAVE 1 e escolha aqui a mesma região do recurso; depois aperte Colar chave. A chave fica cifrada neste PC.", L"portal.azure.com'da F0 planında (ayda 500.000 karakter ücretsiz) ücretsiz bir \"Speech\" kaynağı oluşturun. ANAHTAR 1'i kopyalayın, burada aynı bölgeyi seçin ve Anahtarı yapıştır'a basın. Anahtar bu PC'de şifreli saklanır." },
+{ L"Padrão", L"Varsayılan" },
+{ L"Nenhuma IA", L"Yapay zekâ yok" },
+{ L"Nenhuma IA configurada", L"Yapılandırılmış yapay zekâ yok" },

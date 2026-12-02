@@ -272,3 +272,6 @@
 { L"Elvira (espanhol)", L"Elvira（西班牙语）" },
 { L"Denise (francês)", L"Denise（法语）" },
 { L"Crie grátis um recurso \"Fala\" (Speech) no portal.azure.com, no plano F0 (500 mil caracteres por mês sem custo). Copie a CHAVE 1 e escolha aqui a mesma região do recurso; depois aperte Colar chave. A chave fica cifrada neste PC.", L"在 portal.azure.com 免费创建一个 F0 计划（每月 50 万字符免费）的“语音”(Speech) 资源，复制“密钥 1”，在这里选择相同的区域，然后点“粘贴密钥”。密钥会加密保存在这台电脑上。" },
+{ L"Padrão", L"默认" },
+{ L"Nenhuma IA", L"无 AI" },
+{ L"Nenhuma IA configurada", L"未设置 AI" },

@@ -107,3 +107,6 @@
 { L"Elvira (espanhol)", L"Elvira (español)" },
 { L"Denise (francês)", L"Denise (francés)" },
 { L"Crie grátis um recurso \"Fala\" (Speech) no portal.azure.com, no plano F0 (500 mil caracteres por mês sem custo). Copie a CHAVE 1 e escolha aqui a mesma região do recurso; depois aperte Colar chave. A chave fica cifrada neste PC.", L"Crea gratis un recurso \"Voz\" (Speech) en portal.azure.com con el plan F0 (500.000 caracteres al mes sin coste). Copia la CLAVE 1, elige aquí la misma región y pulsa Pegar clave. La clave se guarda cifrada en este PC." },
+{ L"Padrão", L"Predeterminado" },
+{ L"Nenhuma IA", L"Ninguna IA" },
+{ L"Nenhuma IA configurada", L"Ninguna IA configurada" },

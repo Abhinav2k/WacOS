@@ -71,3 +71,6 @@
 { L"Elvira (espanhol)", L"Elvira (tiếng Tây Ban Nha)" },
 { L"Denise (francês)", L"Denise (tiếng Pháp)" },
 { L"Crie grátis um recurso \"Fala\" (Speech) no portal.azure.com, no plano F0 (500 mil caracteres por mês sem custo). Copie a CHAVE 1 e escolha aqui a mesma região do recurso; depois aperte Colar chave. A chave fica cifrada neste PC.", L"Tạo miễn phí một tài nguyên \"Speech\" trên portal.azure.com với gói F0 (500.000 ký tự mỗi tháng miễn phí). Sao chép KHÓA 1, chọn cùng vùng ở đây rồi bấm Dán khóa. Khóa được mã hóa trên PC này." },
+{ L"Padrão", L"Mặc định" },
+{ L"Nenhuma IA", L"Không có AI" },
+{ L"Nenhuma IA configurada", L"Chưa thiết lập AI" },

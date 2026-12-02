@@ -113,6 +113,79 @@ fn contexto() -> String {
         s
     }
 }
+/// o executável do Codex. Primeiro o CLI que vem dentro do app Codex (Microsoft Store, o mais novo instalado): em 01/12/2026
+/// o "codex" não estava no PATH e a cópia velha em %USERPROFILE%\.codex\.sandbox-bin (0.160) recusava o modelo padrão da
+/// conta ("gpt-6.2-astra ... not supported"), então a Ilha não respondia; o do app (0.171) responde. Depois o do PATH,
+/// o do npm e, por último, a cópia do .sandbox-bin.
+pub fn acha_codex() -> Option<String> {
+    let mut do_app: Vec<std::path::PathBuf> = std::fs::read_dir(r"C:\Program Files\WindowsApps")
+        .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("OpenAI.Codex_"))).collect())
+        .unwrap_or_default();
+    // o nome traz a versão (OpenAI.Codex_26.1120.6357.0_x64__...): a maior primeiro
+    do_app.sort_by_key(|p| {
+        let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        n.trim_start_matches("OpenAI.Codex_").split('_').next().unwrap_or("").split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>()
+    });
+    if let Some(p) = do_app.iter().rev().map(|d| d.join("app").join("resources").join("codex.exe")).find(|p| p.is_file()) {
+        return Some(p.to_string_lossy().into_owned());
+    }
+    let no_path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).any(|d| ["codex.exe", "codex.cmd", "codex.bat"].iter().any(|n| d.join(n).is_file()))).unwrap_or(false);
+    if no_path {
+        return Some("codex".into());
+    }
+    let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from)?;
+    let candidatos = [home.join("AppData").join("Roaming").join("npm").join("codex.cmd"), home.join(".codex").join(".sandbox-bin").join("codex.exe")];
+    candidatos.iter().find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+}
+/// os modelos que a conta do Codex pode usar (o próprio Codex guarda em %USERPROFILE%\.codex\models_cache.json):
+/// (id, nome), só os visíveis na lista
+pub fn modelos_codex() -> Vec<(String, String)> {
+    let Some(home) = std::env::var_os("USERPROFILE") else { return Vec::new() };
+    let Ok(t) = std::fs::read_to_string(std::path::PathBuf::from(home).join(".codex").join("models_cache.json")) else { return Vec::new() };
+    let campo = |obj: &str, k: &str| -> Option<String> {
+        let i = obj.find(&format!("\"{k}\""))?;
+        let r = &obj[i + k.len() + 2..];
+        let r = &r[r.find('"')? + 1..];
+        Some(r[..r.find('"')?].to_string())
+    };
+    let mut v = Vec::new();
+    // cada modelo começa no seu "slug"
+    let partes: Vec<&str> = t.split("\"slug\"").skip(1).collect();
+    for p in partes {
+        let obj = format!("\"slug\"{p}");
+        let (Some(id), vis) = (campo(&obj, "slug"), campo(&obj, "visibility").unwrap_or_default()) else { continue };
+        if vis != "list" || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_')) {
+            continue;
+        }
+        let nome = campo(&obj, "display_name").unwrap_or_else(|| id.clone());
+        v.push((id, nome));
+    }
+    v
+}
+/// o Claude Code está instalado (o "claude" no PATH ou em %USERPROFILE%\.local\bin)
+pub fn tem_claude() -> bool {
+    let no_path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).any(|d| ["claude.exe", "claude.cmd"].iter().any(|n| d.join(n).is_file()))).unwrap_or(false);
+    no_path || std::env::var_os("USERPROFILE").map(|h| std::path::PathBuf::from(h).join(".local").join("bin").join("claude.exe").is_file()).unwrap_or(false)
+}
+/// o comando do CLI com o modelo escolhido (siri_modelo): "--model" no Claude Code, "-m" no Codex; sem modelo (ou um
+/// que não é desse CLI), o padrão da conta do app
+fn comando_cli(pv: &sr::Provedor) -> String {
+    let m = shell::setting("siri_modelo", "");
+    let seguro = !m.is_empty() && m.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'));
+    if let Some(resto) = pv.caminho.strip_prefix("codex ") {
+        let exe = acha_codex().unwrap_or_else(|| "codex".into());
+        // com espaço no caminho, o cmd /c precisa das aspas de fora
+        let exe_q = if exe.contains(' ') { format!("\"{exe}\"") } else { exe };
+        let modelo = if seguro && !m.starts_with("claude") && !matches!(m.as_str(), "opus" | "sonnet" | "haiku" | "fable") { format!("-m {m} ") } else { String::new() };
+        let resto = resto.replacen("exec ", &format!("exec {modelo}"), 1);
+        let c = format!("{exe_q} {resto}");
+        return if c.starts_with('"') { format!("\"{c}\"") } else { c };
+    }
+    if pv.caminho.starts_with("claude ") && seguro && (m.starts_with("claude-") || matches!(m.as_str(), "opus" | "sonnet" | "haiku" | "fable")) {
+        return format!("claude --model {m} -p");
+    }
+    pv.caminho.to_string()
+}
 fn pergunta_cli(pv: &sr::Provedor, q: &str, num: i32, proprio: Option<&str>) -> (String, bool) {
     let instr = match proprio {
         Some(p) => format!("{p}\n\nDo not run commands or edit files yourself.\n\nUser: "),
@@ -122,7 +195,7 @@ fn pergunta_cli(pv: &sr::Provedor, q: &str, num: i32, proprio: Option<&str>) -> 
     let _ = std::fs::remove_file(&ultima);
     // outra pergunta feita ou o painel fechado: o CLI é encerrado na hora
     let cancel = move || NUM.load(Ordering::SeqCst) != num;
-    let (r, codigo, tempo) = sr::roda_cli(pv.caminho, &(instr + q), Some(&cancel));
+    let (r, codigo, tempo) = sr::roda_cli(&comando_cli(pv), &(instr + q), Some(&cancel));
     if codigo == ERROR_CANCELLED.0 {
         return (String::new(), true); // descartada
     }
