@@ -1765,13 +1765,32 @@ unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, 
         // opaco: o ícone de vidro do pacote traz a data fixa gravada e ela aparecia por baixo (foto de 02/12/2026).
         // O cinza é o do corpo dos outros ícones de vidro: mais escuro no Tahoe, mais claro no Golden Gate
         "transparente" | "tingido" => {
-            let g = if crate::liquid::golden() { 0.19 } else { 0.15 };
+            // o vidro dos vizinhos: quase preto no modo escuro, cinza médio no claro (fotos de 02/12/2026)
+            let g = match (ui::dark(), crate::liquid::golden()) {
+                (true, false) => 0.09,
+                (true, true) => 0.11,
+                (false, false) => 0.36,
+                (false, true) => 0.40,
+            };
             (col(g, g, g + 0.02, 1.0), col(1.0, 1.0, 1.0, 0.80), col(1.0, 1.0, 1.0, 0.96))
         }
         _ => (col(1.0, 1.0, 1.0, 1.0), col(0.96, 0.23, 0.21, 1.0), col(0.16, 0.16, 0.17, 1.0)),
     };
     br.SetColor(&corpo);
-    rt.FillRoundedRectangle(&comum::rr(body, b * 0.225, b * 0.225), br);
+    let rrb = comum::rr(body, b * 0.225, b * 0.225);
+    rt.FillRoundedRectangle(&rrb, br);
+    if estilo == "transparente" || estilo == "tingido" {
+        // a peça de vidro dos outros ícones Transparentes: brilho de cima para baixo e a borda clara (mais forte em cima)
+        let (top, bot) = (pt(body.left, body.top), pt(body.left, body.bottom));
+        if let Some(g) = gradient(rt, top, bot, &[(0.0, col(1.0, 1.0, 1.0, 0.16)), (0.45, col(1.0, 1.0, 1.0, 0.04)), (1.0, col(1.0, 1.0, 1.0, 0.0))]) {
+            rt.FillRoundedRectangle(&rrb, &g);
+        }
+        let k = if ui::dark() { 0.45 } else { 1.0 }; // no escuro a borda dos vizinhos é bem discreta
+        if let Some(g) = gradient(rt, top, bot, &[(0.0, col(1.0, 1.0, 1.0, 0.55 * k)), (0.5, col(1.0, 1.0, 1.0, 0.14 * k)), (1.0, col(1.0, 1.0, 1.0, 0.30 * k))]) {
+            let rim = comum::rr(rf(body.left + 0.5, body.top + 0.5, body.right - 0.5, body.bottom - 0.5), b * 0.225 - 0.5, b * 0.225 - 0.5);
+            rt.DrawRoundedRectangle(&rim, &g, (b * 0.012).max(1.0), None);
+        }
+    }
     let mut antes = Default::default();
     rt.GetTransform(&mut antes);
     let k = b / 100.0;
