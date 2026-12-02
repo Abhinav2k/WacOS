@@ -87,6 +87,7 @@ static SIRI_PRONTA: AtomicBool = AtomicBool::new(false);
 /// último aviso que o gancho do teclado recebeu (GetTickCount): o vigia compara com o Raw Input
 static GANCHO_VISTO: AtomicU32 = AtomicU32::new(0);
 fn update_keyboard_remap() {
+    crate::teclas::recarregar(); // issue #568: os atalhos escolhidos em Ajustes > Teclado
     SWAP_LEFT_MODS.store(shell::setting("trocar_alt_ctrl_esquerdos", "0") == "1", Ordering::Relaxed);
     MAC_SPACE_KEYS.store(shell::setting("atalhos_espaco_mac", "0") == "1", Ordering::Relaxed);
     let stop = shell::setting("parar_mapeamentos_externos", "0") == "1";
@@ -337,6 +338,31 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
     let mods = || down_now(VK_CONTROL) || down_now(VK_SHIFT) || down_now(VK_MENU);
     let (ctrl, shift, alt) = (down_now(VK_CONTROL), down_now(VK_SHIFT), down_now(VK_MENU));
+    // issue #568: os atalhos escolhidos pelo usuário valem antes dos fixos
+    let tecla_mod = [VK_LWIN, VK_RWIN, VK_LCONTROL, VK_RCONTROL, VK_CONTROL, VK_LMENU, VK_RMENU, VK_MENU, VK_LSHIFT, VK_RSHIFT, VK_SHIFT].iter().any(|v| v.0 as u32 == vk);
+    if !tecla_mod {
+        if !down && TECLA_PROPRIA.load(Ordering::Relaxed) == vk {
+            TECLA_PROPRIA.store(0, Ordering::Relaxed);
+            return LRESULT(1);
+        }
+        if down {
+            let m = (ctrl as u8 * crate::teclas::CTRL) | (alt as u8 * crate::teclas::ALT) | (shift as u8 * crate::teclas::SHIFT) | ((st.win_down || down_now(VK_LWIN) || down_now(VK_RWIN)) as u8 * crate::teclas::WIN);
+            if let Some(a) = crate::teclas::procura(m, vk) {
+                if TECLA_PROPRIA.swap(vk, Ordering::Relaxed) != vk {
+                    if alt && m & crate::teclas::WIN == 0 {
+                        inject(0xE8, false); // a tecla muda: o Alt solto não vira um "Alt sozinho" no app da frente
+                        inject(0xE8, true);
+                    }
+                    dispara_acao(a);
+                }
+                if st.win_down {
+                    st.win_combo = true;
+                    st.win_eaten = true; // o Iniciar não abre ao soltar o Win
+                }
+                return LRESULT(1);
+            }
+        }
+    }
     if win {
         // a tecla segue para o Windows desde que desce (AltSnap e afins a veem segurada); ao soltar, a tecla muda (0xE8)
         // antes do Win: o Windows não vê um Win "sozinho" e o Iniciar não abre
@@ -349,7 +375,8 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if st.win_down {
             st.win_down = false;
             if !st.win_combo && k.time.wrapping_sub(st.win_at) <= 1000 {
-                post(WM_APP_LAUNCHPAD, 0, 0); // sozinha: Launchpad/Spotlight
+                // sozinha: a ação escolhida em Ajustes > Teclado (padrão: Launchpad; issue #568 pediu o Spotlight)
+                dispara_acao(crate::teclas::win_sozinha());
             }
             // combinação que foi para o Windows (Win+V, Win+.): ele mesmo não abre o Iniciar (issue #27)
             if st.win_passed && !st.win_eaten {
@@ -567,6 +594,31 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
     next()
 }
+/// issue #568: a ação de um atalho escolhido pelo usuário (código = índice em teclas::ACOES + 1). Só avisos postados:
+/// o gancho não pode demorar
+fn dispara_acao(a: u8) {
+    unsafe {
+        let painel = || RegisterWindowMessageW(w!("ShellAbrirPainel"));
+        match a {
+            1 => post(WM_APP_LAUNCHPAD, 0, 0),
+            2 => post(WM_APP_SPOTLIGHT, 0, 0),
+            3 => post(WM_APP_MISSION, 0, 0),
+            4 => post(WM_APP_SIRI, 0, 0),
+            5 => crate::ilha::assistente(),
+            6 => post(painel(), 9, 0),
+            7 => post(painel(), 10, 0),
+            8 => post(WM_APP_SETTINGS, 0, 0),
+            9 => post(WM_APP_WINKEY, 'E' as usize, 0),
+            10 => post(WM_APP_WINKEY, 'D' as usize, 0),
+            11 => post(WM_APP_CAPTURA, 5, 0),
+            12 => post(WM_APP_MONITOR, 0, 0),
+            13 => post(WM_APP_LOCK, 0, 0),
+            _ => {}
+        }
+    }
+}
+/// a tecla do atalho próprio apertada: o soltar dela também é nosso (o app da frente não vê só a metade)
+static TECLA_PROPRIA: AtomicU32 = AtomicU32::new(0);
 /// log de fora do gancho (escrever no disco dentro dele pode estourar o LowLevelHooksTimeout)
 fn log_fora(t: String) {
     std::thread::spawn(move || log!("{t}"));

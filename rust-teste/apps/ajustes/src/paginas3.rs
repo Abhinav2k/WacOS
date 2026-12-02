@@ -977,6 +977,45 @@ pub fn teclado() -> Page {
         popup("Win+H", &["Ocultar o app", "Digitação por voz do Windows"], || (setting("atalho_win_h", "ocultar") == "voz") as i32, |i| set_setting("atalho_win_h", if i == 1 { "voz" } else { "ocultar" })),
         note("Win+Q encerra o app, Win+H oculta o app e Win+W fecha a janela, como Command no Mac. Desligado, esses atalhos voltam ao Windows."),
     ], "Atalhos", ""));
+    // issue #568: qualquer tecla para o Launchpad, o Spotlight e os outros recursos (pedido de 02/12/2026)
+    {
+        let mut rows = vec![popup("Tecla Windows sozinha", &["Launchpad", "Spotlight", "Mission Control", "Siri", "Assistente da Ilha", "Central de Controle", "Central de Notificações", "Nada", "Menu Iniciar do Windows"], || {
+            if setting("tecla_windows_launchpad", "1") == "0" {
+                return 8;
+            }
+            match setting("tecla_win_sozinha", "launchpad").as_str() {
+                "spotlight" => 1,
+                "mission" => 2,
+                "siri" => 3,
+                "ilha_ia" => 4,
+                "central" => 5,
+                "notificacoes" => 6,
+                "nada" => 7,
+                _ => 0,
+            }
+        }, |i| {
+            set_setting("tecla_windows_launchpad", if i == 8 { "0" } else { "1" });
+            if i < 8 {
+                set_setting("tecla_win_sozinha", ["launchpad", "spotlight", "mission", "siri", "ilha_ia", "central", "notificacoes", "nada"][i.clamp(0, 7) as usize]);
+            }
+        })];
+        for (i, (id, nome, padrao)) in ATALHOS.iter().enumerate() {
+            let atual = setting(&format!("atalho_{id}"), "");
+            let texto = if atual.is_empty() { padrao.to_string() } else { atalho_nome(&atual) };
+            let _ = i;
+            rows.push(button(nome, &texto, move || grava_atalho(id), ""));
+        }
+        rows.push(button("Atalhos de Teclado", "Restaurar Padrões", || {
+            for (id, _, _) in ATALHOS.iter() {
+                set_setting(&format!("atalho_{id}"), "");
+            }
+            set_setting("tecla_win_sozinha", "launchpad");
+            set_setting("tecla_windows_launchpad", "1");
+            rebuild();
+        }, ""));
+        rows.push(note("Clique num atalho e aperte as teclas novas (Esc cancela). O atalho escolhido vale antes dos atalhos fixos do WacOS e dos apps."));
+        p.groups.push(g(rows, "Atalhos de Teclado", ""));
+    }
     // PR #339: mapeamento do teclado ao estilo Mac
     p.groups.push(g(vec![
         flag1("Trocar Alt e Ctrl esquerdos", "trocar_alt_ctrl_esquerdos", "0"),
@@ -986,6 +1025,140 @@ pub fn teclado() -> Page {
         note("Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do WacOS está ativo. Para reativá-lo, desligue esta opção e reative o módulo no PowerToys. Saia dos scripts do AutoHotkey antes de usar o mapeamento do WacOS."),
     ], "Mapeamento do Teclado", ""));
     p
+}
+/// issue #568: as ações com atalho próprio (a mesma lista e ordem do shell/src/teclas.rs) e o atalho fixo de cada uma
+const ATALHOS: [(&str, &str, &str); 13] = [
+    ("launchpad", "Launchpad", "Win"),
+    ("spotlight", "Spotlight", "Win+Espaço"),
+    ("mission", "Mission Control", "Win+Tab"),
+    ("siri", "Siri", "Win+S"),
+    ("ilha_ia", "Assistente da Ilha", "Win+J"),
+    ("central", "Central de Controle", "Win+A"),
+    ("notificacoes", "Central de Notificações", "Win+N"),
+    ("ajustes", "Ajustes do Sistema", "Win+I"),
+    ("finder", "Finder", "Win+E"),
+    ("mesa", "Mostrar a Mesa", "Win+D"),
+    ("captura", "Captura de Tela", "Win+Shift+5"),
+    ("monitor", "Monitor de Atividade", "Ctrl+Shift+Esc"),
+    ("bloquear", "Bloquear Tela", "Ctrl+Win+Q"),
+];
+/// "ctrl+win+75" → "Ctrl+Win+K" (o nome da tecla vem do Windows, no idioma do teclado)
+fn atalho_nome(s: &str) -> String {
+    let mut out = String::new();
+    for p in s.split('+') {
+        match p {
+            "ctrl" => out += "Ctrl+",
+            "alt" => out += "Alt+",
+            "shift" => out += "Shift+",
+            "win" => out += "Win+",
+            n => {
+                let vk: u32 = n.parse().unwrap_or(0);
+                out += &tecla_nome(vk);
+            }
+        }
+    }
+    out
+}
+fn tecla_nome(vk: u32) -> String {
+    use comum::windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyNameTextW, MapVirtualKeyW, MAPVK_VK_TO_VSC};
+    unsafe {
+        let sc = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
+        // setas, Insert/Delete/Home/End/PgUp/PgDn e a barra do teclado numérico são "estendidas"
+        let ext = [0x21u32, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x6F].contains(&vk);
+        let mut b = [0u16; 64];
+        let n = GetKeyNameTextW(((sc << 16) | if ext { 1 << 24 } else { 0 }) as i32, &mut b);
+        if n > 0 {
+            from_w(&b[..n as usize])
+        } else {
+            format!("#{vk}")
+        }
+    }
+}
+static GRAVANDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static GRAVA_MODS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static GRAVADO: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// enquanto grava, este gancho (o mais novo, então o primeiro a ver as teclas) come tudo: nem o shell nem o Windows
+/// abrem nada com as teclas apertadas
+unsafe extern "system" fn grava_hook(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT {
+    use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
+    use std::sync::atomic::Ordering;
+    if code == HC_ACTION as i32 && GRAVANDO.load(Ordering::Relaxed) {
+        let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
+        let vk = k.vkCode;
+        let down = w_.0 == WM_KEYDOWN as usize || w_.0 == WM_SYSKEYDOWN as usize;
+        let bit = match VIRTUAL_KEY(vk as u16) {
+            VK_LCONTROL | VK_RCONTROL | VK_CONTROL => 1,
+            VK_LMENU | VK_RMENU | VK_MENU => 2,
+            VK_LSHIFT | VK_RSHIFT | VK_SHIFT => 4,
+            VK_LWIN | VK_RWIN => 8,
+            _ => 0,
+        };
+        if bit != 0 {
+            let m = GRAVA_MODS.load(Ordering::Relaxed);
+            GRAVA_MODS.store(if down { m | bit } else { m & !bit }, Ordering::Relaxed);
+        } else if down {
+            let m = GRAVA_MODS.load(Ordering::Relaxed);
+            if vk != VK_ESCAPE.0 as u32 || m != 0 {
+                let mut s = String::new();
+                for (b, n) in [(1u8, "ctrl"), (2, "alt"), (4, "shift"), (8, "win")] {
+                    if m & b != 0 {
+                        s += n;
+                        s += "+";
+                    }
+                }
+                s += &vk.to_string();
+                *GRAVADO.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
+            }
+            GRAVANDO.store(false, Ordering::Relaxed);
+        }
+        return LRESULT(1);
+    }
+    CallNextHookEx(None, code, w_, l)
+}
+/// issue #568: grava o próximo atalho apertado para a ação (Esc cancela; 15 s sem nada, desiste)
+fn grava_atalho(id: &str) {
+    use std::sync::atomic::Ordering;
+    unsafe {
+        *GRAVADO.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        GRAVA_MODS.store(0, Ordering::Relaxed);
+        GRAVANDO.store(true, Ordering::Relaxed);
+        let hi = comum::windows::Win32::System::LibraryLoader::GetModuleHandleW(None).map(|m| HINSTANCE(m.0)).unwrap_or_default();
+        let Ok(hk) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(grava_hook), hi, 0) else {
+            GRAVANDO.store(false, Ordering::Relaxed);
+            return;
+        };
+        // o aviso: uma janelinha centrada sobre os Ajustes
+        let mut wr = RECT::default();
+        let _ = GetWindowRect(window(), &mut wr);
+        let (ww, wh) = (420, 64);
+        let t = wz(&format!("{}\n{}", tr("Aperte o novo atalho…"), tr("Esc cancela")));
+        let aviso = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, w!("STATIC"), pc(&t), WS_POPUP | WS_BORDER | WS_VISIBLE | WINDOW_STYLE(1), (wr.left + wr.right - ww) / 2, (wr.top + wr.bottom - wh) / 2, ww, wh, window(), None, hi, None).unwrap_or_default();
+        let t0 = GetTickCount();
+        let mut m = MSG::default();
+        while GRAVANDO.load(Ordering::Relaxed) && GetTickCount().wrapping_sub(t0) < 15000 {
+            while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        GRAVANDO.store(false, Ordering::Relaxed);
+        let _ = UnhookWindowsHookEx(hk);
+        if !aviso.0.is_null() {
+            let _ = DestroyWindow(aviso);
+        }
+    }
+    let novo = GRAVADO.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(s) = novo {
+        // o mesmo atalho em outra ação sai de lá
+        for (outro, _, _) in ATALHOS.iter() {
+            if *outro != id && setting(&format!("atalho_{outro}"), "") == s {
+                set_setting(&format!("atalho_{outro}"), "");
+            }
+        }
+        set_setting(&format!("atalho_{id}"), &s);
+    }
+    rebuild();
 }
 pub fn mouse() -> Page {
     let mut p = Page::default();
