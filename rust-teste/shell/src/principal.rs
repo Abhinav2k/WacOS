@@ -21,6 +21,7 @@ use comum::windows::Win32::System::Threading::*;
 use comum::windows::Win32::UI::Accessibility::*;
 use comum::windows::Win32::UI::HiDpi::*;
 use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
+use comum::windows::Win32::UI::Input::{GetRawInputData, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RID_INPUT, RIM_TYPEKEYBOARD};
 use comum::windows::Win32::UI::Shell::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
@@ -79,6 +80,12 @@ static SWAPPED_ALT: AtomicBool = AtomicBool::new(false);
 static SWAPPED_CTRL: AtomicBool = AtomicBool::new(false);
 static REMAP_SPACE_HELD: AtomicBool = AtomicBool::new(false);
 static KEY_THREAD_ON: AtomicBool = AtomicBool::new(false);
+/// Alt+Tab do Mac mesmo com a tecla Windows deixada para o Windows (tecla_windows_launchpad=0); fora do modo só Dock
+static ALT_TAB_SEMPRE: AtomicBool = AtomicBool::new(true);
+/// Win+S: a Siri pronta (lido fora do gancho: shell::setting espera a releitura dos ajustes e a chave é um arquivo)
+static SIRI_PRONTA: AtomicBool = AtomicBool::new(false);
+/// último aviso que o gancho do teclado recebeu (GetTickCount): o vigia compara com o Raw Input
+static GANCHO_VISTO: AtomicU32 = AtomicU32::new(0);
 fn update_keyboard_remap() {
     SWAP_LEFT_MODS.store(shell::setting("trocar_alt_ctrl_esquerdos", "0") == "1", Ordering::Relaxed);
     MAC_SPACE_KEYS.store(shell::setting("atalhos_espaco_mac", "0") == "1", Ordering::Relaxed);
@@ -231,6 +238,7 @@ fn le_atalho_spot() -> i32 {
     }
 }
 unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    GANCHO_VISTO.store(GetTickCount(), Ordering::Relaxed);
     let next = || CallNextHookEx(HHOOK(KB_HOOK.load(Ordering::Relaxed) as *mut _), code, w, l);
     if code != HC_ACTION as i32 {
         return next();
@@ -309,11 +317,14 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         ALT_TAB.store(false, Ordering::Relaxed);
         return next();
     }
-    if !FULL_HOOK.load(Ordering::Relaxed) || ours {
+    // a tecla Windows deixada para o Windows (tecla_windows_launchpad=0) não leva junto o Alt+Tab do Mac (o seletor do
+    // Windows aparecia e parecia o WacOS falhando)
+    let full = FULL_HOOK.load(Ordering::Relaxed);
+    if ours || (!full && !ALT_TAB_SEMPRE.load(Ordering::Relaxed)) {
         return next();
     }
     let is = |v: VIRTUAL_KEY| vk == v.0 as u32;
-    let win = is(VK_LWIN) || is(VK_RWIN);
+    let win = full && (is(VK_LWIN) || is(VK_RWIN));
     // issue #60: o "soltar" do Win às vezes não passa por aqui (UAC, Ctrl+Alt+Del): vale o estado real
     if !win && st.win_down && !down_now(VK_LWIN) && !down_now(VK_RWIN) {
         st.win_down = false;
@@ -360,11 +371,18 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     // issue #474: e fica com ele até soltar o Alt. O seletor do Windows vira a janela da frente, o jogo "sai da frente" e,
     // no Tab seguinte, o nosso abria também (os dois juntos)
     static ALT_TAB_WIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if !down && (is(VK_LMENU) || is(VK_RMENU) || is(VK_MENU)) {
-        ALT_TAB_WIN.store(false, Ordering::Relaxed);
+    // o Alt solto, ou um Alt novo apertado (o soltar pode ter ido para outra área de trabalho, como a do UAC): de novo nosso
+    static ALT_SEGURO: AtomicBool = AtomicBool::new(false);
+    if is(VK_LMENU) || is(VK_RMENU) || is(VK_MENU) {
+        if !down || !ALT_SEGURO.load(Ordering::Relaxed) {
+            ALT_TAB_WIN.store(false, Ordering::Relaxed);
+        }
+        ALT_SEGURO.store(down, Ordering::Relaxed);
     }
     if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && alt && !ctrl && !ALT_TAB.load(Ordering::Relaxed) && (ALT_TAB_WIN.load(Ordering::Relaxed) || crate::jogo::na_frente()) {
-        ALT_TAB_WIN.store(true, Ordering::Relaxed);
+        if !ALT_TAB_WIN.swap(true, Ordering::Relaxed) {
+            log_fora("Alt+Tab com o Windows: jogo na frente (issue #360)".into());
+        }
         return next();
     }
     if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && alt && !ctrl && (ALT_TAB.load(Ordering::Relaxed) || !crate::jogo::na_frente()) {
@@ -388,6 +406,9 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         ALT_TAB.store(false, Ordering::Relaxed);
         post(WM_APP_SWITCH_END, 0, 0); // o Alt solto segue para o Windows normalmente
         return next();
+    }
+    if !full {
+        return next(); // só o Alt+Tab: o resto (tecla Windows e atalhos) fica com o Windows
     }
     if is(VK_ESCAPE) && down && ctrl && shift && !alt {
         post(WM_APP_MONITOR, 0, 0); // Ctrl+Shift+Esc: o nosso Monitor de Atividade
@@ -422,7 +443,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         eat(st);
         return LRESULT(1);
     }
-    if st.win_down && down && !st.win_combo && vk == 'S' as u32 && !shift && !ctrl && !alt && siri::pronta() {
+    if st.win_down && down && !st.win_combo && vk == 'S' as u32 && !shift && !ctrl && !alt && SIRI_PRONTA.load(Ordering::Relaxed) {
         eat(st);
         post(WM_APP_SIRI, 0, 0); // Win+S: a Siri
         return LRESULT(1);
@@ -546,15 +567,121 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
     next()
 }
-fn key_thread() {
-    shell::thread_de_gancho();
+/// log de fora do gancho (escrever no disco dentro dele pode estourar o LowLevelHooksTimeout)
+fn log_fora(t: String) {
+    std::thread::spawn(move || log!("{t}"));
+}
+fn poe_gancho() {
     unsafe {
+        let velho = KB_HOOK.load(Ordering::Relaxed);
         let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_hook), GetModuleHandleW(None).map(|m| HINSTANCE(m.0)).unwrap_or_default(), 0).unwrap_or_default();
         KB_HOOK.store(h.0 as isize, Ordering::Relaxed);
+        if velho != 0 {
+            let _ = UnhookWindowsHookEx(HHOOK(velho as *mut _)); // já tirado pelo Windows: só falha
+        }
+    }
+}
+/// a janela da frente é de um processo elevado (o gancho de um Shell sem elevação não recebe as teclas dela: UIPI)
+fn frente_elevada() -> Option<String> {
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+        if pid == 0 {
+            return None;
+        }
+        let ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut nome = [0u16; 260];
+        let mut n = nome.len() as u32;
+        let _ = QueryFullProcessImageNameW(ph, PROCESS_NAME_WIN32, PWSTR(nome.as_mut_ptr()), &mut n);
+        let exe = String::from_utf16_lossy(&nome[..n as usize]).rsplit('\\').next().unwrap_or("").to_string();
+        let mut tok = HANDLE::default();
+        let mut elevado = false;
+        if comum::windows::Win32::System::Threading::OpenProcessToken(ph, comum::windows::Win32::Security::TOKEN_QUERY, &mut tok).is_ok() {
+            let mut e = comum::windows::Win32::Security::TOKEN_ELEVATION::default();
+            let mut got = 0u32;
+            elevado = comum::windows::Win32::Security::GetTokenInformation(tok, comum::windows::Win32::Security::TokenElevation, Some(&mut e as *mut _ as *mut _), 4, &mut got).is_ok() && e.TokenIsElevated != 0;
+            let _ = CloseHandle(tok);
+        } else {
+            elevado = GetLastError() == ERROR_ACCESS_DENIED; // a ficha de um elevado não abre daqui
+        }
+        let _ = CloseHandle(ph);
+        elevado.then_some(exe)
+    }
+}
+/// Vigia do gancho (pedido de 02/12/2026: o Alt+Tab do Windows aparecia às vezes). O Windows tira um gancho de teclado
+/// que demora mais que o LowLevelHooksTimeout UMA vez, sem avisar, e daí em diante o Alt+Tab e a tecla Windows eram dele
+/// até reiniciar o Shell. A mesma thread recebe o Raw Input do teclado (chega mesmo com outro app na frente): tecla
+/// apertada que chega aqui sem ter passado pelo gancho = gancho fora; ele é posto de novo e o log diz o porquê.
+unsafe extern "system" fn vigia_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
+    if m != WM_INPUT {
+        return DefWindowProcW(h, m, w_, l);
+    }
+    let mut buf = [0u8; 64];
+    let mut n = buf.len() as u32;
+    let hdr = std::mem::size_of::<RAWINPUTHEADER>() as u32;
+    if GetRawInputData(HRAWINPUT(l.0 as *mut _), RID_INPUT, Some(buf.as_mut_ptr() as *mut _), &mut n, hdr) == u32::MAX || n < hdr {
+        return DefWindowProcW(h, m, w_, l);
+    }
+    let ri = &*(buf.as_ptr() as *const RAWINPUT);
+    if ri.header.dwType != RIM_TYPEKEYBOARD.0 {
+        return DefWindowProcW(h, m, w_, l);
+    }
+    let kb = ri.data.keyboard;
+    let solta = kb.Flags as u32 & RI_KEY_BREAK != 0;
+    // teclas falsas (0xFF) e as nossas injetadas (a tecla muda 0xE8) não contam
+    if solta || kb.VKey == 0xFF || kb.VKey == 0xE8 || ri.header.hDevice.0.is_null() {
+        return DefWindowProcW(h, m, w_, l);
+    }
+    let t = GetMessageTime() as u32;
+    let visto = GANCHO_VISTO.load(Ordering::Relaxed);
+    // o gancho roda antes do Raw Input desta mesma tecla (mesma thread): visto há mais de 300 ms = não passou por ele
+    if (t.wrapping_sub(visto) as i32) <= 300 {
+        return DefWindowProcW(h, m, w_, l);
+    }
+    static FALTAS: AtomicU32 = AtomicU32::new(0);
+    static ULT_LOG: AtomicU32 = AtomicU32::new(0);
+    static ULT_POS: AtomicU32 = AtomicU32::new(0);
+    let alt_tab = kb.VKey == VK_TAB.0 && GetAsyncKeyState(VK_MENU.0 as i32) < 0;
+    let agora = GetTickCount();
+    if let Some(exe) = frente_elevada() {
+        if alt_tab || agora.wrapping_sub(ULT_LOG.load(Ordering::Relaxed)) > 60000 {
+            ULT_LOG.store(agora, Ordering::Relaxed);
+            log_fora(format!("teclado: {exe} (de administrador) na frente: o Windows não passa as teclas dela ao Shell{}", if alt_tab { "; o Alt+Tab foi o do Windows" } else { "" }));
+        }
+        return DefWindowProcW(h, m, w_, l);
+    }
+    let f = FALTAS.fetch_add(1, Ordering::Relaxed) + 1;
+    // duas teclas seguidas fora do gancho (uma pode ser só um atraso): põe de novo, no máximo a cada 5 s
+    if f >= 2 || alt_tab {
+        if agora.wrapping_sub(ULT_POS.load(Ordering::Relaxed)) > 5000 {
+            ULT_POS.store(agora, Ordering::Relaxed);
+            FALTAS.store(0, Ordering::Relaxed);
+            poe_gancho();
+            GANCHO_VISTO.store(agora, Ordering::Relaxed);
+            log_fora(format!("teclado: o Windows tirou o gancho do teclado (tempo esgotado: Shell ou PC ocupado); posto de novo{}", if alt_tab { ". Este Alt+Tab foi o do Windows" } else { "" }));
+        }
+    }
+    DefWindowProcW(h, m, w_, l)
+}
+fn key_thread() {
+    shell::thread_de_gancho();
+    poe_gancho();
+    unsafe {
+        let hi = GetModuleHandleW(None).map(|m| HINSTANCE(m.0)).unwrap_or_default();
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(vigia_proc), hInstance: hi, lpszClassName: w!("ShellVigiaTeclado"), ..Default::default() });
+        if let Ok(v) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("ShellVigiaTeclado"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, HWND_MESSAGE, None, hi, None) {
+            let d = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: v };
+            if RegisterRawInputDevices(&[d], std::mem::size_of::<RAWINPUTDEVICE>() as u32).is_err() {
+                log_fora("teclado: sem o vigia do gancho (Raw Input recusado)".into());
+            }
+        }
         let mut m = MSG::default();
-        while GetMessageW(&mut m, None, 0, 0).as_bool() {}
-        if !h.is_invalid() {
-            let _ = UnhookWindowsHookEx(h);
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            DispatchMessageW(&m);
+        }
+        let h = KB_HOOK.load(Ordering::Relaxed);
+        if h != 0 {
+            let _ = UnhookWindowsHookEx(HHOOK(h as *mut _));
         }
     }
 }
@@ -1133,6 +1260,7 @@ fn ajustes_mudaram() {
     MAC_KEYS.store(!shell::so_dock() && shell::setting("atalhos_mac", "1") == "1", Ordering::Relaxed);
     WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
+    SIRI_PRONTA.store(siri::pronta(), Ordering::Relaxed);
     SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
     update_keyboard_remap();
     ensure_key_thread(SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed));
@@ -1860,6 +1988,8 @@ pub fn rodar(args: &[String]) -> i32 {
         let _ = RegisterHotKey(g_msg, 1, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, VK_F12.0 as u32);
         // só Dock: a tecla Windows, o Alt+Tab e a captura de tela ficam com o Windows
         FULL_HOOK.store(!so_dock && shell::setting("tecla_windows_launchpad", "1") == "1", Ordering::Relaxed);
+        ALT_TAB_SEMPRE.store(!so_dock, Ordering::Relaxed);
+        SIRI_PRONTA.store(siri::pronta(), Ordering::Relaxed);
         MAC_KEYS.store(!so_dock && shell::setting("atalhos_mac", "1") == "1", Ordering::Relaxed);
         WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
