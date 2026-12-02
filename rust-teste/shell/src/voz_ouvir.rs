@@ -539,32 +539,58 @@ fn palavra_pelo_whisper() -> bool {
     shell::setting("ilha_ia_ouvir", "auto") != "windows" && comum::whisper::pronto(&whisper_modelo())
 }
 
-// ---- interromper falando por cima (02/12/2026: "tem que ter a opção de interromper o bot enquanto ele está falando,
-// falando outra coisa por cima"; ajuste ilha_ia_interromper, ligado). Enquanto a resposta toca, o microfone fica aberto:
-// o nível da própria voz da Ilha voltando pela caixa de som (o "eco") é acompanhado devagar, e fala de verdade é o som
-// bem acima dele (3x e pelo menos 0,02) por 0,3 s seguidos. Aí a Ilha se cala na hora, avisa a interface (msg_int) e a
-// mesma gravação continua (com os 0,3 s antes, para não perder o começo) até a pessoa parar de falar; o texto vai pela
-// cadeia de transcrição e chega como uma fala normal (msg_voz). Com fone de ouvido o eco quase não existe.
+// ---- interromper falando por cima (02/12/2026: "tem que ter a opção de interromper o bot enquanto ele está falando";
+// depois: "a interrupção tem que ser de uma palavra dita pelo usuário, outros barulhos não podem interromper"). Ajuste
+// ilha_ia_interromper (ligado). Enquanto a resposta toca, o microfone fica aberto; quando há som por 0,5 s, o último
+// 1,6 s vai para o Whisper. Só interrompe se vierem palavras que NÃO estão na própria resposta (o eco da caixa de som
+// é transcrito também e é ignorado): duas palavras novas, ou uma de "parar" ("para", "espera", o nome...). Barulho,
+// música e tosse não viram palavras e não interrompem. Aí a Ilha se cala, avisa a interface (msg_int) e a mesma
+// gravação continua (com o trecho já ouvido, para não perder o começo) até a pessoa parar; o texto vai pela cadeia de
+// transcrição e chega como uma fala normal (msg_voz).
 static VIGIA_INT: AtomicBool = AtomicBool::new(false);
-pub fn vigia_interrupcao(to: HWND, msg_voz: u32, msg_int: u32) {
+pub fn vigia_interrupcao(to: HWND, msg_voz: u32, msg_int: u32, resposta: &str) {
     if shell::setting("ilha_ia_interromper", "1") == "0" {
         return;
     }
     let cad = cadeia();
-    if cad.is_empty() || VIGIA_INT.swap(true, Ordering::SeqCst) {
-        return; // sem transcrição própria (reconhecimento do Windows), ou já vigiando
+    // precisa do Whisper no PC (rápido e sem custo para ouvir pedacinhos o tempo todo)
+    if !cad.contains(&Fonte::Whisper) || VIGIA_INT.swap(true, Ordering::SeqCst) {
+        return;
     }
     let fg = FALA_GEN.load(Ordering::SeqCst);
     let to = to.0 as isize;
+    let resposta = resposta.to_string();
     std::thread::spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        vigia_interrupcao_laco(to, msg_voz, msg_int, fg, cad);
+        vigia_interrupcao_laco(to, msg_voz, msg_int, fg, cad, &resposta);
         VIGIA_INT.store(false, Ordering::SeqCst);
     });
 }
-fn vigia_interrupcao_laco(to: isize, msg_voz: u32, msg_int: u32, fg: i32, cad: Vec<Fonte>) {
+/// as palavras de um texto (sem acento, minúsculas, 2+ letras)
+fn palavras_de(t: &str) -> Vec<String> {
+    t.split(|c: char| !c.is_alphanumeric() && c != '\'').map(so_letras).filter(|p| p.chars().count() >= 2).collect()
+}
+/// as palavras ditas que não são o eco da resposta; Some = é para interromper
+fn fala_por_cima(ouvido: &str, resposta: &[String], nome: &str) -> bool {
+    let novas: Vec<String> = palavras_de(ouvido)
+        .into_iter()
+        .filter(|p| !resposta.iter().any(|r| r == p || (p.chars().count() >= 4 && distancia(p, r) <= 1)))
+        .collect();
+    if novas.is_empty() {
+        return false;
+    }
+    const PARA: [&str; 12] = ["para", "pare", "parar", "espera", "espere", "chega", "calma", "stop", "wait", "silencio", "cala", "ei"];
+    let base = so_letras(nome);
+    novas.len() >= 2 || novas.iter().any(|p| PARA.contains(&p.as_str()) || (!base.is_empty() && distancia(p, &base) <= 1))
+}
+fn vigia_interrupcao_laco(to: isize, msg_voz: u32, msg_int: u32, fg: i32, cad: Vec<Fonte>, resposta: &str) {
+    let resp_palavras = palavras_de(resposta);
+    let nome = shell::setting("ilha_ia_nome", "Jarvis");
+    if whisper_abre().is_err() {
+        return;
+    }
     unsafe {
         let wf = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: 16000, nAvgBytesPerSec: 32000, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
         let mut wi = HWAVEIN::default();
@@ -572,7 +598,7 @@ fn vigia_interrupcao_laco(to: isize, msg_voz: u32, msg_int: u32, fg: i32, cad: V
             return;
         }
         const N: usize = 8;
-        const B: usize = 3200;
+        const B: usize = 3200; // 100 ms
         let tam = std::mem::size_of::<WAVEHDR>() as u32;
         let mut mem: Vec<Vec<u8>> = (0..N).map(|_| vec![0u8; B]).collect();
         let mut hd: Vec<WAVEHDR> = (0..N).map(|_| WAVEHDR::default()).collect();
@@ -585,11 +611,11 @@ fn vigia_interrupcao_laco(to: isize, msg_voz: u32, msg_int: u32, fg: i32, cad: V
         waveInStart(wi);
         let t0 = agora();
         let mut idx = 0usize;
-        let mut eco = 0.01f64;
-        let mut pre: std::collections::VecDeque<Vec<u8>> = std::collections::VecDeque::new();
-        let mut seguidos = 0;
+        let mut janela: std::collections::VecDeque<Vec<u8>> = std::collections::VecDeque::new(); // o último 1,6 s
+        let (mut som, mut ultimo_teste) = (0u32, 0u64);
+        let mut piso_sala = 1.0f64;
         let mut fala: Option<Vec<u8>> = None; // Some depois da interrupção
-        let (mut piso, mut silencio, mut falou) = (1.0f64, 0, false);
+        let (mut piso, mut silencio) = (1.0f64, 0);
         let mut gen = 0;
         loop {
             if fala.is_none() && (FALA_GEN.load(Ordering::SeqCst) != fg || (!falando_agora() && agora() - t0 > 1500)) {
@@ -613,30 +639,25 @@ fn vigia_interrupcao_laco(to: isize, msg_voz: u32, msg_int: u32, fg: i32, cad: V
             let rms = if a.is_empty() { 0.0 } else { (a.iter().map(|&x| x as f64 * x as f64).sum::<f64>() / a.len() as f64).sqrt() / 32768.0 };
             match fala.as_mut() {
                 None => {
-                    // o eco da própria voz: acompanha devagar (a fala de verdade não puxa o nível para cima)
-                    if rms < eco * 2.0 {
-                        eco = eco * 0.95 + rms * 0.05;
+                    janela.push_back(pedaco);
+                    if janela.len() > 16 {
+                        janela.pop_front();
                     }
-                    pre.push_back(pedaco);
-                    if pre.len() > 4 {
-                        pre.pop_front();
-                    }
-                    if agora() - t0 < 600 {
-                        continue; // o começo da resposta só mede o eco
-                    }
-                    if rms > (eco * 3.0).max(0.02) {
-                        seguidos += 1;
-                    } else {
-                        seguidos = 0;
-                    }
-                    if seguidos >= 3 {
-                        log!("voz: interrompida falando por cima (nível {rms:.3}, eco {eco:.3})");
-                        calar();
-                        gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
-                        ATIVA.store(true, Ordering::SeqCst);
-                        let _ = PostMessageW(HWND(to as *mut _), msg_int, WPARAM(0), LPARAM(0));
-                        fala = Some(pre.iter().flatten().copied().collect());
-                        falou = true;
+                    piso_sala = piso_sala.min(rms.max(0.0002));
+                    som = if rms > (piso_sala * 3.0).max(0.004) { som + 1 } else { som.saturating_sub(1) };
+                    // som por 0,5 s e o último teste há mais de 0,7 s: o Whisper diz se são palavras novas
+                    if som >= 5 && agora() - ultimo_teste > 700 && janela.len() >= 8 {
+                        ultimo_teste = agora();
+                        let trecho: Vec<u8> = janela.iter().flatten().copied().collect();
+                        let ouvido = whisper_texto(&wav_de(&trecho), "").map(|t| limpa_whisper(&t)).unwrap_or_default();
+                        if !ouvido.is_empty() && fala_por_cima(&ouvido, &resp_palavras, &nome) && FALA_GEN.load(Ordering::SeqCst) == fg {
+                            log!("voz: interrompida por palavras ditas por cima");
+                            calar();
+                            gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
+                            ATIVA.store(true, Ordering::SeqCst);
+                            let _ = PostMessageW(HWND(to as *mut _), msg_int, WPARAM(0), LPARAM(0));
+                            fala = Some(trecho);
+                        }
                     }
                 }
                 Some(f) => {
@@ -658,7 +679,7 @@ fn vigia_interrupcao_laco(to: isize, msg_voz: u32, msg_int: u32, fg: i32, cad: V
         }
         waveInClose(wi);
         let Some(f) = fala else { return };
-        if !falou || gen != GEN.load(Ordering::SeqCst) {
+        if gen != GEN.load(Ordering::SeqCst) {
             ATIVA.store(false, Ordering::SeqCst);
             return;
         }

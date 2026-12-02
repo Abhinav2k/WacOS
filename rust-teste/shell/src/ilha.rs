@@ -2133,9 +2133,9 @@ fn ia_comeca() {
         start_frames();
         return;
     }
-    if !px().liga && !CONTINUO.load(Ordering::SeqCst) {
-        shell::sound("Tink"); // na ligação e na conversa contínua, sem o "tink" a cada vez que volta a ouvir
-    }
+    // o som de "estou ouvindo" (02/12/2026: "falta o sonzinho de quando o Jarvis está escutando"): toca sempre que
+    // começa a ouvir, também na conversa contínua e na ligação (antes ficava mudo nelas)
+    shell::sound("Tink");
     crate::voz::ouvir(st.wnd, WM_IL_VOZ);
     log!("ilha: IA ouvindo");
     update();
@@ -2240,7 +2240,7 @@ fn ia_resposta(texto: String, erro: bool, falar: bool) {
         a.fim_marcado = false;
         crate::voz::falar(&texto, &a.motor, &a.voz_nome);
         // falar por cima interrompe (o microfone fica atento enquanto ela fala)
-        crate::voz::vigia_interrupcao(s().wnd, WM_IL_VOZ, WM_IL_INTERROMPE);
+        crate::voz::vigia_interrupcao(s().wnd, WM_IL_VOZ, WM_IL_INTERROMPE, &texto);
     } else {
         // sem voz: o tempo de ler
         a.fim_marcado = true;
@@ -2290,6 +2290,13 @@ fn ia_sistema() -> String {
         quem,
         crate::assistente::COMANDOS
     );
+    // o modo agente (02/12/2026): com ele, o Claude Code/Codex faz o resto com as próprias ferramentas
+    let cli = matches!(shell::setting("siri_provedor", "0").as_str(), "11" | "12");
+    if cli && shell::setting("ilha_ia_agente", "0") == "1" {
+        t += " AGENT MODE IS ON: besides the @ commands above, you can do anything else the user asks on this PC yourself, with your own tools (run PowerShell or other commands, read and edit files, control apps and windows, for example close a Chrome tab or change a setting). Do it instead of saying you can't; keep the @ commands for the simple things they cover. Before anything destructive or hard to undo, ask first.";
+    } else {
+        t += " If the user asks for something these commands can't do (editing files, closing a browser tab, changing a setting...), say briefly that it needs the agent mode, which can be turned on in the Island settings (with Claude Code or Codex as the AI).";
+    }
     if st.m.has && !st.m.title.is_empty() {
         let por = if st.m.artist.is_empty() { String::new() } else { format!(" by {}", st.m.artist) };
         t += &format!(" Music on the PC now: \"{}\"{por} ({}).", st.m.title, if st.m.playing { "playing" } else { "paused" });
