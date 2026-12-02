@@ -59,7 +59,10 @@ pub fn dados() -> &'static mut Dados {
     let d = D.get().get_or_insert_with(Dados::default);
     if !d.lido {
         d.lido = true;
-        carrega(d);
+        // as fotos (guia, GitHub) não leem as tarefas, lembretes e memória reais: só o que o modo foto põe de exemplo
+        if !crate::shell::foto() {
+            carrega(d);
+        }
     }
     d
 }
@@ -184,6 +187,9 @@ fn carrega(d: &mut Dados) {
 }
 
 pub fn salva() {
+    if crate::shell::foto() {
+        return; // o modo foto não leu o arquivo: gravar apagaria os dados reais
+    }
     let d = dados();
     let mut t = String::new();
     for x in &d.tarefas {
