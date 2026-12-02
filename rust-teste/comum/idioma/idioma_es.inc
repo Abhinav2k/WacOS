@@ -254,3 +254,8 @@
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"Crea la clave en elevenlabs.io (Developers > API Keys) y pulsa Pegar clave (se guarda cifrada en este PC); las voces de tu cuenta aparecen en la lista. El plan gratis da 10.000 caracteres al mes. Para otra voz, copia su ID y pulsa Pegar ID de voz." },
 { L"não falou", L"no habló" },
 { L"Esta resposta fica só em texto.", L"Esta respuesta queda solo en texto." },
+{ L"Conversa contínua", L"Conversación continua" },
+{ L"Até mais!", L"¡Hasta luego!" },
+{ L"Depois de responder, volta a ouvir. Para com um silêncio ou \"pode parar\".", L"Tras responder, vuelve a escuchar. Para con un silencio o \"para\"." },
+{ L"Depois de responder, a Ilha volta a ouvir sozinha: dá para conversar sem chamar de novo. Ela para quando você fica em silêncio, diz \"pode parar\", \"tchau\" ou \"é só isso\", ou fecha a Ilha.", L"Tras responder, la Isla vuelve a escuchar sola: puedes seguir hablando sin llamarla de nuevo. Se detiene si te quedas en silencio, dices \"para\", \"adiós\" o \"eso es todo\", o cierras la Isla." },
+{ L"Diga o nome do assistente e o pedido, juntos (\"Jarvis, como está o tempo?\") ou separados. O microfone fica ligado o tempo todo (a bolinha laranja acende); com o Whisper baixado, é ele que reconhece o nome, no próprio PC.", L"Di el nombre del asistente y tu pedido, juntos (\"Jarvis, ¿qué tiempo hace?\") o por separado. El micrófono queda siempre encendido (se enciende el punto naranja); con Whisper descargado, él reconoce el nombre en el PC." },

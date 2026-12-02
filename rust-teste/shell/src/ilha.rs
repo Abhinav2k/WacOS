@@ -87,6 +87,41 @@ const TM_FORA: usize = 142;
 /// (02/12/2026: "só na aba Chat ela não pode sumir; nas outras, fica 3-4 segundos parada até o usuário interagir de
 /// novo") fora do Chat, o ponteiro saiu e não voltou em 3,5 s: fecha
 const TM_SAIDA: usize = 143;
+/// a conversa contínua (pedido de 02/12/2026: "a IA continua captando depois que o usuário chamou, dá para conversar
+/// sem parar"; ajuste ilha_ia_continuo): acabou de falar a resposta, volta a ouvir sozinha. Para com um silêncio
+/// (ninguém falou), com "pode parar"/"tchau"/"é só isso", com Esc/o X ou um clique fora
+const TM_CONT: usize = 145;
+static CONTINUO: AtomicBool = AtomicBool::new(false);
+static REOUVIR: AtomicBool = AtomicBool::new(false);
+fn continuo_ligado() -> bool {
+    shell::setting("ilha_ia_continuo", "0") == "1"
+}
+/// volta a ouvir na conversa contínua
+fn cont_ouvir() {
+    if !CONTINUO.load(Ordering::SeqCst) || !ia().on {
+        return;
+    }
+    REOUVIR.store(true, Ordering::SeqCst);
+    let a = ia();
+    a.fase = IaFase::Nada;
+    ia_comeca();
+}
+/// a pessoa pediu para parar ("pode parar", "tchau", "é só isso"...)
+fn e_pedido_de_parar(q: &str) -> bool {
+    let t: String = q.to_lowercase().chars().map(|c| match c {
+        'á' | 'à' | 'â' | 'ã' => 'a',
+        'é' | 'ê' => 'e',
+        'í' => 'i',
+        'ó' | 'ô' | 'õ' => 'o',
+        'ú' => 'u',
+        'ç' => 'c',
+        c if c.is_alphanumeric() || c == ' ' => c,
+        _ => ' ',
+    }).collect();
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    const FIM: [&str; 16] = ["pode parar", "parar", "para", "chega", "tchau", "ate mais", "ate logo", "e so isso", "so isso", "obrigado e so isso", "encerrar", "desligar", "stop", "bye", "thats all", "that s all"];
+    FIM.iter().any(|f| t == *f || (t.len() <= 30 && (t.starts_with(&format!("{f} ")) || t.ends_with(&format!(" {f}")))))
+}
 /// a aba Chat (a Conversa do assistente): só ela fica aberta até um clique fora
 fn aba_chat() -> bool {
     s().tab == TAB_IA && ia().sub == 0
@@ -2014,6 +2049,10 @@ fn ia_fecha() {
     a.fase = IaFase::Nada;
     a.no_painel = false;
     px_liga_acabou(); // fechar a IA encerra a ligação
+    CONTINUO.store(false, Ordering::SeqCst); // e a conversa contínua
+    unsafe {
+        let _ = KillTimer(s().wnd, TM_CONT);
+    }
     unsafe {
         let _ = KillTimer(s().wnd, TM_IA);
         let _ = KillTimer(s().wnd, TM_IAFIM);
@@ -2035,6 +2074,10 @@ fn ia_comeca() {
     if a.fase == IaFase::Ouvindo {
         ia_fecha(); // o atalho de novo enquanto ouve: desiste
         return;
+    }
+    // uma conversa nova (não a volta da contínua): vale o ajuste da conversa contínua
+    if !REOUVIR.swap(false, Ordering::SeqCst) {
+        CONTINUO.store(continuo_ligado() && !px().liga, Ordering::SeqCst);
     }
     a.num += 1;
     crate::voz::calar();
@@ -2607,6 +2650,13 @@ fn ia_executa(f: &IaFim) -> String {
     feito
 }
 fn ia_pergunta(q: String) {
+    if CONTINUO.load(Ordering::SeqCst) && e_pedido_de_parar(&q) {
+        log!("ilha: conversa contínua encerrada pela pessoa (\"{q}\")");
+        CONTINUO.store(false, Ordering::SeqCst);
+        ia().ouvido = q;
+        ia_resposta(tr("Até mais!"), false, true);
+        return;
+    }
     let a = ia();
     a.fase = IaFase::Pensando;
     a.fase_at = anim::now();
@@ -7012,9 +7062,15 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             return LRESULT(0);
         }
         WM_IL_PALAVRA => {
+            // (02/12/2026) com o Whisper, o que veio junto com o nome ("Jarvis, como está o tempo?") já é a pergunta
+            let pergunta = if wp.0 == 1 && l.0 != 0 { Some(*Box::from_raw(l.0 as *mut String)) } else { None };
             let a = ia();
             if a.on && a.palavra && a.fase == IaFase::Nada {
                 ia_comeca();
+                if let Some(q) = pergunta {
+                    crate::voz::parar();
+                    ia_pergunta(q);
+                }
             }
             return LRESULT(0);
         }
@@ -7033,6 +7089,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 crate::voz::Tipo::Final => {
                     if txt.trim().is_empty() && px().liga {
                         px_liga_proxima(250); // na ligação, o silêncio só volta a ouvir
+                    } else if txt.trim().is_empty() && CONTINUO.load(Ordering::SeqCst) {
+                        // na conversa contínua, um silêncio encerra (sem mensagem de erro)
+                        log!("ilha: conversa contínua encerrada (silêncio)");
+                        px_toca("Pop");
+                        ia_fecha();
                     } else if txt.trim().is_empty() {
                         ia_resposta(tr("Não ouvi nada. Fale de novo com Win+J."), true, false);
                     } else {
@@ -7040,7 +7101,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                     }
                 }
                 _ if px().liga => px_liga_erro(txt),
-                _ => ia_resposta(txt, true, false), // erro do microfone/reconhecimento: a mensagem fica na ilha
+                _ => {
+                    CONTINUO.store(false, Ordering::SeqCst);
+                    ia_resposta(txt, true, false) // erro do microfone/reconhecimento: a mensagem fica na ilha
+                }
             }
             return LRESULT(0);
         }
@@ -7301,6 +7365,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                         a.fim_marcado = true;
                         if px().liga {
                             px_liga_proxima(350); // a ligação: acabou de falar, volta a ouvir
+                        } else if CONTINUO.load(Ordering::SeqCst) {
+                            SetTimer(h, TM_CONT, 450, None); // a conversa contínua: volta a ouvir
                         } else {
                             SetTimer(h, TM_IAFIM, 2600, None);
                         }
@@ -7310,6 +7376,12 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                     }
                     update_timers();
                 }
+                TM_CONT => {
+                    let _ = KillTimer(h, TM_CONT);
+                    if ia().fase == IaFase::Resposta {
+                        cont_ouvir();
+                    }
+                }
                 TM_LIGA => {
                     let _ = KillTimer(h, TM_LIGA);
                     px_liga_ouvir();
@@ -7318,6 +7390,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                     let _ = KillTimer(h, TM_IAFIM);
                     if ia().fase == IaFase::Resposta && px().liga {
                         px_liga_ouvir();
+                    } else if ia().fase == IaFase::Resposta && CONTINUO.load(Ordering::SeqCst) {
+                        cont_ouvir(); // sem voz, depois do tempo de ler
                     } else if ia().fase == IaFase::Resposta {
                         if st.hover_in {
                             SetTimer(h, TM_IAFIM, 1500, None); // o ponteiro em cima segura

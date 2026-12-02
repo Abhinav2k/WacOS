@@ -218,3 +218,8 @@
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"Tạo khóa tại elevenlabs.io (Developers > API Keys) rồi bấm Dán khóa (mã hóa trên máy này); các giọng trong tài khoản sẽ hiện trong danh sách. Gói miễn phí cho 10.000 ký tự mỗi tháng. Với giọng khác, sao chép ID rồi bấm Dán ID giọng." },
 { L"não falou", L"không nói được" },
 { L"Esta resposta fica só em texto.", L"Câu trả lời này chỉ ở dạng chữ." },
+{ L"Conversa contínua", L"Trò chuyện liên tục" },
+{ L"Até mais!", L"Hẹn gặp lại!" },
+{ L"Depois de responder, volta a ouvir. Para com um silêncio ou \"pode parar\".", L"Trả lời xong sẽ nghe tiếp. Dừng khi im lặng hoặc nói \"dừng\"." },
+{ L"Depois de responder, a Ilha volta a ouvir sozinha: dá para conversar sem chamar de novo. Ela para quando você fica em silêncio, diz \"pode parar\", \"tchau\" ou \"é só isso\", ou fecha a Ilha.", L"Trả lời xong, Đảo tự nghe tiếp nên bạn cứ nói mà không cần gọi lại. Nó dừng khi bạn im lặng, nói \"dừng\", \"tạm biệt\" hoặc \"vậy thôi\", hoặc đóng Đảo." },
+{ L"Diga o nome do assistente e o pedido, juntos (\"Jarvis, como está o tempo?\") ou separados. O microfone fica ligado o tempo todo (a bolinha laranja acende); com o Whisper baixado, é ele que reconhece o nome, no próprio PC.", L"Nói tên trợ lý và yêu cầu, liền nhau (\"Jarvis, thời tiết thế nào?\") hoặc tách riêng. Micrô luôn bật (chấm cam sáng); nếu đã tải Whisper thì nó nhận ra tên ngay trên máy." },

@@ -254,3 +254,8 @@
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"elevenlabs.io(Developers > API Keys)에서 키를 만들고 키 붙여넣기를 누르세요(이 PC에 암호화 저장). 계정의 음성이 목록에 나타납니다. 무료 요금제는 월 1만 자입니다. 다른 음성은 ID를 복사해 음성 ID 붙여넣기를 누르세요." },
 { L"não falou", L"가 말하지 않았습니다" },
 { L"Esta resposta fica só em texto.", L"이 답변은 텍스트로만 표시됩니다." },
+{ L"Conversa contínua", L"연속 대화" },
+{ L"Até mais!", L"다음에 봐요!" },
+{ L"Depois de responder, volta a ouvir. Para com um silêncio ou \"pode parar\".", L"답한 뒤 다시 듣습니다. 조용하거나 \"그만\"이라고 하면 멈춥니다." },
+{ L"Depois de responder, a Ilha volta a ouvir sozinha: dá para conversar sem chamar de novo. Ela para quando você fica em silêncio, diz \"pode parar\", \"tchau\" ou \"é só isso\", ou fecha a Ilha.", L"답한 뒤 아일랜드가 스스로 다시 들어서 다시 부르지 않고 계속 대화할 수 있습니다. 조용히 있거나 \"그만\", \"안녕\", \"이게 다야\"라고 하거나 아일랜드를 닫으면 멈춥니다." },
+{ L"Diga o nome do assistente e o pedido, juntos (\"Jarvis, como está o tempo?\") ou separados. O microfone fica ligado o tempo todo (a bolinha laranja acende); com o Whisper baixado, é ele que reconhece o nome, no próprio PC.", L"비서 이름과 요청을 함께(\"Jarvis, 날씨 어때?\") 또는 따로 말하세요. 마이크는 항상 켜져 있습니다(주황 점이 켜짐). Whisper를 받았다면 PC에서 Whisper가 이름을 알아듣습니다." },

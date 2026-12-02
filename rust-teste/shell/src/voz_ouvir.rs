@@ -149,7 +149,7 @@ fn whisper_abre() -> std::result::Result<u16, String> {
         let t0 = agora();
         let Ok(mut ch) = std::process::Command::new(&exe)
             // a dica inicial com o nome do assistente: o Whisper acerta "Jarvis" em vez de "Já reviz"
-            .args(["-m", &caminho.to_string_lossy(), "-l", &idioma_whisper(), "--host", "127.0.0.1", "--port", &porta.to_string(), "-t", &threads, "-nt", "--prompt", &format!("{},", shell::setting("ilha_ia_nome", "Jarvis"))])
+            .args(["-m", &caminho.to_string_lossy(), "-l", &idioma_whisper(), "--host", "127.0.0.1", "--port", &porta.to_string(), "-t", &threads, "-nt"])
             .current_dir(exe.parent().unwrap_or(std::path::Path::new(".")))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -235,9 +235,18 @@ fn http_local(porta: u16, caminho: &str, cab: &str, corpo: &[u8], ms: u64) -> (u
     (st, corpo)
 }
 fn transcreve_whisper(wav: &[u8]) -> std::result::Result<String, String> {
+    // a dica com o nome do assistente (por pedido): o Whisper acerta "Jarvis" em vez de "Já reviz"
+    whisper_texto(wav, &format!("{},", shell::setting("ilha_ia_nome", "Jarvis")))
+}
+/// transcreve no Whisper aberto, com uma dica (prompt) ou nenhuma
+fn whisper_texto(wav: &[u8], dica: &str) -> std::result::Result<String, String> {
     let porta = whisper_abre()?;
     let t0 = agora();
-    let (bd, corpo) = multipart(&[("temperature", "0.0".into()), ("response_format", "json".into()), ("language", idioma_whisper())], wav);
+    let mut campos = vec![("temperature", "0.0".to_string()), ("response_format", "json".to_string()), ("language", idioma_whisper())];
+    if !dica.is_empty() {
+        campos.push(("prompt", dica.to_string()));
+    }
+    let (bd, corpo) = multipart(&campos, wav);
     let (st, r) = http_local(porta, "/inference", &format!("Content-Type: multipart/form-data; boundary={bd}\r\n"), &corpo, 30000);
     WSERV_USO.store(agora(), Ordering::SeqCst);
     if st != 200 {
@@ -299,8 +308,8 @@ pub fn teste_ouvir(caminho: &str) -> i32 {
     for _ in 0..2 {
         let t0 = agora();
         match transcreve_cadeia(pcm, &cad) {
-            Ok(t) => saida += &format!("{}|{}|{t}
-", cad.first().map(|f| f.nome()).unwrap_or("-"), agora() - t0),
+            Ok(t) => saida += &format!("{}|{}|{t}|nome: {:?}
+", cad.first().map(|f| f.nome()).unwrap_or("-"), agora() - t0, acha_nome(&t, &shell::setting("ilha_ia_nome", "Jarvis"))),
             Err(e) => saida += &format!("ERRO|{}|{e}
 ", agora() - t0),
         }
@@ -342,4 +351,190 @@ pub fn whisper_fecha() {
         let _ = w.ch.kill();
         let _ = w.ch.wait();
     }
+}
+
+// ---- chamar pelo nome com o Whisper (02/12/2026: "ele não está entendendo quando eu chamo ele"). O reconhecimento do
+// Windows com a lista de frases errava muito o nome. Com o Whisper pronto, o microfone fica aberto e um detector de fala
+// simples (nível acima do ruído da sala) corta cada trecho falado (0,35 a 6 s); o trecho vai para o Whisper SEM dica
+// (com a dica, um ruído curto podia virar o nome) e o texto é comparado com o nome tolerando variações ("já revis",
+// "jarves", "jaarvis"). Se a pessoa disse tudo de uma vez ("Jarvis, como está o tempo?"), o resto já vai como pergunta.
+
+/// o nome sem acento, em minúsculas, só letras
+fn so_letras(t: &str) -> String {
+    let mut s = String::new();
+    for c in t.to_lowercase().chars() {
+        let b = match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            _ => c,
+        };
+        if b.is_alphanumeric() {
+            s.push(b);
+        }
+    }
+    s
+}
+fn distancia(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut ant: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut cur = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            cur[j] = (ant[j] + 1).min(cur[j - 1] + 1).min(ant[j - 1] + if a[i - 1] == b[j - 1] { 0 } else { 1 });
+        }
+        ant = cur;
+    }
+    ant[b.len()]
+}
+/// o nome está no texto? Some(o resto depois dele)
+fn acha_nome(texto: &str, nome: &str) -> Option<String> {
+    let mut base = so_letras(nome);
+    for pre in ["hey", "ei", "ok", "oi"] {
+        if base.len() > pre.len() + 2 && base.starts_with(pre) {
+            base = base[pre.len()..].to_string();
+            break;
+        }
+    }
+    if base.len() < 3 {
+        return None;
+    }
+    // 1 letra de diferença para nomes curtos (com 2, "jamais" passava por "jarvis"); 2 a partir de 8 letras
+    let tol = if base.chars().count() >= 8 { 2 } else { 1 };
+    let palavras: Vec<&str> = texto.split_whitespace().collect();
+    // a palavra sozinha, ou ela juntada com a seguinte ("já revis" -> "jarevis")
+    for i in 0..palavras.len().min(4) {
+        for junta in 1..=2usize {
+            if i + junta > palavras.len() {
+                continue;
+            }
+            let cand: String = palavras[i..i + junta].iter().map(|p| so_letras(p)).collect();
+            if cand.len() < 3 {
+                continue;
+            }
+            if distancia(&cand, &base) <= tol {
+                let resto = palavras[i + junta..].join(" ");
+                return Some(resto.trim_matches(|c: char| c == ',' || c == '.' || c == '!' || c == '?' || c.is_whitespace()).to_string());
+            }
+        }
+    }
+    None
+}
+/// a escuta do nome pelo Whisper; devolve quanto esperar para tentar de novo (0 = parada)
+fn escuta_palavra_whisper(to: isize, msg: u32, nome: &str, gen: i32) -> u32 {
+    if whisper_abre().is_err() {
+        return 30000;
+    }
+    unsafe {
+        let wf = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: 16000, nAvgBytesPerSec: 32000, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+        let mut wi = HWAVEIN::default();
+        if waveInOpen(Some(&mut wi), WAVE_MAPPER, &wf, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR {
+            log!("voz: o microfone não abriu para esperar o nome");
+            return 30000;
+        }
+        const N: usize = 8;
+        const B: usize = 3200; // 100 ms
+        let tam = std::mem::size_of::<WAVEHDR>() as u32;
+        let mut mem: Vec<Vec<u8>> = (0..N).map(|_| vec![0u8; B]).collect();
+        let mut hd: Vec<WAVEHDR> = (0..N).map(|_| WAVEHDR::default()).collect();
+        for i in 0..N {
+            hd[i].lpData = PSTR(mem[i].as_mut_ptr());
+            hd[i].dwBufferLength = B as u32;
+            waveInPrepareHeader(wi, &mut hd[i], tam);
+            waveInAddBuffer(wi, &mut hd[i], tam);
+        }
+        waveInStart(wi);
+        log!("voz: esperando o nome \"{nome}\" (Whisper)");
+        let mut toque = agora();
+        let mut idx = 0usize;
+        let mut piso = 0.01f64;
+        let mut pre: std::collections::VecDeque<Vec<u8>> = std::collections::VecDeque::new(); // 0,3 s antes da fala
+        let mut fala: Vec<u8> = Vec::new();
+        let (mut falando, mut seguidos, mut silencio) = (false, 0, 0);
+        while gen == PAL_GEN.load(Ordering::SeqCst) {
+            std::sync::atomic::compiler_fence(Ordering::SeqCst);
+            let flags = std::ptr::addr_of!((*hd.as_ptr().add(idx)).dwFlags).read_unaligned();
+            if flags & WHDR_DONE == 0 {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+                continue;
+            }
+            let n = hd[idx].dwBytesRecorded as usize;
+            let pedaco = mem[idx][..n].to_vec();
+            hd[idx].dwFlags &= !WHDR_DONE;
+            waveInAddBuffer(wi, &mut hd[idx], tam);
+            idx = (idx + 1) % N;
+            // enquanto espera o nome, o Whisper fica aberto (a primeira chamada não espera o modelo carregar)
+            if agora() - toque > 60000 {
+                toque = agora();
+                WSERV_USO.store(toque, Ordering::SeqCst);
+            }
+            let a = std::slice::from_raw_parts(pedaco.as_ptr() as *const i16, pedaco.len() / 2);
+            let rms = if a.is_empty() { 0.0 } else { (a.iter().map(|&x| x as f64 * x as f64).sum::<f64>() / a.len() as f64).sqrt() / 32768.0 };
+            // o ruído da sala: desce na hora, sobe devagar
+            piso = if rms < piso { rms.max(0.0002) } else { piso * 0.995 + rms * 0.005 };
+            let lim = (piso * 3.0).max(0.006);
+            // a própria voz da Ilha falando não conta
+            let fala_da_ilha = falando_agora();
+            if !falando {
+                pre.push_back(pedaco);
+                if pre.len() > 3 {
+                    pre.pop_front();
+                }
+                if rms > lim && !fala_da_ilha {
+                    seguidos += 1;
+                    if seguidos >= 2 {
+                        falando = true;
+                        silencio = 0;
+                        fala = pre.iter().flatten().copied().collect();
+                    }
+                } else {
+                    seguidos = 0;
+                }
+                continue;
+            }
+            fala.extend_from_slice(&pedaco);
+            silencio = if rms > lim { 0 } else { silencio + 1 };
+            let dur = fala.len() as f64 / 32000.0;
+            // 0,6 s de silêncio fecha o trecho; 6 s no máximo
+            if silencio >= 6 || dur >= 6.0 {
+                falando = false;
+                seguidos = 0;
+                let trecho = std::mem::take(&mut fala);
+                if dur < 0.35 || fala_da_ilha {
+                    continue;
+                }
+                match whisper_texto(&wav_de(&trecho), "") {
+                    Ok(t) => {
+                        let t = limpa_whisper(&t);
+                        if let Some(resto) = acha_nome(&t, nome) {
+                            log!("voz: nome ouvido pelo Whisper (\"{t}\")");
+                            if gen == PAL_GEN.load(Ordering::SeqCst) {
+                                let pergunta = if resto.chars().count() >= 3 { Box::into_raw(Box::new(resto)) as isize } else { 0 };
+                                let _ = PostMessageW(HWND(to as *mut _), msg, WPARAM(1), LPARAM(pergunta));
+                            }
+                        }
+                    }
+                    Err(e) => log!("voz: a escuta do nome não transcreveu ({e})"),
+                }
+            }
+        }
+        waveInStop(wi);
+        waveInReset(wi);
+        for h in hd.iter_mut() {
+            waveInUnprepareHeader(wi, h, tam);
+        }
+        waveInClose(wi);
+    }
+    0
+}
+/// a Ilha está falando agora (para a escuta do nome não ouvir a própria voz)
+fn falando_agora() -> bool {
+    agora() < FALA_FIM.load(Ordering::SeqCst)
+}
+/// usar o Whisper para o nome: ele está pronto e a pessoa não escolheu o reconhecimento do Windows
+fn palavra_pelo_whisper() -> bool {
+    shell::setting("ilha_ia_ouvir", "auto") != "windows" && comum::whisper::pronto(&whisper_modelo())
 }

@@ -26,6 +26,13 @@ unsafe fn aj_ouvir(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         ficha(dc, br, rf(x, y, x + w, y + fh), simb, &nm, atual == *k, HitId::AjOuvir, i as i32, hexcor(0x0a84ff, 1.0));
         x += w + fg;
     }
+    y += fh + 8.0;
+    // a conversa contínua (02/12/2026): volta a ouvir depois de responder
+    let cont = shell::setting("ilha_ia_continuo", "0") == "1";
+    let nm = tr("Conversa contínua");
+    let w = largura_texto(&nm, &f.sub) + 42.0;
+    ficha(dc, br, rf(ca.left, y, ca.left + w, y + fh), "arrow.counterclockwise", &nm, cont, HitId::AjOuvir, 100, hexcor(0x34c759, 1.0));
+    text(dc, br, &tr("Depois de responder, volta a ouvir. Para com um silêncio ou \"pode parar\"."), &f.small, rf(ca.left + w + 10.0, y, ca.right, y + fh), GRAY);
     y += fh + 12.0;
     if atual == "windows" {
         return y;
@@ -115,6 +122,11 @@ fn aj_ouvir_clique(id: HitId, arg: i32) {
         return;
     }
     match id {
+        HitId::AjOuvir if arg == 100 => {
+            let on = shell::setting("ilha_ia_continuo", "0") == "1";
+            shell::set_setting("ilha_ia_continuo", if on { "0" } else { "1" });
+            log!("ilha: conversa contínua {}", if on { "desligada" } else { "ligada" });
+        }
         HitId::AjOuvir => {
             if let Some((k, _)) = AJ_OUVIR.get(arg.max(0) as usize) {
                 shell::set_setting("ilha_ia_ouvir", k);

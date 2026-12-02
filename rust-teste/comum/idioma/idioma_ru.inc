@@ -254,3 +254,8 @@
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"Создайте ключ на elevenlabs.io (Developers > API Keys) и нажмите «Вставить ключ» (хранится зашифрованным на этом ПК); голоса вашего аккаунта появятся в списке. Бесплатный план — 10 000 символов в месяц. Для другого голоса скопируйте его ID и нажмите «Вставить ID голоса»." },
 { L"não falou", L"не сработал" },
 { L"Esta resposta fica só em texto.", L"Этот ответ останется текстом." },
+{ L"Conversa contínua", L"Непрерывный разговор" },
+{ L"Até mais!", L"До встречи!" },
+{ L"Depois de responder, volta a ouvir. Para com um silêncio ou \"pode parar\".", L"После ответа снова слушает. Остановится при тишине или «хватит»." },
+{ L"Depois de responder, a Ilha volta a ouvir sozinha: dá para conversar sem chamar de novo. Ela para quando você fica em silêncio, diz \"pode parar\", \"tchau\" ou \"é só isso\", ou fecha a Ilha.", L"После ответа Остров сам снова слушает, можно продолжать без повторного вызова. Остановится, если вы молчите, скажете «хватит», «пока» или «это всё», или закроете Остров." },
+{ L"Diga o nome do assistente e o pedido, juntos (\"Jarvis, como está o tempo?\") ou separados. O microfone fica ligado o tempo todo (a bolinha laranja acende); com o Whisper baixado, é ele que reconhece o nome, no próprio PC.", L"Назовите ассистента и просьбу вместе («Jarvis, какая погода?») или по отдельности. Микрофон включён всё время (горит оранжевая точка); если Whisper скачан, имя распознаёт он, на ПК." },

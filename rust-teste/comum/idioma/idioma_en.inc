@@ -449,3 +449,8 @@
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"Create the key at elevenlabs.io (Developers > API Keys) and press Paste key (stored encrypted on this PC); your account's voices show up in the list. The free plan gives 10,000 characters a month. For another voice, copy its ID and press Paste voice ID." },
 { L"não falou", L"didn't speak" },
 { L"Esta resposta fica só em texto.", L"This reply stays as text." },
+{ L"Conversa contínua", L"Continuous conversation" },
+{ L"Até mais!", L"See you!" },
+{ L"Depois de responder, volta a ouvir. Para com um silêncio ou \"pode parar\".", L"After answering, it listens again. Stops on silence or \"stop\"." },
+{ L"Depois de responder, a Ilha volta a ouvir sozinha: dá para conversar sem chamar de novo. Ela para quando você fica em silêncio, diz \"pode parar\", \"tchau\" ou \"é só isso\", ou fecha a Ilha.", L"After answering, the Island listens again on its own, so you can keep talking without calling it again. It stops when you stay silent, say \"stop\", \"bye\" or \"that's all\", or close the Island." },
+{ L"Diga o nome do assistente e o pedido, juntos (\"Jarvis, como está o tempo?\") ou separados. O microfone fica ligado o tempo todo (a bolinha laranja acende); com o Whisper baixado, é ele que reconhece o nome, no próprio PC.", L"Say the assistant's name and your request, together (\"Jarvis, how's the weather?\") or separately. The microphone stays on all the time (the orange dot lights up); with Whisper downloaded, it recognizes the name, on your PC." },

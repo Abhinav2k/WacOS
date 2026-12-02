@@ -254,3 +254,8 @@
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"Anahtarı elevenlabs.io'da (Developers > API Keys) oluşturup Anahtarı yapıştır'a basın (bu bilgisayarda şifreli saklanır); hesabınızın sesleri listede görünür. Ücretsiz plan ayda 10.000 karakter verir. Başka bir ses için kimliğini kopyalayıp Ses kimliğini yapıştır'a basın." },
 { L"não falou", L"konuşmadı" },
 { L"Esta resposta fica só em texto.", L"Bu yanıt yalnızca metin olarak kalır." },
+{ L"Conversa contínua", L"Sürekli konuşma" },
+{ L"Até mais!", L"Görüşürüz!" },
+{ L"Depois de responder, volta a ouvir. Para com um silêncio ou \"pode parar\".", L"Yanıttan sonra yeniden dinler. Sessizlikte ya da \"dur\" deyince durur." },
+{ L"Depois de responder, a Ilha volta a ouvir sozinha: dá para conversar sem chamar de novo. Ela para quando você fica em silêncio, diz \"pode parar\", \"tchau\" ou \"é só isso\", ou fecha a Ilha.", L"Yanıttan sonra Ada kendiliğinden yeniden dinler; yeniden çağırmadan konuşmaya devam edebilirsiniz. Sessiz kaldığınızda, \"dur\", \"hoşça kal\" ya da \"bu kadar\" dediğinizde veya Adayı kapattığınızda durur." },
+{ L"Diga o nome do assistente e o pedido, juntos (\"Jarvis, como está o tempo?\") ou separados. O microfone fica ligado o tempo todo (a bolinha laranja acende); com o Whisper baixado, é ele que reconhece o nome, no próprio PC.", L"Asistanın adını ve isteğinizi birlikte (\"Jarvis, hava nasıl?\") ya da ayrı söyleyin. Mikrofon hep açık kalır (turuncu nokta yanar); Whisper indirildiyse adı bilgisayarda o tanır." },

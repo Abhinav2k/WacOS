@@ -254,3 +254,8 @@
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"elevenlabs.io（Developers > API Keys）でキーを作成し「キーを貼り付け」を押します（この PC に暗号化して保存）。アカウントの音声がリストに出ます。無料プランは月 1 万文字。別の音声は ID をコピーして「音声 ID を貼り付け」。" },
 { L"não falou", L"は話しませんでした" },
 { L"Esta resposta fica só em texto.", L"この返答はテキストのみです。" },
+{ L"Conversa contínua", L"連続会話" },
+{ L"Até mais!", L"またね！" },
+{ L"Depois de responder, volta a ouvir. Para com um silêncio ou \"pode parar\".", L"返答後にまた聞き取ります。無言か「ストップ」で終了。" },
+{ L"Depois de responder, a Ilha volta a ouvir sozinha: dá para conversar sem chamar de novo. Ela para quando você fica em silêncio, diz \"pode parar\", \"tchau\" ou \"é só isso\", ou fecha a Ilha.", L"返答後、アイランドが自動でまた聞き取るので、呼び直さずに話し続けられます。黙る、「ストップ」「バイバイ」「以上」と言う、またはアイランドを閉じると終わります。" },
+{ L"Diga o nome do assistente e o pedido, juntos (\"Jarvis, como está o tempo?\") ou separados. O microfone fica ligado o tempo todo (a bolinha laranja acende); com o Whisper baixado, é ele que reconhece o nome, no próprio PC.", L"アシスタントの名前と頼みごとを、続けて（「Jarvis、天気は？」）または別々に言います。マイクは常にオン（オレンジの点が点灯）。Whisper をダウンロード済みなら、名前は PC 上の Whisper が聞き取ります。" },

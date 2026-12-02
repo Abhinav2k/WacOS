@@ -1401,7 +1401,9 @@ pub fn palavra(to: HWND, msg: u32, nome: &str) {
             return; // parada de novo, ou o ditado está com o microfone
         }
         PAL_ATIVA.store(true, Ordering::SeqCst);
-        let espera = match escuta_palavra(to, msg, &nome, gen) {
+        // (02/12/2026) com o Whisper pronto, o nome é ouvido por ele (o reconhecimento do Windows errava muito)
+        let espera = if palavra_pelo_whisper() { Ok(escuta_palavra_whisper(to, msg, &nome, gen)) } else { escuta_palavra(to, msg, &nome, gen) };
+        let espera = match espera {
             Ok(e) => e,
             Err(e) => {
                 log!("voz: palavra de ativação: erro 0x{:08X} {}", e.code().0 as u32, e.message());

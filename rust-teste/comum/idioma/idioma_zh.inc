@@ -419,3 +419,8 @@
 { L"Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz.", L"在 elevenlabs.io（Developers > API Keys）创建密钥后点“粘贴密钥”（加密保存在这台电脑上），你账户里的语音会出现在列表中。免费套餐每月 1 万字符。要用其他语音，复制其 ID 后点“粘贴语音 ID”。" },
 { L"não falou", L"未能朗读" },
 { L"Esta resposta fica só em texto.", L"此回复仅显示文字。" },
+{ L"Conversa contínua", L"连续对话" },
+{ L"Até mais!", L"回头见！" },
+{ L"Depois de responder, volta a ouvir. Para com um silêncio ou \"pode parar\".", L"回答后会继续聆听。安静或说“停止”时结束。" },
+{ L"Depois de responder, a Ilha volta a ouvir sozinha: dá para conversar sem chamar de novo. Ela para quando você fica em silêncio, diz \"pode parar\", \"tchau\" ou \"é só isso\", ou fecha a Ilha.", L"回答后灵动岛会自动继续聆听，无需再次呼唤即可接着说。你保持安静、说“停止”“再见”“就这些”或关闭灵动岛时结束。" },
+{ L"Diga o nome do assistente e o pedido, juntos (\"Jarvis, como está o tempo?\") ou separados. O microfone fica ligado o tempo todo (a bolinha laranja acende); com o Whisper baixado, é ele que reconhece o nome, no próprio PC.", L"说出助手的名字和请求，可以连着说（“Jarvis，天气怎么样？”）或分开说。麦克风会一直开着（橙色圆点亮起）；下载了 Whisper 后，由它在电脑上识别名字。" },
