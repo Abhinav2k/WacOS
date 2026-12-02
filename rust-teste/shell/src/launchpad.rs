@@ -1257,6 +1257,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
         }
         WM_KEYDOWN => {
             let vk = VIRTUAL_KEY(wp.0 as u16);
+            if crate::shell::win_no_painel(vk.0) {
+                close(); // a tecla Windows com o Launchpad aberto: fecha (o Iniciar não abre)
+                return LRESULT(0);
+            }
             if vk == VK_ESCAPE && st.jiggle {
                 st.jiggle = false;
             } else if vk == VK_ESCAPE {

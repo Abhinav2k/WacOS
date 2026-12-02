@@ -3783,6 +3783,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
         WM_KEYDOWN => {
             let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
             let vk = w.0 as u16;
+            if shell::win_no_painel(vk) {
+                close(false); // a tecla Windows com o Spotlight aberto: fecha (o Iniciar não abre)
+                return LRESULT(0);
+            }
             match VIRTUAL_KEY(vk) {
                 VK_ESCAPE => {
                     if st.edit {

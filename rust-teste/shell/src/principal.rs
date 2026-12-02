@@ -86,8 +86,11 @@ static ALT_TAB_SEMPRE: AtomicBool = AtomicBool::new(true);
 static SIRI_PRONTA: AtomicBool = AtomicBool::new(false);
 /// último aviso que o gancho do teclado recebeu (GetTickCount): o vigia compara com o Raw Input
 static GANCHO_VISTO: AtomicU32 = AtomicU32::new(0);
+/// a tecla Windows física chega como F13 (Scancode Map ligado em Ajustes > Teclado)
+static TECLA_F13: AtomicBool = AtomicBool::new(false);
 fn update_keyboard_remap() {
     crate::teclas::recarregar(); // issue #568: os atalhos escolhidos em Ajustes > Teclado
+    TECLA_F13.store(shell::setting("tecla_win_f13", "0") == "1", Ordering::Relaxed);
     SWAP_LEFT_MODS.store(shell::setting("trocar_alt_ctrl_esquerdos", "0") == "1", Ordering::Relaxed);
     MAC_SPACE_KEYS.store(shell::setting("atalhos_espaco_mac", "0") == "1", Ordering::Relaxed);
     let stop = shell::setting("parar_mapeamentos_externos", "0") == "1";
@@ -250,7 +253,9 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         return next();
     }
     let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
-    let vk = k.vkCode;
+    // pedido de 02/12/2026: com a tecla Windows trocada por F13 no registro (Scancode Map), o F13 físico é o Win do WacOS
+    // e o Windows nunca recebe um Win de verdade (sem Iniciar); combinações do Windows ganham um Win injetado
+    let vk = if k.vkCode == 0x7C && TECLA_F13.load(Ordering::Relaxed) { VK_LWIN.0 as u32 } else { k.vkCode };
     let down = w.0 == WM_KEYDOWN as usize || w.0 == WM_SYSKEYDOWN as usize;
     let ours = k.dwExtraInfo == KEY_MARK;
     if remap_mac_keyboard(k, down) {
@@ -382,6 +387,10 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             if st.win_engolido {
                 return LRESULT(1);
             }
+            if k.vkCode == 0x7C {
+                st.win_segurado = true; // o F13 não vai ao Windows; vira Win só se vier uma combinação do Windows
+                return LRESULT(1);
+            }
             return next();
         }
         if st.win_down {
@@ -389,7 +398,8 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             if st.win_engolido || st.win_segurado {
                 // o Windows nunca viu este Win: basta engolir o soltar (sem Iniciar, sem a tecla muda)
                 st.win_segurado = false;
-                if !st.win_combo && k.time.wrapping_sub(st.win_at) <= 1000 {
+                let ja_fechou = GetTickCount().wrapping_sub(crate::shell::FECHADO_PELO_WIN.load(Ordering::Relaxed)) < 700;
+                if !ja_fechou && !st.win_combo && k.time.wrapping_sub(st.win_at) <= 1000 {
                     dispara_acao(crate::teclas::win_sozinha());
                 }
                 return LRESULT(1);
@@ -400,6 +410,10 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             }
             // combinação que foi para o Windows (Win+V, Win+.): ele mesmo não abre o Iniciar (issue #27)
             if st.win_passed && !st.win_eaten {
+                if k.vkCode == 0x7C {
+                    inject(VK_LWIN.0 as u32, true); // o Win injetado na combinação sobe; o F13 não vai ao Windows
+                    return LRESULT(1);
+                }
                 return next();
             }
             inject(0xE8, false);
