@@ -94,6 +94,15 @@ const TM_CONT: usize = 145;
 /// a pessoa falou por cima da resposta (voz::vigia_interrupcao): a Ilha já se calou e a gravação segue
 const WM_IL_INTERROMPE: u32 = WM_APP + 31;
 static SEM_OUVIR: AtomicBool = AtomicBool::new(false);
+/// a ligação acaba quando a resposta que está tocando terminar (o "Até mais!" ou a confirmação do @end)
+static LIGA_FIM: AtomicBool = AtomicBool::new(false);
+/// encerrar a conversa contínua / a ligação (pedido da pessoa ou o @end da IA): a resposta atual ainda é falada
+fn conversa_encerra() {
+    CONTINUO.store(false, Ordering::SeqCst);
+    if px().liga {
+        LIGA_FIM.store(true, Ordering::SeqCst);
+    }
+}
 static CONTINUO: AtomicBool = AtomicBool::new(false);
 static REOUVIR: AtomicBool = AtomicBool::new(false);
 fn continuo_ligado() -> bool {
@@ -109,7 +118,9 @@ fn cont_ouvir() {
     a.fase = IaFase::Nada;
     ia_comeca();
 }
-/// a pessoa pediu para parar ("pode parar", "tchau", "é só isso"...)
+/// a pessoa pediu para parar ("pode parar", "tchau", "encerra a call", "Jarvis, desliga"...). 02/12/2026: a lista exata
+/// não pegava "pode encerrar a call"; agora vale um verbo de encerrar com "call/ligação/conversa", ou o verbo sozinho
+/// numa frase curta. "desliga a luz" não encerra (o objeto não é a conversa)
 fn e_pedido_de_parar(q: &str) -> bool {
     let t: String = q.to_lowercase().chars().map(|c| match c {
         'á' | 'à' | 'â' | 'ã' => 'a',
@@ -121,9 +132,21 @@ fn e_pedido_de_parar(q: &str) -> bool {
         c if c.is_alphanumeric() || c == ' ' => c,
         _ => ' ',
     }).collect();
-    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    const FIM: [&str; 16] = ["pode parar", "parar", "para", "chega", "tchau", "ate mais", "ate logo", "e so isso", "so isso", "obrigado e so isso", "encerrar", "desligar", "stop", "bye", "thats all", "that s all"];
-    FIM.iter().any(|f| t == *f || (t.len() <= 30 && (t.starts_with(&format!("{f} ")) || t.ends_with(&format!(" {f}")))))
+    // sem o nome do assistente e as palavras de enchimento
+    let nome: String = ia().nome.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+    const ENCHE: [&str; 16] = ["pode", "por", "favor", "ja", "agora", "a", "o", "essa", "esta", "isso", "ai", "entao", "ok", "ei", "hey", "please"];
+    let palavras: Vec<&str> = t.split_whitespace().filter(|p| !ENCHE.contains(p) && (nome.is_empty() || !nome.ends_with(*p))).collect();
+    let j = palavras.join(" ");
+    const FIM: [&str; 18] = ["parar", "para", "pare", "chega", "tchau", "ate mais", "ate logo", "e so", "so", "obrigado e so", "valeu e so", "encerrar", "encerra", "stop", "bye", "goodbye", "thats all", "that s all"];
+    if FIM.contains(&j.as_str()) {
+        return true;
+    }
+    const VERBO: [&str; 9] = ["encerr", "deslig", "finaliz", "termin", "parar", "para", "acab", "fecha", "sair"];
+    const OBJ: [&str; 9] = ["call", "chamada", "ligacao", "conversa", "papo", "escuta", "conversacao", "microfone", "chat"];
+    let tem_verbo = palavras.iter().any(|p| VERBO.iter().any(|v| p.starts_with(v)) || matches!(*p, "end" | "hang" | "stop"));
+    let tem_obj = palavras.iter().any(|p| OBJ.contains(p));
+    // "encerra a call", "pode desligar a ligação"; ou o verbo sozinho numa frase curta ("desliga", "pode encerrar")
+    (tem_verbo && tem_obj) || (palavras.len() == 1 && palavras.first().is_some_and(|p| ["encerr", "deslig", "finaliz", "termin"].iter().any(|v| p.starts_with(v))))
 }
 /// a aba Chat (a Conversa do assistente): só ela fica aberta até um clique fora
 fn aba_chat() -> bool {
@@ -2256,7 +2279,8 @@ fn ia_sistema() -> String {
          @music search <song or artist>   (finds and plays it in Spotify, or YouTube Music)\n\
          @folder documents|downloads|desktop|pictures|music|videos|home   (opens it in Finder)\n\
          @system lock|sleep|screenshot|dark|light\n\
-         @close <open app name>   |   @copy <text to put in the clipboard>\n{}\
+         @close <open app name>   |   @copy <text to put in the clipboard>\n\
+         @end   (ends this voice conversation or call: use it when the user asks to stop, end or hang up the call or conversation, or says goodbye)\n{}\
          Use only these commands, never invent others, and never say you did something without its command. If you cannot do it, say so \
          briefly. The user's words come from speech recognition and may have small mistakes: understand the intent. \
          When the user only greets you (\"olá\", \"oi\", \"hey\", \"bom dia\"...), reply with just a short greeting using their \
@@ -2648,6 +2672,11 @@ fn ia_executa(f: &IaFim) -> String {
                     unsafe { SetTimer(s().wnd, TM_IALEMBRA, 20000, None) };
                 }
             }
+            "end" => {
+                // a IA entendeu que a pessoa quer encerrar a conversa/ligação (02/12/2026)
+                conversa_encerra();
+                log!("ilha: IA pediu para encerrar a conversa");
+            }
             "timer" => {
                 let min = a.trim().parse::<f64>().unwrap_or(0.0);
                 if min > 0.0 && min <= 24.0 * 60.0 {
@@ -2662,9 +2691,9 @@ fn ia_executa(f: &IaFim) -> String {
     feito
 }
 fn ia_pergunta(q: String) {
-    if CONTINUO.load(Ordering::SeqCst) && e_pedido_de_parar(&q) {
-        log!("ilha: conversa contínua encerrada pela pessoa (\"{q}\")");
-        CONTINUO.store(false, Ordering::SeqCst);
+    if (CONTINUO.load(Ordering::SeqCst) || px().liga) && e_pedido_de_parar(&q) {
+        log!("ilha: conversa encerrada pela pessoa");
+        conversa_encerra();
         ia().ouvido = q;
         ia_resposta(tr("Até mais!"), false, true);
         return;
@@ -7392,7 +7421,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                     // a voz acabou: fica mais um pouco para ler e fecha
                     if a.fase == IaFase::Resposta && !a.fim_marcado && !crate::voz::falando() {
                         a.fim_marcado = true;
-                        if px().liga {
+                        if px().liga && LIGA_FIM.swap(false, Ordering::SeqCst) {
+                            px_liga_encerra(); // pediram para encerrar: a ligação acaba depois da despedida
+                        } else if px().liga {
                             px_liga_proxima(350); // a ligação: acabou de falar, volta a ouvir
                         } else if CONTINUO.load(Ordering::SeqCst) {
                             SetTimer(h, TM_CONT, 450, None); // a conversa contínua: volta a ouvir
