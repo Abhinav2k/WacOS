@@ -745,6 +745,14 @@ fn vz_amostra(v: &VozPiper) {
     std::thread::spawn(move || {
         let d = std::env::temp_dir().join("WacOS-amostras");
         let _ = std::fs::create_dir_all(&d);
+        // só a amostra desta vez fica (temporária); as outras saem
+        if let Ok(rd) = std::fs::read_dir(&d) {
+            for e in rd.flatten() {
+                if e.path().file_stem().map(|x| x.to_string_lossy().into_owned()) != Some(id.clone()) {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
         let p = d.join(format!("{id}.mp3"));
         if !p.is_file() {
             let tmp = d.join(format!("{id}.mp3.baixando"));

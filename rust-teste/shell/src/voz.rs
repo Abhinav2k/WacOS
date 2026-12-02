@@ -243,8 +243,8 @@ fn grava(gen: i32) -> std::result::Result<Vec<u8>, ()> {
                     silencio += 1;
                 }
             }
-            // 1,6 s de silêncio depois da fala (as pausas no meio da frase não cortam mais), 7 s sem fala, 25 s no máximo
-            if (falou && silencio >= 16) || (!falou && pedacos >= 70) || pedacos >= 250 {
+            // 1,1 s de silêncio depois da fala (02/12/2026: era 1,6 s; "tem como ser mais rápido?"), 7 s sem fala, 25 s
+            if (falou && silencio >= 11) || (!falou && pedacos >= 70) || pedacos >= 250 {
                 break;
             }
         }
@@ -1233,6 +1233,7 @@ pub fn falar_piper(texto: &str, id: &str) {
 /// lê o texto em voz alta. motor: "windows" (no PC), "gemini" ou "openai" (realistas, com a chave da Siri; falhou: lê com
 /// a do Windows). nome_voz vazio = a padrão do motor (Windows: a padrão do Windows; Gemini: Kore; OpenAI: marin)
 pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
+    limpa_temporarios();
     calar();
     if texto.is_empty() {
         return;
@@ -1380,6 +1381,7 @@ fn escuta_palavra(to: isize, msg: u32, nome: &str, gen: i32) -> Result<u32> {
 }
 /// escuta contínua só do nome (gramática local): `msg` para `to` ao ouvir
 pub fn palavra(to: HWND, msg: u32, nome: &str) {
+    limpa_temporarios();
     let to = to.0 as isize;
     *PAL_PEDIDO.lock().unwrap() = Some((to, msg, nome.to_string()));
     let gen = PAL_GEN.fetch_add(1, Ordering::SeqCst) + 1;

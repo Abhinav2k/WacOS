@@ -228,6 +228,13 @@ fn pergunta_cli(pv: &sr::Provedor, q: &str, num: i32, proprio: Option<&str>) -> 
     let _ = std::fs::remove_file(&ultima);
     // outra pergunta feita ou o painel fechado: o CLI é encerrado na hora
     let cancel = move || NUM.load(Ordering::SeqCst) != num;
+    // a Ilha com o Claude Code: ele fica aberto entre as perguntas (mais rápido; siri_claude_aberto.rs)
+    if proprio.is_some() && pv.caminho.starts_with("claude ") {
+        if let Some((r, erro)) = claude_pergunta(&comando_cli(pv), &instr, q, &cancel, if ag { 600 } else { 180 }) {
+            return if r.is_empty() { (String::new(), true) } else { (limpa(&r), erro) };
+        }
+        log!("siri: o Claude Code aberto não respondeu; abre um só para esta pergunta");
+    }
     let (r, codigo, tempo) = sr::roda_cli(&comando_cli(pv), &(instr + q), Some(&cancel));
     if codigo == ERROR_CANCELLED.0 {
         return (String::new(), true); // descartada
@@ -1383,3 +1390,4 @@ pub fn pergunta_ilha(sistema: &str, q: &str) -> (String, bool) {
     let s = sr::com_instrucoes(&format!("{sistema} {}", contexto()));
     pergunta(q, NUM.load(Ordering::SeqCst), Some(&s))
 }
+include!("siri_claude_aberto.rs");

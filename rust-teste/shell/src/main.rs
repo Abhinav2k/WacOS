@@ -114,6 +114,10 @@ fn main() {
         indice::teste(q); // só lê o indice.db salvo
         return;
     }
+    if let Some(q) = args.iter().find_map(|a| a.strip_prefix("--teste-ia=")) {
+        shell::load_settings();
+        std::process::exit(siri::teste_ia(q)); // três perguntas pela Ilha (tempos em %TEMP%\wacos-teste-ia.txt)
+    }
     if let Some(m) = args.iter().find_map(|a| a.strip_prefix("--teste-falar=")) {
         std::process::exit(voz::teste_falar(m)); // fala uma frase com a voz da nuvem (resultado em %TEMP%\wacos-teste-falar.txt)
     }

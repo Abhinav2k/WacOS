@@ -391,6 +391,28 @@ fn distancia(a: &str, b: &str) -> usize {
     ant[b.len()]
 }
 /// o nome está no texto? Some(o resto depois dele)
+/// o som de uma palavra: as letras que soam igual viram uma só ("jarbis", "chavis", "djarvis" -> "javis"...), sem dobras
+fn som_de(p: &str) -> String {
+    let p = p.replace("dj", "j").replace("ch", "j").replace("sh", "j").replace("ph", "f").replace("rv", "v").replace("rb", "v");
+    let mut o = String::new();
+    for c in p.chars() {
+        let c = match c {
+            'b' | 'w' => 'v',
+            'z' | 'x' | 'c' => 's',
+            'g' => 'j',
+            'y' => 'i',
+            'h' => continue,
+            c => c,
+        };
+        if !o.ends_with(c) {
+            o.push(c);
+        }
+    }
+    o
+}
+/// o nome está no texto? Some(o resto depois dele). 02/12/2026: compara pelo som (b/v, ch/j, s/z/x, sem "r" antes de
+/// v/b e sem letras dobradas), em até as 6 primeiras palavras, com 1 letra de folga; quando não acha, o log diz a
+/// palavra mais parecida (só ela, não a frase), para ajustar
 fn acha_nome(texto: &str, nome: &str) -> Option<String> {
     let mut base = so_letras(nome);
     for pre in ["hey", "ei", "ok", "oi"] {
@@ -402,11 +424,13 @@ fn acha_nome(texto: &str, nome: &str) -> Option<String> {
     if base.len() < 3 {
         return None;
     }
+    let base_som = som_de(&base);
     // 1 letra de diferença para nomes curtos (com 2, "jamais" passava por "jarvis"); 2 a partir de 8 letras
     let tol = if base.chars().count() >= 8 { 2 } else { 1 };
     let palavras: Vec<&str> = texto.split_whitespace().collect();
+    let mut perto: Option<(usize, String)> = None;
     // a palavra sozinha, ou ela juntada com a seguinte ("já revis" -> "jarevis")
-    for i in 0..palavras.len().min(4) {
+    for i in 0..palavras.len().min(6) {
         for junta in 1..=2usize {
             if i + junta > palavras.len() {
                 continue;
@@ -415,10 +439,20 @@ fn acha_nome(texto: &str, nome: &str) -> Option<String> {
             if cand.len() < 3 {
                 continue;
             }
-            if distancia(&cand, &base) <= tol {
+            // pelo som só a palavra solta ("já vi" juntado daria "javi", que soa como o nome)
+            let d = if junta == 1 { distancia(&cand, &base).min(distancia(&som_de(&cand), &base_som)) } else { distancia(&cand, &base) };
+            if d <= tol {
                 let resto = palavras[i + junta..].join(" ");
                 return Some(resto.trim_matches(|c: char| c == ',' || c == '.' || c == '!' || c == '?' || c.is_whitespace()).to_string());
             }
+            if junta == 1 && perto.as_ref().map_or(true, |x| d < x.0) {
+                perto = Some((d, cand));
+            }
+        }
+    }
+    if let Some((d, p)) = perto {
+        if d <= 3 {
+            log!("voz: nome não reconhecido (mais parecido: \"{p}\", {d} letras de diferença)");
         }
     }
     None
@@ -692,4 +726,31 @@ fn vigia_interrupcao_laco(to: isize, msg_voz: u32, msg_int: u32, fg: i32, cad: V
             ATIVA.store(false, Ordering::SeqCst);
         }
     }
+}
+
+/// os áudios temporários da voz (02/12/2026: "onde estão ficando os áudios salvos? tem que excluir todos e deixar
+/// apenas temporariamente"). A fala gravada nunca vai para o disco (fica na memória e vai direto ao Whisper/Groq); o que
+/// pode sobrar são os WAVs do Piper de uma fala interrompida e as amostras das vozes. Uma vez por abertura do Shell,
+/// tudo isso é apagado
+pub fn limpa_temporarios() {
+    static FEITO: std::sync::Once = std::sync::Once::new();
+    FEITO.call_once(|| {
+        std::thread::spawn(|| {
+            let t = std::env::temp_dir();
+            let mut n = 0;
+            for pasta in ["WacOS-piper", "WacOS-amostras"] {
+                if let Ok(rd) = std::fs::read_dir(t.join(pasta)) {
+                    for e in rd.flatten() {
+                        let p = e.path();
+                        if p.extension().is_some_and(|x| matches!(x.to_str(), Some("wav" | "mp3" | "baixando"))) && std::fs::remove_file(&p).is_ok() {
+                            n += 1;
+                        }
+                    }
+                }
+            }
+            if n > 0 {
+                log!("voz: {n} áudios temporários apagados");
+            }
+        });
+    });
 }
