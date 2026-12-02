@@ -621,6 +621,10 @@ fn fundo_layout(rr: RectF) -> (RectF, RectF, RectF, RectF) {
 pub fn fundo() -> Page {
     let mut p = Page::default();
     let cur = sys::wallpaper();
+    // o ajuste (Preencher, Ajustar...) lido aqui, ao montar a página: no desenho ele era uma chamada COM ao Explorador
+    // (IDesktopWallpaper) a cada quadro, que processa mensagens enquanto espera e deixava outro desenho começar no meio
+    // deste: a página Papel de Parede piscava (02/12/2026)
+    let fit_atual = sys::wallpaper_fit();
     // como no macOS 26: a imagem atual à esquerda; à direita, numa caixa, o nome e o ajuste (menu), e embaixo os botões
     let c1 = cur.clone();
     let head = custom(128.0, move |c, rr| unsafe {
@@ -631,7 +635,7 @@ pub fn fundo() -> Page {
         }
         fill_rr(c, bx, 12.0, c.group);
         let n = file_stem(&c1);
-        let fit = FIT_NAMES[sys::wallpaper_fit().clamp(0, 5) as usize];
+        let fit = FIT_NAMES[fit_atual.clamp(0, 5) as usize];
         let fw = crate::text_width(fit, &c.body);
         text(c, if n.is_empty() { "Imagem de fundo" } else { &n }, rf(bx.left + 12.0, bx.top, bx.right - fw - 50.0, bx.bottom), &c.body, c.text);
         text(c, fit, rf(bx.right - 38.0 - fw, bx.top, bx.right - 30.0, bx.bottom), &c.body, c.text);
