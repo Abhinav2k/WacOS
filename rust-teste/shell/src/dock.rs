@@ -2308,6 +2308,17 @@ fn hit_test(x: f32, y: f32) -> i32 {
 }
 // ---- menus de botão direito
 fn open_finder(args: &str) {
+    // duplo clique no ícone (ou na pasta, Lixeira, Downloads): o 2º clique chegava antes de a janela nova entrar na
+    // lista do app e abria outro Finder. O mesmo pedido em menos de 1 s vale uma vez (o Finder também junta repetidos)
+    static ULTIMO: Mutex<(String, u32)> = Mutex::new((String::new(), 0));
+    let agora = unsafe { GetTickCount() };
+    if let Ok(mut u) = ULTIMO.lock() {
+        if u.1 != 0 && u.0 == args && agora.wrapping_sub(u.1) < 1000 {
+            log!("dock: Finder já pedido há {} ms; clique repetido ignorado", agora.wrapping_sub(u.1));
+            return;
+        }
+        *u = (args.to_string(), agora.max(1));
+    }
     if let Some(a) = apps::list().iter().find(|a| a.finder) {
         shell::abrir(Some("open"), &a.launch, args, "", SW_SHOWNORMAL);
     }

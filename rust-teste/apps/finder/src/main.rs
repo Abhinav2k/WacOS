@@ -2071,7 +2071,14 @@ unsafe fn on_timer(h: HWND, id: usize) {
                 let cls = String::from_utf16_lossy(&fc[..n as usize]);
                 pergunta = cls == "#32770" || cls == "OperationStatusWindow" || GetWindowLongW(fg, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
             }
-            if pergunta {
+            // outro Finder veio para a frente depois deste (várias aberturas seguidas): ele é o mais novo, este não
+            // briga por ela (antes as janelas trocavam a frente entre si por 3 s, com AttachThreadInput a cada 100 ms)
+            let outro_finder = !fg.0.is_null() && fg != h && {
+                let mut fc = [0u16; 64];
+                let n = GetClassNameW(fg, &mut fc);
+                String::from_utf16_lossy(&fc[..n as usize]) == "ArquivosJanela"
+            };
+            if pergunta || outro_finder {
                 let _ = KillTimer(h, T_FRENTE);
                 return;
             }
@@ -2120,7 +2127,8 @@ fn leopard_theme_cached() -> bool {
 }
 unsafe fn bring_to_front(h: HWND) {
     let fg = GetForegroundWindow();
-    let ft = if fg.0.is_null() { 0 } else { GetWindowThreadProcessId(fg, None) };
+    // janela da frente travada (ex.: outro Finder ainda abrindo): AttachThreadInput com ela travaria este também
+    let ft = if fg.0.is_null() || IsHungAppWindow(fg).as_bool() { 0 } else { GetWindowThreadProcessId(fg, None) };
     let me = GetCurrentThreadId();
     if ft != 0 && ft != me {
         let _ = AttachThreadInput(me, ft, true);
@@ -2171,8 +2179,15 @@ fn args_da_linha(cmd: &str) -> Vec<String> {
 }
 /// A reserva recebe um pedido: vira um Finder de verdade com aquela linha de comando
 unsafe fn on_launch_request(cd: &COPYDATASTRUCT) -> LRESULT {
-    if cd.dwData != COPY_LAUNCH || !em_reserva() || cd.lpData.is_null() {
+    if (cd.dwData != COPY_LAUNCH && cd.dwData != COPY_REPETIDO) || cd.lpData.is_null() {
         return LRESULT(0);
+    }
+    if cd.dwData == COPY_REPETIDO || !em_reserva() {
+        // já não é a reserva (outro pedido chegou junto e ficou na fila) ou a pergunta "é o mesmo pedido de agora há
+        // pouco?": se for, esta janela vem para a frente e quem pediu sai; senão 0 e ele abre a janela dele
+        let w16 = std::slice::from_raw_parts(cd.lpData as *const u16, cd.cbData as usize / 2);
+        let cmd = String::from_utf16_lossy(w16).trim_end_matches('\0').to_string();
+        return if pedido_repetido(&cmd) { LRESULT(comum::windows::Win32::System::Threading::GetCurrentProcessId() as isize) } else { LRESULT(0) };
     }
     {
         // issue #346: a reserva nasceu antes de a pessoa trocar o idioma e abria o Finder no idioma antigo. Idioma
@@ -2190,11 +2205,13 @@ unsafe fn on_launch_request(cd: &COPYDATASTRUCT) -> LRESULT {
     let t0 = std::time::Instant::now();
     opcoes::load_options(); // opções atuais (visão, ícones, barra lateral, janela) antes dos argumentos do pedido
     crate::rodape::sync_footer_h();
-    let mut l = parse_launch(&args_da_linha(&cmd));
+    let args = args_da_linha(&cmd);
+    let mut l = parse_launch(&args);
     let mut st = l.start.clone();
     escolher::picker_recall(&mut st);
     l.start = st;
     RESERVA.store(false, Ordering::Relaxed);
+    marcar_pedido(&args);
     let h = s().hwnd;
     let _ = SetWindowTextW(h, w!("Finder"));
     if !resolve_start(&mut l) {
@@ -2227,7 +2244,16 @@ fn forward_to_reserve() -> Option<i32> {
     if ["--reserva", "--marcar", "--padrao", "--info-admin", "--foto", "--info-foto", "--teste-busca"].iter().any(|k| cmd.contains(k)) {
         return None; // administrador: nunca a reserva (ela não é elevada); foto: sem janela
     }
+    let escolher = cmd.contains("--escolher"); // Abrir/Salvar: sempre uma janela própria, sem fila nem repetição
     unsafe {
+        if !escolher {
+            pegar_trava();
+            if repetido_em_outra_janela(&cmd) {
+                soltar_trava();
+                return Some(0);
+            }
+        }
+        // sem reserva: segue normal, ainda com a trava (solta quando a janela aparecer)
         let spare = FindWindowW(w!("ArquivosJanela"), pc(&wz(RESERVA_TITLE))).ok()?;
         let mut pid = 0u32;
         GetWindowThreadProcessId(spare, Some(&mut pid));
@@ -2242,8 +2268,9 @@ fn forward_to_reserve() -> Option<i32> {
             }
             return None;
         }
+        soltar_trava(); // a reserva já marcou o pedido: o próximo igual vai para ela
         let Some(hp) = hp else { return Some(0) };
-        if !cmd.contains("--escolher") {
+        if !escolher {
             let _ = CloseHandle(hp);
             return Some(0);
         }
@@ -2254,6 +2281,83 @@ fn forward_to_reserve() -> Option<i32> {
         let _ = CloseHandle(hp);
         Some(code as i32)
     }
+}
+// ---- uma abertura por vez, e o mesmo pedido repetido logo em seguida não abre outra janela
+// O duplo clique no ícone do Finder no Dock (o 1º clique abre, o 2º chega antes de a janela nova ser vista) e
+// várias aberturas seguidas abriam uma janela por pedido, e muitas juntas brigavam pela frente até travar. Agora quem
+// abre pega a trava "abrindo" (um por vez, com prazo: nunca espera para sempre), pergunta às janelas do Finder se o
+// mesmo pedido acabou de ser atendido (DEDUP_MS) e, se sim, só traz aquela janela para a frente e sai.
+const COPY_REPETIDO: usize = 0x4152_5144; // 'ARQD'
+const DEDUP_MS: u32 = 1500;
+/// o último pedido que esta janela atendeu: (argumentos normalizados, hora)
+static ULTIMO: Global<(String, u32)> = Global::new((String::new(), 0));
+/// o mutex "abrindo" deste processo, enquanto ele o tem
+static TRAVA: Global<isize> = Global::new(0);
+fn chave_pedido(args: &[String]) -> String {
+    let v: Vec<String> = args.iter().map(|a| a.trim().trim_end_matches('"').trim_end_matches('\\').to_lowercase()).filter(|a| !a.is_empty()).collect();
+    v.join("\u{1}")
+}
+fn marcar_pedido(args: &[String]) {
+    *ULTIMO.get() = (chave_pedido(args), unsafe { GetTickCount() }.max(1));
+}
+/// este pedido é o mesmo que esta janela atendeu agora há pouco? Se for, ela vem para a frente
+unsafe fn pedido_repetido(cmd: &str) -> bool {
+    let h = s().hwnd;
+    let (k, t) = ULTIMO.get().clone();
+    if em_reserva() || s().pick.on || h.0.is_null() || t == 0 || GetTickCount().wrapping_sub(t) > DEDUP_MS || !IsWindowVisible(h).as_bool() {
+        return false;
+    }
+    if chave_pedido(&args_da_linha(cmd)) != k {
+        return false;
+    }
+    if IsIconic(h).as_bool() {
+        let _ = ShowWindow(h, SW_RESTORE);
+    }
+    bring_to_front(h);
+    eprintln!("pedido repetido em {} ms: esta janela vem para a frente em vez de abrir outra ({cmd})", GetTickCount().wrapping_sub(t));
+    true
+}
+unsafe fn pegar_trava() {
+    use comum::windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
+    let Ok(m) = CreateMutexW(None, false, w!("Local\\WacOSFinderAbrindo")) else { return };
+    // WAIT_OBJECT_0 (0) ou WAIT_ABANDONED (0x80: quem tinha saiu no meio): é nossa. Prazo: segue sem ela
+    let r = WaitForSingleObject(m, 4000).0;
+    if r == 0 || r == 0x80 {
+        *TRAVA.get() = m.0 as isize;
+    } else {
+        let _ = CloseHandle(m);
+    }
+}
+fn soltar_trava() {
+    let t = std::mem::take(TRAVA.get());
+    if t != 0 {
+        unsafe {
+            let m = HANDLE(t as *mut c_void);
+            let _ = comum::windows::Win32::System::Threading::ReleaseMutex(m);
+            let _ = CloseHandle(m);
+        }
+    }
+}
+/// pergunta a cada janela visível do Finder se ela acabou de atender este mesmo pedido
+unsafe fn repetido_em_outra_janela(cmd: &str) -> bool {
+    let w16 = wz(cmd);
+    let mut o = FindWindowExW(None, None, w!("ArquivosJanela"), PCWSTR::null()).unwrap_or_default();
+    let mut n = 0;
+    while !o.0.is_null() && n < 64 {
+        n += 1;
+        if IsWindowVisible(o).as_bool() {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(o, Some(&mut pid));
+            let _ = AllowSetForegroundWindow(pid); // fomos abertos pelo usuário: ela pode vir para a frente
+            let cd = COPYDATASTRUCT { dwData: COPY_REPETIDO, cbData: (w16.len() * 2) as u32, lpData: w16.as_ptr() as *mut _ };
+            let mut r = 0usize;
+            if SendMessageTimeoutW(o, WM_COPYDATA, WPARAM(0), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 500, Some(&mut r)).0 != 0 && r != 0 {
+                return true;
+            }
+        }
+        o = FindWindowExW(None, o, w!("ArquivosJanela"), PCWSTR::null()).unwrap_or_default();
+    }
+    false
 }
 fn parse_launch(args: &[String]) -> Launch {
     let mut l = Launch { start_tag: -1, ..Default::default() };
@@ -2732,6 +2836,8 @@ fn main() {
             let _ = ShowWindow(h, SW_SHOWNORMAL);
             bring_to_front(h);
             let _ = UpdateWindow(h);
+            marcar_pedido(&args);
+            soltar_trava(); // a janela já está na tela e responde: o próximo pedido igual vem para ela
             if !s().pick.on {
                 s().frente_input = false;
                 s().frente_ate = GetTickCount() + 3000;
