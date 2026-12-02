@@ -315,7 +315,15 @@ pub fn inteligencia() -> Page {
             if ms.is_empty() {
                 ms = pv.modelos.iter().map(|s| s.to_string()).collect();
             }
-            ms.truncate(60); // o OpenRouter tem centenas: os 60 primeiros (o preferido vem antes)
+            // o OpenRouter tem centenas: só os que cabem na tela (issue #503, 02/12/2026: 60 itens passavam da tela e o
+            // menu não rola); o preferido vem antes, e "Colar nome" abaixo usa qualquer outro
+            let cabem = unsafe {
+                let mut wa = RECT::default();
+                let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut wa as *mut RECT as *mut core::ffi::c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+                let alt = (wa.bottom - wa.top) as f32 / (comum::windows::Win32::UI::HiDpi::GetDpiForSystem().max(96) as f32 / 96.0);
+                ((alt * 0.45 / 22.0) as usize).clamp(8, 60)
+            };
+            ms.truncate(cabem);
             let atual = setting("siri_modelo", ms.first().map(|s| s.as_str()).unwrap_or(""));
             if !atual.is_empty() && !ms.contains(&atual) {
                 ms.insert(0, atual.clone());
