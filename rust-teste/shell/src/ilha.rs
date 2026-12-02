@@ -284,6 +284,7 @@ enum HitId {
     VzLinha,
     VzBusca,
     VzLimpa,
+    TemaIlha,
     ChatOuvir,
     CcWifi,
     CcBt,
@@ -2672,7 +2673,7 @@ fn add_hit(id: HitId, r: RectF, arg: i32) {
 }
 fn hover(id: HitId, arg: i32) -> bool {
     let st = s();
-    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao | HitId::Roda | HitId::TRecente | HitId::Tarefa | HitId::Quick | HitId::ChatMsg | HitId::AjToggle | HitId::AjPagina | HitId::AjCc | HitId::AjSlider | HitId::ConvItem | HitId::ConvApaga | HitId::IaMenu | HitId::VzSo | HitId::VzLinguaItem | HitId::VzPlay | HitId::VzApaga | HitId::VzAcao | HitId::VzLinha | HitId::ChatOuvir))
+    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao | HitId::Roda | HitId::TRecente | HitId::Tarefa | HitId::Quick | HitId::ChatMsg | HitId::AjToggle | HitId::AjPagina | HitId::AjCc | HitId::AjSlider | HitId::ConvItem | HitId::ConvApaga | HitId::IaMenu | HitId::VzSo | HitId::VzLinguaItem | HitId::VzPlay | HitId::VzApaga | HitId::VzAcao | HitId::VzLinha | HitId::ChatOuvir | HitId::TemaIlha))
 }
 fn layer_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry>, opb: Option<ID2D1Brush>, bounds: RectF) {
     let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: bounds, geometricMask: std::mem::ManuallyDrop::new(mask), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: op, opacityBrush: std::mem::ManuallyDrop::new(opb), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
@@ -4977,7 +4978,7 @@ fn app_vol_do_ponto(p: Ponto) {
 // ---- o visual premium do painel (aprovado pelo usuário em 01/12/2026, artboards "Início" e "Música"): ícones em
 // quadradinhos com degradê, manchas de cor no fundo, o campo com a borda da Siri, cartões e a música tingida pela capa
 /// as cores dos quadradinhos de cada seção (de cima para baixo), na ordem de SECOES
-const SECAO_COR: [(u32, u32); 16] = [
+const SECAO_COR: [(u32, u32); 17] = [
     (0xff9f5a, 0xff6a3d),
     (0x5aa9ff, 0x2f6bff),
     (0xff7ab8, 0xe0438f),
@@ -4993,6 +4994,7 @@ const SECAO_COR: [(u32, u32); 16] = [
     (0x5ac8fa, 0x2f8fff),
     (0xb18cff, 0x7a4dff),
     (0x5ac8fa, 0x2f8fff),
+    (0xb18cff, 0x7a4dff),
     (0x8e8e9a, 0x5b5b66),
 ];
 const fn hexcor(h: u32, a: f32) -> Cor {
@@ -5032,11 +5034,38 @@ unsafe fn mancha(dc: &ID2D1DeviceContext, c: Ponto, rx: f32, ry: f32, cor: Cor) 
 /// o ícone da seção: o símbolo SF branco num quadradinho arredondado com degradê
 unsafe fn quadradinho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, cores: (u32, u32), simb: &str) {
     let w = r.right - r.left;
-    // (estilo Apple: a cor chapada dos ícones do Ajustes, sem degradê)
     let (a, b) = (hexcor(cores.0, 1.0), hexcor(cores.1, 1.0));
-    br.SetColor(&col((a.r + b.r) / 2.0, (a.g + b.g) / 2.0, (a.b + b.b) / 2.0, 1.0));
-    dc.FillRoundedRectangle(&comum::rr(r, w * 0.23, w * 0.23), br);
-    sym(dc, br, simb, around((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0, w * 0.58, w * 0.58), WHITE);
+    let meio = col((a.r + b.r) / 2.0, (a.g + b.g) / 2.0, (a.b + b.b) / 2.0, 1.0);
+    let c = pt((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
+    match visual_ilha() {
+        1 => {
+            match degrade(dc, pt(r.left, r.top), pt(r.right, r.bottom), &[(0.0, a), (1.0, b)]) {
+                Some(g) => dc.FillRoundedRectangle(&comum::rr(r, w * 0.29, w * 0.29), &g),
+                None => {
+                    br.SetColor(&b);
+                    dc.FillRoundedRectangle(&comum::rr(r, w * 0.29, w * 0.29), br);
+                }
+            }
+            sym(dc, br, simb, around(c.x, c.y, w * 0.58, w * 0.58), WHITE);
+        }
+        2 => {
+            // vazado: o contorno e o símbolo na cor
+            br.SetColor(&alfa(meio, 0.85));
+            dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.6, r.top + 0.6, r.right - 0.6, r.bottom - 0.6), w * 0.26, w * 0.26), br, 1.2, None);
+            sym(dc, br, simb, around(c.x, c.y, w * 0.52, w * 0.52), clarear(meio, 0.2));
+        }
+        3 => {
+            br.SetColor(&meio);
+            dc.FillEllipse(&ell(c, w / 2.0, w / 2.0), br);
+            sym(dc, br, simb, around(c.x, c.y, w * 0.52, w * 0.52), WHITE);
+        }
+        _ => {
+            // (estilo Apple: a cor chapada dos ícones do Ajustes, sem degradê)
+            br.SetColor(&meio);
+            dc.FillRoundedRectangle(&comum::rr(r, w * 0.23, w * 0.23), br);
+            sym(dc, br, simb, around(c.x, c.y, w * 0.58, w * 0.58), WHITE);
+        }
+    }
 }
 /// a cor da capa para o painel: viva o bastante para aparecer no preto (capa sem cor: a de destaque do WacOS)
 fn cor_da_capa() -> Cor {
@@ -5078,16 +5107,23 @@ unsafe fn draw_manchas(dc: &ID2D1DeviceContext, b: RectF) {
     let t = if anim::reduce_motion() || s().foto.is_some() || !px_fundo_animado() { 0.0 } else { (anim::now() / 1000.0) as f32 };
     let vai = |i: f32, ax: f32, ay: f32| pt((t * (0.11 + 0.03 * i) + i * 1.9).sin() * ax + (t * 0.07 + i).cos() * ax * 0.4, (t * (0.09 + 0.025 * i) + i * 2.7).cos() * ay);
     let resp = |i: f32| 1.0 + 0.09 * (t * (0.35 + 0.1 * i) + i * 1.3).sin();
-    if s().tab == TAB_HOME && s().m.has {
+    let v = visual_ilha();
+    if v == 3 {
+        // Meia-noite: um azul-marinho largo e quieto atrás de tudo
+        mancha(dc, pt(x0 + 330.0, y0 + 60.0), 520.0, 300.0, col(0.10, 0.16, 0.42, 0.85));
+        mancha(dc, pt(x0 + 330.0, y0 + 380.0), 520.0, 260.0, col(0.06, 0.10, 0.30, 0.75));
+    }
+    if s().tab == TAB_HOME && s().m.has && v != 2 {
         let tc = cor_da_capa_suave();
+        let k = if v == 1 { 1.45 } else { 1.0 };
         let quente = clarear(col((tc.r * 1.1).min(1.0), tc.g * 0.85, tc.b * 0.7, 1.0), 0.15); // o tom mais quente da capa
         let batida = if s().m.playing { 1.0 + 0.06 * s().bars.iter().fold(0.0f32, |a, b| a.max(*b)) } else { 1.0 };
         let (d0, d1, d2) = (vai(0.0, 90.0, 50.0), vai(1.0, 80.0, 60.0), vai(2.0, 100.0, 45.0));
         // (02/12/2026, estilo Apple: só a Música se tinge com a capa, como o Apple Music; as outras páginas ficam lisas)
-        mancha(dc, pt(x0 + 326.0 + d0.x, y0 + 74.0 + d0.y), 237.0 * resp(0.0) * batida, 207.0 * resp(0.0) * batida, col(tc.r, tc.g, tc.b, 0.40));
-        mancha(dc, pt(x0 + 593.0 + d1.x, y0 + 319.0 + d1.y), 178.0 * resp(1.0), 155.0 * resp(1.0), col(quente.r, quente.g, quente.b, 0.20));
-        mancha(dc, pt(x0 + 81.0 + d2.x, y0 + 356.0 + d2.y), 155.0 * resp(2.0), 133.0 * resp(2.0), col(tc.r * 0.5, tc.g * 0.5, tc.b * 0.5, 0.30));
-    } else if px_fundo_animado() && shell::setting("ilha_visual", "apple") == "premium" {
+        mancha(dc, pt(x0 + 326.0 + d0.x, y0 + 74.0 + d0.y), 237.0 * resp(0.0) * batida, 207.0 * resp(0.0) * batida, col(tc.r, tc.g, tc.b, 0.40 * k));
+        mancha(dc, pt(x0 + 593.0 + d1.x, y0 + 319.0 + d1.y), 178.0 * resp(1.0), 155.0 * resp(1.0), col(quente.r, quente.g, quente.b, 0.20 * k));
+        mancha(dc, pt(x0 + 81.0 + d2.x, y0 + 356.0 + d2.y), 155.0 * resp(2.0), 133.0 * resp(2.0), col(tc.r * 0.5, tc.g * 0.5, tc.b * 0.5, 0.30 * k));
+    } else if v == 1 {
         let mc = if ia().mascote { masc_cor() } else { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
         let (d0, d1, d2) = (vai(0.0, 110.0, 40.0), vai(1.0, 90.0, 55.0), vai(2.0, 120.0, 50.0));
         mancha(dc, pt(x0 + 415.0 + d0.x, y0 + 37.0 + d0.y), 193.0 * resp(0.0), 155.0 * resp(0.0), col(mc.r, mc.g, mc.b, 0.28));
@@ -5364,7 +5400,7 @@ unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
 // ---- o painel (ilha_tamanho=grande, pedido de 01/12/2026: "a ilha se expanda igual à do vídeo"): a ilha aberta vira o
 // app do assistente, com a barra lateral (mascote, nome, estado, nível e as seções) e a seção escolhida à direita. Cada
 // seção é uma aba ou lista que já existe, desenhada maior (hitxf leva os cliques junto com a escala).
-const SECOES: [(&str, &str, usize, usize); 16] = [
+const SECOES: [(&str, &str, usize, usize); 17] = [
     ("Início", "sparkles", TAB_IA, SUB_INICIO),
     ("Conversa", "captions.bubble.fill", TAB_IA, 0),
     ("Memória", "pin.fill", TAB_IA, SUB_MEMORIA),
@@ -5380,6 +5416,7 @@ const SECOES: [(&str, &str, usize, usize); 16] = [
     ("Controles", "switch.2", TAB_IA, SUB_CONTROLE),
     ("Personalizar", "slider.horizontal.3", TAB_IA, SUB_PERSONALIZAR),
     ("Vozes", "waveform", TAB_IA, SUB_VOZES),
+    ("Temas", "circle.lefthalf.filled", TAB_IA, SUB_TEMAS),
     ("Ajustes da Ilha", "gearshape.fill", TAB_IA, SUB_AJUSTES),
 ];
 fn secao_visivel(i: usize) -> bool {
@@ -5393,7 +5430,7 @@ fn secao_visivel(i: usize) -> bool {
     if sub == SUB_AJUSTES {
         return true;
     }
-    if sub == SUB_CONTROLE || sub == SUB_VOZES {
+    if sub == SUB_CONTROLE || sub == SUB_VOZES || sub == SUB_TEMAS {
         return true;
     }
     if sub == SUB_PERSONALIZAR { ia().mascote } else { ia().on }
@@ -5588,9 +5625,19 @@ unsafe fn draw_entrada(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Re
     let rad = h / 2.0;
     let ouv = a.fase == IaFase::Ouvindo && a.no_painel;
     let viva = a.no_painel && matches!(a.fase, IaFase::Ouvindo | IaFase::Pensando) && !anim::reduce_motion();
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.09));
+    let v = visual_ilha();
+    br.SetColor(&match v {
+        1 => col(0.07, 0.07, 0.094, 1.0),
+        2 => col(1.0, 1.0, 1.0, 0.02),
+        3 => alfa(NAVY, 0.16),
+        _ => col(1.0, 1.0, 1.0, 0.09),
+    });
     dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
-    if a.digitando && !viva {
+    if v == 2 && !a.digitando && !viva {
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.18));
+        dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), rad, rad), br, 1.0, None);
+    }
+    if a.digitando && !viva && v != 1 {
         br.SetColor(&alfa(ac, 0.85));
         dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.6, r.top + 0.6, r.right - 0.6, r.bottom - 0.6), rad, rad), br, 1.3, None);
     }
@@ -5598,15 +5645,35 @@ unsafe fn draw_entrada(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Re
     let raio = (r.right - r.left) / 2.0;
     let (p0, p1) = (pt(cxr - ang.cos() * raio, cy - ang.sin() * raio), pt(cxr + ang.cos() * raio, cy + ang.sin() * raio));
     let siri = [(0.0, hexcor(0xff8a3d, 1.0)), (0.33, hexcor(0xff4fa3, 1.0)), (0.66, hexcor(0x7a5cff, 1.0)), (1.0, hexcor(0x3db8ff, 1.0))];
-    if let Some(g) = viva.then(|| degrade(dc, p0, p1, &siri)).flatten() {
+    if let Some(g) = (viva || v == 1).then(|| degrade(dc, p0, p1, &siri)).flatten() {
         dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.55, r.top + 0.55, r.right - 0.55, r.bottom - 0.55), rad, rad), &g, if a.digitando || viva { 1.5 } else { 1.1 }, None);
     }
     // o microfone: redondo, laranja→rosa, com um brilho rosa embaixo (pulsa ouvindo)
     let mr = (h - 8.0) / 2.0 * if ouv && !anim::reduce_motion() { 1.0 + 0.06 * ((anim::now() / 1000.0) as f32 * 6.0).sin() } else { 1.0 };
     let mc = pt(r.right - h / 2.0 - 1.0, cy);
-    // (estilo Apple: o microfone cinza; ouvindo, vermelho como o ditado do iPhone)
-    br.SetColor(&if ouv { hexcor(0xff3b30, 1.0) } else { col(1.0, 1.0, 1.0, if hover(HitId::IaMic, 0) { 0.20 } else { 0.12 }) });
-    dc.FillEllipse(&ell(mc, mr, mr), br);
+    // o microfone: Premium no degradê laranja→rosa; Apple cinza (vermelho ouvindo, como o ditado do iPhone); Grafite
+    // vazado; Meia-noite na cor de destaque
+    let quente_m = hover(HitId::IaMic, 0);
+    match v {
+        1 => {
+            mancha(dc, pt(mc.x, mc.y + 5.0), mr * 1.7, mr * 1.1, hexcor(0xff4fa3, 0.35));
+            if let Some(g) = degrade(dc, pt(mc.x - mr, mc.y - mr), pt(mc.x + mr, mc.y + mr), &[(0.0, hexcor(0xff8a3d, 1.0)), (1.0, hexcor(0xff4fa3, 1.0))]) {
+                dc.FillEllipse(&ell(mc, mr, mr), &g);
+            }
+        }
+        2 if !ouv => {
+            br.SetColor(&col(1.0, 1.0, 1.0, if quente_m { 0.6 } else { 0.35 }));
+            dc.DrawEllipse(&ell(mc, mr - 0.5, mr - 0.5), br, 1.0, None);
+        }
+        3 if !ouv => {
+            br.SetColor(&alfa(ac, if quente_m { 1.0 } else { 0.85 }));
+            dc.FillEllipse(&ell(mc, mr, mr), br);
+        }
+        _ => {
+            br.SetColor(&if ouv { hexcor(0xff3b30, 1.0) } else { col(1.0, 1.0, 1.0, if quente_m { 0.20 } else { 0.12 }) });
+            dc.FillEllipse(&ell(mc, mr, mr), br);
+        }
+    }
     sym(dc, br, "microphone.fill", around(mc.x, mc.y, h * 0.4, h * 0.4), WHITE);
     let mic = around(mc.x, mc.y, h - 6.0, h - 6.0);
     add_hit(HitId::IaMic, mic, 0);
@@ -5643,10 +5710,49 @@ unsafe fn draw_entrada(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Re
 const SUGESTOES: [&str; 3] = ["Tocar minha playlist de foco", "O que tenho amanhã?", "Timer de 25 min"];
 
 /// um cartão claro com a borda fina (os mini-cartões do Início)
+/// o tema do painel (página Temas, ajuste ilha_visual): 0 Apple (o padrão desde 02/12/2026), 1 Premium (o visual de 01/12,
+/// manchas e degradês), 2 Grafite (preto, só contornos, ícones vazados), 3 Meia-noite (azul-marinho, ícones redondos,
+/// a seleção cheia na cor de destaque). Na foto, --painel=ilha:notch:painel-x~grafite escolhe o tema sem gravar nada
+fn visual_ilha() -> u8 {
+    if let Some(v) = *VISUAL_FOTO.get() {
+        return v;
+    }
+    match shell::setting("ilha_visual", "apple").as_str() {
+        "premium" => 1,
+        "grafite" => 2,
+        "meianoite" => 3,
+        _ => 0,
+    }
+}
+static VISUAL_FOTO: Global<Option<u8>> = Global::new(None);
+const VISUAIS: [(&str, &str); 4] = [("apple", "Apple"), ("premium", "Premium"), ("grafite", "Grafite"), ("meianoite", "Meia-noite")];
+/// a cor dos cartões no Meia-noite
+const NAVY: Cor = Cor { r: 0.42, g: 0.52, b: 1.0, a: 1.0 };
 unsafe fn cartao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, rad: f32, quente: bool) {
-    // (estilo Apple: o cinza dos grupos do Ajustes do iPhone, sem contorno)
-    br.SetColor(&col(1.0, 1.0, 1.0, if quente { 0.11 } else { 0.075 }));
-    dc.FillRoundedRectangle(&comum::rr(r, rad.min(12.0), rad.min(12.0)), br);
+    match visual_ilha() {
+        1 => {
+            br.SetColor(&col(1.0, 1.0, 1.0, if quente { 0.075 } else { 0.045 }));
+            dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
+            br.SetColor(&col(1.0, 1.0, 1.0, 0.07));
+            dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.4, r.top + 0.4, r.right - 0.4, r.bottom - 0.4), rad, rad), br, 0.8, None);
+        }
+        2 => {
+            let rr_ = rad.min(10.0);
+            br.SetColor(&col(1.0, 1.0, 1.0, if quente { 0.05 } else { 0.015 }));
+            dc.FillRoundedRectangle(&comum::rr(r, rr_, rr_), br);
+            br.SetColor(&col(1.0, 1.0, 1.0, if quente { 0.28 } else { 0.14 }));
+            dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), rr_, rr_), br, 1.0, None);
+        }
+        3 => {
+            br.SetColor(&alfa(NAVY, if quente { 0.20 } else { 0.13 }));
+            dc.FillRoundedRectangle(&comum::rr(r, rad.min(16.0), rad.min(16.0)), br);
+        }
+        _ => {
+            // (estilo Apple: o cinza dos grupos do Ajustes do iPhone, sem contorno)
+            br.SetColor(&col(1.0, 1.0, 1.0, if quente { 0.11 } else { 0.075 }));
+            dc.FillRoundedRectangle(&comum::rr(r, rad.min(12.0), rad.min(12.0)), br);
+        }
+    }
 }
 
 /// o Início do painel: o mascote grande com halo, a data, "Boa tarde, Alex." e a frase do dia; o campo de escrever; as
@@ -5912,6 +6018,7 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
             SUB_CONTROLE => px_controle(dc, br, ca),
             SUB_AJUSTES => px_ajustes(dc, br, ca),
             SUB_VOZES => px_vozes(dc, br, ca),
+            SUB_TEMAS => px_temas(dc, br, ca),
             0 => px_conversa(dc, br, ca),
             sub => {
                 // a Conversa tem o campo de escrever embaixo
@@ -6476,6 +6583,7 @@ fn click_hit(h: Hit, p: Ponto) {
         HitId::IaProvPill | HitId::IaModPill | HitId::IaMenu => px_ia_clique(h.id, h.arg),
         HitId::VzLingua | HitId::VzLinguaItem | HitId::VzSo | HitId::VzImporta | HitId::VzPlay | HitId::VzApaga | HitId::VzAcao | HitId::VzLinha | HitId::VzBusca | HitId::VzLimpa => vz_clique(h.id, h.arg),
         HitId::ChatOuvir => px_ouvir(h.arg),
+        HitId::TemaIlha => px_tema_escolhe(h.arg),
         HitId::Tab => set_tab(h.arg as usize),
         HitId::Gear => {
             // no painel, a engrenagem abre os Ajustes da Ilha dentro dele; fora, os Ajustes do Sistema
@@ -7976,6 +8084,14 @@ pub fn privacidade() -> i32 {
 /// modo foto: a Ilha no topo da tela com dados de exemplo (nunca lê a mídia, a área de transferência nem o registro).
 /// `estilo` notch|ilha|aviso; `modo` parada|musica|aberta|timer|volume|aviso|ola|sistema
 pub fn foto(tela_w: f32, estilo: &str, modo: &str) {
+    // "painel~grafite": o tema do painel só na foto (as páginas painel-x tratam isso no px_foto)
+    let modo = match modo.split_once('~') {
+        Some((m, v)) if !m.starts_with("painel-") || m == "painel-musica" => {
+            *VISUAL_FOTO.get() = VISUAIS.iter().position(|x| x.0 == v).map(|i| i as u8);
+            m
+        }
+        _ => modo,
+    };
     let st = s();
     let k = ui::foto_scale();
     st.foto = Some((((tela_w - wmax()) / 2.0) * k, 0.0));
