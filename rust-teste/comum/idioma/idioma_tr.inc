@@ -75,3 +75,6 @@
 { L"seg", L"sn" },
 { L"Discos", L"Diskler" },
 { L"Ao terminar", L"Bitince" },
+{ L"Sons da Ilha", L"Ada sesleri" },
+{ L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"Zamanlayıcı çarklarını çevirirken tık sesi, asistan yanıtlarında ve ada bildirimlerinde ses." },
+{ L"Controles", L"Kontroller" },

@@ -41,6 +41,12 @@ struct Px {
     // o timer: as rodas (o giro não volta ao zero: a mola anda sem pular de 59 para 0) e o arrasto (coluna, y0, giro0, atual, mexeu)
     giro: [i32; 3],
     giro_lido: bool,
+    tique: [Option<i32>; 3],
+    // a Central de Controle: as barras (na janela), o valor posto e quando, e a última leitura
+    cc_barra: [RectF; 2],
+    cc_v: [f32; 2],
+    cc_at: [f64; 2],
+    cc_lido: f64,
     arrasto: Option<(usize, f32, f32, f32, bool)>,
     // o volume do app: a barra (na janela) e o valor que a pessoa acabou de pôr
     vol_barra: RectF,
@@ -973,9 +979,12 @@ unsafe fn px_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
     add_hit(HitId::TSom, sr, 0);
     if !st.t_run {
         // as rodas de horas, minutos e segundos
-        let (rh, cw, gap) = (40.0, 100.0, 6.0);
+        // os Recentes numa coluna de largura fixa à direita; as rodas centradas no espaço que sobra
+        let col_w = 200.0f32.min((ca.right - ca.left) * 0.36);
+        let rx = ca.right - col_w;
+        let (rh, cw, gap) = (40.0, 100.0f32.min((rx - 24.0 - ca.left - 12.0) / 3.0), 6.0);
         let cy = ca.top + 6.0 + rh * 2.5;
-        let x0 = ca.left;
+        let x0 = ca.left + ((rx - 24.0 - ca.left) - (3.0 * cw + 2.0 * gap)).max(0.0) / 2.0;
         let faixa = rf(x0 - 2.0, cy - rh / 2.0, x0 + 3.0 * cw + 2.0 * gap + 2.0, cy + rh / 2.0);
         br.SetColor(&col(1.0, 1.0, 1.0, 0.09));
         dc.FillRoundedRectangle(&comum::rr(faixa, 10.0, 10.0), br);
@@ -990,6 +999,14 @@ unsafe fn px_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
                 }
                 _ => mola_k(K_GIRO + c as u64, p.giro[c] as f32, 0.32, 0.72, 0.003, None),
             };
+            // o tique do relógio a cada número que passa pela faixa (ilha_sons), como o seletor do iPhone
+            let ni = g.round() as i32;
+            if p.tique[c] != Some(ni) {
+                if p.tique[c].is_some() {
+                    px_tique();
+                }
+                p.tique[c] = Some(ni);
+            }
             let base = g.floor();
             let fr = g - base;
             dc.PushAxisAlignedClip(&rf(cl, cy - rh * 2.5, cl + cw, cy + rh * 2.5), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -1017,12 +1034,12 @@ unsafe fn px_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         let by = cy + rh * 2.5 + 30.0;
         let bc = pt(x0 + 1.5 * cw + gap, by);
         botao_redondo(dc, br, bc, 30.0, if total > 0 { alfa(verde, 0.28) } else { col(1.0, 1.0, 1.0, 0.08) }, &tr("Iniciar"), if total > 0 { clarear(verde, 0.3) } else { GRAY2 }, HitId::TIniciar);
+        // o total logo abaixo do botão, centrado (antes ficava solto ao lado)
         if total > 0 {
-            text(dc, br, &dur_txt(total), &f.small_c, rf(bc.x - 120.0 - 40.0, by - 8.0, bc.x - 40.0, by + 8.0), GRAY);
+            text(dc, br, &dur_txt(total), &f.small_c, rf(bc.x - 80.0, by + 34.0, bc.x + 80.0, by + 48.0), GRAY);
         }
         // os recentes à direita
-        let rx = x0 + 3.0 * cw + 2.0 * gap + 24.0;
-        if rx + 100.0 < ca.right {
+        {
             text(dc, br, &tr("Recentes"), &f.small, rf(rx, ca.top, ca.right, ca.top + 14.0), GRAY);
             let mut y = ca.top + 20.0;
             for secs in px_recentes() {
@@ -1037,7 +1054,7 @@ unsafe fn px_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
                 br.SetColor(&alfa(laranja, 0.22 + 0.15 * q));
                 dc.FillEllipse(&ell(c, 10.0 * k, 10.0 * k), br);
                 sym(dc, br, "play.fill", around(c.x + 1.0, c.y, 8.0, 9.0), laranja);
-                text(dc, br, &dur_txt(secs), &f.title, rf(r.left + 36.0, r.top, r.right - 8.0, r.bottom), WHITE);
+                text(dc, br, &dur_txt(secs), &fonte_n(13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING), rf(r.left + 36.0, r.top, r.right - 8.0, r.bottom), WHITE);
                 add_hit(HitId::TRecente, r, secs as i32);
                 y += 38.0;
             }
@@ -1655,10 +1672,11 @@ unsafe fn px_inicio(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rect
     let wb = rf(lm + gap / 2.0, lb.top, lb.right, lb.bottom);
     // o tempo (se o widget já buscou) ou o hábito
     match crate::widgets::clima_agora() {
-        Some((tc, code, dia, hi, lo)) => {
+        Some((tc, code, dia, hi, lo, cidade)) => {
             cartao(dc, br, wa, 13.0, false);
             icone_tempo(dc, br, pt(wa.left + 24.0, wa.top + 24.0), code, dia);
             text(dc, br, &format!("{}°", tc.round()), &fonte_n(22.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING), rf(wa.left + 40.0, wa.top + 8.0, wa.right - 10.0, wa.top + 36.0), WHITE);
+            text(dc, br, &cidade, &fonte_n(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING), rf(wa.left + 11.0, wa.bottom - 38.0, wa.right - 8.0, wa.bottom - 22.0), WHITE);
             text(dc, br, &format!("↑ {}°  ↓ {}°", hi.round(), lo.round()), &f.small, rf(wa.left + 11.0, wa.bottom - 22.0, wa.right - 8.0, wa.bottom - 8.0), GRAY);
         }
         None => {
@@ -1951,6 +1969,10 @@ fn px_foto(modo: &str) {
             }
         }
         "painel-timer" => st.tab = TAB_TIMER,
+        "painel-controle" => {
+            st.tab = TAB_IA;
+            a.sub = SUB_CONTROLE;
+        }
         "painel-timer-correndo" => {
             st.tab = TAB_TIMER;
             st.t_run = true;
@@ -2010,7 +2032,7 @@ unsafe fn px_trilho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
     let cur = secao_atual();
     let fl = fonte_n(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING);
     let vis: Vec<usize> = (0..SECOES.len()).filter(|&i| secao_visivel(i)).collect();
-    let (h, gap) = (28.0f32, 3.0f32);
+    let (h, gap) = (26.0f32, 2.0f32);
     let largura_max = b.right - 14.0 - x_min;
     let fixos = vis.len() as f32 * h + gap * (vis.len().saturating_sub(1)) as f32;
     let ws: Vec<f32> = vis
@@ -2067,5 +2089,216 @@ unsafe fn px_trilho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
         br.SetColor(&col(0.1, 0.1, 0.13, 0.95 * q));
         dc.FillRoundedRectangle(&comum::rr(r, 9.0, 9.0), br);
         text(dc, br, &nome, &f.small_c, r, alfa(WHITE, q));
+    }
+}
+
+// ---- os sons da Ilha (ajuste ilha_sons, ligado por padrão): o tique das rodas do timer, a resposta do assistente e as
+// notificações
+fn px_sons() -> bool {
+    shell::setting("ilha_sons", "1") != "0"
+}
+fn px_toca(nome: &str) {
+    if px_sons() && s().foto.is_none() {
+        shell::sound(nome);
+    }
+}
+/// o tique: um clique curto (25 ms) feito aqui, tocado da memória; um tique novo corta o anterior, como no relógio
+fn px_tique() {
+    use comum::windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+    if !px_sons() || s().foto.is_some() {
+        return;
+    }
+    static ONDA: Global<Vec<u8>> = Global::new(Vec::new());
+    static ULT: Global<f64> = Global::new(0.0);
+    let agora = anim::now();
+    if agora - *ULT.get() < 28.0 {
+        return; // rodando muito rápido: um tique a cada ~30 ms basta
+    }
+    *ULT.get() = agora;
+    let w = ONDA.get();
+    if w.is_empty() {
+        let (taxa, n) = (44100u32, 44100 * 25 / 1000);
+        let mut dados: Vec<u8> = Vec::with_capacity(n as usize * 2);
+        let mut ruido = 0x1234_5678u32;
+        for i in 0..n {
+            let t = i as f32 / taxa as f32;
+            ruido ^= ruido << 13;
+            ruido ^= ruido >> 17;
+            ruido ^= ruido << 5;
+            let r = (ruido as f32 / u32::MAX as f32) * 2.0 - 1.0;
+            let env = (-t * 260.0).exp();
+            let v = ((t * 2.0 * std::f32::consts::PI * 2900.0).sin() * 0.55 + r * 0.45) * env * 0.32;
+            dados.extend_from_slice(&((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+        }
+        let mut h = Vec::new();
+        h.extend_from_slice(b"RIFF");
+        h.extend_from_slice(&(36 + dados.len() as u32).to_le_bytes());
+        h.extend_from_slice(b"WAVEfmt ");
+        h.extend_from_slice(&16u32.to_le_bytes());
+        h.extend_from_slice(&1u16.to_le_bytes());
+        h.extend_from_slice(&1u16.to_le_bytes());
+        h.extend_from_slice(&taxa.to_le_bytes());
+        h.extend_from_slice(&(taxa * 2).to_le_bytes());
+        h.extend_from_slice(&2u16.to_le_bytes());
+        h.extend_from_slice(&16u16.to_le_bytes());
+        h.extend_from_slice(b"data");
+        h.extend_from_slice(&(dados.len() as u32).to_le_bytes());
+        h.extend_from_slice(&dados);
+        *w = h;
+    }
+    unsafe {
+        let _ = PlaySoundW(PCWSTR(w.as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    }
+}
+
+// ---- a Central de Controle na Ilha (página do painel): Wi-Fi, Bluetooth, Foco e Modo Escuro em botões redondos, e o
+// brilho e o volume do sistema em barras grossas como no macOS (o mesmo estado e as mesmas ações da Central, central.rs)
+const SUB_CONTROLE: usize = 8;
+const WM_IL_CC: u32 = WM_APP + 78;
+fn px_cc_valor(k: usize, lido: f32) -> f32 {
+    let p = px();
+    let segura = anim::now() - p.cc_at[k] < 1600.0 || s().press_hit == if k == 0 { HitId::CcBrilho } else { HitId::CcVolume };
+    if segura { p.cc_v[k] } else { lido }
+}
+fn px_cc_ponto(id: HitId, q: Ponto) {
+    let k = if id == HitId::CcBrilho { 0 } else { 1 };
+    let b = px().cc_barra[k];
+    if b.right - b.left < 1.0 {
+        return;
+    }
+    let v = ((q.x - b.left) / (b.right - b.left)).clamp(0.0, 1.0);
+    let p = px();
+    if (v - p.cc_v[k]).abs() < 0.004 && anim::now() - p.cc_at[k] < 1600.0 {
+        return;
+    }
+    (p.cc_v[k], p.cc_at[k]) = (v, anim::now());
+    if k == 0 {
+        crate::central::ilha_brilho(v);
+    } else {
+        crate::central::ilha_volume(v);
+    }
+}
+fn px_cc_clique(id: HitId, q: Ponto) {
+    let e = crate::central::ilha_estado();
+    match id {
+        HitId::CcWifi => crate::central::ilha_radio(0, e.radio[0] != 1),
+        HitId::CcBt => crate::central::ilha_radio(1, e.radio[1] != 1),
+        HitId::CcFoco => crate::central::ilha_foco(),
+        HitId::CcEscuro => crate::central::ilha_escuro(),
+        HitId::CcMudo => {
+            // o alto-falante: zera e volta ao volume de antes
+            static ANTES: Global<f32> = Global::new(0.5);
+            let v = if e.volume > 0.005 && !e.mute {
+                *ANTES.get() = e.volume;
+                0.0
+            } else {
+                ANTES.get().max(0.1)
+            };
+            (px().cc_v[1], px().cc_at[1]) = (v, anim::now());
+            crate::central::ilha_volume(v);
+        }
+        HitId::CcBrilho | HitId::CcVolume => px_cc_ponto(id, q),
+        _ => {}
+    }
+    start_frames();
+}
+/// um botão redondo com o nome e o estado embaixo
+unsafe fn cc_botao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, id: HitId, simb: &str, nome: &str, estado: &str, liga: i32, cor_on: Cor) {
+    let f = fonts();
+    let q = hq(id, 0);
+    let c = pt(r.left + 22.0, (r.top + r.bottom) / 2.0);
+    let k = if apertado(id, 0) { 0.88 } else { 1.0 + 0.07 * q };
+    let on = mola(chave(id, 1000), if liga == 1 { 1.0 } else { 0.0 }).clamp(0.0, 1.2);
+    let fundo = col(1.0 + (cor_on.r - 1.0) * on.min(1.0), 1.0 + (cor_on.g - 1.0) * on.min(1.0), 1.0 + (cor_on.b - 1.0) * on.min(1.0), 0.14 + 0.86 * on.min(1.0));
+    if on > 0.05 {
+        mancha(dc, c, 26.0 * k, 26.0 * k, alfa(cor_on, 0.35 * on.min(1.0)));
+    }
+    br.SetColor(&fundo);
+    dc.FillEllipse(&ell(c, 16.0 * k, 16.0 * k), br);
+    sym(dc, br, simb, around(c.x, c.y, 15.0 * k, 15.0 * k), if liga < 0 { GRAY2 } else { WHITE });
+    text(dc, br, nome, &f.title, rf(c.x + 24.0, r.top + 6.0, r.right - 6.0, (r.top + r.bottom) / 2.0 + 1.0), WHITE);
+    text(dc, br, estado, &f.small, rf(c.x + 24.0, (r.top + r.bottom) / 2.0, r.right - 6.0, r.bottom - 6.0), GRAY);
+    add_hit(id, r, 0);
+}
+/// a barra grossa com o símbolo dentro, como o Brilho e o Som do macOS
+unsafe fn cc_barra(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, tile: RectF, k: usize, titulo: &str, v: f32, simb: &str, ativo: bool) {
+    let f = fonts();
+    text(dc, br, titulo, &f.title, rf(tile.left + 14.0, tile.top + 8.0, tile.right - 10.0, tile.top + 26.0), WHITE);
+    let b = rf(tile.left + 14.0, tile.top + 34.0, tile.right - 14.0, tile.top + 58.0);
+    let id = if k == 0 { HitId::CcBrilho } else { HitId::CcVolume };
+    px().cc_barra[k] = xf_rect(b);
+    let vv = mola_k(K_VOL + 10 + k as u64, v, 0.26, 0.8, 0.002, None).clamp(0.0, 1.0);
+    let rad = (b.bottom - b.top) / 2.0;
+    br.SetColor(&col(1.0, 1.0, 1.0, if ativo { 0.14 } else { 0.06 }));
+    dc.FillRoundedRectangle(&comum::rr(b, rad, rad), br);
+    if ativo {
+        let cheio = rf(b.left, b.top, (b.left + (b.right - b.left) * vv).max(b.left + 2.0 * rad), b.bottom);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.92));
+        dc.FillRoundedRectangle(&comum::rr(cheio, rad, rad), br);
+        let q = hq(id, 0);
+        if q > 0.01 {
+            br.SetColor(&col(1.0, 1.0, 1.0, 0.18 * q.min(1.0)));
+            dc.DrawRoundedRectangle(&comum::rr(b, rad, rad), br, 1.5, None);
+        }
+    }
+    let ic = around(b.left + rad + 1.0, (b.top + b.bottom) / 2.0, 14.0, 14.0);
+    sym(dc, br, simb, ic, if ativo { col(0.25, 0.25, 0.3, 1.0) } else { GRAY2 });
+    if ativo {
+        add_hit(id, rf(b.left, b.top - 6.0, b.right, b.bottom + 6.0), 0);
+        if k == 1 {
+            add_hit(HitId::CcMudo, ic, 0);
+        }
+    }
+}
+unsafe fn px_controle(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
+    let p = px();
+    // lê o estado ao abrir e a cada 2 s com a página à vista
+    if anim::now() - p.cc_lido > 2000.0 {
+        p.cc_lido = anim::now();
+        crate::central::ilha_atualiza(s().wnd.0 as isize, WM_IL_CC);
+    }
+    let e = crate::central::ilha_estado();
+    let azul = hexcor(0x0a84ff, 1.0);
+    let gap = 10.0;
+    let lw = ((ca.right - ca.left - gap) * 0.48).floor();
+    // à esquerda: os quatro botões num cartão
+    let esq = rf(ca.left, ca.top, ca.left + lw, ca.top + 4.0 * 48.0 + 12.0);
+    cartao(dc, br, esq, 18.0, false);
+    let estado_radio = |v: i32, on_txt: String| match v {
+        1 => on_txt,
+        0 => tr("Desligado"),
+        -2 => "…".into(),
+        _ => tr("Indisponível"),
+    };
+    let wifi_txt = if e.radio[0] == 1 && !e.ssid.is_empty() { e.ssid.clone() } else if e.radio[0] == 1 { tr("Não conectado") } else { estado_radio(e.radio[0], String::new()) };
+    let linhas: [(HitId, &str, String, String, i32, Cor); 4] = [
+        (HitId::CcWifi, if e.radio[0] == 0 { "wifi.slash" } else { "wifi" }, "Wi-Fi".into(), wifi_txt, e.radio[0], azul),
+        (HitId::CcBt, "dot.radiowaves.left.and.right", tr("Bluetooth"), estado_radio(e.radio[1], tr("Ligado")), e.radio[1], azul),
+        (HitId::CcFoco, "moon.fill", tr("Foco"), tr(if e.focus { "Ligado" } else { "Desligado" }), e.focus as i32, hexcor(0x5e5ce6, 1.0)),
+        (HitId::CcEscuro, "circle.lefthalf.filled", tr("Modo Escuro"), tr(if e.escuro { "Ligado" } else { "Desligado" }), e.escuro as i32, hexcor(0x8e8e9a, 1.0)),
+    ];
+    for (i, (id, simb, nome, est, liga, cor)) in linhas.iter().enumerate() {
+        let r = rf(esq.left + 6.0, esq.top + 6.0 + i as f32 * 48.0, esq.right - 6.0, esq.top + 6.0 + (i + 1) as f32 * 48.0);
+        cc_botao(dc, br, r, *id, simb, nome, est, *liga, *cor);
+    }
+    // à direita: Tela (brilho) e Som (volume)
+    let x = ca.left + lw + gap;
+    let t1 = rf(x, ca.top, ca.right, ca.top + 70.0);
+    cartao(dc, br, t1, 18.0, false);
+    let tem_brilho = e.bright >= 0.0;
+    cc_barra(dc, br, t1, 0, &tr("Tela"), px_cc_valor(0, e.bright.max(0.0)), "sun.max.fill", tem_brilho);
+    if !tem_brilho {
+        text(dc, br, &tr("Indisponível"), &fonts().small_r, rf(t1.left, t1.top + 8.0, t1.right - 14.0, t1.top + 26.0), GRAY);
+    }
+    let t2 = rf(x, t1.bottom + gap, ca.right, t1.bottom + gap + 70.0);
+    cartao(dc, br, t2, 18.0, false);
+    let vol = px_cc_valor(1, if e.mute { 0.0 } else { e.volume });
+    let sv = if vol < 0.01 { "speaker.slash.fill" } else if vol < 0.34 { "speaker.wave.1.fill" } else if vol < 0.67 { "speaker.wave.2.fill" } else { "speaker.wave.3.fill" };
+    cc_barra(dc, br, t2, 1, &tr("Som"), vol, sv, true);
+    text(dc, br, &format!("{}%", (vol * 100.0).round()), &fonts().small_r, rf(t2.left, t2.top + 8.0, t2.right - 14.0, t2.top + 26.0), GRAY);
+    // embaixo, na largura toda: a música tocando (o mesmo cartão do Início)
+    let t3 = rf(ca.left, esq.bottom.max(t2.bottom) + gap, ca.right, ca.bottom);
+    if t3.bottom - t3.top > 70.0 {
+        px_card_musica(dc, br, t3);
     }
 }

@@ -75,3 +75,6 @@
 { L"seg", L"s" },
 { L"Discos", L"Dyski" },
 { L"Ao terminar", L"Po zakończeniu" },
+{ L"Sons da Ilha", L"Dźwięki wyspy" },
+{ L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"Tyknięcie przy obracaniu kółek minutnika, dźwięk przy odpowiedzi asystenta i przy powiadomieniach wyspy." },
+{ L"Controles", L"Sterowanie" },

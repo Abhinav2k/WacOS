@@ -3545,6 +3545,67 @@ fn ler_brilho() -> f32 {
     BRILHO_TEM.store((b >= 0.0) as i32, Ordering::Relaxed);
     b
 }
+// ---- a Central de Controle dentro da Ilha (página do painel, 01/12/2026): o mesmo estado e as mesmas ações daqui
+/// o que a Ilha mostra: Wi-Fi e Bluetooth (1 ligado, 0 desligado, -1 não existe, -2 carregando), a rede, o volume, o
+/// mudo, o brilho (-1: o monitor não aceita), o Foco (não perturbe) e o modo escuro
+pub struct IlhaCc {
+    pub radio: [i32; 2],
+    pub ssid: String,
+    pub volume: f32,
+    pub mute: bool,
+    pub bright: f32,
+    pub focus: bool,
+    pub escuro: bool,
+}
+pub fn ilha_estado() -> IlhaCc {
+    with_st(|s| IlhaCc { radio: s.radio, ssid: s.ssid.clone(), volume: s.volume, mute: s.mute, bright: s.bright, focus: s.focus, escuro: ui::dark() })
+}
+/// a página abriu: lê o rápido (rede, volume, foco), os rádios e o brilho numa thread; `w` recebe `msg` ao chegar
+pub fn ilha_atualiza(w: isize, msg: u32) {
+    if shell::foto() {
+        read_fast_agora();
+        return;
+    }
+    read_fast();
+    let cw = c().wnd.0 as isize;
+    std::thread::spawn(move || unsafe {
+        let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
+        if with_st(|s| s.radio.contains(&-2)) {
+            load_radios(cw);
+        }
+        let b = ler_brilho();
+        with_st(|s| s.bright = b);
+        let _ = PostMessageW(HWND(w as *mut c_void), msg, WPARAM(0), LPARAM(0));
+        if ci.is_ok() {
+            CoUninitialize();
+        }
+    });
+}
+pub fn ilha_radio(k: usize, on: bool) {
+    if k < 2 && with_st(|s| s.radio[k] >= 0) {
+        set_radio(k, on);
+    }
+}
+pub fn ilha_volume(v: f32) {
+    set_volume(v);
+}
+pub fn ilha_brilho(v: f32) {
+    let v = v.clamp(0.0, 1.0);
+    if with_st(|s| s.bright >= 0.0) {
+        with_st(|s| s.bright = v);
+        bright_pedir(v);
+    }
+}
+pub fn ilha_foco() {
+    let f = with_st(|s| s.focus);
+    if !shell::foto() {
+        reg_set_dw(PUSH, "ToastEnabled", if f { 1 } else { 0 });
+    }
+    with_st(|s| s.focus = !f);
+}
+pub fn ilha_escuro() {
+    set_tema_escuro(!ui::dark());
+}
 pub fn toggle() {
     let cs = c();
     if cs.open {

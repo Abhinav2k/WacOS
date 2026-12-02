@@ -75,3 +75,6 @@
 { L"seg", L"초" },
 { L"Discos", L"디스크" },
 { L"Ao terminar", L"종료 시" },
+{ L"Sons da Ilha", L"아일랜드 사운드" },
+{ L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"타이머 휠을 돌릴 때 틱 소리, 어시스턴트가 답할 때와 아일랜드 알림에서 소리가 납니다." },
+{ L"Controles", L"제어" },

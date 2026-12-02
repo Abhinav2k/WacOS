@@ -248,6 +248,13 @@ enum HitId {
     Quick,
     ChatMsg,
     MemFundo,
+    CcWifi,
+    CcBt,
+    CcFoco,
+    CcEscuro,
+    CcBrilho,
+    CcVolume,
+    CcMudo,
 }
 #[derive(Clone, Copy)]
 struct Hit {
@@ -1598,7 +1605,8 @@ fn update_timers() {
         tick = tick || (st.shown && st.mode == Mode::Open && st.tab == TAB_IA && a.mascote && a.sub == SUB_PERSONALIZAR);
         tick = tick || (st.shown && st.mode == Mode::Open && (a.digitando || (a.no_painel && a.fase != IaFase::Nada)));
         // o painel: a memória viva, o anel do timer correndo, a resposta letra a letra e o Início (o mascote respira)
-        tick = tick || (st.shown && st.mode == Mode::Open && a.grande && ((st.tab == TAB_IA && matches!(a.sub, SUB_MEMORIA | SUB_INICIO | 0)) || (st.tab == TAB_TIMER && st.t_run && !st.t_paused)));
+        // (o fundo de manchas anda em todas as páginas: o painel aberto pinta a 30 q/s)
+        tick = tick || (st.shown && st.mode == Mode::Open && a.grande);
         crate::espectro::liga(st.shown && st.mode == Mode::Open && a.grande && (st.tab == TAB_HOME || (st.tab == TAB_IA && a.sub == SUB_INICIO)) && st.m.has && st.m.playing);
         if tick {
             SetTimer(st.wnd, TM_IA, 33, None);
@@ -1815,7 +1823,7 @@ struct Ia {
     /// a aba Assistente: a lista escolhida (Conversa, Tarefas, Lembretes, Hábitos, Memória, Início, Rotinas, Personalizar)
     /// e a rolagem de cada uma
     sub: usize,
-    rol: [usize; 8],
+    rol: [usize; 9],
     /// linhas à vista nas listas (no painel, mais; 0 = IA_LINHAS)
     linhas: usize,
     /// o humor extra da resposta (rindo de uma piada, carinho com um obrigado, bravo com xingamento)
@@ -2054,6 +2062,9 @@ fn ia_mede(t: &str) -> f32 {
     h.ceil().clamp(14.0, max)
 }
 fn ia_resposta(texto: String, erro: bool, falar: bool) {
+    if !erro {
+        px_toca("ReceivedMessage"); // ilha_sons: a resposta chegou
+    }
     let a = ia();
     a.fase = IaFase::Resposta;
     a.fase_at = anim::now();
@@ -4245,7 +4256,7 @@ unsafe fn draw_assist(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: Rec
     let (l, r) = (b.left + 10.0, b.right - 10.0);
     const NOMES: [&str; 8] = ["Conversa", "Tarefas", "Lembretes", "Hábitos", "Memória", "Início", "Rotinas", "Personalizar"];
     const ICONES: [&str; 8] = ["captions.bubble.fill", "checklist", "bell.badge.fill", "calendar.badge.clock", "pin.fill", "sparkles", "arrow.counterclockwise", "slider.horizontal.3"];
-    if a.sub == SUB_PERSONALIZAR {
+    if a.sub == SUB_PERSONALIZAR || a.sub == SUB_CONTROLE {
         a.sub = SUB_INICIO; // Personalizar só no painel
     }
     a.linhas = IA_LINHAS;
@@ -4890,7 +4901,7 @@ fn app_vol_do_ponto(p: Ponto) {
 // ---- o visual premium do painel (aprovado pelo usuário em 01/12/2026, artboards "Início" e "Música"): ícones em
 // quadradinhos com degradê, manchas de cor no fundo, o campo com a borda da Siri, cartões e a música tingida pela capa
 /// as cores dos quadradinhos de cada seção (de cima para baixo), na ordem de SECOES
-const SECAO_COR: [(u32, u32); 13] = [
+const SECAO_COR: [(u32, u32); 14] = [
     (0xff9f5a, 0xff6a3d),
     (0x5aa9ff, 0x2f6bff),
     (0xff7ab8, 0xe0438f),
@@ -4903,6 +4914,7 @@ const SECAO_COR: [(u32, u32); 13] = [
     (0x5aa9ff, 0x2f6bff),
     (0x5aa9ff, 0x2f6bff),
     (0x8e8e9a, 0x5b5b66),
+    (0x5ac8fa, 0x2f8fff),
     (0xb18cff, 0x7a4dff),
 ];
 const fn hexcor(h: u32, a: f32) -> Cor {
@@ -4986,16 +4998,25 @@ fn cor_da_capa_suave() -> Cor {
 unsafe fn draw_manchas(dc: &ID2D1DeviceContext, b: RectF) {
     let (x0, y0) = (b.left, b.top);
     dc.PushAxisAlignedClip(&b, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    // as manchas andam devagar em órbitas largas e respiram (pedido de 01/12/2026: "o fundo se mexer"); a música
+    // pulsa um tiquinho com o som
+    let t = if anim::reduce_motion() || s().foto.is_some() { 0.0 } else { (anim::now() / 1000.0) as f32 };
+    let vai = |i: f32, ax: f32, ay: f32| pt((t * (0.11 + 0.03 * i) + i * 1.9).sin() * ax + (t * 0.07 + i).cos() * ax * 0.4, (t * (0.09 + 0.025 * i) + i * 2.7).cos() * ay);
+    let resp = |i: f32| 1.0 + 0.09 * (t * (0.35 + 0.1 * i) + i * 1.3).sin();
     if s().tab == TAB_HOME && s().m.has {
         let tc = cor_da_capa_suave();
         let quente = clarear(col((tc.r * 1.1).min(1.0), tc.g * 0.85, tc.b * 0.7, 1.0), 0.15); // o tom mais quente da capa
-        mancha(dc, pt(x0 + 326.0, y0 + 74.0), 237.0, 207.0, col(tc.r, tc.g, tc.b, 0.58));
-        mancha(dc, pt(x0 + 593.0, y0 + 319.0), 178.0, 155.0, col(quente.r, quente.g, quente.b, 0.32));
-        mancha(dc, pt(x0 + 81.0, y0 + 356.0), 155.0, 133.0, col(tc.r * 0.5, tc.g * 0.5, tc.b * 0.5, 0.48));
+        let batida = if s().m.playing { 1.0 + 0.06 * s().bars.iter().fold(0.0f32, |a, b| a.max(*b)) } else { 1.0 };
+        let (d0, d1, d2) = (vai(0.0, 90.0, 50.0), vai(1.0, 80.0, 60.0), vai(2.0, 100.0, 45.0));
+        mancha(dc, pt(x0 + 326.0 + d0.x, y0 + 74.0 + d0.y), 237.0 * resp(0.0) * batida, 207.0 * resp(0.0) * batida, col(tc.r, tc.g, tc.b, 0.58));
+        mancha(dc, pt(x0 + 593.0 + d1.x, y0 + 319.0 + d1.y), 178.0 * resp(1.0), 155.0 * resp(1.0), col(quente.r, quente.g, quente.b, 0.32));
+        mancha(dc, pt(x0 + 81.0 + d2.x, y0 + 356.0 + d2.y), 155.0 * resp(2.0), 133.0 * resp(2.0), col(tc.r * 0.5, tc.g * 0.5, tc.b * 0.5, 0.48));
     } else {
         let mc = if ia().mascote { masc_cor() } else { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
-        mancha(dc, pt(x0 + 415.0, y0 + 37.0), 193.0, 155.0, col(mc.r, mc.g, mc.b, 0.28));
-        mancha(dc, pt(x0 + 615.0, y0 + 333.0), 155.0, 141.0, col(0.47, 0.35, 1.0, 0.20));
+        let (d0, d1, d2) = (vai(0.0, 110.0, 40.0), vai(1.0, 90.0, 55.0), vai(2.0, 120.0, 50.0));
+        mancha(dc, pt(x0 + 415.0 + d0.x, y0 + 37.0 + d0.y), 193.0 * resp(0.0), 155.0 * resp(0.0), col(mc.r, mc.g, mc.b, 0.28));
+        mancha(dc, pt(x0 + 615.0 + d1.x, y0 + 333.0 + d1.y), 155.0 * resp(1.0), 141.0 * resp(1.0), col(0.47, 0.35, 1.0, 0.20));
+        mancha(dc, pt(x0 + 120.0 + d2.x, y0 + 300.0 + d2.y), 150.0 * resp(2.0), 120.0 * resp(2.0), col(0.24, 0.72, 1.0, 0.12));
     }
     dc.PopAxisAlignedClip();
 }
@@ -5267,7 +5288,7 @@ unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
 // ---- o painel (ilha_tamanho=grande, pedido de 01/12/2026: "a ilha se expanda igual à do vídeo"): a ilha aberta vira o
 // app do assistente, com a barra lateral (mascote, nome, estado, nível e as seções) e a seção escolhida à direita. Cada
 // seção é uma aba ou lista que já existe, desenhada maior (hitxf leva os cliques junto com a escala).
-const SECOES: [(&str, &str, usize, usize); 13] = [
+const SECOES: [(&str, &str, usize, usize); 14] = [
     ("Início", "sparkles", TAB_IA, SUB_INICIO),
     ("Conversa", "captions.bubble.fill", TAB_IA, 0),
     ("Memória", "pin.fill", TAB_IA, SUB_MEMORIA),
@@ -5280,11 +5301,15 @@ const SECOES: [(&str, &str, usize, usize); 13] = [
     ("Copiados", "paperclip", TAB_CLIP, 0),
     ("Estante", "folder.fill", TAB_SHELF, 0),
     ("Meu PC", "desktopcomputer", TAB_STATS, 0),
+    ("Controles", "switch.2", TAB_IA, SUB_CONTROLE),
     ("Personalizar", "slider.horizontal.3", TAB_IA, SUB_PERSONALIZAR),
 ];
 fn secao_visivel(i: usize) -> bool {
     let (_, _, tab, sub) = SECOES[i];
     if tab != TAB_IA {
+        return true;
+    }
+    if sub == SUB_CONTROLE {
         return true;
     }
     if sub == SUB_PERSONALIZAR { ia().mascote } else { ia().on }
@@ -5749,7 +5774,7 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
         dc.FillEllipse(&ell(pt(l + 17.0, top + 19.0), 15.0, 15.0), br);
         sym(dc, br, "sparkles", rf(l + 9.0, top + 11.0, l + 25.0, top + 27.0), WHITE);
     }
-    let nome_r = l + 150.0;
+    let nome_r = l + 128.0;
     text(dc, br, &if a.on { a.nome.clone() } else { tr("Ilha Dinâmica") }, &f.title, rf(l + 38.0, top + 3.0, nome_r, top + 19.0), WHITE);
     // o estado: só a bolinha e a palavra
     let (ouv, pens) = (a.fase == IaFase::Ouvindo, a.fase == IaFase::Pensando);
@@ -5798,6 +5823,7 @@ unsafe fn draw_painel_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
             SUB_INICIO => px_inicio(dc, br, ca),
             SUB_MEMORIA => px_memoria(dc, br, ca),
             SUB_PERSONALIZAR => draw_personalizar(dc, br, ca),
+            SUB_CONTROLE => px_controle(dc, br, ca),
             0 => px_conversa(dc, br, ca),
             sub => {
                 // a Conversa tem o campo de escrever embaixo
@@ -6400,6 +6426,7 @@ fn click_hit(h: Hit, p: Ponto) {
             }
         }
         HitId::MemFundo => px().mem_sel = -1,
+        HitId::CcWifi | HitId::CcBt | HitId::CcFoco | HitId::CcEscuro | HitId::CcMudo | HitId::CcBrilho | HitId::CcVolume => px_cc_clique(h.id, p),
         HitId::TPause => {
             if st.t_paused {
                 st.t_end = anim::now() + st.t_left;
@@ -6554,9 +6581,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             return LRESULT(0);
         }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
-        WM_IL_PCINFO => {
-            // chegaram a GPU e os discos (ilha_painel.rs)
-            if st.shown && st.mode == Mode::Open && st.tab == TAB_STATS && !st.running {
+        WM_IL_PCINFO | WM_IL_CC => {
+            // chegaram a GPU e os discos, ou o estado da Central de Controle (ilha_painel.rs)
+            if st.shown && st.mode == Mode::Open && !st.running {
                 paint();
             }
             return LRESULT(0);
@@ -7075,6 +7102,14 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 }
             }
             let _ = KillTimer(h, TM_LEAVE);
+            if matches!(st.press_hit, HitId::CcBrilho | HitId::CcVolume) && wp.0 & 1 != 0 {
+                // arrastando um controle deslizante da Central de Controle
+                px_cc_ponto(st.press_hit, p);
+                if !st.running {
+                    paint();
+                }
+                return LRESULT(0);
+            }
             if st.press_hit == HitId::Roda && wp.0 & 1 != 0 && px_arrasta(p) {
                 // arrastando uma roda do timer
                 if !st.running {
@@ -7144,6 +7179,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             st.press_pt = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
             if st.press_hit == HitId::AppVol {
                 app_vol_do_ponto(lp(l));
+            }
+            if matches!(st.press_hit, HitId::CcBrilho | HitId::CcVolume) {
+                px_cc_ponto(st.press_hit, lp(l));
             }
             if st.press_hit == HitId::Roda {
                 let p = lp(l);
@@ -7628,6 +7666,7 @@ pub fn notificacao(app: &str, titulo: &str, texto: &str) -> bool {
     } else {
         app.to_string()
     };
+    px_toca("Pop"); // ilha_sons
     show_peek(Peek { title, sub, glyph: 0xEA8F, color: WHITE, ..Default::default() }, 4500);
     true
 }

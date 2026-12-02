@@ -75,3 +75,6 @@
 { L"seg", L"с" },
 { L"Discos", L"Диски" },
 { L"Ao terminar", L"По окончании" },
+{ L"Sons da Ilha", L"Звуки острова" },
+{ L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"Щелчок при прокрутке колёс таймера, звук при ответе ассистента и при уведомлениях острова." },
+{ L"Controles", L"Управление" },

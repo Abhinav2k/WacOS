@@ -75,3 +75,6 @@
 { L"seg", L"秒" },
 { L"Discos", L"ディスク" },
 { L"Ao terminar", L"終了時" },
+{ L"Sons da Ilha", L"アイランドのサウンド" },
+{ L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"タイマーのホイールを回すとカチッと鳴り、アシスタントの返答やアイランドの通知でも音が鳴ります。" },
+{ L"Controles", L"コントロール" },

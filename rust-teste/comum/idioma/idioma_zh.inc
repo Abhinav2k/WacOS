@@ -240,3 +240,6 @@
 { L"seg", L"秒" },
 { L"Discos", L"磁盘" },
 { L"Ao terminar", L"结束时" },
+{ L"Sons da Ilha", L"灵动岛声音" },
+{ L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"转动计时器滚轮时发出滴答声，助手回复和灵动岛通知时播放声音。" },
+{ L"Controles", L"控制" },

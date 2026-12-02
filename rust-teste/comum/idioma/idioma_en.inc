@@ -271,3 +271,6 @@
 { L"seg", L"sec" },
 { L"Discos", L"Disks" },
 { L"Ao terminar", L"When done" },
+{ L"Sons da Ilha", L"Island sounds" },
+{ L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"A tick when turning the timer wheels, a sound when the assistant replies and on island notifications." },
+{ L"Controles", L"Controls" },

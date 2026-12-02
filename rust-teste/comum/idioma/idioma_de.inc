@@ -75,3 +75,6 @@
 { L"seg", L"Sek." },
 { L"Discos", L"Laufwerke" },
 { L"Ao terminar", L"Am Ende" },
+{ L"Sons da Ilha", L"Inselgeräusche" },
+{ L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"Ein Ticken beim Drehen der Timer-Räder, ein Ton bei Antworten des Assistenten und bei Mitteilungen in der Insel." },
+{ L"Controles", L"Steuerung" },

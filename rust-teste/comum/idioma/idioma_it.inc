@@ -75,3 +75,6 @@
 { L"seg", L"s" },
 { L"Discos", L"Dischi" },
 { L"Ao terminar", L"Alla fine" },
+{ L"Sons da Ilha", L"Suoni dell’isola" },
+{ L"Um tique ao girar as rodas do timer, um som quando o assistente responde e nas notificações da ilha.", L"Un tic quando giri le ruote del timer, un suono quando l’assistente risponde e nelle notifiche dell’isola." },
+{ L"Controles", L"Controlli" },
