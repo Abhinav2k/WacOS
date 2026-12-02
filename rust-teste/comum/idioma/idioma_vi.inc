@@ -52,3 +52,7 @@
 { L"Volume da voz", L"Âm lượng giọng nói" },
 { L"Volume dos sons", L"Âm lượng âm thanh" },
 { L"ontem", L"hôm qua" },
+{ L"Conversa por voz", L"Trò chuyện bằng giọng nói" },
+{ L"Em ligação", L"Đang gọi" },
+{ L"Toque para interromper", L"Chạm để ngắt lời" },
+{ L"Encerrar ligação", L"Kết thúc" },

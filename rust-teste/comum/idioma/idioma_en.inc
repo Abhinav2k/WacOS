@@ -284,3 +284,7 @@
 { L"Volume da voz", L"Voice volume" },
 { L"Volume dos sons", L"Sounds volume" },
 { L"ontem", L"yesterday" },
+{ L"Conversa por voz", L"Voice chat" },
+{ L"Em ligação", L"On a call" },
+{ L"Toque para interromper", L"Tap to interrupt" },
+{ L"Encerrar ligação", L"End call" },

@@ -88,3 +88,7 @@
 { L"Volume da voz", L"音声の音量" },
 { L"Volume dos sons", L"サウンドの音量" },
 { L"ontem", L"昨日" },
+{ L"Conversa por voz", L"音声チャット" },
+{ L"Em ligação", L"通話中" },
+{ L"Toque para interromper", L"タップして中断" },
+{ L"Encerrar ligação", L"通話を終了" },

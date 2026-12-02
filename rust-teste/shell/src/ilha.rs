@@ -253,6 +253,10 @@ enum HitId {
     AjCc,
     AjMais,
     AjSlider,
+    LigaIni,
+    LigaFim,
+    LigaMudo,
+    LigaToque,
     ConvNova,
     ConvItem,
     ConvApaga,
@@ -1943,6 +1947,7 @@ fn ia_fecha() {
     crate::voz::calar();
     a.fase = IaFase::Nada;
     a.no_painel = false;
+    px_liga_acabou(); // fechar a IA encerra a ligação
     unsafe {
         let _ = KillTimer(s().wnd, TM_IA);
         let _ = KillTimer(s().wnd, TM_IAFIM);
@@ -1986,7 +1991,9 @@ fn ia_comeca() {
             let _ = KillTimer(st.wnd, TM_HOVER);
         }
     }
-    shell::sound("Tink");
+    if !px().liga {
+        shell::sound("Tink"); // na ligação, sem o "tink" a cada vez que volta a ouvir
+    }
     crate::voz::ouvir(st.wnd, WM_IL_VOZ);
     log!("ilha: IA ouvindo");
     update();
@@ -6459,6 +6466,10 @@ fn click_hit(h: Hit, p: Ponto) {
                 px_toca("Pop"); // ouvir o volume novo dos sons
             }
         }
+        HitId::LigaIni => px_liga_comeca(),
+        HitId::LigaFim => px_liga_encerra(),
+        HitId::LigaMudo => px_liga_mudo(),
+        HitId::LigaToque => px_liga_interrompe(),
         HitId::ConvNova => conversa_nova(),
         HitId::ConvItem => conversa_abre(h.arg.max(0) as usize),
         HitId::ConvApaga => conversa_apaga(h.arg.max(0) as usize),
@@ -6758,12 +6769,15 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                     }
                 }
                 crate::voz::Tipo::Final => {
-                    if txt.trim().is_empty() {
+                    if txt.trim().is_empty() && px().liga {
+                        px_liga_proxima(250); // na ligação, o silêncio só volta a ouvir
+                    } else if txt.trim().is_empty() {
                         ia_resposta(tr("Não ouvi nada. Fale de novo com Win+J."), true, false);
                     } else {
                         ia_pergunta(txt);
                     }
                 }
+                _ if px().liga => px_liga_erro(txt),
                 _ => ia_resposta(txt, true, false), // erro do microfone/reconhecimento: a mensagem fica na ilha
             }
             return LRESULT(0);
@@ -6914,7 +6928,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 }
                 TM_LEAVE => {
                     let _ = KillTimer(h, TM_LEAVE);
-                    if !st.hover_in && !st.drag_in && !ia().digitando {
+                    if !st.hover_in && !st.drag_in && !ia().digitando && !px().liga {
                         log!("ilha: ponteiro saiu, fecha");
                         close();
                         if st.peek_on {
@@ -6978,16 +6992,26 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                     // a voz acabou: fica mais um pouco para ler e fecha
                     if a.fase == IaFase::Resposta && !a.fim_marcado && !crate::voz::falando() {
                         a.fim_marcado = true;
-                        SetTimer(h, TM_IAFIM, 2600, None);
+                        if px().liga {
+                            px_liga_proxima(350); // a ligação: acabou de falar, volta a ouvir
+                        } else {
+                            SetTimer(h, TM_IAFIM, 2600, None);
+                        }
                     }
                     if !st.running {
                         paint();
                     }
                     update_timers();
                 }
+                TM_LIGA => {
+                    let _ = KillTimer(h, TM_LIGA);
+                    px_liga_ouvir();
+                }
                 TM_IAFIM => {
                     let _ = KillTimer(h, TM_IAFIM);
-                    if ia().fase == IaFase::Resposta {
+                    if ia().fase == IaFase::Resposta && px().liga {
+                        px_liga_ouvir();
+                    } else if ia().fase == IaFase::Resposta {
                         if st.hover_in {
                             SetTimer(h, TM_IAFIM, 1500, None); // o ponteiro em cima segura
                         } else {

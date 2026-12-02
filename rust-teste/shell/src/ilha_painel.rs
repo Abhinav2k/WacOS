@@ -52,6 +52,11 @@ struct Px {
     conv_alvo: f32,
     conv_max: f32,
     aj_barra: [RectF; 2],
+    // a ligação
+    liga: bool,
+    liga_at: f64,
+    liga_mudo: bool,
+    liga_erros: u32,
     arrasto: Option<(usize, f32, f32, f32, bool)>,
     // o volume do app: a barra (na janela) e o valor que a pessoa acabou de pôr
     vol_barra: RectF,
@@ -489,6 +494,10 @@ unsafe fn px_campo_texto(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, trr
 
 // ---- a Conversa em bolhas
 unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
+    if px().liga {
+        px_ligacao(dc, br, ca);
+        return;
+    }
     // a coluna das conversas à esquerda (como no Claude e no ChatGPT)
     let ca = if ca.right - ca.left > 480.0 {
         let lr = rf(ca.left, ca.top, ca.left + 170.0, ca.bottom);
@@ -1518,7 +1527,8 @@ unsafe fn px_pc(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
         GetSystemPowerStatus(&mut ps).is_ok() && ps.BatteryFlag & 128 == 0 && ps.BatteryLifePercent <= 100
     };
     let fim = ca.bottom - 30.0;
-    let discos: Vec<Disco> = if pi.discos.is_empty() { pc_discos(&[]) } else { pi.discos.clone() };
+    // os discos só pela thread (GetVolumeInformation num disco externo dormindo pode levar segundos: nunca na interface)
+    let discos: Vec<Disco> = pi.discos.clone();
     let io_max = discos.iter().flat_map(|d| d.hist.iter()).fold(1e6f32, |a, v| a.max(*v)) * 1.1;
     for d in &discos {
         if y + 40.0 > fim {
@@ -2070,6 +2080,15 @@ fn px_foto(modo: &str) {
             };
             crate::widgets::clima_exemplo(code, dia);
         }
+        "painel-ligacao" => {
+            st.tab = TAB_IA;
+            a.sub = 0;
+            let p = px();
+            (p.liga, p.liga_at) = (true, anim::now() - 83000.0);
+            a.fase = IaFase::Resposta;
+            a.no_painel = true;
+            a.resp = "Claro! O plano Pro custa 20 dólares por mês, ou 17 por mês no plano anual.".into();
+        }
         "painel-ajustes" => {
             st.tab = TAB_IA;
             a.sub = SUB_AJUSTES;
@@ -2204,30 +2223,36 @@ fn px_sons() -> bool {
     shell::setting("ilha_sons", "1") != "0"
 }
 /// o volume dos sons da Ilha (ilha_sons_volume 0..100; 0 = sem som)
+/// toca um WAV da memória (o buffer é estático, nunca apagado) numa thread: o PlaySound pode esperar o dispositivo de
+/// áudio (a voz tocando) e a interface nunca espera por ele
+fn toca_memoria(p: usize) {
+    std::thread::spawn(move || unsafe {
+        use comum::windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+        let _ = PlaySoundW(PCWSTR(p as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    });
+}
 fn px_sons_volume() -> f32 {
     shell::setting("ilha_sons_volume", "80").parse::<f32>().unwrap_or(80.0).clamp(0.0, 100.0) / 100.0
 }
 /// toca sons\mac\<nome>.wav no volume dos sons da Ilha (lido uma vez e guardado já no volume; tocado da memória)
 fn px_toca(nome: &str) {
-    use comum::windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
     let vol = px_sons_volume();
     if !px_sons() || s().foto.is_some() || vol <= 0.001 {
         return;
     }
-    static CACHE: Global<Option<HashMap<String, (u32, Vec<u8>)>>> = Global::new(None);
+    // um buffer por (som, volume), nunca trocado nem apagado: o PlaySound assíncrono lê dele enquanto toca
+    static CACHE: Global<Option<HashMap<(String, u32), Vec<u8>>>> = Global::new(None);
     let m = CACHE.get().get_or_insert_with(HashMap::new);
-    let vk = (vol * 100.0).round() as u32;
-    let precisa = m.get(nome).map(|x| x.0 != vk).unwrap_or(true);
-    if precisa {
+    let vk = (vol * 20.0).round() as u32; // passos de 5%
+    let k = (nome.to_string(), vk);
+    if !m.contains_key(&k) {
         let p = comum::install_dir().join("sons").join("mac").join(format!("{nome}.wav"));
         let Ok(mut b) = std::fs::read(&p) else { return };
-        escala_wav(&mut b, vol);
-        m.insert(nome.to_string(), (vk, b));
+        escala_wav(&mut b, vk as f32 / 20.0);
+        m.insert(k.clone(), b);
     }
-    if let Some((_, b)) = m.get(nome) {
-        unsafe {
-            let _ = PlaySoundW(PCWSTR(b.as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
-        }
+    if let Some(b) = m.get(&k) {
+        toca_memoria(b.as_ptr() as usize);
     }
 }
 /// um WAV PCM de 16 bits no volume k (o bloco "data")
@@ -2248,7 +2273,6 @@ fn escala_wav(b: &mut [u8], k: f32) {
 }
 /// o tique: um clique curto (25 ms) feito aqui, tocado da memória; um tique novo corta o anterior, como no relógio
 fn px_tique() {
-    use comum::windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
     if !px_sons() || s().foto.is_some() {
         return;
     }
@@ -2290,24 +2314,19 @@ fn px_tique() {
         h.extend_from_slice(&dados);
         *w = h;
     }
-    // no volume dos sons (refeito quando muda)
-    static VOL: Global<u32> = Global::new(u32::MAX);
-    let vk = (px_sons_volume() * 100.0).round() as u32;
+    // no volume dos sons: um buffer por passo de 5%, guardado (nunca trocado enquanto toca)
+    let vk = (px_sons_volume() * 20.0).round() as u32;
     if vk == 0 {
         return;
     }
-    if *VOL.get() != vk {
-        static BASE: Global<Vec<u8>> = Global::new(Vec::new());
-        if BASE.get().is_empty() {
-            *BASE.get() = w.clone();
-        }
-        *w = BASE.get().clone();
-        escala_wav(w, vk as f32 / 100.0);
-        *VOL.get() = vk;
-    }
-    unsafe {
-        let _ = PlaySoundW(PCWSTR(w.as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
-    }
+    static POR_VOL: Global<Option<HashMap<u32, Vec<u8>>>> = Global::new(None);
+    let m = POR_VOL.get().get_or_insert_with(HashMap::new);
+    let b = m.entry(vk).or_insert_with(|| {
+        let mut c = w.clone();
+        escala_wav(&mut c, vk as f32 / 20.0);
+        c
+    });
+    toca_memoria(b.as_ptr() as usize);
 }
 
 // ---- a Central de Controle na Ilha (página do painel): Wi-Fi, Bluetooth, Foco e Modo Escuro em botões redondos, e o
@@ -2957,6 +2976,18 @@ unsafe fn px_lista_conversas(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     text(dc, br, &tr("Nova conversa"), &f.title, rf(nr.left + 30.0, nr.top, nr.right - 6.0, nr.bottom), WHITE);
     dc.SetTransform(&old);
     add_hit(HitId::ConvNova, nr, 0);
+    // "Conversa por voz": a ligação
+    let lr = rf(r.left, nr.bottom + 6.0, r.right, nr.bottom + 36.0);
+    let ql = hq(HitId::LigaIni, 0);
+    let kl = if apertado(HitId::LigaIni, 0) { 0.96 } else { 1.0 };
+    dc.SetTransform(&mat::mul(&mat::scale(kl, kl, (lr.left + lr.right) / 2.0, (lr.top + lr.bottom) / 2.0), &old));
+    br.SetColor(&col(0.2, 0.82, 0.45, 0.16 + 0.12 * ql.min(1.0)));
+    dc.FillRoundedRectangle(&comum::rr(lr, 10.0, 10.0), br);
+    sym(dc, br, "waveform", around(lr.left + 16.0, (lr.top + lr.bottom) / 2.0, 14.0, 13.0), hexcor(0x5fe08a, 1.0));
+    text(dc, br, &tr("Conversa por voz"), &f.title, rf(lr.left + 30.0, lr.top, lr.right - 6.0, lr.bottom), WHITE);
+    dc.SetTransform(&old);
+    add_hit(HitId::LigaIni, lr, 0);
+    let nr = lr;
     text(dc, br, &tr("Conversas"), &f.small, rf(r.left + 4.0, nr.bottom + 8.0, r.right, nr.bottom + 22.0), GRAY);
     // as conversas, as mais novas em cima (rola com a roda)
     let lista = rf(r.left, nr.bottom + 26.0, r.right, r.bottom);
@@ -3017,5 +3048,204 @@ fn px_aj_ponto(k: i32, q: Ponto) {
     let chave_ = if k == 0 { "ilha_ia_volume" } else { "ilha_sons_volume" };
     if shell::setting(chave_, "") != v.to_string() {
         shell::set_setting(chave_, &v.to_string());
+    }
+}
+
+// ---- a conversa por voz em tempo real, como uma ligação (pedido de 01/12/2026): ouve, responde falando e volta a ouvir
+// sozinha; mudo, encerrar e tocar no mascote para interromper. O painel não fecha enquanto a ligação está aberta
+const TM_LIGA: usize = 141;
+fn px_liga_comeca() {
+    let a = ia();
+    if !a.on {
+        return;
+    }
+    escrita_fim();
+    let p = px();
+    (p.liga, p.liga_at, p.liga_mudo, p.liga_erros) = (true, anim::now(), false, 0);
+    log!("ilha: ligação começou");
+    px_toca("Hero");
+    px_liga_ouvir();
+}
+/// volta a ouvir (sem o "tink"), se a ligação continua e não está no mudo
+fn px_liga_ouvir() {
+    let p = px();
+    if !p.liga || p.liga_mudo {
+        return;
+    }
+    let a = ia();
+    a.fase = IaFase::Nada;
+    a.no_painel = true;
+    ia_comeca();
+}
+fn px_liga_proxima(ms: u32) {
+    unsafe {
+        SetTimer(s().wnd, TM_LIGA, ms, None);
+    }
+}
+fn px_liga_erro(txt: String) {
+    let p = px();
+    p.liga_erros += 1;
+    log!("ilha: ligação, erro ao ouvir ({}): {txt}", p.liga_erros);
+    if p.liga_erros >= 3 {
+        px_liga_encerra();
+        ia_resposta(txt, true, false);
+    } else {
+        px_liga_proxima(1200);
+    }
+}
+fn px_liga_encerra() {
+    if !px().liga {
+        return;
+    }
+    px().liga = false;
+    unsafe {
+        let _ = KillTimer(s().wnd, TM_LIGA);
+    }
+    log!("ilha: ligação encerrada ({} s)", ((anim::now() - px().liga_at) / 1000.0) as i64);
+    px_toca("Pop");
+    let a = ia();
+    if a.fase != IaFase::Nada {
+        ia_fecha();
+    }
+    start_frames();
+}
+/// a IA fechou por outro caminho (o X, Esc, Win+J): a ligação acaba junto
+fn px_liga_acabou() {
+    if px().liga {
+        px().liga = false;
+        unsafe {
+            let _ = KillTimer(s().wnd, TM_LIGA);
+        }
+        log!("ilha: ligação encerrada junto com a IA");
+    }
+}
+fn px_liga_mudo() {
+    let p = px();
+    p.liga_mudo = !p.liga_mudo;
+    if p.liga_mudo {
+        let a = ia();
+        if a.fase == IaFase::Ouvindo {
+            a.num += 1;
+            crate::voz::parar();
+            a.fase = IaFase::Nada;
+        }
+    } else if ia().fase == IaFase::Nada {
+        px_liga_ouvir();
+    }
+    start_frames();
+}
+/// tocar no mascote: corta a fala (ou o "pensando") e volta a ouvir
+fn px_liga_interrompe() {
+    let a = ia();
+    if matches!(a.fase, IaFase::Resposta | IaFase::Pensando) {
+        a.num += 1;
+        crate::voz::calar();
+        px().liga_mudo = false;
+        px_liga_ouvir();
+    }
+}
+/// a tela da ligação: o mascote grande no meio com anéis que seguem a voz, o tempo, o que ouviu / o que responde e os
+/// botões de mudo e encerrar
+unsafe fn px_ligacao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
+    let f = fonts();
+    let a = ia();
+    let p = px();
+    let t = (anim::now() / 1000.0) as f32;
+    let cx = (ca.left + ca.right) / 2.0;
+    let falando = a.fase == IaFase::Resposta && crate::voz::falando();
+    let (cor, estado) = if p.liga_mudo {
+        (col(0.6, 0.6, 0.66, 1.0), tr("Mudo"))
+    } else {
+        match a.fase {
+            IaFase::Ouvindo => (hexcor(0x3db8ff, 1.0), tr("Ouvindo")),
+            IaFase::Pensando => (hexcor(0xb18cff, 1.0), tr("Pensando")),
+            IaFase::Resposta => (hexcor(0x5fe08a, 1.0), tr("Falando")),
+            _ => (hexcor(0x3db8ff, 1.0), tr("Ouvindo")),
+        }
+    };
+    let lv = a.bars[0].max(a.bars[2]).max(a.bars[4]).clamp(0.0, 1.0);
+    // em cima: o nome e o tempo de ligação
+    let secs = ((anim::now() - p.liga_at) / 1000.0).max(0.0) as i64;
+    text(dc, br, &a.nome.clone(), &fonte_n(20.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER), rf(ca.left, ca.top, ca.right, ca.top + 26.0), WHITE);
+    text(dc, br, &format!("{} · {:02}:{:02}", tr("Em ligação"), secs / 60, secs % 60), &f.sub_c, rf(ca.left, ca.top + 26.0, ca.right, ca.top + 42.0), GRAY);
+    // o mascote com os anéis
+    let c = pt(cx, ca.top + 128.0);
+    let k = mola(K_ANEL ^ 0x11, lv);
+    mancha(dc, c, 120.0 + 40.0 * k, 110.0 + 40.0 * k, alfa(cor, 0.22 + 0.2 * k));
+    for i in 0..3 {
+        let fz = (t * 0.6 + i as f32 / 3.0) % 1.0;
+        let r = 58.0 + fz * 46.0 + k * 10.0;
+        br.SetColor(&alfa(cor, (1.0 - fz) * (0.25 + 0.4 * k)));
+        dc.DrawEllipse(&ell(c, r, r), br, 1.6, None);
+    }
+    let (hm, ad) = match a.fase {
+        _ if p.liga_mudo => (Humor::Parado, Adereco::Nada),
+        IaFase::Ouvindo => (Humor::Ouvindo, Adereco::Nada),
+        IaFase::Pensando => (Humor::Pensando, Adereco::Nada),
+        IaFase::Resposta if falando => (Humor::Falando, Adereco::Nada),
+        _ => (Humor::Feliz, Adereco::Nada),
+    };
+    if a.mascote {
+        draw_mascote(dc, br, c, 96.0, hm, lv, ad, -1.0);
+    } else {
+        sym(dc, br, "waveform", around(c.x, c.y, 56.0, 50.0), WHITE);
+    }
+    if a.fase == IaFase::Pensando {
+        orbita(dc, br, pt(c.x, c.y - 4.0), 62.0);
+    }
+    add_hit(HitId::LigaToque, around(c.x, c.y, 120.0, 120.0), 0);
+    // o estado e as barrinhas da voz
+    let ey = ca.top + 200.0;
+    text(dc, br, &estado, &fonte_n(14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER), rf(ca.left, ey, ca.right, ey + 20.0), clarear(cor, 0.25));
+    // o que ouviu (ouvindo/pensando) ou o que responde (falando), em até 3 linhas
+    let frase = match a.fase {
+        IaFase::Ouvindo | IaFase::Pensando => a.ouvido.clone(),
+        IaFase::Resposta => a.resp.clone(),
+        _ => String::new(),
+    };
+    if !frase.is_empty() {
+        let tf = fonte_q(12.5, DWRITE_FONT_WEIGHT_NORMAL);
+        let lw = (ca.right - ca.left) * 0.8;
+        let (_, th) = medir(&frase, &tf, lw);
+        let tr_ = rf(cx - lw / 2.0, ey + 24.0, cx + lw / 2.0, ey + 24.0 + th.min(52.0));
+        let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.85));
+        dc.DrawText(&w(&frase), &tf, &tr_, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    } else if falando || a.fase == IaFase::Pensando {
+        text(dc, br, &tr("Toque para interromper"), &f.small_c, rf(ca.left, ey + 24.0, ca.right, ey + 38.0), GRAY2);
+    }
+    // os botões: mudo e encerrar
+    let by = ca.bottom - 34.0;
+    for (i, (id, dx)) in [(HitId::LigaMudo, -60.0f32), (HitId::LigaFim, 60.0)].iter().enumerate() {
+        let bc = pt(cx + dx, by);
+        let q = hq(*id, 0);
+        let kk = if apertado(*id, 0) { 0.88 } else { 1.0 + 0.08 * q };
+        let r = 27.0 * kk;
+        if i == 0 {
+            br.SetColor(&if p.liga_mudo { col(1.0, 1.0, 1.0, 0.92) } else { col(1.0, 1.0, 1.0, 0.16 + 0.06 * q) });
+            dc.FillEllipse(&ell(bc, r, r), br);
+            sym(dc, br, "microphone.fill", around(bc.x, bc.y, 18.0 * kk, 18.0 * kk), if p.liga_mudo { col(0.1, 0.1, 0.12, 1.0) } else { WHITE });
+            if p.liga_mudo {
+                br.SetColor(&col(0.1, 0.1, 0.12, 1.0));
+                dc.DrawLine(pt(bc.x - 9.0, bc.y - 9.0), pt(bc.x + 9.0, bc.y + 9.0), br, 2.2, redondo().as_ref());
+            }
+            text(dc, br, &tr("Mudo"), &f.small_c, rf(bc.x - 50.0, by + 30.0, bc.x + 50.0, by + 44.0), GRAY);
+        } else {
+            mancha(dc, bc, r * 1.6, r * 1.6, col(1.0, 0.23, 0.19, 0.25 * q.clamp(0.0, 1.0)));
+            br.SetColor(&hexcor(0xff3b30, 1.0));
+            dc.FillEllipse(&ell(bc, r, r), br);
+            // o telefone no gancho: um arco grosso branco
+            let mut old = Default::default();
+            dc.GetTransform(&mut old);
+            dc.SetTransform(&mat::mul(&mat::rot(135.0, bc.x, bc.y), &old));
+            br.SetColor(&WHITE);
+            dc.FillRoundedRectangle(&comum::rr(around(bc.x, bc.y, 7.0 * kk, 22.0 * kk), 3.0, 3.0), br);
+            dc.FillRoundedRectangle(&comum::rr(rf(bc.x - 3.5 * kk, bc.y - 11.0 * kk, bc.x + 5.5 * kk, bc.y - 5.0 * kk), 2.5, 2.5), br);
+            dc.FillRoundedRectangle(&comum::rr(rf(bc.x - 3.5 * kk, bc.y + 5.0 * kk, bc.x + 5.5 * kk, bc.y + 11.0 * kk), 2.5, 2.5), br);
+            dc.SetTransform(&old);
+            text(dc, br, &tr("Encerrar ligação"), &f.small_c, rf(bc.x - 50.0, by + 30.0, bc.x + 50.0, by + 44.0), GRAY);
+        }
+        add_hit(*id, around(bc.x, bc.y, 56.0, 56.0), 0);
     }
 }

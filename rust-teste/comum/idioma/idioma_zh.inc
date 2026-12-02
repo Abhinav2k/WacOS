@@ -253,3 +253,7 @@
 { L"Volume da voz", L"语音音量" },
 { L"Volume dos sons", L"提示音音量" },
 { L"ontem", L"昨天" },
+{ L"Conversa por voz", L"语音对话" },
+{ L"Em ligação", L"通话中" },
+{ L"Toque para interromper", L"轻点以打断" },
+{ L"Encerrar ligação", L"结束通话" },

@@ -88,3 +88,7 @@
 { L"Volume da voz", L"Volume della voce" },
 { L"Volume dos sons", L"Volume dei suoni" },
 { L"ontem", L"ieri" },
+{ L"Conversa por voz", L"Chat vocale" },
+{ L"Em ligação", L"In chiamata" },
+{ L"Toque para interromper", L"Tocca per interrompere" },
+{ L"Encerrar ligação", L"Chiudi chiamata" },

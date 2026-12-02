@@ -3799,6 +3799,29 @@ pub fn watchdog(args: &[String]) -> bool {
         let mut pulse_map = HANDLE::default();
         let mut pulse: *const i32 = std::ptr::null();
         let mut last_pulse = -1i32;
+        // (01/12/2026: um travamento sem rastro) travado há 4 s: grava um minidump do Shell em bin\travou-HHMMSS.dmp, uma
+        // vez por travamento, para ver depois onde a interface parou (cdb -z ... -c "~*kb"). Ficam os 3 mais novos
+        let mut despejou = false;
+        let despeja = |motivo: &str| {
+            use comum::windows::Win32::System::Diagnostics::Debug::{MiniDumpWithThreadInfo, MiniDumpWithUnloadedModules, MiniDumpWriteDump, MINIDUMP_TYPE};
+            let dir = parent(&exe);
+            if let Ok(rd) = std::fs::read_dir(&dir) {
+                let mut v: Vec<_> = rd.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("travou-")).collect();
+                v.sort_by_key(|e| e.metadata().and_then(|m| m.modified()).ok());
+                while v.len() >= 3 {
+                    let _ = std::fs::remove_file(v.remove(0).path());
+                }
+            }
+            let st = GetLocalTime();
+            let caminho = format!("{dir}\travou-{:02}{:02}{:02}.dmp", st.wHour, st.wMinute, st.wSecond);
+            let Ok(hp) = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) else { return };
+            if let Ok(hf) = CreateFileW(pc(&wz(&caminho)), FILE_GENERIC_WRITE.0, FILE_SHARE_NONE, None, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, None) {
+                let ok = MiniDumpWriteDump(hp, pid, hf, MINIDUMP_TYPE(MiniDumpWithThreadInfo.0 | MiniDumpWithUnloadedModules.0), None, None, None).is_ok();
+                let _ = CloseHandle(hf);
+                vlog(&format!("{motivo}: {} {caminho}", if ok { "minidump gravado em" } else { "minidump falhou em" }));
+            }
+            let _ = CloseHandle(hp);
+        };
         let (mut pulse_since, mut last_loop) = (GetTickCount(), GetTickCount());
         let mut r: WAIT_EVENT;
         if !proc_.is_invalid() && !ev.is_invalid() {
@@ -3839,7 +3862,12 @@ pub fn watchdog(args: &[String]) -> bool {
                     if v != last_pulse {
                         last_pulse = v;
                         pulse_since = now;
-                    } else if now.wrapping_sub(pulse_since) > 20000 {
+                        despejou = false;
+                    } else if now.wrapping_sub(pulse_since) > 4000 && !despejou {
+                        despejou = true;
+                        despeja("a interface do Shell parou há 4 s");
+                    }
+                    if v == last_pulse && now.wrapping_sub(pulse_since) > 20000 {
                         restart("o Shell parou (sem pulso há 20 s); reiniciando", &mut done);
                     }
                     if done {
@@ -3856,6 +3884,10 @@ pub fn watchdog(args: &[String]) -> bool {
                 }
                 if hung_since == 0 {
                     hung_since = GetTickCount();
+                }
+                if GetTickCount().wrapping_sub(hung_since) > 4000 && !despejou {
+                    despejou = true;
+                    despeja("a janela do Shell não responde há 4 s");
                 }
                 if GetTickCount().wrapping_sub(hung_since) > 15000 {
                     restart("o Shell não responde há 15 s; reiniciando", &mut done);

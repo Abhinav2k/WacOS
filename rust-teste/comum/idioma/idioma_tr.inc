@@ -88,3 +88,7 @@
 { L"Volume da voz", L"Ses seviyesi (konuşma)" },
 { L"Volume dos sons", L"Efekt sesi seviyesi" },
 { L"ontem", L"dün" },
+{ L"Conversa por voz", L"Sesli sohbet" },
+{ L"Em ligação", L"Görüşmede" },
+{ L"Toque para interromper", L"Kesmek için dokun" },
+{ L"Encerrar ligação", L"Kapat" },

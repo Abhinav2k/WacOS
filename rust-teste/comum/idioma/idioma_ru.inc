@@ -88,3 +88,7 @@
 { L"Volume da voz", L"Громкость голоса" },
 { L"Volume dos sons", L"Громкость звуков" },
 { L"ontem", L"вчера" },
+{ L"Conversa por voz", L"Голосовой чат" },
+{ L"Em ligação", L"Идёт разговор" },
+{ L"Toque para interromper", L"Нажмите, чтобы прервать" },
+{ L"Encerrar ligação", L"Завершить" },

@@ -88,3 +88,7 @@
 { L"Volume da voz", L"음성 볼륨" },
 { L"Volume dos sons", L"효과음 볼륨" },
 { L"ontem", L"어제" },
+{ L"Conversa por voz", L"음성 대화" },
+{ L"Em ligação", L"통화 중" },
+{ L"Toque para interromper", L"탭하여 중단" },
+{ L"Encerrar ligação", L"통화 종료" },
