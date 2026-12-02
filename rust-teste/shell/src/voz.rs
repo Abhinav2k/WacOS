@@ -467,6 +467,7 @@ fn wo_toca_taxa(pcm: &[u8], gen: i32, taxa: u32) -> bool {
 }
 include!("voz_azure.rs");
 include!("voz_ouvir.rs");
+include!("voz_fish_eleven.rs");
 /// o volume da voz do assistente (Ajustes da Ilha, ilha_ia_volume 0..100)
 pub fn volume_voz() -> f32 {
     shell::setting("ilha_ia_volume", "100").parse::<f32>().unwrap_or(100.0).clamp(0.0, 100.0) / 100.0
@@ -718,6 +719,12 @@ fn espera_do_429(corpo: &str) -> Option<u64> {
 fn fala_nuvem(texto: &str, motor: &str, nome_voz: &str, gen: i32) -> bool {
     if motor == "azure" {
         return fala_azure(texto, nome_voz, gen);
+    }
+    if motor == "fish" {
+        return fala_fish(texto, nome_voz, gen);
+    }
+    if motor == "eleven" {
+        return fala_eleven(texto, nome_voz, gen);
     }
     if motor != "gemini" {
         return fala_nuvem_um(texto, motor, nome_voz, gen, "").unwrap_or(false);
@@ -1238,11 +1245,11 @@ pub fn falar(texto: &str, motor: &str, nome_voz: &str) {
     // as outras naturais (01/12/2026: com a OpenAI sem chave, a pessoa ouvia a do Windows e achava que a troca não pegava)
     // (01/12/2026: "sem voz local, elas são péssimas") com uma voz da nuvem escolhida, a reserva é só a outra da nuvem; sem
     // nenhuma falar, a resposta fica em texto (a próxima tenta de novo). O Piper e a voz do Windows só quando escolhidos
-    let nuvem = motor == "gemini" || motor == "openai" || motor == "azure";
+    let nuvem = matches!(motor.as_str(), "gemini" | "openai" | "azure" | "fish" | "eleven");
     let alternativas: Vec<(String, String)> = if motor == "windows" {
         Vec::new()
     } else {
-        ["azure", "gemini", "openai", "piper"].iter().filter(|m| **m != motor && (!nuvem || **m != "piper")).map(|m| (m.to_string(), shell::setting(&format!("ilha_ia_voz_{m}"), ""))).collect()
+        ["eleven", "fish", "azure", "gemini", "openai", "piper"].iter().filter(|m| **m != motor && (!nuvem || **m != "piper")).map(|m| (m.to_string(), shell::setting(&format!("ilha_ia_voz_{m}"), ""))).collect()
     };
     std::thread::spawn(move || {
         unsafe {

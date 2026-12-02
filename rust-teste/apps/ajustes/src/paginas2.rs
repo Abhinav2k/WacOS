@@ -563,12 +563,12 @@ pub fn ilha_dinamica() -> Page {
             ia.push(toggle("Ler a resposta em voz alta", is1("ilha_ia_voz", "1"), flag_set_rb("ilha_ia_voz"), ""));
             if setting("ilha_ia_voz", "1") == "1" {
                 // o motor da voz: a do Windows (no PC) ou uma realista na nuvem com a chave já colada para a Siri
-                const MOTORES: [&str; 5] = ["windows", "gemini", "openai", "piper", "azure"];
-                ia.push(popup("Voz", &["Windows (no PC, grátis)", "Gemini (realista)", "OpenAI (realista)", "Local natural (Piper, no PC, grátis)", "Azure (Microsoft, realista)"], || {
+                const MOTORES: [&str; 7] = ["windows", "gemini", "openai", "piper", "azure", "fish", "eleven"];
+                ia.push(popup("Voz", &["Windows (no PC, grátis)", "Gemini (realista)", "OpenAI (realista)", "Local natural (Piper, no PC, grátis)", "Azure (Microsoft, realista)", "Fish Audio (realista)", "ElevenLabs (realista)"], || {
                     let v = setting("ilha_ia_motor", "windows");
                     MOTORES.iter().position(|x| *x == v).unwrap_or(0) as i32
                 }, |i| {
-                    set_setting("ilha_ia_motor", MOTORES[(i.max(0) as usize).min(4)]);
+                    set_setting("ilha_ia_motor", MOTORES[(i.max(0) as usize).min(MOTORES.len() - 1)]);
                     rebuild();
                 }));
                 let motor = setting("ilha_ia_motor", "windows");
@@ -603,6 +603,8 @@ pub fn ilha_dinamica() -> Page {
                         rebuild();
                     }, &rot));
                     ia.push(note("Crie grátis um recurso \"Fala\" (Speech) no portal.azure.com, no plano F0 (500 mil caracteres por mês sem custo). Copie a CHAVE 1 e escolha aqui a mesma região do recurso; depois aperte Colar chave. A chave fica cifrada neste PC."));
+                } else if motor == "fish" || motor == "eleven" {
+                    voz_api_ajustes(&mut ia, motor == "fish");
                 } else if motor == "piper" {
                     // 02/12/2026: as vozes do Piper agora se escolhem na própria Ilha (página Vozes do painel): o catálogo
                     // inteiro, com amostra, download conferido e remoção. Aqui fica só a voz em uso e o caminho
@@ -845,5 +847,119 @@ fn baixa_voz_local(id: &str) {
         ok = ok && voz_local_instalada(&id);
         BAIXANDO.store(if ok { 0 } else { 2 }, std::sync::atomic::Ordering::SeqCst);
         crate::rebuild();
+    });
+}
+
+// ---- Fish Audio e ElevenLabs (02/12/2026): a chave colada (cifrada, 102 e 103), a voz (as da conta, buscadas ao colar
+// a chave, ou um ID colado) e, no ElevenLabs, o modelo. O Shell (voz_fish_eleven.rs) fala com elas
+fn voz_api_ajustes(ia: &mut Vec<Row>, fish: bool) {
+    let (idx, ch_vozes, ch_voz) = if fish { (102usize, "ilha_ia_fish_vozes", "ilha_ia_voz_fish") } else { (103usize, "ilha_ia_eleven_vozes", "ilha_ia_voz_eleven") };
+    let k = comum::siri::le_chave(idx);
+    let rot = if k.is_empty() { tr("Nenhuma chave") } else { comum::siri::chave_mascarada(&k) };
+    ia.push(button(if fish { "Chave do Fish Audio" } else { "Chave do ElevenLabs" }, "Colar chave", move || {
+        let t = texto_copiado();
+        if !t.is_empty() && t.len() < 200 && !t.contains(char::is_whitespace) {
+            comum::siri::grava_chave(idx, t.trim());
+            busca_vozes_api(fish);
+        }
+        rebuild();
+    }, &rot));
+    if !k.is_empty() && setting(ch_vozes, "").is_empty() {
+        busca_vozes_api(fish);
+    }
+    drop(k);
+    // a voz: a padrão (Fish), as da conta e a colada
+    let lista: Vec<(String, String)> = setting(ch_vozes, "").split(';').filter_map(|x| x.split_once('|')).map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    let mut ids: Vec<String> = Vec::new();
+    let mut nomes: Vec<String> = Vec::new();
+    if fish {
+        ids.push(String::new());
+        nomes.push(tr("Padrão do Fish Audio"));
+    }
+    for (id, nome) in &lista {
+        ids.push(id.clone());
+        nomes.push(nome.clone());
+    }
+    let atual = setting(ch_voz, "");
+    if !atual.is_empty() && !ids.contains(&atual) {
+        ids.push(atual.clone());
+        nomes.push(format!("{} {}", tr("ID colado:"), atual.chars().take(10).collect::<String>()));
+    }
+    if !nomes.is_empty() {
+        let ids2 = ids.clone();
+        let ids3 = ids.clone();
+        ia.push(popup_v(if fish { "Voz do Fish Audio" } else { "Voz do ElevenLabs" }, nomes, move || {
+            let a = setting(ch_voz, "");
+            ids2.iter().position(|x| *x == a).unwrap_or(0) as i32
+        }, move |i| set_setting(ch_voz, &ids3[(i.max(0) as usize).min(ids3.len() - 1)])));
+    }
+    ia.push(button("Outra voz", "Colar ID da voz", move || {
+        // o ID sozinho ou o endereço da página da voz (o ID é o último pedaço alfanumérico longo)
+        let t = texto_copiado();
+        let id = t.trim().split(|c: char| !c.is_ascii_alphanumeric()).filter(|p| p.len() >= 16).last().unwrap_or("").to_string();
+        if !id.is_empty() {
+            set_setting(ch_voz, &id);
+        }
+        rebuild();
+    }, &tr("Colar ID da voz")));
+    if !fish {
+        const MODELOS: [(&str, &str); 3] = [("eleven_flash_v2_5", "Flash v2.5 (mais rápido)"), ("eleven_multilingual_v2", "Multilingual v2 (mais natural)"), ("eleven_v3", "v3 (mais expressivo)")];
+        ia.push(popup_v("Modelo do ElevenLabs", MODELOS.iter().map(|m| tr(m.1)).collect(), || {
+            let v = setting("ilha_ia_eleven_modelo", MODELOS[0].0);
+            MODELOS.iter().position(|m| m.0 == v).unwrap_or(0) as i32
+        }, |i| set_setting("ilha_ia_eleven_modelo", MODELOS[(i.max(0) as usize).min(2)].0)));
+    }
+    ia.push(note(if fish {
+        "Crie a chave em fish.audio/app/api-keys e aperte Colar chave (fica cifrada neste PC). Para usar uma voz da biblioteca, abra a voz em fish.audio, copie o endereço da página e aperte Colar ID da voz. A API do Fish Audio cobra por uso."
+    } else {
+        "Crie a chave em elevenlabs.io (Developers > API Keys) e aperte Colar chave (fica cifrada neste PC); as vozes da sua conta aparecem na lista. O plano grátis dá 10 mil caracteres por mês. Para outra voz, copie o ID dela e aperte Colar ID da voz."
+    }));
+}
+/// busca as vozes da conta (ElevenLabs: /v2/voices; Fish: os modelos da própria conta) e guarda "id|nome;..."
+fn busca_vozes_api(fish: bool) {
+    std::thread::spawn(move || {
+        let idx = if fish { 102 } else { 103 };
+        let chave = comum::siri::le_chave(idx);
+        if chave.is_empty() {
+            return;
+        }
+        // o cabeçalho com a chave vai num arquivo (não na linha de comando)
+        let cab = std::env::temp_dir().join(format!("wacos-cab-{}.txt", std::process::id()));
+        let linha = if fish { format!("Authorization: Bearer {chave}") } else { format!("xi-api-key: {chave}") };
+        drop(chave);
+        if std::fs::write(&cab, linha).is_err() {
+            return;
+        }
+        let url = if fish { "https://api.fish.audio/model?self=true&page_size=50" } else { "https://api.elevenlabs.io/v2/voices?page_size=100" };
+        let saida = {
+            use std::os::windows::process::CommandExt;
+            let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+            std::process::Command::new(format!("{sys}\\System32\\curl.exe")).args(["-s", "-f", "--max-time", "15", "-H", &format!("@{}", cab.display()), url]).creation_flags(0x0800_0000).output()
+        };
+        let _ = std::fs::remove_file(&cab);
+        let Ok(o) = saida else { return };
+        let j = String::from_utf8_lossy(&o.stdout).to_string();
+        let (k_id, k_nome) = if fish { ("\"_id\":\"", "\"title\":\"") } else { ("\"voice_id\":\"", "\"name\":\"") };
+        let mut v: Vec<String> = Vec::new();
+        let mut resto = j.as_str();
+        while let Some(a) = resto.find(k_id) {
+            resto = &resto[a + k_id.len()..];
+            let id: String = resto.chars().take_while(|c| *c != '"').collect();
+            // no Fish, o "_id" do autor também aparece: o do modelo vem seguido de "type":"tts"
+            if fish && !resto[id.len()..].starts_with("\",\"type\":\"tts\"") {
+                continue;
+            }
+            let nome = resto.find(k_nome).map(|b| resto[b + k_nome.len()..].chars().take_while(|c| *c != '"').collect::<String>()).unwrap_or_default();
+            let nome: String = nome.replace(['|', ';'], " ").chars().take(40).collect();
+            if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()) && !v.iter().any(|x| x.starts_with(&id)) {
+                v.push(format!("{id}|{}", if nome.is_empty() { id.clone() } else { nome }));
+            }
+        }
+        let ch = if fish { "ilha_ia_fish_vozes" } else { "ilha_ia_eleven_vozes" };
+        let val = v.join(";");
+        crate::na_interface(Box::new(move || {
+            set_setting(ch, &val);
+            rebuild();
+        }));
     });
 }
