@@ -209,6 +209,8 @@ struct Kb {
     spot_segura: bool,
     mac_key_vk: u32,
     cap_key: u32,
+    /// o Win desceu com o Launchpad/Spotlight aberto: nem o descer nem o soltar foram para o Windows
+    win_engolido: bool,
 }
 static KB: Global<Option<Kb>> = Global::new(None);
 fn kb() -> &'static mut Kb {
@@ -368,12 +370,25 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         // antes do Win: o Windows não vê um Win "sozinho" e o Iniciar não abre
         if down {
             if !st.win_down {
-                *st = Kb { win_down: true, win_combo: mods(), win_vk: vk, win_at: k.time, cap_key: st.cap_key, mac_key_vk: st.mac_key_vk, spot_segura: st.spot_segura, ..Default::default() };
+                // o 2º toque do Win, o que fecha o Launchpad/Spotlight (build-65): o Win que descia para o Windows com o
+                // nosso painel na frente e o painel fechando no soltar abria também o Iniciar. Com o painel aberto, o Win
+                // inteiro fica com o Shell (o Windows não o vê, então não tem Iniciar para abrir)
+                let painel = crate::launchpad::is_open() || crate::spotlight::is_open();
+                *st = Kb { win_down: true, win_combo: mods(), win_vk: vk, win_at: k.time, cap_key: st.cap_key, mac_key_vk: st.mac_key_vk, spot_segura: st.spot_segura, win_engolido: painel, ..Default::default() };
+            }
+            if st.win_engolido {
+                return LRESULT(1);
             }
             return next();
         }
         if st.win_down {
             st.win_down = false;
+            if st.win_engolido {
+                if !st.win_combo && k.time.wrapping_sub(st.win_at) <= 1000 {
+                    dispara_acao(crate::teclas::win_sozinha());
+                }
+                return LRESULT(1);
+            }
             if !st.win_combo && k.time.wrapping_sub(st.win_at) <= 1000 {
                 // sozinha: a ação escolhida em Ajustes > Teclado (padrão: Launchpad; issue #568 pediu o Spotlight)
                 dispara_acao(crate::teclas::win_sozinha());
