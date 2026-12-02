@@ -2206,10 +2206,8 @@ unsafe fn px_trilho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
     let mut x = (b.right - 14.0 - total).max(x_min);
     let y0 = top + 4.0;
     let trilho = rf(x - 4.0, y0 - 4.0, x + total + 4.0, y0 + h + 4.0);
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.045));
-    dc.FillRoundedRectangle(&comum::rr(trilho, (h + 8.0) / 2.0, (h + 8.0) / 2.0), br);
     br.SetColor(&col(1.0, 1.0, 1.0, 0.07));
-    dc.DrawRoundedRectangle(&comum::rr(rf(trilho.left + 0.4, trilho.top + 0.4, trilho.right - 0.4, trilho.bottom - 0.4), (h + 8.0) / 2.0, (h + 8.0) / 2.0), br, 0.8, None);
+    dc.FillRoundedRectangle(&comum::rr(trilho, (h + 8.0) / 2.0, (h + 8.0) / 2.0), br);
     let mut dica: Option<(f32, usize, f32)> = None;
     for (j, &i) in vis.iter().enumerate() {
         let w = ws[j];
@@ -2218,16 +2216,16 @@ unsafe fn px_trilho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
         let q = hq(HitId::Painel, i as i32);
         let cor = hexcor(SECAO_COR[i].0, 1.0);
         if on {
-            br.SetColor(&alfa(cor, 0.24));
+            // (estilo Apple: a escolhida em cinza claro, como o controle segmentado)
+            let _ = cor;
+            br.SetColor(&col(1.0, 1.0, 1.0, 0.18));
             dc.FillRoundedRectangle(&comum::rr(r, h / 2.0, h / 2.0), br);
-            br.SetColor(&alfa(cor, 0.5));
-            dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), h / 2.0, h / 2.0), br, 1.0, None);
         } else if q > 0.01 {
             br.SetColor(&col(1.0, 1.0, 1.0, 0.08 * q.min(1.2)));
             dc.FillEllipse(&ell(pt(r.left + h / 2.0, y0 + h / 2.0), h / 2.0 * (0.8 + 0.2 * q.min(1.2)), h / 2.0 * (0.8 + 0.2 * q.min(1.2))), br);
         }
         let k = if apertado(HitId::Painel, i as i32) { 0.82 } else { 1.0 + 0.16 * q };
-        sym(dc, br, SECOES[i].1, around(r.left + h / 2.0, y0 + h / 2.0, 14.0 * k, 14.0 * k), if on { clarear(cor, 0.3) } else if q > 0.3 { WHITE } else { GRAY });
+        sym(dc, br, SECOES[i].1, around(r.left + h / 2.0, y0 + h / 2.0, 14.0 * k, 14.0 * k), if on { WHITE } else if q > 0.3 { WHITE } else { GRAY });
         if w > h + 6.0 {
             dc.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             text(dc, br, &tr(SECOES[i].0), &fl, rf(r.left + h - 3.0, y0, r.left + h + 300.0, y0 + h), WHITE);
@@ -2679,11 +2677,12 @@ unsafe fn ficha(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, si
     dc.GetTransform(&mut old);
     dc.SetTransform(&mat::mul(&mat::scale(k, k, (r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0), &old));
     let rad = (r.bottom - r.top) / 2.0;
-    br.SetColor(&if on { alfa(cor, 0.22 + 0.08 * q) } else { col(1.0, 1.0, 1.0, 0.04 + 0.04 * q) });
+    let _ = cor;
+    br.SetColor(&if on { col(1.0, 1.0, 1.0, 0.16 + 0.05 * q) } else { col(1.0, 1.0, 1.0, 0.05 + 0.04 * q) });
     dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
-    br.SetColor(&if on { alfa(cor, 0.55) } else { col(1.0, 1.0, 1.0, 0.10) });
+    br.SetColor(&col(0.0, 0.0, 0.0, 0.0));
     dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), rad, rad), br, 0.9, None);
-    sym(dc, br, simb, around(r.left + 16.0, (r.top + r.bottom) / 2.0, 13.0, 13.0), if on { clarear(cor, 0.3) } else { GRAY2 });
+    sym(dc, br, simb, around(r.left + 16.0, (r.top + r.bottom) / 2.0, 13.0, 13.0), if on { WHITE } else { GRAY2 });
     text(dc, br, nome, &f.sub, rf(r.left + 30.0, r.top, r.right - 6.0, r.bottom), if on { WHITE } else { GRAY });
     dc.SetTransform(&old);
     add_hit(id, r, arg);
@@ -3010,9 +3009,9 @@ unsafe fn px_lista_conversas(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     let mut old = Default::default();
     dc.GetTransform(&mut old);
     dc.SetTransform(&mat::mul(&mat::scale(k, k, (nr.left + nr.right) / 2.0, (nr.top + nr.bottom) / 2.0), &old));
-    br.SetColor(&alfa(acc(), 0.18 + 0.12 * q.min(1.0)));
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.075 + 0.05 * q.min(1.0)));
     dc.FillRoundedRectangle(&comum::rr(nr, 10.0, 10.0), br);
-    sym(dc, br, "square.and.pencil", around(nr.left + 16.0, (nr.top + nr.bottom) / 2.0, 13.0, 13.0), clarear(acc(), 0.4));
+    sym(dc, br, "square.and.pencil", around(nr.left + 16.0, (nr.top + nr.bottom) / 2.0, 13.0, 13.0), acc());
     text(dc, br, &tr("Nova conversa"), &f.title, rf(nr.left + 30.0, nr.top, nr.right - 6.0, nr.bottom), WHITE);
     dc.SetTransform(&old);
     add_hit(HitId::ConvNova, nr, 0);
@@ -3021,9 +3020,9 @@ unsafe fn px_lista_conversas(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     let ql = hq(HitId::LigaIni, 0);
     let kl = if apertado(HitId::LigaIni, 0) { 0.96 } else { 1.0 };
     dc.SetTransform(&mat::mul(&mat::scale(kl, kl, (lr.left + lr.right) / 2.0, (lr.top + lr.bottom) / 2.0), &old));
-    br.SetColor(&col(0.2, 0.82, 0.45, 0.16 + 0.12 * ql.min(1.0)));
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.075 + 0.05 * ql.min(1.0)));
     dc.FillRoundedRectangle(&comum::rr(lr, 10.0, 10.0), br);
-    sym(dc, br, "waveform", around(lr.left + 16.0, (lr.top + lr.bottom) / 2.0, 14.0, 13.0), hexcor(0x5fe08a, 1.0));
+    sym(dc, br, "waveform", around(lr.left + 16.0, (lr.top + lr.bottom) / 2.0, 14.0, 13.0), acc());
     text(dc, br, &tr("Conversa por voz"), &f.title, rf(lr.left + 30.0, lr.top, lr.right - 6.0, lr.bottom), WHITE);
     dc.SetTransform(&old);
     add_hit(HitId::LigaIni, lr, 0);

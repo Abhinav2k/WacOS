@@ -5032,13 +5032,10 @@ unsafe fn mancha(dc: &ID2D1DeviceContext, c: Ponto, rx: f32, ry: f32, cor: Cor) 
 /// o ícone da seção: o símbolo SF branco num quadradinho arredondado com degradê
 unsafe fn quadradinho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, cores: (u32, u32), simb: &str) {
     let w = r.right - r.left;
-    match degrade(dc, pt(r.left, r.top), pt(r.right, r.bottom), &[(0.0, hexcor(cores.0, 1.0)), (1.0, hexcor(cores.1, 1.0))]) {
-        Some(g) => dc.FillRoundedRectangle(&comum::rr(r, w * 0.29, w * 0.29), &g),
-        None => {
-            br.SetColor(&hexcor(cores.1, 1.0));
-            dc.FillRoundedRectangle(&comum::rr(r, w * 0.29, w * 0.29), br);
-        }
-    }
+    // (estilo Apple: a cor chapada dos ícones do Ajustes, sem degradê)
+    let (a, b) = (hexcor(cores.0, 1.0), hexcor(cores.1, 1.0));
+    br.SetColor(&col((a.r + b.r) / 2.0, (a.g + b.g) / 2.0, (a.b + b.b) / 2.0, 1.0));
+    dc.FillRoundedRectangle(&comum::rr(r, w * 0.23, w * 0.23), br);
     sym(dc, br, simb, around((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0, w * 0.58, w * 0.58), WHITE);
 }
 /// a cor da capa para o painel: viva o bastante para aparecer no preto (capa sem cor: a de destaque do WacOS)
@@ -5086,10 +5083,11 @@ unsafe fn draw_manchas(dc: &ID2D1DeviceContext, b: RectF) {
         let quente = clarear(col((tc.r * 1.1).min(1.0), tc.g * 0.85, tc.b * 0.7, 1.0), 0.15); // o tom mais quente da capa
         let batida = if s().m.playing { 1.0 + 0.06 * s().bars.iter().fold(0.0f32, |a, b| a.max(*b)) } else { 1.0 };
         let (d0, d1, d2) = (vai(0.0, 90.0, 50.0), vai(1.0, 80.0, 60.0), vai(2.0, 100.0, 45.0));
-        mancha(dc, pt(x0 + 326.0 + d0.x, y0 + 74.0 + d0.y), 237.0 * resp(0.0) * batida, 207.0 * resp(0.0) * batida, col(tc.r, tc.g, tc.b, 0.58));
-        mancha(dc, pt(x0 + 593.0 + d1.x, y0 + 319.0 + d1.y), 178.0 * resp(1.0), 155.0 * resp(1.0), col(quente.r, quente.g, quente.b, 0.32));
-        mancha(dc, pt(x0 + 81.0 + d2.x, y0 + 356.0 + d2.y), 155.0 * resp(2.0), 133.0 * resp(2.0), col(tc.r * 0.5, tc.g * 0.5, tc.b * 0.5, 0.48));
-    } else {
+        // (02/12/2026, estilo Apple: só a Música se tinge com a capa, como o Apple Music; as outras páginas ficam lisas)
+        mancha(dc, pt(x0 + 326.0 + d0.x, y0 + 74.0 + d0.y), 237.0 * resp(0.0) * batida, 207.0 * resp(0.0) * batida, col(tc.r, tc.g, tc.b, 0.40));
+        mancha(dc, pt(x0 + 593.0 + d1.x, y0 + 319.0 + d1.y), 178.0 * resp(1.0), 155.0 * resp(1.0), col(quente.r, quente.g, quente.b, 0.20));
+        mancha(dc, pt(x0 + 81.0 + d2.x, y0 + 356.0 + d2.y), 155.0 * resp(2.0), 133.0 * resp(2.0), col(tc.r * 0.5, tc.g * 0.5, tc.b * 0.5, 0.30));
+    } else if px_fundo_animado() && shell::setting("ilha_visual", "apple") == "premium" {
         let mc = if ia().mascote { masc_cor() } else { let x = ui::accent(); col(x.r, x.g, x.b, 1.0) };
         let (d0, d1, d2) = (vai(0.0, 110.0, 40.0), vai(1.0, 90.0, 55.0), vai(2.0, 120.0, 50.0));
         mancha(dc, pt(x0 + 415.0 + d0.x, y0 + 37.0 + d0.y), 193.0 * resp(0.0), 155.0 * resp(0.0), col(mc.r, mc.g, mc.b, 0.28));
@@ -5590,22 +5588,25 @@ unsafe fn draw_entrada(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Re
     let rad = h / 2.0;
     let ouv = a.fase == IaFase::Ouvindo && a.no_painel;
     let viva = a.no_painel && matches!(a.fase, IaFase::Ouvindo | IaFase::Pensando) && !anim::reduce_motion();
-    br.SetColor(&col(0.07, 0.07, 0.094, 1.0));
+    br.SetColor(&col(1.0, 1.0, 1.0, 0.09));
     dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
+    if a.digitando && !viva {
+        br.SetColor(&alfa(ac, 0.85));
+        dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.6, r.top + 0.6, r.right - 0.6, r.bottom - 0.6), rad, rad), br, 1.3, None);
+    }
     let ang = if viva { (anim::now() / 1000.0) as f32 * 1.6 } else { 0.0 };
     let raio = (r.right - r.left) / 2.0;
     let (p0, p1) = (pt(cxr - ang.cos() * raio, cy - ang.sin() * raio), pt(cxr + ang.cos() * raio, cy + ang.sin() * raio));
     let siri = [(0.0, hexcor(0xff8a3d, 1.0)), (0.33, hexcor(0xff4fa3, 1.0)), (0.66, hexcor(0x7a5cff, 1.0)), (1.0, hexcor(0x3db8ff, 1.0))];
-    if let Some(g) = degrade(dc, p0, p1, &siri) {
+    if let Some(g) = viva.then(|| degrade(dc, p0, p1, &siri)).flatten() {
         dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.55, r.top + 0.55, r.right - 0.55, r.bottom - 0.55), rad, rad), &g, if a.digitando || viva { 1.5 } else { 1.1 }, None);
     }
     // o microfone: redondo, laranja→rosa, com um brilho rosa embaixo (pulsa ouvindo)
     let mr = (h - 8.0) / 2.0 * if ouv && !anim::reduce_motion() { 1.0 + 0.06 * ((anim::now() / 1000.0) as f32 * 6.0).sin() } else { 1.0 };
     let mc = pt(r.right - h / 2.0 - 1.0, cy);
-    mancha(dc, pt(mc.x, mc.y + 5.0), mr * 1.7, mr * 1.1, hexcor(0xff4fa3, 0.35));
-    if let Some(g) = degrade(dc, pt(mc.x - mr, mc.y - mr), pt(mc.x + mr, mc.y + mr), &[(0.0, hexcor(0xff8a3d, 1.0)), (1.0, hexcor(0xff4fa3, 1.0))]) {
-        dc.FillEllipse(&ell(mc, mr, mr), &g);
-    }
+    // (estilo Apple: o microfone cinza; ouvindo, vermelho como o ditado do iPhone)
+    br.SetColor(&if ouv { hexcor(0xff3b30, 1.0) } else { col(1.0, 1.0, 1.0, if hover(HitId::IaMic, 0) { 0.20 } else { 0.12 }) });
+    dc.FillEllipse(&ell(mc, mr, mr), br);
     sym(dc, br, "microphone.fill", around(mc.x, mc.y, h * 0.4, h * 0.4), WHITE);
     let mic = around(mc.x, mc.y, h - 6.0, h - 6.0);
     add_hit(HitId::IaMic, mic, 0);
@@ -5643,10 +5644,9 @@ const SUGESTOES: [&str; 3] = ["Tocar minha playlist de foco", "O que tenho amanh
 
 /// um cartão claro com a borda fina (os mini-cartões do Início)
 unsafe fn cartao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, rad: f32, quente: bool) {
-    br.SetColor(&col(1.0, 1.0, 1.0, if quente { 0.075 } else { 0.045 }));
-    dc.FillRoundedRectangle(&comum::rr(r, rad, rad), br);
-    br.SetColor(&col(1.0, 1.0, 1.0, 0.07));
-    dc.DrawRoundedRectangle(&comum::rr(rf(r.left + 0.4, r.top + 0.4, r.right - 0.4, r.bottom - 0.4), rad, rad), br, 0.8, None);
+    // (estilo Apple: o cinza dos grupos do Ajustes do iPhone, sem contorno)
+    br.SetColor(&col(1.0, 1.0, 1.0, if quente { 0.11 } else { 0.075 }));
+    dc.FillRoundedRectangle(&comum::rr(r, rad.min(12.0), rad.min(12.0)), br);
 }
 
 /// o Início do painel: o mascote grande com halo, a data, "Boa tarde, Alex." e a frase do dia; o campo de escrever; as

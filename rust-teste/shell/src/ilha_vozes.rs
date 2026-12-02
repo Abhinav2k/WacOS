@@ -910,7 +910,7 @@ unsafe fn px_vozes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         let t = tr(nome_f);
         let bw = largura_texto(&t, &f.sub) + 26.0;
         brr = rf(brr.right + 8.0, y, brr.right + 8.0 + bw, y + 26.0);
-        br.SetColor(&if u.fonte == k as u8 { alfa(acc(), 0.35) } else { col(1.0, 1.0, 1.0, 0.07 + 0.06 * hq(HitId::VzSo, k as i32).min(1.0)) });
+        br.SetColor(&if u.fonte == k as u8 { col(1.0, 1.0, 1.0, 0.18) } else { col(1.0, 1.0, 1.0, 0.07 + 0.06 * hq(HitId::VzSo, k as i32).min(1.0)) });
         dc.FillRoundedRectangle(&comum::rr(brr, 13.0, 13.0), br);
         text(dc, br, &t, &f.sub_c, brr, WHITE);
         add_hit(HitId::VzSo, brr, k as i32);
