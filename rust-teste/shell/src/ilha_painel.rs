@@ -2593,16 +2593,20 @@ fn lista_alterna(chave_: &str, sep: char, item: &str) {
     }
     shell::set_setting(chave_, &v.join(&sep.to_string()));
 }
-const AJ_TOGGLES: [(&str, &str, &str); 2] = [("Sons da Ilha", "ilha_sons", "speaker.wave.2.fill"), ("Fundo animado", "ilha_fundo_animado", "sparkles")];
+/// (nome, ajuste, símbolo, padrão)
+const AJ_TOGGLES: [(&str, &str, &str, &str); 3] = [("Sons da Ilha", "ilha_sons", "speaker.wave.2.fill", "1"), ("Fundo animado", "ilha_fundo_animado", "sparkles", "1"), ("Fundo de vidro", "ilha_vidro", "rectangle.on.rectangle", "0")];
 fn px_aj_clique(id: HitId, arg: i32) {
     if s().foto.is_some() {
         return;
     }
     match id {
         HitId::AjToggle => {
-            if let Some((_, k, _)) = AJ_TOGGLES.get(arg.max(0) as usize) {
-                let on = shell::setting(k, "1") != "0";
+            if let Some((_, k, _, d)) = AJ_TOGGLES.get(arg.max(0) as usize) {
+                let on = shell::setting(k, d) == "1";
                 shell::set_setting(k, if on { "0" } else { "1" });
+                if *k == "ilha_vidro" {
+                    reload(); // o vidro liga/desliga na hora
+                }
             }
         }
         HitId::AjPagina => {
@@ -2663,13 +2667,14 @@ unsafe fn px_ajustes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rec
     y += 34.0;
     // os interruptores
     let gw = (ca.right - ca.left - 10.0) / 2.0;
-    for (i, (nome, k, simb)) in AJ_TOGGLES.iter().enumerate() {
-        let r = rf(ca.left + i as f32 * (gw + 10.0), y, ca.left + i as f32 * (gw + 10.0) + gw, y + 44.0);
+    let gw3 = (ca.right - ca.left - 20.0) / 3.0;
+    for (i, (nome, k, simb, d)) in AJ_TOGGLES.iter().enumerate() {
+        let r = rf(ca.left + i as f32 * (gw3 + 10.0), y, ca.left + i as f32 * (gw3 + 10.0) + gw3, y + 44.0);
         let q = hq(HitId::AjToggle, i as i32);
         cartao(dc, br, r, 14.0, q > 0.5);
-        quadradinho(dc, br, rf(r.left + 10.0, r.top + 11.0, r.left + 32.0, r.top + 33.0), if i == 0 { (0xff7ab8, 0xe0438f) } else { (0x5aa9ff, 0x2f6bff) }, simb);
-        text(dc, br, &tr(nome), &f.title, rf(r.left + 42.0, r.top, r.right - 60.0, r.bottom), WHITE);
-        interruptor(dc, br, rf(r.right - 52.0, r.top + 12.0, r.right - 12.0, r.top + 32.0), shell::setting(k, "1") != "0", chave(HitId::AjToggle, 100 + i as i32));
+        quadradinho(dc, br, rf(r.left + 10.0, r.top + 11.0, r.left + 32.0, r.top + 33.0), [(0xff7ab8, 0xe0438f), (0x5aa9ff, 0x2f6bff), (0x8e8e9a, 0x5b5b66)][i.min(2)], simb);
+        text(dc, br, &tr(nome), &f.title, rf(r.left + 42.0, r.top, r.right - 56.0, r.bottom), WHITE);
+        interruptor(dc, br, rf(r.right - 50.0, r.top + 12.0, r.right - 12.0, r.top + 32.0), shell::setting(k, d) == "1", chave(HitId::AjToggle, 100 + i as i32));
         add_hit(HitId::AjToggle, r, i as i32);
     }
     y += 54.0;

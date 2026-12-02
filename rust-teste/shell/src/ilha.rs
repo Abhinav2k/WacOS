@@ -7634,6 +7634,13 @@ pub fn reload() {
     }
     place();
     update();
+    // o vidro (ou o tema) pode ter mudado sem a ilha mudar de tamanho: redesenha já (01/12/2026: desligado o vidro, o corpo
+    // continuava pintado transparente até a ilha mexer, e o vidro "não saía")
+    vidro_segue();
+    if st.shown && st.foto.is_none() && !st.running {
+        st.rgn = RECT::default();
+        paint();
+    }
 }
 /// tela cheia no monitor principal: Direct3D exclusivo ou apresentação, ou a janela mais de cima daquele monitor
 /// cobrindo a tela inteira (pula as nossas, as escondidas, as transparentes ao clique e os avisos pequenos)
