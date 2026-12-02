@@ -130,6 +130,7 @@ struct S {
     btn_nao: RectF,
     btn_cont: RectF,
     dots: Vec<RectF>,
+    fechando: bool,
     foto: Option<(f32, f32)>,
 }
 static SS: Global<Option<S>> = Global::new(None);
@@ -149,6 +150,7 @@ fn s() -> &'static mut S {
         btn_nao: rf(0.0, 0.0, 0.0, 0.0),
         btn_cont: rf(0.0, 0.0, 0.0, 0.0),
         dots: Vec::new(),
+        fechando: false,
         foto: None,
     })
 }
@@ -518,13 +520,18 @@ fn animando() -> bool {
     let st = s();
     !anim::panel_in(anim::now() - st.open_at).done || (anim::now() - st.troca_at) < TROCA_MS + 20.0
 }
-fn close() {
+fn close(motivo: &str) {
     let st = s();
+    if unsafe { IsWindowVisible(st.wnd).as_bool() } {
+        crate::log!("novidades: fechada ({motivo}) na página {}", st.page + 1);
+    }
+    st.fechando = true;
     unsafe {
         let _ = KillTimer(st.wnd, TIMER_AUTO);
         let _ = ShowWindow(st.wnd, SW_HIDE);
         let _ = ShowWindow(st.back, SW_HIDE);
     }
+    st.fechando = false;
     ui::frame_clock(st.wnd, WM_NV_FRAME, false);
     st.hover = -1;
     st.press = -1;
@@ -562,16 +569,15 @@ fn hit(p: Ponto) -> i32 {
 }
 fn click(what: i32) {
     match what {
-        0 => close(),
+        0 => close("botão fechar"),
         1 => {
             // "Não mostrar de novo": as próximas versões não abrem a janela sozinhas (o menu da maçã ainda abre)
             shell::set_setting("novidades", "0");
-            crate::log!("novidades: não mostrar de novo");
-            close();
+            close("não mostrar de novo");
         }
         2 => {
             if s().page + 1 >= N {
-                close();
+                close("continuar na última página");
             } else {
                 vai(s().page + 1);
             }
@@ -611,6 +617,17 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             }
             LRESULT(0)
         }
+        WM_SHOWWINDOW if w_.0 == 0 && !st.fechando => {
+            crate::log!("novidades: escondida por fora (WM_SHOWWINDOW, motivo {})", l.0);
+            DefWindowProcW(h, m, w_, l)
+        }
+        WM_WINDOWPOSCHANGING if !st.fechando => {
+            let wp = &*(l.0 as *const WINDOWPOS);
+            if wp.flags.0 & SWP_HIDEWINDOW.0 != 0 {
+                crate::log!("novidades: escondida por fora (SetWindowPos)");
+            }
+            DefWindowProcW(h, m, w_, l)
+        }
         WM_ACTIVATE => {
             st.active = w_.0 & 0xFFFF != WA_INACTIVE as usize;
             paint();
@@ -619,7 +636,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         WM_KEYDOWN => {
             let k = w_.0 as u16;
             if k == VK_ESCAPE.0 || (k == b'W' as u16 && GetKeyState(VK_CONTROL.0 as i32) < 0) {
-                close();
+                close("tecla");
             } else if k == VK_RIGHT.0 || k == VK_NEXT.0 {
                 vai(st.page + 1);
             } else if k == VK_LEFT.0 || k == VK_PRIOR.0 {
@@ -691,7 +708,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             LRESULT(0)
         }
         WM_CLOSE => {
-            close();
+            close("WM_CLOSE");
             LRESULT(0)
         }
         _ => DefWindowProcW(h, m, w_, l),
