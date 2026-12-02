@@ -211,6 +211,9 @@ struct Kb {
     cap_key: u32,
     /// o Win desceu com o Launchpad/Spotlight aberto: nem o descer nem o soltar foram para o Windows
     win_engolido: bool,
+    /// pedido de 02/12/2026: o Win desceu e o Windows ainda não o viu (o Shell segura a tecla; só a repassa se vier uma
+    /// combinação do Windows). Sem o Win descendo no Windows, não há Iniciar para abrir no soltar
+    win_segurado: bool,
 }
 static KB: Global<Option<Kb>> = Global::new(None);
 fn kb() -> &'static mut Kb {
@@ -329,7 +332,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     let is = |v: VIRTUAL_KEY| vk == v.0 as u32;
     let win = full && (is(VK_LWIN) || is(VK_RWIN));
     // issue #60: o "soltar" do Win às vezes não passa por aqui (UAC, Ctrl+Alt+Del): vale o estado real
-    if !win && st.win_down && !down_now(VK_LWIN) && !down_now(VK_RWIN) {
+    if !win && st.win_down && !st.win_segurado && !down_now(VK_LWIN) && !down_now(VK_RWIN) {
         st.win_down = false;
         st.cap_key = 0;
         st.mac_key_vk = 0;
@@ -383,7 +386,9 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         if st.win_down {
             st.win_down = false;
-            if st.win_engolido {
+            if st.win_engolido || st.win_segurado {
+                // o Windows nunca viu este Win: basta engolir o soltar (sem Iniciar, sem a tecla muda)
+                st.win_segurado = false;
                 if !st.win_combo && k.time.wrapping_sub(st.win_at) <= 1000 {
                     dispara_acao(crate::teclas::win_sozinha());
                 }
@@ -602,10 +607,17 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_WINKEY, vk as usize, 0); // sem o Explorador ninguém trata o Win+R
         return LRESULT(1);
     }
-    if st.win_down && down && !st.win_combo {
+    if st.win_down && down && (!st.win_combo || st.win_segurado) {
         // combinação do Windows: a tecla Win já foi para ele; esta segue também
         st.win_combo = true;
         st.win_passed = true;
+        if st.win_segurado {
+            // o Win segurado vai agora ao Windows, antes desta tecla (Win+V, Win+L, Win+.), na ordem certa
+            st.win_segurado = false;
+            inject(st.win_vk, false);
+            inject(vk, false);
+            return LRESULT(1);
+        }
     }
     next()
 }
@@ -792,8 +804,15 @@ fn key_thread() {
     shell::thread_de_gancho();
     poe_gancho();
     unsafe {
-        // o vigia do Iniciar do Windows (pedido de 02/12/2026), nesta mesma thread (tem fila de mensagens)
-        let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(iniciar_evento), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        // o vigia do Iniciar do Windows (pedido de 02/12/2026) numa thread só dele: a cada troca de janela da frente ele
+        // pergunta o programa dela, e isso na thread do gancho do teclado o atrasava (o Windows pulava a tecla seguinte)
+        std::thread::spawn(|| {
+            let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(iniciar_evento), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            let mut m = MSG::default();
+            while GetMessageW(&mut m, None, 0, 0).as_bool() {
+                DispatchMessageW(&m);
+            }
+        });
         let hi = GetModuleHandleW(None).map(|m| HINSTANCE(m.0)).unwrap_or_default();
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(vigia_proc), hInstance: hi, lpszClassName: w!("ShellVigiaTeclado"), ..Default::default() });
         if let Ok(v) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("ShellVigiaTeclado"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, HWND_MESSAGE, None, hi, None) {
