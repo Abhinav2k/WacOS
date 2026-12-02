@@ -232,3 +232,7 @@
 { L"Baixa o whisper.cpp oficial (motor da placa de vídeo NVIDIA e o de reserva no processador, do GitHub do projeto) e o modelo (do Hugging Face). Tudo é conferido pelo SHA-256 publicado antes de valer.", L"공식 whisper.cpp(NVIDIA 그래픽 카드용 엔진과 예비 CPU 엔진, 프로젝트 GitHub)와 모델(Hugging Face)을 받습니다. 사용 전에 공개된 SHA-256으로 확인합니다." },
 { L"Baixa o whisper.cpp oficial (do GitHub do projeto) e o modelo (do Hugging Face). Tudo é conferido pelo SHA-256 publicado antes de valer. Sem placa da NVIDIA, roda no processador: o modelo Base é o mais leve.", L"공식 whisper.cpp(프로젝트 GitHub)와 모델(Hugging Face)을 받습니다. 사용 전에 공개된 SHA-256으로 확인합니다. NVIDIA 카드가 없으면 프로세서에서 실행되며 Base 모델이 가장 가볍습니다." },
 { L"O Groq transcreve com o Whisper na nuvem, de graça com uma conta em console.groq.com (API Keys). Copie a chave e aperte Colar chave; ela fica cifrada neste PC. Se o escolhido falhar (sem crédito, limite ou sem internet), a Ilha passa para o próximo grátis e avisa.", L"Groq는 클라우드의 Whisper로 받아 적습니다. console.groq.com 계정으로 무료(API Keys). 키를 복사하고 키 붙여넣기를 누르면 이 PC에 암호화되어 저장됩니다. 선택한 것이 실패하면(크레딧 없음, 한도, 오프라인) 아일랜드가 다음 무료 서비스로 넘어가 알려 줍니다." },
+{ L"Whisper no PC", L"PC의 Whisper" },
+{ L"Instalado · roda", L"설치됨 · 실행:" },
+{ L"Não instalado", L"설치 안 됨" },
+{ L"Grátis em console.groq.com (API Keys); copie e aperte Colar", L"console.groq.com(API Keys)에서 무료. 복사 후 붙여넣기" },

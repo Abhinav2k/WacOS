@@ -397,3 +397,7 @@
 { L"Baixa o whisper.cpp oficial (motor da placa de vídeo NVIDIA e o de reserva no processador, do GitHub do projeto) e o modelo (do Hugging Face). Tudo é conferido pelo SHA-256 publicado antes de valer.", L"下载官方 whisper.cpp（NVIDIA 显卡引擎及备用的处理器引擎，来自项目 GitHub）和模型（来自 Hugging Face）。使用前会用公布的 SHA-256 校验。" },
 { L"Baixa o whisper.cpp oficial (do GitHub do projeto) e o modelo (do Hugging Face). Tudo é conferido pelo SHA-256 publicado antes de valer. Sem placa da NVIDIA, roda no processador: o modelo Base é o mais leve.", L"下载官方 whisper.cpp（来自项目 GitHub）和模型（来自 Hugging Face）。使用前会用公布的 SHA-256 校验。没有 NVIDIA 显卡时在处理器上运行：Base 模型最轻。" },
 { L"O Groq transcreve com o Whisper na nuvem, de graça com uma conta em console.groq.com (API Keys). Copie a chave e aperte Colar chave; ela fica cifrada neste PC. Se o escolhido falhar (sem crédito, limite ou sem internet), a Ilha passa para o próximo grátis e avisa.", L"Groq 使用云端 Whisper 转写，在 console.groq.com 注册即可免费（API Keys）。复制密钥后点“粘贴密钥”，密钥会加密保存在这台电脑上。若所选服务失败（无额度、限流或离线），灵动岛会改用下一个免费服务并提示。" },
+{ L"Whisper no PC", L"电脑上的 Whisper" },
+{ L"Instalado · roda", L"已安装 · 运行于" },
+{ L"Não instalado", L"未安装" },
+{ L"Grátis em console.groq.com (API Keys); copie e aperte Colar", L"在 console.groq.com 免费获取（API Keys），复制后点粘贴" },

@@ -290,6 +290,11 @@ enum HitId {
     GuiaAnt,
     GuiaProx,
     GuiaPonto,
+    Fonte,
+    AjOuvir,
+    AjWhisper,
+    AjWModelo,
+    AjGroq,
     ChatOuvir,
     CcWifi,
     CcBt,
@@ -2146,6 +2151,8 @@ fn ia_resposta(texto: String, erro: bool, falar: bool) {
     let a = ia();
     a.fase = IaFase::Resposta;
     a.fase_at = anim::now();
+    // as fontes (links) não aparecem na Ilha pequena nem são faladas (02/12/2026); no painel viram cartões
+    let texto = fontes(&texto).0;
     a.resp_h = ia_mede(&texto);
     a.resp = texto.clone();
     a.erro = erro;
@@ -2665,7 +2672,19 @@ unsafe fn sym(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, name: &str, r:
 fn around(cx: f32, cy: f32, w: f32, h: f32) -> RectF {
     rf(cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0)
 }
+/// a área visível de uma página com rolagem: o que sai dela não recebe clique (02/12/2026, Ajustes da Ilha)
+static HIT_CLIP: Global<Option<RectF>> = Global::new(None);
 fn add_hit(id: HitId, r: RectF, arg: i32) {
+    let r = match *HIT_CLIP.get() {
+        Some(c) => {
+            let i = rf(r.left.max(c.left), r.top.max(c.top), r.right.min(c.right), r.bottom.min(c.bottom));
+            if i.right <= i.left || i.bottom <= i.top {
+                return;
+            }
+            i
+        }
+        None => r,
+    };
     // o que é desenhado com escala (no painel) registra o clique já no lugar
     let r = match ia().hitxf {
         Some(m) => {
@@ -2679,7 +2698,7 @@ fn add_hit(id: HitId, r: RectF, arg: i32) {
 }
 fn hover(id: HitId, arg: i32) -> bool {
     let st = s();
-    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao | HitId::Roda | HitId::TRecente | HitId::Tarefa | HitId::Quick | HitId::ChatMsg | HitId::AjToggle | HitId::AjPagina | HitId::AjCc | HitId::AjSlider | HitId::ConvItem | HitId::ConvApaga | HitId::IaMenu | HitId::VzSo | HitId::VzLinguaItem | HitId::VzPlay | HitId::VzApaga | HitId::VzAcao | HitId::VzLinha | HitId::ChatOuvir | HitId::TemaIlha | HitId::VzPagina | HitId::GuiaPonto))
+    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao | HitId::Roda | HitId::TRecente | HitId::Tarefa | HitId::Quick | HitId::ChatMsg | HitId::AjToggle | HitId::AjPagina | HitId::AjCc | HitId::AjSlider | HitId::ConvItem | HitId::ConvApaga | HitId::IaMenu | HitId::VzSo | HitId::VzLinguaItem | HitId::VzPlay | HitId::VzApaga | HitId::VzAcao | HitId::VzLinha | HitId::ChatOuvir | HitId::TemaIlha | HitId::VzPagina | HitId::GuiaPonto | HitId::Fonte | HitId::AjOuvir | HitId::AjWModelo))
 }
 fn layer_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry>, opb: Option<ID2D1Brush>, bounds: RectF) {
     let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: bounds, geometricMask: std::mem::ManuallyDrop::new(mask), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: op, opacityBrush: std::mem::ManuallyDrop::new(opb), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
@@ -6701,6 +6720,8 @@ fn click_hit(h: Hit, p: Ponto) {
         }
         HitId::VzPagina => vz_pagina(h.arg),
         HitId::GuiaAnt | HitId::GuiaProx | HitId::GuiaPonto => guia_clique(h.id, h.arg),
+        HitId::Fonte => fonte_abre(h.arg),
+        HitId::AjOuvir | HitId::AjWhisper | HitId::AjWModelo | HitId::AjGroq => aj_ouvir_clique(h.id, h.arg),
         HitId::AjSlider => {
             px_aj_ponto(h.arg, p);
             if h.arg == 1 {

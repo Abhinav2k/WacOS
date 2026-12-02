@@ -27,6 +27,7 @@ struct Px {
     rev_at: f64,
     rev_i: usize,
     chat_txt: Vec<String>,
+    chat_txt_orig: Vec<String>, // a resposta inteira (com as fontes), para os cartões
     copiado_i: i32,
     copiado_at: f64,
     // o campo de escrever
@@ -586,12 +587,20 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
     let larg = area.right - area.left - 8.0;
     let maxw = (larg * 0.78).max(120.0);
     let (padx, pady, gap, rot) = (11.0, 7.0, 6.0, 15.0);
-    // (minha, y, largura, altura, texto mostrado, erro, índice, rótulo)
-    let mut blocos: Vec<(bool, f32, f32, f32, String, bool, usize, bool)> = Vec::new();
+    // (minha, y, largura, altura, texto mostrado, erro, índice, rótulo, fontes)
+    let mut blocos: Vec<(bool, f32, f32, f32, String, bool, usize, bool, Vec<(String, String)>)> = Vec::new();
     let mut y = 2.0;
     p.chat_txt.clear();
+    p.chat_txt_orig.clear();
     for (i, (eu, t, erro)) in msgs.iter().enumerate() {
         let mut t = t.trim().to_string();
+        // as fontes saem do balão (e da fala) e viram cartões embaixo
+        let links = if *eu { Vec::new() } else {
+            let (c, l) = fontes(&t);
+            t = c;
+            l
+        };
+        let corpo = t.clone();
         if t.is_empty() {
             t = "…".into();
         }
@@ -608,9 +617,14 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
         }
         let (tw, th) = medir(&t, &tf, maxw - 2.0 * padx);
         let (bw, bh) = ((tw + 2.0 * padx).max(34.0), th + 2.0 * pady);
-        blocos.push((*eu, y, bw, bh, t, *erro, i, rotulo));
-        p.chat_txt.push(msgs[i].1.clone());
+        let tem_links = !links.is_empty();
+        blocos.push((*eu, y, bw, bh, t, *erro, i, rotulo, links));
+        p.chat_txt.push(corpo);
+        p.chat_txt_orig.push(msgs[i].1.clone());
         y += bh + gap;
+        if tem_links {
+            y += CARTOES_H + 6.0;
+        }
     }
     if pensando {
         y += rot + 30.0 + gap;
@@ -635,7 +649,7 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
     }
     let y0 = area.top - off;
     let direita = area.right - 8.0;
-    for (eu, by, bw, bh, t, erro, i, rotulo) in &blocos {
+    for (eu, by, bw, bh, t, erro, i, rotulo, links) in &blocos {
         let r = if *eu { rf(direita - bw, y0 + by, direita, y0 + by + bh) } else { rf(area.left, y0 + by, area.left + bw, y0 + by + bh) };
         if r.bottom < area.top - 20.0 || r.top > area.bottom + 20.0 {
             continue;
@@ -684,6 +698,9 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
             text(dc, br, &tr("Copiado"), if *eu { &f.small_r } else { &f.small }, q, GREEN);
         }
         add_hit(HitId::ChatMsg, r, *i as i32);
+        if !links.is_empty() {
+            cartoes_fontes(dc, br, r.left, r.bottom + 6.0, (direita - r.left - 36.0).max(200.0), links, *i);
+        }
         // Ouvir / Parar ao lado da resposta (aparece com o ponteiro em cima ou enquanto fala)
         if !*eu && !*erro {
             let fala_esta = OUVINDO.load(std::sync::atomic::Ordering::Relaxed) == *i as i32 && crate::voz::falando();
@@ -1989,6 +2006,10 @@ fn px_roda(wp: WPARAM, l: LPARAM) -> bool {
         true
     } else if st.tab == TAB_IA && a.sub == SUB_VOZES {
         vz_rolar(d)
+    } else if st.tab == TAB_IA && a.sub == SUB_AJUSTES {
+        let r = AJ_ROL.get();
+        r.0 = (r.0 - d * 56.0).clamp(0.0, r.1);
+        true
     } else if st.tab == TAB_CLIP {
         let x = px();
         x.clip_alvo = (x.clip_alvo - d * 56.0).clamp(0.0, x.clip_max);
@@ -2056,8 +2077,15 @@ fn px_foto(modo: &str) {
         a.hist.push_back(("lembre do preço do claude pra mim".into(), "Claro, Alex, mas qual valor devo guardar? Me diga o preço e o plano que eu anoto na sua memória.".into()));
         a.hist.push_back(("o valor max! anote na memoria".into(), "Anotado, Alex: Claude Max a 100 dólares por mês no nível 5x e 200 dólares no nível 20x. Quer que eu te lembre antes da renovação?".into()));
         a.hist.push_back(("obrigado! salvou na memoria?".into(), "Salvou sim, Alex. Está na sua memória: Claude Max a 100 dólares por mês (5x) ou 200 dólares (20x). É só perguntar quando precisar.".into()));
+        if FOTO_FONTES.load(std::sync::atomic::Ordering::Relaxed) {
+            a.hist.push_back(("quais as notícias de hoje?".into(), "Hoje o Brasil divulga o PIB do terceiro trimestre, num cenário de economia desacelerando e juros altos. Lá fora, os chanceleres da OTAN se reúnem em Bruxelas. Sources: • [Greve de 2 de dezembro](https://simula.pt/noticias/greve-2-dezembro-2026/) • [Infobae, 2 de dezembro de 2026](https://www.infobae.com/america/agencias/2026/12/02/miercoles/) • [Unitel, 2 de dezembro de 2026](https://unitel.bo/noticias/agencias/miercoles-2-de-diciembre/)".into()));
+        }
     };
     match modo {
+        "painel-chat-fontes" => {
+            FOTO_FONTES.store(true, std::sync::atomic::Ordering::Relaxed);
+            return px_foto("painel-chat");
+        }
         "painel-chat" | "painel-chat-pensando" | "painel-chat-digitando" | "painel-chat-ia" | "painel-chat-modelo" => {
             menu_ia().qual = if modo == "painel-chat-ia" { 1 } else if modo == "painel-chat-modelo" { 2 } else { 0 };
             st.tab = TAB_IA;
@@ -2130,9 +2158,12 @@ fn px_foto(modo: &str) {
             a.no_painel = true;
             a.resp = "Claro! O plano Pro custa 20 dólares por mês, ou 17 por mês no plano anual.".into();
         }
-        "painel-ajustes" => {
+        "painel-ajustes" | "painel-ajustes-fim" => {
             st.tab = TAB_IA;
             a.sub = SUB_AJUSTES;
+            if modo == "painel-ajustes-fim" {
+                *AJ_ROL.get() = (250.0, 250.0, 0.0);
+            }
         }
         m if m.starts_with("painel-guia") => {
             st.tab = TAB_IA;
@@ -2757,6 +2788,30 @@ unsafe fn ficha(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, si
     add_hit(id, r, arg);
 }
 unsafe fn px_ajustes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
+    // (02/12/2026) a página rola: o bloco "Entender a fala" entrou embaixo
+    let vista = ca.bottom - ca.top;
+    let rol = AJ_ROL.get();
+    rol.0 = rol.0.clamp(0.0, rol.1);
+    let off = mola_px(K_VOL + 77, rol.0);
+    dc.PushAxisAlignedClip(&rf(ca.left - 4.0, ca.top, ca.right + 4.0, ca.bottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    *HIT_CLIP.get() = Some(ca);
+    let topo = ca.top - off;
+    px_ajustes_corpo(dc, br, rf(ca.left, topo, ca.right, ca.bottom - off), topo);
+    *HIT_CLIP.get() = None;
+    dc.PopAxisAlignedClip();
+    let total = AJ_ROL.get().2;
+    let max = (total - vista).max(0.0);
+    AJ_ROL.get().1 = max;
+    if max > 0.5 {
+        let th = (vista * vista / (vista + max)).max(18.0);
+        let ty = ca.top + (vista - th) * (off / max).clamp(0.0, 1.0);
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.22)));
+        dc.FillRoundedRectangle(&comum::rr(rf(ca.right + 1.0, ty, ca.right + 4.0, ty + th), 1.5, 1.5), br);
+    }
+}
+/// (alvo da rolagem, máximo, altura do conteúdo)
+static AJ_ROL: Global<(f32, f32, f32)> = Global::new((0.0, 0.0, 0.0));
+unsafe fn px_ajustes_corpo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF, topo: f32) {
     let f = fonts();
     let mut y = ca.top;
     sym(dc, br, "gearshape.fill", around(ca.left + 8.0, y + 11.0, 15.0, 15.0), acc());
@@ -2839,7 +2894,11 @@ unsafe fn px_ajustes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rec
         ficha(dc, br, rf(x, y, x + w, y + fh), SIMB[i], &nm, !cc_oculto(k), HitId::AjCc, i as i32, hexcor(0x0a84ff, 1.0));
         x += w + fg;
     }
+    y += fh + 16.0;
+    y = aj_ouvir(dc, br, ca, y);
+    AJ_ROL.get().2 = y - topo + 8.0;
 }
+include!("ilha_aj_ouvir.rs");
 
 // ---- a voz do Gemini sem cota: aviso curto (01/12/2026: "a voz do Jarvis não fixa"; era o limite do plano grátis)
 pub fn voz_reserva(motivo: &str) {
@@ -3380,6 +3439,8 @@ include!("ilha_ia_seletor.rs");
 include!("ilha_vozes.rs");
 include!("ilha_temas.rs");
 include!("ilha_guia.rs");
+include!("ilha_fontes.rs");
+static FOTO_FONTES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// a resposta que está sendo lida pelo Ouvir (-1 = nenhuma)
 static OUVINDO: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);

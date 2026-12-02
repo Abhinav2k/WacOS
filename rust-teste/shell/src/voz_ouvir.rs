@@ -336,3 +336,10 @@ fn transcreve_cadeia(pcm: &[u8], cad: &[Fonte]) -> std::result::Result<String, S
     }
     Err(format!("{} {}", tr("O serviço não transcreveu o áudio:"), ultimo.chars().take(120).collect::<String>()))
 }
+/// fecha o servidor do Whisper (antes de apagar o modelo)
+pub fn whisper_fecha() {
+    if let Some(mut w) = WSERV.lock().unwrap().take() {
+        let _ = w.ch.kill();
+        let _ = w.ch.wait();
+    }
+}

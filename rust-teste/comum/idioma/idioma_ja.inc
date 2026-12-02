@@ -232,3 +232,7 @@
 { L"Baixa o whisper.cpp oficial (motor da placa de vídeo NVIDIA e o de reserva no processador, do GitHub do projeto) e o modelo (do Hugging Face). Tudo é conferido pelo SHA-256 publicado antes de valer.", L"公式の whisper.cpp（NVIDIA グラフィック用エンジンと予備の CPU 版、プロジェクトの GitHub から）とモデル（Hugging Face から）をダウンロードします。使う前に公開された SHA-256 で確認します。" },
 { L"Baixa o whisper.cpp oficial (do GitHub do projeto) e o modelo (do Hugging Face). Tudo é conferido pelo SHA-256 publicado antes de valer. Sem placa da NVIDIA, roda no processador: o modelo Base é o mais leve.", L"公式の whisper.cpp（プロジェクトの GitHub から）とモデル（Hugging Face から）をダウンロードします。使う前に公開された SHA-256 で確認します。NVIDIA がなければ CPU で動作し、Base が最も軽いモデルです。" },
 { L"O Groq transcreve com o Whisper na nuvem, de graça com uma conta em console.groq.com (API Keys). Copie a chave e aperte Colar chave; ela fica cifrada neste PC. Se o escolhido falhar (sem crédito, limite ou sem internet), a Ilha passa para o próximo grátis e avisa.", L"Groq はクラウドの Whisper で文字起こしします。console.groq.com のアカウントで無料（API Keys）。キーをコピーして「キーを貼り付け」を押すと、この PC に暗号化して保存されます。選んだものが失敗したら（残高なし、制限、オフライン）、アイランドは次の無料のものに切り替えて知らせます。" },
+{ L"Whisper no PC", L"PC の Whisper" },
+{ L"Instalado · roda", L"インストール済み · 動作:" },
+{ L"Não instalado", L"未インストール" },
+{ L"Grátis em console.groq.com (API Keys); copie e aperte Colar", L"console.groq.com（API Keys）で無料。コピーして貼り付けを押す" },
