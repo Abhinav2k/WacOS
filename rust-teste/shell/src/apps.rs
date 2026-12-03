@@ -2158,6 +2158,10 @@ pub fn hide(a: &mut App) {
             }
             z = GetWindow(z, GW_HWNDNEXT).unwrap_or_default();
         }
+        if !s().oculta_genio.0.is_null() {
+            let mut r = RECT::default();
+            crate::genio::on_min_rect(s().oculta_genio, &mut r);
+        }
         for h in &hs {
             let _ = ShowWindowAsync(*h, SW_MINIMIZE);
         }

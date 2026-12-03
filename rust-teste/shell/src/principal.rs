@@ -2368,6 +2368,11 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         // WacOSWindow.dll: a janela vai sumir agora
         return LRESULT(crate::ampliar::fechar(HWND(w_.0 as *mut _), l.0) as isize);
     }
+    if m == reg_msg("ShellJanelaMinimizar") {
+        // WacOSWindow.dll: a janela vai minimizar agora (cobre o caso em que o explorer segura o HSHELL_GETMINRECT)
+        let mut r = RECT::default();
+        return LRESULT(genio::on_min_rect(HWND(w_.0 as *mut _), &mut r) as isize);
+    }
     if m == reg_msg("ShellDockPastas") {
         // o Finder fixou pastas no Dock (issue #469): relê o dock-pastas.txt
         dock::reload_settings();
@@ -2609,7 +2614,13 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             } else if ampliada {
                 let _ = PostMessageW(fg, zoom, WPARAM(0), LPARAM(0));
             } else {
-                let _ = ShowWindowAsync(fg, if IsZoomed(fg).as_bool() { SW_RESTORE } else { SW_MINIMIZE });
+                if IsZoomed(fg).as_bool() {
+                    let _ = ShowWindowAsync(fg, SW_RESTORE);
+                } else {
+                    let mut r = RECT::default();
+                    genio::on_min_rect(fg, &mut r);
+                    let _ = ShowWindowAsync(fg, SW_MINIMIZE);
+                }
             }
             return LRESULT(0);
         }

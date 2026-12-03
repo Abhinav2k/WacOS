@@ -1393,13 +1393,13 @@ fn window_area(h: HWND) -> Option<(RECT, RECT)> {
         let fh = if maxed { mi.rcWork.bottom - mi.rcWork.top + 2 * m8 } else { full.bottom - full.top };
         let mut inset = if maxed { m8 } else { border };
         let mut src = RECT { left: inset, top: if maxed { inset } else { 0 }, right: fw - inset, bottom: fh - inset };
-        // ainda na tela (pergunta do Windows antes de minimizar): o lugar de verdade manda
+        // ainda na tela (pergunta do Windows ou aviso pré-minimizar da DLL): o lugar de verdade manda
         let mut wr = RECT::default();
         let mut fb = RECT::default();
+        let on_screen = GetWindowRect(h, &mut wr).is_ok() && wr.left > -30000 && wr.top > -30000;
         if !maxed
-            && !IsIconic(h).as_bool()
+            && on_screen
             && IsWindowVisible(h).as_bool()
-            && GetWindowRect(h, &mut wr).is_ok()
             && DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut fb as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32).is_ok()
             && fb.right > fb.left
             && fb.bottom > fb.top
@@ -1723,7 +1723,9 @@ pub fn pause(ms: u32) {
 /// no Dock. false: não é uma janela nossa de animar
 pub fn on_min_rect(h: HWND, out: &mut RECT) -> bool {
     let st = s();
-    if st.ov.0.is_null() || !ligado() || !wanted(h) || revelar::owns(h) || unsafe { IsIconic(h).as_bool() } || paused() {
+    let mut wr = RECT::default();
+    let off_screen = unsafe { IsIconic(h).as_bool() && (GetWindowRect(h, &mut wr).is_err() || wr.left <= -30000 || wr.top <= -30000) };
+    if st.ov.0.is_null() || !ligado() || !wanted(h) || revelar::owns(h) || off_screen || paused() {
         return false;
     }
     if st.running && st.a.target == h {

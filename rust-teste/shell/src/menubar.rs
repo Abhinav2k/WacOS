@@ -2545,6 +2545,8 @@ fn run(id: i32, app: Option<&mut App>) {
             1106 => open_finder("shell:Common Programs"),
             1200 => {
                 if !fg.0.is_null() {
+                    let mut r = RECT::default();
+                    crate::genio::on_min_rect(fg, &mut r);
                     let _ = ShowWindow(fg, SW_MINIMIZE);
                 }
             }
