@@ -1139,6 +1139,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                     if k == was && k == 0 {
                         let _ = DestroyWindow(h);
                     } else if k == was && k == 1 {
+                        comum::ampliacao::minimizar(h);
                         let _ = ShowWindow(h, SW_MINIMIZE);
                     }
                     return LRESULT(0);

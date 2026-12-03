@@ -385,6 +385,14 @@ extern "system" fn sub_abrir(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, _:
                     }
                 }
             }
+            if (p.flags & SWP_NOMOVE).0 == 0 && p.x <= -30000 && p.y <= -30000 && IsWindowVisible(h).as_bool() {
+                let mut cl = BOOL(0);
+                let ok = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cl as *mut _ as *mut c_void, 4).is_ok() && cl.as_bool();
+                let mut wr = RECT::default();
+                if !ok && GetWindowRect(h, &mut wr).is_ok() && wr.left > -30000 {
+                    minimizar(h);
+                }
+            }
         }
         if m == WM_NCDESTROY {
             esquecer_cantos(h);
@@ -395,6 +403,15 @@ extern "system" fn sub_abrir(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, _:
     }
 }
 
+/// avisa o Shell antes de minimizar para o gênio começar com a janela ainda na tela (sem piscar a mesa)
+pub fn minimizar(h: HWND) {
+    unsafe {
+        if let Some(sh) = shell() {
+            let mut r = 0usize;
+            SendMessageTimeoutW(sh, reg_msg("ShellJanelaMinimizar"), WPARAM(h.0 as usize), LPARAM(0), SMTO_ABORTIFHUNG, 400, Some(&mut r));
+        }
+    }
+}
 /// chamar logo depois de criar a janela, antes de mostrar
 pub fn janela(h: HWND) {
     if !h.0.is_null() {
