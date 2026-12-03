@@ -3312,9 +3312,13 @@ fn context_menu(i: usize) {
         let w = ap.wins[(id - 3000) as usize].hwnd;
         unsafe {
             if IsIconic(w).as_bool() {
-                shell::restaurar(w);
+                if !genio::restore_auto(w) {
+                    shell::restaurar(w);
+                    let _ = SetForegroundWindow(w);
+                }
+            } else {
+                let _ = SetForegroundWindow(w);
             }
-            let _ = SetForegroundWindow(w);
         }
     }
 }
@@ -4482,6 +4486,24 @@ pub fn create(hi: HINSTANCE) -> bool {
         ui::frame_clock(d().icons, WM_DOCKFRAME, true);
     }
     true
+}
+/// tela: de onde a janela minimizada `h` sai ao voltar pelo gênio (miniatura no Dock, ou ícone do app, ou alvo padrão)
+pub fn restore_origin(h: HWND) -> RECT {
+    if FUNDO.load(Ordering::Relaxed) == 0 && !EXTRA.get().is_empty() && !h.0.is_null() {
+        if let Some(v) = view_of_monitor(unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }) {
+            let _g = UseView::new(v);
+            return restore_origin(h);
+        }
+    }
+    if let Some(mw) = d().items.iter().find(|x| x.kind == Kind::MinWin && x.win == h).copied() {
+        let (sz, top) = (mw.size, d().bg.top + pad_top() + d().tile - mw.size);
+        return to_screen_rect(rf(mw.cx - sz / 2.0, top, mw.cx + sz / 2.0, top + sz));
+    }
+    let ic = app_icon_target(h);
+    if ic.right > ic.left {
+        return ic;
+    }
+    minimize_target(h)
 }
 /// tela: onde a janela minimizada vai parar (no ícone do app com dock_minimizar_no_icone)
 pub fn minimize_target(h: HWND) -> RECT {

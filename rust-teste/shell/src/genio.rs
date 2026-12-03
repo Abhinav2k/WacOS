@@ -124,6 +124,8 @@ struct S {
     changed_anim: bool,
     lembradas: HashMap<isize, Lembrada>,
     pause_until: u32,
+    last_min_at: f64,
+    last_min_hwnd: HWND,
     c: Comp,
 }
 static SS: Global<Option<S>> = Global::new(None);
@@ -1530,6 +1532,10 @@ fn start(h: HWND, slot: RECT, restore: bool) {
         st.ov_rect = RECT { left: o.left.min(ms.left), top: o.top.min(ms.top), right: o.right.max(ms.right), bottom: o.bottom.max(ms.bottom) };
     }
     let (inset, maxed) = (st.a.inset, st.a.maxed); // calculados pelo window_area
+    if !restore {
+        st.last_min_at = anim::now();
+        st.last_min_hwnd = h;
+    }
     let escala = shell::setting("minimizar_efeito", "genio") == "escala";
     st.a = Anim { target: h, win: vis, slot, src, restore, inset, maxed, escala, dur: DURATION * anim::velocidade(), n: ((vis.bottom - vis.top) / 5).clamp(24, MAX_STRIPS), ..Default::default() };
     if shell::setting("genio_motor", "composicao") == "composicao" && comp_start(h) {
@@ -1588,6 +1594,28 @@ fn wanted(h: HWND) -> bool {
 fn paused() -> bool {
     (s().pause_until.wrapping_sub(unsafe { GetTickCount() }) as i32) > 0
 }
+/// gesto de 3 dedos para baixo / Win+M: várias janelas diferentes minimizando em rajada (<180 ms) — pausa o gênio para
+/// não travar nem atropelar as animações
+fn burst_minimize(h: HWND) -> bool {
+    let st = s();
+    let now = anim::now();
+    let rapid = h != st.last_min_hwnd
+        && ((st.running && !st.a.restore && st.a.target != h && now - st.a.t0 < 250.0)
+            || (st.last_min_at > 0.0 && now - st.last_min_at < 180.0));
+    if rapid {
+        if st.running {
+            if c().active {
+                finish_comp();
+            } else {
+                finish();
+            }
+        }
+        pause(900);
+        log!("gênio: várias janelas minimizando juntas; pausado");
+        return true;
+    }
+    false
+}
 unsafe extern "system" fn on_minimize(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
     if obj != OBJID_WINDOW.0 || ev != EVENT_SYSTEM_MINIMIZESTART || !wanted(h) {
         return;
@@ -1600,6 +1628,9 @@ unsafe extern "system" fn on_minimize(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i
     if st.running && st.a.target == h {
         log!("gênio: aviso de minimizou {:.1} ms depois do começo", anim::now() - st.a.t0);
         return; // já começou pela pergunta do Windows
+    }
+    if burst_minimize(h) {
+        return;
     }
     let slot = if oculta { dock::app_icon_target(h) } else { dock::minimize_target(h) };
     if slot.right > slot.left {
@@ -1732,6 +1763,9 @@ pub fn on_min_rect(h: HWND, out: &mut RECT) -> bool {
         *out = st.a.slot;
         return true;
     }
+    if burst_minimize(h) {
+        return false;
+    }
     // oculta pelo clique no ícone do Dock: entra no ícone do app pelo gênio (issue #29); só a da frente
     let oculta = apps::is_hidden(h);
     if oculta && !apps::oculta_com_genio(h) {
@@ -1767,4 +1801,15 @@ pub fn restore(h: HWND, from_slot: RECT) -> bool {
     }
     start(h, from_slot, true);
     true
+}
+/// restaura `h` pelo gênio saindo da miniatura ou do ícone correspondente no Dock (Alt+Tab, menu do Dock, barra de menus, Exposé)
+pub fn restore_auto(h: HWND) -> bool {
+    if s().ov.0.is_null() || !ligado() || !wanted(h) || paused() {
+        return false;
+    }
+    let from = dock::restore_origin(h);
+    if from.right > from.left {
+        return restore(h, from);
+    }
+    false
 }

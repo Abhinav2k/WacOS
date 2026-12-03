@@ -2123,8 +2123,11 @@ pub fn activate(a: &mut App) {
             return;
         }
         if !a.wins.iter().any(|w_| !w_.minimized) {
-            shell::restaurar(a.wins[0].hwnd);
-            force_foreground(a.wins[0].hwnd);
+            let h = a.wins[0].hwnd;
+            if !genio::restore_auto(h) {
+                shell::restaurar(h);
+                force_foreground(h);
+            }
             return;
         }
         for w_ in a.wins.iter().rev().filter(|w_| !w_.minimized) {

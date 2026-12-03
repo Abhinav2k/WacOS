@@ -1282,13 +1282,17 @@ fn finish() {
             if app_expose() && DwmGetWindowAttribute(st.pick, DWMWA_CLOAKED, &mut cloak as *mut _ as *mut _, 4).is_ok() && cloak & DWM_CLOAKED_SHELL != 0 {
                 crate::mesas::switch_to_window(st.pick);
             }
+            let mut restored_by_genie = false;
             if IsIconic(st.pick).as_bool() {
-                let _ = ShowWindowAsync(st.pick, SW_RESTORE);
+                restored_by_genie = crate::genio::restore_auto(st.pick);
+                if !restored_by_genie {
+                    let _ = ShowWindowAsync(st.pick, SW_RESTORE);
+                }
             }
-        }
-        shell::traz_pra_frente(st.pick); // o truque do Alt só se o Windows recusar
-        unsafe {
-            let _ = SetForegroundWindow(st.pick);
+            if !restored_by_genie {
+                shell::traz_pra_frente(st.pick); // o truque do Alt só se o Windows recusar
+                let _ = SetForegroundWindow(st.pick);
+            }
         }
         st.pick = HWND::default();
     }

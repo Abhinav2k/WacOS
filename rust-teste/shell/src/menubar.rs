@@ -2567,9 +2567,13 @@ fn run(id: i32, app: Option<&mut App>) {
             if let Some(a) = app {
                 if let Some(w_) = a.wins.get((id - 3000) as usize) {
                     if IsIconic(w_.hwnd).as_bool() {
-                        shell::restaurar(w_.hwnd);
+                        if !crate::genio::restore_auto(w_.hwnd) {
+                            shell::restaurar(w_.hwnd);
+                            let _ = SetForegroundWindow(w_.hwnd);
+                        }
+                    } else {
+                        let _ = SetForegroundWindow(w_.hwnd);
                     }
-                    let _ = SetForegroundWindow(w_.hwnd);
                 }
             }
         }
