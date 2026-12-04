@@ -1424,6 +1424,39 @@ fn auto_appearance() {
 fn reg_msg(n: &str) -> u32 {
     unsafe { RegisterWindowMessageW(pc(&wz(n))) }
 }
+/// ajustes que mudam o que a IA pode fazer ou de onde vem a atualização (GitLab #4, item D)
+fn ajuste_sensivel(k: &str) -> bool {
+    let k = k.to_ascii_lowercase();
+    matches!(k.as_str(), "ilha_ia_agente" | "siri_provedor" | "siri_web" | "siri_modelo") || k.starts_with("atualiza")
+}
+/// o WM_COPYDATA veio de uma janela de um exe da pasta do WacOS (o wParam é a janela de quem mandou: Ajustes, app2d)
+unsafe fn remetente_wacos(w_: WPARAM) -> bool {
+    let hw = HWND(w_.0 as *mut _);
+    if hw.0.is_null() || !IsWindow(hw).as_bool() {
+        return false;
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hw, Some(&mut pid));
+    if pid == 0 {
+        return false;
+    }
+    if pid == GetCurrentProcessId() {
+        return true;
+    }
+    let Ok(ph) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+    let mut nome = [0u16; 1024];
+    let mut n = nome.len() as u32;
+    let ok = QueryFullProcessImageNameW(ph, PROCESS_NAME_WIN32, PWSTR(nome.as_mut_ptr()), &mut n).is_ok();
+    let _ = CloseHandle(ph);
+    if !ok {
+        return false;
+    }
+    let exe = String::from_utf16_lossy(&nome[..n as usize]);
+    let Some((pasta, _)) = exe.rsplit_once('\\') else { return false };
+    let pasta = pasta.to_lowercase();
+    let minha = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_string_lossy().to_lowercase())).unwrap_or_default();
+    pasta == minha || pasta == shell::dir().to_lowercase()
+}
 fn copydata_text(cd: &COPYDATASTRUCT, max: u32) -> Option<String> {
     if cd.lpData.is_null() || cd.cbData < 2 || cd.cbData > max {
         return None;
@@ -1747,6 +1780,11 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 if let Some(kv) = copydata_text(cd, 65536) {
                     if let Some((k, v)) = kv.split_once('=') {
                         if !k.is_empty() && k.len() < 128 && !kv.contains('\n') {
+                            if ajuste_sensivel(k) && !remetente_wacos(w_) {
+                                // GitLab #4 (D): o modo agente, o serviço da IA e as atualizações só pelos apps do WacOS
+                                log!("SJST: {k} recusado (quem mandou não é um app do WacOS)");
+                                return LRESULT(0);
+                            }
                             shell::set_setting(k, v);
                             let _ = PostMessageW(h, reload, WPARAM(0), LPARAM(0));
                         }

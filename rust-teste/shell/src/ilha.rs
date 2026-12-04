@@ -2307,7 +2307,8 @@ fn ia_sistema() -> String {
          @music play | pause | next | previous\n\
          @volume <0-100> | up | down | mute | unmute\n\
          @timer <minutes>\n\
-         @music search <song or artist>   (finds and plays it in Spotify, or YouTube Music)\n\
+         @music search <song or artist>   (opens the search for it in Spotify, or YouTube Music; it does not start playing by itself, so say you searched for it, not that it is playing)\n\
+         To play a YouTube video, write @web with the exact watch URL only if your web search returned it; otherwise use @web https://www.youtube.com/results?search_query=<words> and say you searched for it.\n\
          @folder documents|downloads|desktop|pictures|music|videos|home   (opens it in Finder)\n\
          @system lock|sleep|screenshot|dark|light\n\
          @close <open app name>   |   @copy <text to put in the clipboard>\n\
@@ -2325,6 +2326,10 @@ fn ia_sistema() -> String {
     let cli = matches!(shell::setting("siri_provedor", "0").as_str(), "11" | "12");
     if cli && shell::setting("ilha_ia_agente", "0") == "1" {
         t += " AGENT MODE IS ON: besides the @ commands above, you can do anything else the user asks on this PC yourself, with your own tools (run PowerShell or other commands, read and edit files, control apps and windows, for example close a Chrome tab or change a setting). Do it instead of saying you can't; keep the @ commands for the simple things they cover. Before anything destructive or hard to undo, ask first.";
+    } else if shell::setting("ilha_ia_agente", "0") == "1" {
+        // GitLab #5: o modo agente ligado com Groq/Gemini/... (só o Claude Code e o Codex têm ferramentas próprias); antes
+        // o texto mandava ligar um modo que já estava ligado
+        t += " The agent mode is turned on, but it only works when the AI is Claude Code or Codex, and you are not one of them. If the user asks for something these commands can't do (editing files, closing a browser tab, changing a setting...), say briefly that you can't, and that for that the AI in Apple Intelligence & Siri settings must be Claude Code or Codex.";
     } else {
         t += " If the user asks for something these commands can't do (editing files, closing a browser tab, changing a setting...), say briefly that it needs the agent mode, which can be turned on in the Island settings (with Claude Code or Codex as the AI).";
     }
@@ -2454,6 +2459,29 @@ fn ia_separa(f: &mut IaFim) {
         }
     }
     f.texto = fala;
+}
+/// GitLab #4 (B) e #5 (04/12/2026): @remember, @forget e @routine mudam a memória que vai em toda pergunta seguinte;
+/// só valem quando as palavras da própria pessoa pediram isso. Sem isso o modelo guardava a própria resposta, e um
+/// texto lido na web podia gravar uma "rotina" permanente. O resto dos comandos (abrir, música...) segue igual.
+fn pedido_de_memoria(cmd: &str, q: &str) -> bool {
+    let q = format!(" {} ", simples(q));
+    let tem = |l: &[&str]| l.iter().any(|w| q.contains(w));
+    match cmd {
+        "remember" => tem(&[
+            "lembr", "remember", "memor", "anot", "guard", "salv", " save", " note", "nao esquec", "don t forget", "dont forget", "keep in mind", "hatirla", "hatırla", "aklinda", "aklında", "kaydet",
+            "not al", "unutma", "recuerd", "record", "apunt", "souvien", "retien", "merk", "ricord", "запомн", "記住", "覚え",
+        ]),
+        "forget" => tem(&["esquec", "forget", "apag", "delet", "remov", "tira", "unut", "sil", "olvid", "borr", "oubli", "efface", "vergiss", "losch", "dimentic", "забуд", "удал"]),
+        "routine" => tem(&["rotin", "routine", "when i say", "whenever i say", "quando eu disser", "quando eu falar", "rutin", "dedigimde", "dediğimde", "cuando diga", "quand je dis", "wenn ich sage", "quando dico"]),
+        _ => true,
+    }
+}
+fn ia_so_memoria_pedida(f: &mut IaFim, q: &str) {
+    let antes = f.acoes.len();
+    f.acoes.retain(|(c, _)| pedido_de_memoria(c, q));
+    if f.acoes.len() != antes {
+        log!("ilha: IA tentou mudar a memória sem a pessoa pedir ({} comando(s) ignorados)", antes - f.acoes.len());
+    }
 }
 fn url_codifica(t: &str) -> String {
     let mut o = String::new();
@@ -2768,6 +2796,7 @@ fn ia_pergunta(q: String) {
         let mut f = IaFim { texto: r.clone(), bruto: r, erro, acoes: Vec::new() };
         if !erro {
             ia_separa(&mut f);
+            ia_so_memoria_pedida(&mut f, &q);
         }
         let p = Box::into_raw(Box::new(f));
         unsafe {
