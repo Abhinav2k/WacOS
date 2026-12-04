@@ -1073,7 +1073,10 @@ fn place_at_desktop(i: usize) {
             above = GetWindow(above, GW_HWNDPREV).unwrap_or_default(); // acima dos outros widgets também
         }
         st.placing = true;
-        let _ = SetWindowPos(st.w[i].wnd, if above.0.is_null() { HWND_TOP } else { above }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // Discord (build-66): sem a janela da mesa visível (ainda não achada, ou escondida) os widgets iam para o TOPO e
+        // cobriam os apps; aí ficam no fundo da pilha
+        let depois = if desk.0.is_null() { HWND_BOTTOM } else if above.0.is_null() { HWND_TOP } else { above };
+        let _ = SetWindowPos(st.w[i].wnd, depois, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         let _ = SetWindowPos(st.w[i].back, st.w[i].wnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         st.placing = false;
     }
