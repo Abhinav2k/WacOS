@@ -98,6 +98,9 @@ struct S {
     hud_tahoe: bool,
     hud_shown_at: f64,
     hud_fade_at: f64,
+    /// o aviso está mostrando o brilho (ajuste brilho_mac), não o volume; `bri` de 0 a 1
+    hud_bri: bool,
+    bri: f32,
     // fontes
     tf: Option<[IDWriteTextFormat; 4]>,
     /// modo foto: onde ficam o menu e o aviso (px)
@@ -251,6 +254,17 @@ fn set_app_volume(i: usize, v: f32) {
 // de volume do Mac. As mudanças do próprio Shell levam este contexto e são ignoradas.
 const CTX_SHELL: GUID = GUID::from_values(0x5f3c7a21, 0x9b4e, 0x4d6a, [0x8e, 0x12, 0x6c, 0x0b, 0x77, 0x3a, 0x51, 0xd4]);
 const WM_VOL_FORA: u32 = WM_APP + 71;
+/// brilho novo para o aviso do Mac (wParam = 0..100), mandado pela thread do brilho.rs
+const WM_BRI_AVISO: u32 = WM_APP + 72;
+/// o brilho da tela mudou (brilho.rs, thread do WMI) e o ajuste brilho_mac está ligado: o aviso do Mac (ou a Ilha)
+pub fn brilho_aviso(pct: i32) {
+    let h = VOL_AVISO.load(std::sync::atomic::Ordering::Relaxed);
+    if h != 0 {
+        unsafe {
+            let _ = PostMessageW(HWND(h as *mut _), WM_BRI_AVISO, WPARAM(pct.clamp(0, 100) as usize), LPARAM(0));
+        }
+    }
+}
 /// a janela do aviso (recebe WM_VOL_FORA); lida pela thread do áudio
 static VOL_AVISO: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 fn posta_vol_fora(w: usize) {
@@ -261,20 +275,6 @@ fn posta_vol_fora(w: usize) {
         }
     }
 }
-#[implement(Endpoints::IAudioEndpointVolumeCallback, IMMNotificationClient)]
-struct VolCb;
-impl Endpoints::IAudioEndpointVolumeCallback_Impl for VolCb_Impl {
-    fn OnNotify(&self, d: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> Result<()> {
-        if !d.is_null() && unsafe { (*d).guidEventContext } != CTX_SHELL {
-            posta_vol_fora(0);
-        }
-        Ok(())
-    }
-}
-impl IMMNotificationClient_Impl for VolCb_Impl {
-    fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> Result<()> {
-        Ok(())
-    }
 /// Discord (mostafa, AirPods): o volume mudado pelo fone (sem tecla que o gancho pegue) mostrava o nosso aviso E o do
 /// Windows. Por ~1,2 s esconde o aviso de volume do Windows 11: a janela XamlExplorerHostIslandWindow pequena, visível,
 /// centrada na parte de baixo de um monitor (o Iniciar, a Central de Ações e as notificações são maiores ou ficam fora).
@@ -321,6 +321,20 @@ fn esconde_osd_windows() {
         RODANDO.store(false, std::sync::atomic::Ordering::SeqCst);
     });
 }
+#[implement(Endpoints::IAudioEndpointVolumeCallback, IMMNotificationClient)]
+struct VolCb;
+impl Endpoints::IAudioEndpointVolumeCallback_Impl for VolCb_Impl {
+    fn OnNotify(&self, d: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> Result<()> {
+        if !d.is_null() && unsafe { (*d).guidEventContext } != CTX_SHELL {
+            posta_vol_fora(0);
+        }
+        Ok(())
+    }
+}
+impl IMMNotificationClient_Impl for VolCb_Impl {
+    fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> Result<()> {
+        Ok(())
+    }
     fn OnDeviceAdded(&self, _: &PCWSTR) -> Result<()> {
         Ok(())
     }
@@ -1094,8 +1108,56 @@ unsafe fn paint_hud_on(dc: &ID2D1DeviceContext, fade: f32, scale: f32, cx: f32, 
         br.SetColor(&if dark { col(0.17, 0.17, 0.18, 0.85) } else { col(0.94, 0.94, 0.95, 0.85) });
         dc.FillRoundedRectangle(&rr(all, r, r), &br);
     }
-    let v = if st.mute { 0.0 } else { st.vol };
-    if !st.hud_tahoe {
+    // aviso de brilho: o mesmo vidro do de volume, com o sol no lugar do alto-falante e "Tela" no Tahoe
+    let v = if st.hud_bri {
+        st.bri
+    } else if st.mute {
+        0.0
+    } else {
+        st.vol
+    };
+    if st.hud_bri && !st.hud_tahoe {
+        if liquid::on() {
+            liquid::rim0(&rt, all, r, dark);
+        } else {
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.10) } else { col(1.0, 1.0, 1.0, 0.35) });
+            dc.DrawRoundedRectangle(&rr(rf(0.5, 0.5, ww - 0.5, hh - 0.5), r, r), &br, 1.0, None);
+        }
+        let ink = if dark { col(1.0, 1.0, 1.0, 0.85) } else { col(0.05, 0.04, 0.12, 0.78) };
+        sym(dc, &br, "sun.max.fill", rf(ww / 2.0 - 40.0, 42.0, ww / 2.0 + 40.0, 122.0), ink);
+        let (bx, bw, by, bh, gap) = (19.0, ww - 38.0, 172.0, 9.0, 1.2);
+        br.SetColor(&if dark { col(0.0, 0.0, 0.0, 0.55) } else { col(0.05, 0.04, 0.12, 0.72) });
+        dc.FillRectangle(&rf(bx, by, bx + bw, by + bh), &br);
+        let seg_w = (bw - gap * 17.0) / 16.0;
+        let filled = v * 16.0;
+        br.SetColor(&col(1.0, 1.0, 1.0, if dark { 0.92 } else { 0.95 }));
+        for i in 0..16 {
+            let f = (filled - i as f32).clamp(0.0, 1.0);
+            if f <= 0.01 {
+                break;
+            }
+            let x0 = bx + gap + i as f32 * (seg_w + gap);
+            dc.FillRectangle(&rf(x0, by + gap, x0 + seg_w * f, by + bh - gap), &br);
+        }
+    } else if st.hud_bri {
+        liquid::rim0(&rt, all, r, dark);
+        let ink = if dark { col(1.0, 1.0, 1.0, 0.95) } else { col(0.0, 0.0, 0.0, 0.82) };
+        let ink2 = if dark { col(1.0, 1.0, 1.0, 0.75) } else { col(0.0, 0.0, 0.0, 0.55) };
+        text(dc, &br, &tr("Tela"), rf(12.0, 5.0, ww - 12.0, 21.0), &tfs()[3], ink);
+        let (tl, tr_, ty) = (30.0, ww - 32.0, 30.0);
+        sym(dc, &br, "sun.min", rf(11.0, ty - 6.0, 24.0, ty + 6.0), ink2);
+        sym(dc, &br, "sun.max", rf(tr_ + 6.0, ty - 7.0, tr_ + 20.0, ty + 7.0), ink2);
+        br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.22) } else { col(0.0, 0.0, 0.0, 0.14) });
+        dc.FillRoundedRectangle(&rr(rf(tl, ty - 2.5, tr_, ty + 2.5), 2.5, 2.5), &br);
+        br.SetColor(&ink);
+        if v > 0.001 {
+            dc.FillRoundedRectangle(&rr(rf(tl, ty - 2.5, tl + 5.0f32.max(v * (tr_ - tl)), ty + 2.5), 2.5, 2.5), &br);
+        }
+        br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.55) } else { col(0.0, 0.0, 0.0, 0.38) });
+        for i in 0..=16 {
+            dc.FillEllipse(&ell(pt(tl + 1.2 + (tr_ - tl - 2.4) * i as f32 / 16.0, ty + 9.5), 1.2, 1.2), &br);
+        }
+    } else if !st.hud_tahoe {
         if liquid::on() {
             liquid::rim0(&rt, all, r, dark);
         } else {
@@ -1238,11 +1300,16 @@ fn place_hud() {
     glass_place(&st.h, x, y, (hud_w() * k).round() as i32, (hud_h() * k).round() as i32, false);
 }
 fn show_hud() {
+    show_hud_de(false);
+}
+/// `bri`: o aviso do brilho (ajuste brilho_mac) em vez do volume; trocar um pelo outro começa o aviso de novo
+fn show_hud_de(bri: bool) {
     let st = s();
     let tahoe = liquid::on();
     let now = anim::now();
-    let fresh = !st.hud_on || tahoe != st.hud_tahoe || (st.hud_fade_at > 0.0 && now - st.hud_fade_at > 120.0);
+    let fresh = !st.hud_on || tahoe != st.hud_tahoe || bri != st.hud_bri || (st.hud_fade_at > 0.0 && now - st.hud_fade_at > 120.0);
     st.hud_tahoe = tahoe;
+    st.hud_bri = bri;
     if fresh {
         st.hud_shown_at = now;
     }
@@ -1269,6 +1336,21 @@ unsafe extern "system" fn hud_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             LRESULT(0)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_BRI_AVISO => {
+            // brilho mudado pelas teclas (brilho.rs, pela thread do WMI). Com a Ilha ligada e mostrando volume/brilho
+            // (ilha_volume), o brilho vai para ela, como o volume: nunca os dois avisos ao mesmo tempo
+            let pct = (w_.0 as i32).clamp(0, 100);
+            if ilha::on() && shell::setting("ilha_volume", "1") != "0" {
+                ilha::brilho(pct);
+                return LRESULT(0);
+            }
+            if central::is_open() || st.open {
+                return LRESULT(0); // arrastando o brilho na Central de Controle, ou com o menu de som aberto
+            }
+            st.bri = pct as f32 / 100.0;
+            show_hud_de(true);
+            LRESULT(0)
+        }
         WM_VOL_FORA => {
             // issue #172: volume mudado fora do Shell (fone, teclado externo)
             if w_.0 == 1 {
@@ -1296,6 +1378,7 @@ unsafe extern "system" fn hud_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             if shell::setting("aviso_volume_fora", "1") == "0" {
                 return LRESULT(0);
             }
+            esconde_osd_windows();
             if ilha::volume(if st.mute { 0.0 } else { st.vol }, st.mute) {
                 hide_hud();
                 return LRESULT(0);
@@ -1355,7 +1438,7 @@ pub fn is_open() -> bool {
     s().open
 }
 pub fn hud_lit() -> bool {
-    s().hud_on && s().hud_tahoe
+    s().hud_on && s().hud_tahoe && !s().hud_bri // o de brilho não acende o ícone de som
 }
 pub fn toggle(icon: RECT) {
     let st = s();
@@ -1378,7 +1461,6 @@ pub fn toggle(icon: RECT) {
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
         let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: icon.left, y: icon.bottom }, MONITOR_DEFAULTTOPRIMARY), &mut mi);
-            esconde_osd_windows();
     }
     let k = ui::scale(menubar::hwnd());
     let (w_, h) = ((mw() * k).round() as i32, (menu_h() * k).round() as i32);

@@ -592,6 +592,40 @@ fn read_wall() -> Wall {
     }
     w
 }
+/// Papel de parede por monitor (Ajustes > Papel de Parede > Aplicar em, 04/12/2026): o Ajustes grava
+/// %APPDATA%\Shell\papel-monitores.txt ("\\.\DISPLAYn|l,t,r,b|caminho", todos os monitores) e o Windows recebe o de cada
+/// monitor pelo IDesktopWallpaper. Sem o arquivo (o normal), todos usam o papel geral do Registro.
+fn papel_monitores() -> Vec<(String, RECT, String)> {
+    let Ok(t) = std::fs::read_to_string(comum::data_path("papel-monitores.txt")) else { return Vec::new() };
+    t.lines()
+        .filter_map(|l| {
+            let mut it = l.trim_start_matches('\u{feff}').splitn(3, '|');
+            let (d, r, p) = (it.next()?, it.next()?, it.next()?);
+            let n: Vec<i32> = r.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            (n.len() == 4 && !p.is_empty()).then(|| (d.to_string(), RECT { left: n[0], top: n[1], right: n[2], bottom: n[3] }, p.to_string()))
+        })
+        .collect()
+}
+/// o papel do monitor com este retângulo: o do arquivo (pelo nome do monitor, senão pelo retângulo) ou o geral
+fn wall_for(r: &RECT, base: &Wall, lista: &[(String, RECT, String)]) -> Wall {
+    if lista.is_empty() {
+        return base.clone();
+    }
+    let device = unsafe {
+        let mut mi = MONITORINFOEXW::default();
+        mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(MonitorFromRect(r, MONITOR_DEFAULTTONEAREST), &mut mi as *mut _ as *mut MONITORINFO).as_bool() { from_w(&mi.szDevice) } else { String::new() }
+    };
+    let achado = lista.iter().find(|(d, _, _)| !device.is_empty() && d.eq_ignore_ascii_case(&device)).or_else(|| lista.iter().find(|(_, lr, _)| lr == r));
+    match achado {
+        Some((_, _, p)) if std::path::Path::new(p).exists() => Wall { path: p.clone(), ..base.clone() },
+        _ => base.clone(),
+    }
+}
+/// a chave do papel por monitor para notar troca (o arquivo e a data dele)
+fn papel_monitores_key() -> String {
+    std::fs::metadata(comum::data_path("papel-monitores.txt")).and_then(|m| m.modified()).map(|t| format!("{t:?}")).unwrap_or_default()
+}
 /// o papel de parede montado na tela W × H (BGRA), no estilo do Windows (preencher, ajustar, esticar, centralizar, lado a lado)
 fn build_wall_px(ww: i32, hh: i32, wl: &Wall) -> Vec<u32> {
     let mut px = vec![wl.bg; (ww * hh) as usize];
@@ -677,12 +711,14 @@ fn build_wall(ww: i32, hh: i32, wl: &Wall, dc: HDC) -> HBITMAP {
 }
 fn load_wallpapers() {
     let wl = read_wall();
+    let lista = papel_monitores();
     for m in s().mons.iter_mut() {
         if m.wall_dc.is_invalid() {
             continue;
         }
         let (ww, hh) = (m.r.right - m.r.left, m.r.bottom - m.r.top);
-        let nb = build_wall(ww, hh, &wl, m.wall_dc);
+        let wm = wall_for(&m.r, &wl, &lista);
+        let nb = build_wall(ww, hh, &wm, m.wall_dc);
         if nb.is_invalid() {
             continue;
         }
@@ -3062,7 +3098,7 @@ fn any_uwp_window() -> bool {
 }
 fn wall_key(wl: &Wall) -> String {
     let mt = std::fs::metadata(&wl.path).and_then(|m| m.modified()).map(|t| format!("{t:?}")).unwrap_or_default();
-    format!("{}|{}|{}|{mt}", wl.path, wl.style, wl.tile)
+    format!("{}|{}|{}|{mt}|{}", wl.path, wl.style, wl.tile, papel_monitores_key())
 }
 /// máquina de estados, a cada 500 ms
 /// PR #293: a cerca do PecoFence ficava coberta pela nossa mesa. Com pecofence_compat=1 (e o Explorador no fundo), uma
@@ -4044,7 +4080,7 @@ fn papel_do_windows(key: &mut usize) -> Option<(RECT, Option<(i32, i32, Vec<u8>)
                 unsafe {
                     let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
                 }
-                let wl = read_wall(); // Registro e disco: fora da interface
+                let wl = wall_for(&tela, &read_wall(), &papel_monitores()); // Registro e disco: fora da interface
                 let mut fa = WIN32_FILE_ATTRIBUTE_DATA::default();
                 unsafe {
                     let _ = GetFileAttributesExW(pc(&wz(&wl.path)), GetFileExInfoStandard, &mut fa as *mut _ as *mut _);
