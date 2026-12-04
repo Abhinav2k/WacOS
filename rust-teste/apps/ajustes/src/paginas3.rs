@@ -1239,7 +1239,7 @@ pub fn impressoras() -> Page {
 // ================= Experimental: o que ainda está em teste, num lugar só (pedido do usuário, 23/11/2026)
 pub fn experimental() -> Page {
     let mut p = Page::default();
-    p.groups.push(plain(hero(0xE945, C_ORANGE, "Experimental", "Recursos que ainda estão em teste. Podem mudar ou ter falhas: ligue para experimentar e conte o que achou no GitHub do WacOS.")));
+    p.groups.push(plain(hero(0xE945, C_ORANGE, "Experimental", "Recursos que ainda estão em teste. Podem mudar ou ter falhas: ligue para experimentar e conte o que achou no GitLab do WacOS.")));
     // a barra de título do Mac nos programas do Windows (WacOSWindow.dll): ligada por padrão; desligar reinicia o Shell
     let tit = toggle("Barra de título do Mac em todos os apps", || setting("janelas_mac", "1") != "0", |v| {
         set_setting("janelas_mac", if v { "1" } else { "0" });
@@ -1358,7 +1358,7 @@ pub fn experimental() -> Page {
             }, ""),
             button("Voltar ao fundo padrão", "Usar o Padrão", || papel_bloqueio(None), ""),
         ];
-        p.groups.push(g(vec![lock, note(&atalhos_authux()), note(&tr("Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitHub."))], "Tela de Bloqueio", ""));
+        p.groups.push(g(vec![lock, note(&atalhos_authux()), note(&tr("Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitLab."))], "Tela de Bloqueio", ""));
         p.groups.push(g(fundo, "", ""));
     }
     // BETA-TEST (27/11/2026): trocar entre o WacOS do C++ e a edição em Rust (WacOSTroca.exe). Aqui é a edição em Rust:

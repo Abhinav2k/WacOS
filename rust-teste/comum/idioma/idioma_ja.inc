@@ -63,7 +63,7 @@
 { L"• Com o Windows funcionando: Menu Iniciar > AuthUX > Tela de logon padrão do Windows, ou desligue esta opção.", L"• Windowsが動いている場合：スタートメニュー > AuthUX > Windowsの標準ログオン画面、またはこのオプションをオフにします。" },
 { L"• Sem conseguir entrar: Shift + Reiniciar na tela de login > Solução de problemas > Prompt de Comando > C:\\AuthUX-backup\\restaurar.cmd", L"• サインインできない場合：ログイン画面でShift + 再起動 > トラブルシューティング > コマンドプロンプト > C:\\AuthUX-backup\\restaurar.cmd" },
 { L"Só funciona no Windows 11 24H2/25H2 (64 bits); uma atualização grande do Windows pode quebrar. Se o PC usa BitLocker, tenha a chave de recuperação à mão antes.", L"Windows 11 24H2/25H2（64ビット）専用です。Windowsの大型アップデートで動かなくなることがあります。BitLockerを使っている場合は、先に回復キーを用意してください。" },
-{ L"Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitHub.", L"World Windows Federationとその貢献者によるオープンソースプロジェクトAuthUX（GPL-3.0、ConsoleLogonがベース）を使っています。ソースコードはGitHubのWacOSの各リリースに同梱されています。" },
+{ L"Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitLab.", L"World Windows Federationとその貢献者によるオープンソースプロジェクトAuthUX（GPL-3.0、ConsoleLogonがベース）を使っています。ソースコードはGitLabのWacOSの各リリースに同梱されています。" },
 { L"Fundo da tela de bloqueio", L"ロック画面の背景" },
 { L"Escolher Imagem…", L"イメージを選択…" },
 { L"A imagem aparece na tela de bloqueio e de login do Mac (AuthUX). O Windows pede permissão de administrador.", L"画像はMacのロック画面とログイン画面（AuthUX）に表示されます。管理者の許可を求められます。" },

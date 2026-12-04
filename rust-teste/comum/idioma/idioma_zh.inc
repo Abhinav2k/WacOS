@@ -35,7 +35,7 @@
 { L"Desligado (nunca aparece)", L"关闭(从不显示)" },
 // PR #232 (bcfac64): chinês simplificado
 { L"Instalar atualizações automaticamente", L"自动安装更新" },
-{ L"Quando sai uma versão nova no GitHub, o WacOS baixa e instala sozinho, mantendo seus ajustes. Ele fecha e abre de novo para aplicar.", L"GitHub 上有新版本时，WacOS 会自动下载并安装，并保留你的设置。它会关闭并重新打开以完成更新。" },
+{ L"Quando sai uma versão nova no GitLab, o WacOS baixa e instala sozinho, mantendo seus ajustes. Ele fecha e abre de novo para aplicar.", L"GitLab 上有新版本时，WacOS 会自动下载并安装，并保留你的设置。它会关闭并重新打开以完成更新。" },
 { L"está sendo instalada automaticamente. O WacOS fecha e abre de novo para aplicar.", L"正在自动安装。WacOS 会关闭并重新打开以完成更新。" },
 { L"Mission Control", L"调度中心" },
 { L"Launchpad", L"启动台" },
@@ -228,7 +228,7 @@
 { L"• Com o Windows funcionando: Menu Iniciar > AuthUX > Tela de logon padrão do Windows, ou desligue esta opção.", L"• Windows 正常时：开始菜单 > AuthUX > Windows 默认登录屏幕，或关闭此选项。" },
 { L"• Sem conseguir entrar: Shift + Reiniciar na tela de login > Solução de problemas > Prompt de Comando > C:\\AuthUX-backup\\restaurar.cmd", L"• 无法登录时：在登录屏幕上按 Shift + 重启 > 疑难解答 > 命令提示符 > C:\\AuthUX-backup\\restaurar.cmd" },
 { L"Só funciona no Windows 11 24H2/25H2 (64 bits); uma atualização grande do Windows pode quebrar. Se o PC usa BitLocker, tenha a chave de recuperação à mão antes.", L"仅适用于 Windows 11 24H2/25H2（64 位）；Windows 大版本更新可能使其失效。如果电脑使用 BitLocker，请先准备好恢复密钥。" },
-{ L"Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitHub.", L"基于 AuthUX——World Windows Federation 及其贡献者的开源项目（GPL-3.0，基于 ConsoleLogon）。源代码随 GitHub 上的每个 WacOS 版本一起提供。" },
+{ L"Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitLab.", L"基于 AuthUX——World Windows Federation 及其贡献者的开源项目（GPL-3.0，基于 ConsoleLogon）。源代码随 GitLab 上的每个 WacOS 版本一起提供。" },
 { L"Fundo da tela de bloqueio", L"锁定屏幕背景" },
 { L"Escolher Imagem…", L"选择图像…" },
 { L"A imagem aparece na tela de bloqueio e de login do Mac (AuthUX). O Windows pede permissão de administrador.", L"图像会显示在 Mac 锁定和登录屏幕 (AuthUX) 上。Windows 会请求管理员权限。" },

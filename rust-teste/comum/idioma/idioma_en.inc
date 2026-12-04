@@ -1,6 +1,6 @@
 // Traduções que entraram no main depois do ponto do porte (4d4a898..88055ba), lidas pelo build.rs junto com src/comum
 { L"Instalar atualizações automaticamente", L"Install updates automatically" },
-{ L"Quando sai uma versão nova no GitHub, o WacOS baixa e instala sozinho, mantendo seus ajustes. Ele fecha e abre de novo para aplicar.", L"When a new version is out on GitHub, WacOS downloads and installs it by itself, keeping your settings. It closes and reopens to apply." },
+{ L"Quando sai uma versão nova no GitLab, o WacOS baixa e instala sozinho, mantendo seus ajustes. Ele fecha e abre de novo para aplicar.", L"When a new version is out on GitLab, WacOS downloads and installs it by itself, keeping your settings. It closes and reopens to apply." },
 { L"está sendo instalada automaticamente. O WacOS fecha e abre de novo para aplicar.", L"is being installed automatically. WacOS closes and reopens to apply." },
 { L"Altura da barra de menus", L"Menu bar height" },
 { L"Menor", L"Smaller" },
@@ -259,7 +259,7 @@
 { L"• Com o Windows funcionando: Menu Iniciar > AuthUX > Tela de logon padrão do Windows, ou desligue esta opção.", L"• With Windows working: Start menu > AuthUX > Windows default logon screen, or turn this option off." },
 { L"• Sem conseguir entrar: Shift + Reiniciar na tela de login > Solução de problemas > Prompt de Comando > C:\\AuthUX-backup\\restaurar.cmd", L"• If you can’t sign in: Shift + Restart on the login screen > Troubleshoot > Command Prompt > C:\\AuthUX-backup\\restaurar.cmd" },
 { L"Só funciona no Windows 11 24H2/25H2 (64 bits); uma atualização grande do Windows pode quebrar. Se o PC usa BitLocker, tenha a chave de recuperação à mão antes.", L"Only works on Windows 11 24H2/25H2 (64-bit); a major Windows update can break it. If the PC uses BitLocker, have the recovery key at hand first." },
-{ L"Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitHub.", L"Built on AuthUX, an open-source project by the World Windows Federation and its contributors (GPL-3.0), based on ConsoleLogon. Its source code comes with each WacOS release on GitHub." },
+{ L"Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitLab.", L"Built on AuthUX, an open-source project by the World Windows Federation and its contributors (GPL-3.0), based on ConsoleLogon. Its source code comes with each WacOS release on GitLab." },
 { L"Fundo da tela de bloqueio", L"Lock screen background" },
 { L"Escolher Imagem…", L"Choose Image…" },
 { L"A imagem aparece na tela de bloqueio e de login do Mac (AuthUX). O Windows pede permissão de administrador.", L"The image shows on the Mac lock and login screen (AuthUX). Windows asks for administrator permission." },

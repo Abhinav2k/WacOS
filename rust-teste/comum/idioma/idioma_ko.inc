@@ -63,7 +63,7 @@
 { L"• Com o Windows funcionando: Menu Iniciar > AuthUX > Tela de logon padrão do Windows, ou desligue esta opção.", L"• Windows가 작동하면: 시작 메뉴 > AuthUX > Windows 기본 로그온 화면, 또는 이 옵션을 끕니다." },
 { L"• Sem conseguir entrar: Shift + Reiniciar na tela de login > Solução de problemas > Prompt de Comando > C:\\AuthUX-backup\\restaurar.cmd", L"• 로그인할 수 없으면: 로그인 화면에서 Shift + 다시 시작 > 문제 해결 > 명령 프롬프트 > C:\\AuthUX-backup\\restaurar.cmd" },
 { L"Só funciona no Windows 11 24H2/25H2 (64 bits); uma atualização grande do Windows pode quebrar. Se o PC usa BitLocker, tenha a chave de recuperação à mão antes.", L"Windows 11 24H2/25H2(64비트)에서만 작동하며, 큰 Windows 업데이트 후 고장 날 수 있습니다. PC에서 BitLocker를 쓰면 먼저 복구 키를 준비하세요." },
-{ L"Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitHub.", L"World Windows Federation과 기여자들의 오픈 소스 프로젝트 AuthUX(GPL-3.0, ConsoleLogon 기반)를 사용합니다. 소스 코드는 GitHub의 각 WacOS 릴리스에 함께 제공됩니다." },
+{ L"Feita sobre o AuthUX, projeto de código aberto da World Windows Federation e seus contribuidores (GPL-3.0), baseado no ConsoleLogon. O código-fonte vem junto de cada versão do WacOS no GitLab.", L"World Windows Federation과 기여자들의 오픈 소스 프로젝트 AuthUX(GPL-3.0, ConsoleLogon 기반)를 사용합니다. 소스 코드는 GitLab의 각 WacOS 릴리스에 함께 제공됩니다." },
 { L"Fundo da tela de bloqueio", L"잠금 화면 배경" },
 { L"Escolher Imagem…", L"이미지 선택…" },
 { L"A imagem aparece na tela de bloqueio e de login do Mac (AuthUX). O Windows pede permissão de administrador.", L"이미지가 Mac 잠금 및 로그인 화면(AuthUX)에 표시됩니다. Windows가 관리자 권한을 요청합니다." },
