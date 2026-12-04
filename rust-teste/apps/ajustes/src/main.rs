@@ -5,9 +5,11 @@
 //! desfocada por baixo da busca e da barra de ferramentas no Tahoe, a sombra própria e o acrílico do DWM atrás da
 //! lateral do Sequoia); aqui a lateral e o painel de vidro do Tahoe levam a cor do vidro, chapada, e a barra de cima é
 //! opaca. A rolagem anda num temporizador (o C++ espera cada quadro do compositor com o DwmFlush numa thread).
-//!   WacOSSettings.exe [--pagina=<id>|ms-settings:...] [--foto <pasta> [--tema=sequoia|tahoe|golden|leopard] [--escuro]]
+//!   WacOSSettings.exe [--pagina=<id>|ms-settings:...] [--nova-janela] [--foto <pasta> [--tema=sequoia|tahoe|golden|leopard] [--escuro]]
 #![windows_subsystem = "windows"]
 
+mod acessibilidade;
+mod accessibility_keyboard;
 mod excluidas;
 mod modelo;
 mod paginas;
@@ -1652,6 +1654,12 @@ fn draw_search(c: &Ctx, pal: &Pal) {
     }
     a().hits.push(hit(H::Search, sr, -1, -1));
 }
+fn sidebar_clip(m: M, hh: f32) -> RectF {
+    let top = m.search_y + SEARCH_H + 6.0;
+    let bottom = hh - if a().tahoe && !golden() { 9.0 } else { 0.0 };
+    rf(0.0, top, m.side_w, bottom.max(top))
+}
+
 fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
     let m = a().m;
     let panel = if golden() { rf(0.0, 0.0, m.side_w - 0.5, hh) } else { panel_rect(hh) };
@@ -2515,6 +2523,9 @@ fn hit_at(p: Ponto) -> Option<Hit> {
         if matches!(h.kind, H::Row | H::Toggle | H::Popup | H::Slider | H::Link | H::Button | H::Custom) && (p.y < m.tool_h || p.x < m.side_w) {
             continue; // linhas roladas para baixo da barra de ferramentas
         }
+        if matches!(h.kind, H::Side | H::Account) && !leo() && !inr(&sidebar_clip(m, client_dip().1), p) {
+            continue; // itens da lista rolados para baixo da busca (o recorte do desenho não corta os cliques)
+        }
         if inr(&h.r, p) {
             return Some(*h);
         }
@@ -2672,9 +2683,13 @@ fn click(p: Ponto) {
             }
             let Some(set) = r.set.clone() else { return };
             let nv = !r.get.as_ref().map(|g| g()).unwrap_or(false);
-            let key = row_key(h.a as usize, h.b as usize);
-            a().toggle_anim.insert(key, (unsafe { GetTickCount() }, nv));
             set(nv);
+            if !leo() && setting("reduzir_movimento", "0") != "1" {
+                let key = row_key(h.a as usize, h.b as usize);
+                a().toggle_anim.insert(key, (unsafe { GetTickCount() }, nv));
+            } else {
+                a().toggle_anim.clear();
+            }
             show_page();
         }
         H::Popup => open_popup(&h),
@@ -3013,6 +3028,9 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             }
             WM_ACTIVATE => {
                 a().win_active = loword(w_.0) != WA_INACTIVE;
+                if a().win_active && a().page.refresh_when_idle.is_some() && a().drag.0 < 0 {
+                    show_page();
+                }
                 if let Some(sh) = SOMBRA.get().as_mut() {
                     sh.set_active(a().win_active);
                     sh.update();
@@ -3021,7 +3039,10 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             }
             WM_WINDOWPOSCHANGED => sombra_update(),
             WM_SETTINGCHANGE => {
-                if l.0 != 0 && from_w(std::slice::from_raw_parts(l.0 as *const u16, 64)).eq_ignore_ascii_case("ImmersiveColorSet") {
+                if a().page.refresh_when_idle.is_some() {
+                    invalidate();
+                }
+                if l.0 != 0 && PCWSTR(l.0 as *const u16).to_string().is_ok_and(|area| area.eq_ignore_ascii_case("ImmersiveColorSet")) {
                     a().dark = read_dark();
                     apply_window_theme();
                     invalidate();
@@ -3167,7 +3188,9 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                                 a().dark = d;
                                 apply_window_theme();
                             }
-                            if settings_changed || theme_changed || dark_changed || !storage::is_page(&a().page.title) {
+                            // Armazenamento (!41) e as páginas com refresh_when_idle (!44) não se refazem a cada tique
+                            let idle_refresh = !storage::is_page(&a().page.title) && a().page.refresh_when_idle.as_ref().is_none_or(|refresh| refresh());
+                            if settings_changed || theme_changed || dark_changed || idle_refresh {
                                 show_page();
                                 invalidate();
                             } else if storage::sense_changed(&a().page.title) {
@@ -3191,8 +3214,10 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                         if a().scroll == a().scroll_target {
                             RELOGIO.store(false, Ordering::SeqCst); // chegou: a thread do ritmo para
                         }
+                        // Expire switches even if their rows are offscreen or the window is minimized.
                         let now = GetTickCount();
-                        a().toggle_anim.retain(|_, (started, _)| now.wrapping_sub(*started) < 450);
+                        let duration = if a().tahoe { 450 } else { 150 };
+                        a().toggle_anim.retain(|_, (start, _)| now.wrapping_sub(*start) < duration);
                         if a().scroll == a().scroll_target && a().toggle_anim.is_empty() {
                             let _ = KillTimer(h, T_ANIM);
                         }
@@ -3493,12 +3518,13 @@ fn main() {
     instala_panico();
     let args: Vec<String> = std::env::args().collect();
     let foto_dir = args.iter().position(|x| x == "--foto").and_then(|i| args.get(i + 1).cloned());
+    let new_window = args.iter().any(|arg| arg == "--nova-janela");
     FOTO.store(foto_dir.is_some(), Ordering::Relaxed);
     let page = args.iter().skip(1).find_map(|a_| a_.strip_prefix("--pagina=").map(|s| s.to_string()).or_else(|| if a_.starts_with("ms-settings:") { Some(a_.clone()) } else { None })).unwrap_or_default();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         // uma janela só: se já está aberta, só leva para a página pedida
-        if foto_dir.is_none() {
+        if foto_dir.is_none() && !new_window {
             if let Some(other) = find_window("AjustesJanela") {
                 let pw: Vec<u16> = page.encode_utf16().collect();
                 let cd = COPYDATASTRUCT { dwData: 0x414A5354, cbData: (pw.len() * 2) as u32, lpData: pw.as_ptr() as *mut c_void };
@@ -3609,7 +3635,8 @@ fn main() {
     pedido_renomear(&page);
     unsafe {
         let hi: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
-        let wc = WNDCLASSEXW { cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(wnd_proc), hInstance: hi, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), hIcon: LoadIconW(hi, PCWSTR(1 as *const u16)).unwrap_or_default(), lpszClassName: w!("AjustesJanela"), ..Default::default() };
+        let class = if new_window { w!("AjustesJanelaAvulsa") } else { w!("AjustesJanela") };
+        let wc = WNDCLASSEXW { cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(wnd_proc), hInstance: hi, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), hIcon: LoadIconW(hi, PCWSTR(1 as *const u16)).unwrap_or_default(), lpszClassName: class, ..Default::default() };
         RegisterClassExW(&wc);
         // 715 x 640 pt (Tahoe 801 × 625; macOS 27 740 × 690), centralizada na área de trabalho
         let dpi = GetDpiForSystem() as f32;
@@ -3624,7 +3651,7 @@ fn main() {
         let (wx, wy, ww, wh) = if modo_foto() { None } else { le_janela(sc) }.unwrap_or((wx, wy, ww, wh));
         let titulo = wz(&tr_pick("Ajustes do Sistema", "System Settings"));
         // sem bitmap de redirecionamento: o desenho vai pela Composição (como no C++)
-        let Ok(h) = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("AjustesJanela"), pc(&titulo), WS_OVERLAPPEDWINDOW, wx, wy, ww, wh, None, None, hi, None) else { std::process::exit(1) };
+        let Ok(h) = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, class, pc(&titulo), WS_OVERLAPPEDWINDOW, wx, wy, ww, wh, None, None, hi, None) else { std::process::exit(1) };
         match comum::tahoe::Gfx::init(h) {
             Some(g) => *GFX.get() = Some(g),
             None => {

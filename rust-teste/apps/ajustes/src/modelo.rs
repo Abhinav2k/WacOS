@@ -153,6 +153,8 @@ impl Default for Group {
 pub struct Page {
     pub title: String,
     pub groups: Vec<Group>,
+    /// When present, only rebuild on the existing refresh tick if state changed.
+    pub refresh_when_idle: Option<FBool>,
 }
 pub struct SideItem {
     pub name: String,

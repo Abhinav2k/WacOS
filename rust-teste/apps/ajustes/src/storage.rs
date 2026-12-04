@@ -518,7 +518,7 @@ fn nav(label: &str, root: &str, open: fn(&str), icon: u16, size: String) -> Row 
     )
 }
 
-fn confirm(label: &str, prompt: &str) -> bool {
+pub(crate) fn confirm(label: &str, prompt: &str) -> bool {
     if crate::modo_foto() {
         return false;
     }

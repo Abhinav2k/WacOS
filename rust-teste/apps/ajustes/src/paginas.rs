@@ -1015,22 +1015,7 @@ pub fn geral() -> Page {
 
 // ================= Acessibilidade
 pub fn acessibilidade() -> Page {
-    let mut p = Page::default();
-    p.groups.push(g(vec![
-        uri("Narrador", "ms-settings:easeofaccess-narrator", 0xE7F5, C_DARK),
-        uri("Lupa", "ms-settings:easeofaccess-magnifier", 0xE71E, C_DARK),
-        uri("Tela", "ms-settings:easeofaccess-display", 0xE7F4, C_BLUE),
-        uri("Tamanho do Texto", "ms-settings:easeofaccess-display", 0xE8D2, C_BLUE),
-        uri("Filtros de Cor", "ms-settings:easeofaccess-colorfilter", 0xE790, C_ORANGE),
-    ], "Visão", ""));
-    p.groups.push(g(vec![uri("Áudio", "ms-settings:easeofaccess-audio", 0xE767, C_PINK), uri("Legendas", "ms-settings:easeofaccess-closedcaptioning", 0xE7F0, C_GRAY)], "Audição", ""));
-    p.groups.push(g(vec![uri("Controle por Voz", "ms-settings:easeofaccess-speechrecognition", 0xE720, C_BLUE), uri("Teclado", "ms-settings:easeofaccess-keyboard", 0xE765, C_GRAY), uri("Ponteiro do Mouse", "ms-settings:easeofaccess-mousepointer", 0xE962, C_GRAY)], "Motor", ""));
-    // Reduzir Movimento do Mac (Acessibilidade > Tela)
-    p.groups.push(g(vec![toggle("Reduzir movimento", || setting("reduzir_movimento", "0") == "1", |v| {
-        set_setting("reduzir_movimento", if v { "1" } else { "0" });
-        rebuild();
-    }, "Troca os movimentos e as mudanças de tamanho por cortes secos ou fades curtos.")], "Movimento", ""));
-    p
+    crate::acessibilidade::page()
 }
 
 // ================= Aparência

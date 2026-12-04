@@ -53,7 +53,9 @@ pub(crate) fn reg_dword(root: HKEY, key: &str, name: &str, def: u32) -> u32 {
     let (mut v, mut cb) = (def, 4u32);
     let (k, n) = (wz(key), wz(name));
     unsafe {
-        let _ = RegGetValueW(root, pc(&k), pc(&n), RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as *mut c_void), Some(&mut cb));
+        if RegGetValueW(root, pc(&k), pc(&n), RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as *mut c_void), Some(&mut cb)).is_err() {
+            return def;
+        }
     }
     v
 }
