@@ -2085,6 +2085,8 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
         let Some(lb) = gradient(rt, pt(0.0, base_y), pt(0.0, base_y + tile * 0.42), &[(0.0, col(1.0, 1.0, 1.0, 0.30)), (1.0, col(1.0, 1.0, 1.0, 0.0))]) else { return };
         let lp = D2D1_LAYER_PARAMETERS { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(Some(sh.cast().unwrap())), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(Some(lb.cast().unwrap())), layerOptions: D2D1_LAYER_OPTIONS_NONE };
         rt.PushLayer(&lp, None);
+        drop(std::mem::ManuallyDrop::into_inner(lp.geometricMask)); // o D2D guarda a própria referência
+        drop(std::mem::ManuallyDrop::into_inner(lp.opacityBrush));
         let mut old = Matrix3x2::default();
         rt.GetTransform(&mut old);
         rt.SetTransform(&mat::mul(&mat::scale(1.0, -1.0, 0.0, base_y), &old));

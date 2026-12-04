@@ -518,6 +518,9 @@ unsafe extern "system" fn tick(_: HWND, _: u32, _: usize, _: u32) {
         nap_tick(now); // a cada 4 s
     }
     soltar_tick(now);
+    if st.ticks % 5 == 0 {
+        ui::diag::relatorio();
+    }
     helpers_tick(now);
 }
 unsafe extern "system" fn on_event(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {

@@ -2834,6 +2834,9 @@ fn hover(id: HitId, arg: i32) -> bool {
 fn layer_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry>, opb: Option<ID2D1Brush>, bounds: RectF) {
     let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: bounds, geometricMask: std::mem::ManuallyDrop::new(mask), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: op, opacityBrush: std::mem::ManuallyDrop::new(opb), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
     unsafe { dc.PushLayer(&lp, None) };
+    // o D2D guarda a própria referência: sem soltar, a máscara e o pincel de cada quadro ficavam para sempre
+    drop(std::mem::ManuallyDrop::into_inner(lp.geometricMask));
+    drop(std::mem::ManuallyDrop::into_inner(lp.opacityBrush));
 }
 const INF: RectF = RectF { left: -1e7, top: -1e7, right: 1e7, bottom: 1e7 };
 unsafe fn draw_art(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, rad: f32) {

@@ -411,6 +411,7 @@ pub fn gpu_begin(s: &mut GpuSurface, w: i32, h: i32, scale: f32) -> Option<ID2D1
             foto_place(&f.dc, s.foto_pos.0, s.foto_pos.1, scale);
             return Some(f.dc.clone());
         }
+        diag::quadro_comeca();
         let g = gpu_init()?;
         if s.swap.is_none() {
             let fac: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
@@ -481,11 +482,93 @@ pub fn gpu_end(s: &mut GpuSurface) {
         }
         g.dc.SetTarget(None);
         ULTIMO_DESENHO.store(GetTickCount() | 1, Ordering::Relaxed);
+        diag::quadro_termina(s.hwnd);
     }
 }
 pub fn gpu_free(s: &mut GpuSurface) {
     let h = s.hwnd;
     *s = GpuSurface { hwnd: h, ..Default::default() };
+}
+/// Diagnóstico do vazamento (diag_memoria=1 no ajustes.txt; desligado por padrão): mede a memória de vídeo e a privada
+/// antes e depois de cada quadro de cada janela da GPU (e da montagem do vidro real) e soma por classe de janela; o que
+/// cresce fora dos quadros vai para "fora dos quadros". memoria.rs escreve o relatório no shell.log a cada 10 s.
+pub mod diag {
+    use super::*;
+    use std::collections::HashMap;
+    static LIGADO: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+    pub fn ligado() -> bool {
+        let v = LIGADO.load(Ordering::Relaxed);
+        if v >= 0 {
+            return v == 1;
+        }
+        let on = shell::setting("diag_memoria", "0") == "1";
+        LIGADO.store(on as i32, Ordering::Relaxed);
+        on
+    }
+    pub fn medir() -> (f64, f64) {
+        use comum::windows::Win32::System::ProcessStatus::*;
+        let mut pm = PROCESS_MEMORY_COUNTERS_EX::default();
+        let _ = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut pm as *mut _ as *mut PROCESS_MEMORY_COUNTERS, std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32) };
+        (gpu_uso_mb().unwrap_or(0.0), pm.PrivateUsage as f64 / 1048576.0)
+    }
+    struct D {
+        ultimo: Option<(f64, f64)>,
+        antes: Option<(f64, f64)>,
+        soma: HashMap<String, (f64, f64, u32)>,
+    }
+    static ST: Global<Option<D>> = Global::new(None);
+    fn st() -> &'static mut D {
+        ST.get().get_or_insert_with(|| D { ultimo: None, antes: None, soma: HashMap::new() })
+    }
+    fn soma(nome: &str, d: (f64, f64)) {
+        let e = st().soma.entry(nome.to_string()).or_insert((0.0, 0.0, 0));
+        e.0 += d.0;
+        e.1 += d.1;
+        e.2 += 1;
+    }
+    pub fn quadro_comeca() {
+        if !ligado() {
+            return;
+        }
+        let m = medir();
+        if let Some(u) = st().ultimo {
+            soma("fora dos quadros", (m.0 - u.0, m.1 - u.1));
+        }
+        st().antes = Some(m);
+    }
+    pub fn quadro_termina(h: HWND) {
+        let Some(a) = st().antes.take() else { return };
+        let m = medir();
+        let mut buf = [0u16; 64];
+        let n = unsafe { GetClassNameW(h, &mut buf) } as usize;
+        soma(&String::from_utf16_lossy(&buf[..n]), (m.0 - a.0, m.1 - a.1));
+        st().ultimo = Some(m);
+    }
+    /// um trecho com nome (a montagem do vidro real)
+    pub fn trecho(nome: &str, f: impl FnOnce()) {
+        if !ligado() {
+            return f();
+        }
+        quadro_comeca();
+        let a = st().antes.take();
+        f();
+        if let Some(a) = a {
+            let m = medir();
+            soma(nome, (m.0 - a.0, m.1 - a.1));
+            st().ultimo = Some(m);
+        }
+    }
+    pub fn relatorio() {
+        if !ligado() {
+            return;
+        }
+        let mut v: Vec<(String, (f64, f64, u32))> = st().soma.drain().collect();
+        v.retain(|(_, x)| x.0.abs() >= 0.5 || x.1.abs() >= 0.5);
+        v.sort_by(|a, b| (b.1 .0.abs() + b.1 .1.abs()).total_cmp(&(a.1 .0.abs() + a.1 .1.abs())));
+        let m = medir();
+        let t: Vec<String> = v.iter().take(8).map(|(k, x)| format!("{k}: vídeo {:+.1} privada {:+.1} ({} quadros)", x.0, x.1, x.2)).collect();
+        log!("diag memória: vídeo {:.0} MB, privada {:.0} MB; 10 s: {}", m.0, m.1, if t.is_empty() { "nada mudou".into() } else { t.join("; ") });
+    }
 }
 /// quando a GPU desenhou pela última vez (GetTickCount | 1; 0 = nunca): memoria.rs só solta a memória com o Shell parado
 static ULTIMO_DESENHO: AtomicU32 = AtomicU32::new(0);
