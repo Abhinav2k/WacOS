@@ -3113,7 +3113,16 @@ fn tick() {
     let st = s();
     st.tick_n += 1;
     if st.tick_n % 4 == 0 && !st.mons.is_empty() {
-        set_live(live_wallpaper_now()); // papel de parede animado entrou ou saiu (a cada ~2 s)
+        // papel de parede animado entrou ou saiu (a cada ~2 s). Discord (Alex, Wallpaper Engine): a janela dele some por
+        // um instante (troca de papel, pausa, tela cheia) e a mesa voltava ao papel estático; sair do modo animado agora
+        // pede 3 leituras seguidas sem ela (~6 s)
+        static FALTAS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let vivo = live_wallpaper_now();
+        let faltas = if vivo { 0 } else { FALTAS.load(std::sync::atomic::Ordering::Relaxed) + 1 };
+        FALTAS.store(faltas, std::sync::atomic::Ordering::Relaxed);
+        if vivo || !s().live || faltas >= 3 {
+            set_live(vivo);
+        }
         // issue #436: a Visão de Tarefas do Windows (Win+Tab do Windows, quatro dedos) mostra a mesa do Explorador por
         // trás das janelas, com os ícones dela empilhados; com a mesa do WacOS por cima eles nunca aparecem de outro jeito
         if !s().live && hide_explorer_icons() > 0 {

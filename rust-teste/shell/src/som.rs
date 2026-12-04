@@ -275,6 +275,52 @@ impl IMMNotificationClient_Impl for VolCb_Impl {
     fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> Result<()> {
         Ok(())
     }
+/// Discord (mostafa, AirPods): o volume mudado pelo fone (sem tecla que o gancho pegue) mostrava o nosso aviso E o do
+/// Windows. Por ~1,2 s esconde o aviso de volume do Windows 11: a janela XamlExplorerHostIslandWindow pequena, visível,
+/// centrada na parte de baixo de um monitor (o Iniciar, a Central de Ações e as notificações são maiores ou ficam fora).
+fn esconde_osd_windows() {
+    static RODANDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if RODANDO.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        unsafe extern "system" fn cb(h: HWND, _: LPARAM) -> BOOL {
+            let mut c = [0u16; 40];
+            let n = GetClassNameW(h, &mut c);
+            if String::from_utf16_lossy(&c[..n.max(0) as usize]) != "XamlExplorerHostIslandWindow" || !IsWindowVisible(h).as_bool() {
+                return TRUE;
+            }
+            let mut r = RECT::default();
+            if GetWindowRect(h, &mut r).is_err() {
+                return TRUE;
+            }
+            let k = GetDpiForWindow(h).max(96) as i32;
+            let (w, hh) = (r.right - r.left, r.bottom - r.top);
+            if w <= 0 || hh <= 0 || w > 420 * k / 96 || hh > 140 * k / 96 {
+                return TRUE;
+            }
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if !GetMonitorInfoW(MonitorFromPoint(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY), &mut mi).as_bool() {
+                return TRUE;
+            }
+            let m = mi.rcMonitor;
+            let centrada = (((r.left + r.right) / 2) - ((m.left + m.right) / 2)).abs() < 48 * k / 96;
+            let embaixo = r.top > m.top + (m.bottom - m.top) * 2 / 3;
+            if centrada && embaixo {
+                let _ = ShowWindow(h, SW_HIDE);
+                log!("som: aviso de volume do Windows escondido ({}x{})", w, hh);
+            }
+            TRUE
+        }
+        for _ in 0..30 {
+            unsafe {
+                let _ = EnumWindows(Some(cb), LPARAM(0));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+        RODANDO.store(false, std::sync::atomic::Ordering::SeqCst);
+    });
+}
     fn OnDeviceAdded(&self, _: &PCWSTR) -> Result<()> {
         Ok(())
     }
@@ -1332,6 +1378,7 @@ pub fn toggle(icon: RECT) {
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
         let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: icon.left, y: icon.bottom }, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+            esconde_osd_windows();
     }
     let k = ui::scale(menubar::hwnd());
     let (w_, h) = ((mw() * k).round() as i32, (menu_h() * k).round() as i32);

@@ -7358,6 +7358,23 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                         fora_vigia();
                     } else {
                         let apertado = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|k| GetAsyncKeyState(k.0 as i32) as u16 & 0x8001 != 0);
+                    // Discord (Ether, build-66): a ilha grande aberta desce para baixo da barra de menus; o ponteiro que a
+                    // abriu (lá no alto) ficava fora do painel, ela fechava, subia de novo sob o ponteiro e reabria (piscava
+                    // sem parar). Com o ponteiro na faixa logo acima do painel, ela espera
+                    if passagem && st.open_on && ia().grande && st.mode == Mode::Open && st.foto.is_none() {
+                        let mut c = POINT::default();
+                        let mut wr = RECT::default();
+                        let _ = GetCursorPos(&mut c);
+                        let _ = GetWindowRect(h, &mut wr);
+                        let k = sc();
+                        let b = box_of(Mode::Open);
+                        let (l_, r_) = (wr.left + (b.left * k) as i32, wr.left + (b.right * k) as i32);
+                        let topo = wr.top + (b.top * k) as i32 + 4;
+                        if c.x >= l_ && c.x < r_ && c.y < topo && c.y >= wr.top - 2 {
+                            SetTimer(h, TM_LEAVE, 250, None);
+                            return LRESULT(0);
+                        }
+                    }
                         let mut c = POINT::default();
                         let _ = GetCursorPos(&mut c);
                         let sob = WindowFromPoint(c);
