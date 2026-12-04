@@ -1060,7 +1060,7 @@ pub fn attach_leve(h: HWND) {
         if st & WS_CHILD.0 != 0 || st & WS_THICKFRAME.0 == 0 || st & WS_MAXIMIZEBOX.0 == 0 || ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 {
             return;
         }
-        if class_name(h) != "Chrome_WidgetWin_1" || !processo_chromium() {
+        if class_name(h) != "Chrome_WidgetWin_1" || !processo_chromium() || chromium_native_frame(h) {
             return;
         }
         let r = win_rect(h);

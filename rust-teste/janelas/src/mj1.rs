@@ -468,6 +468,13 @@ pub fn caption_rect(h: HWND) -> RECT {
 pub fn unified_bar(h: HWND) -> i32 {
     unsafe { GetPropW(h, w!("WacOSBarraUnificada")) }.0 as isize as i32
 }
+pub fn chromium_native_frame(h: HWND) -> bool {
+    match exe_name().as_str() {
+        "chrome.exe" => !window_text(h).ends_with(" - Google Chrome"),
+        _ => false,
+    }
+}
+
 /// 0: não mexe; 1: barra padrão do Windows; 2: barra desenhada pelo próprio app (Chromium/Electron e afins).
 /// showing: chamada no WM_SHOWWINDOW, antes de ficar visível
 pub fn mode(h: HWND, showing: bool) -> i32 {
@@ -487,6 +494,9 @@ pub fn mode(h: HWND, showing: bool) -> i32 {
     // janela de ferramenta: só a que tem barra de título e dono (plug-in do Ableton) ou, sem dono, com o fechar (Cubase)
     let caption = st & WS_CAPTION.0 == WS_CAPTION.0;
     if ex & WS_EX_TOOLWINDOW.0 != 0 && (!caption || (owner_of(h).0.is_null() && st & WS_SYSMENU.0 == 0)) {
+        return 0;
+    }
+    if class_name(h) == "Chrome_WidgetWin_1" && chromium_native_frame(h) {
         return 0;
     }
     let wr = win_rect(h);
