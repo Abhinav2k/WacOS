@@ -1191,14 +1191,14 @@ pub fn set_theme(t: i32) {
 }
 
 // ================= Teclado, mouse, janelas
-fn spi_get<T: Default>(a: SYSTEM_PARAMETERS_INFO_ACTION) -> T {
+pub(crate) fn spi_get<T: Default>(a: SYSTEM_PARAMETERS_INFO_ACTION) -> T {
     let mut v = T::default();
     unsafe {
         let _ = SystemParametersInfoW(a, 0, Some(&mut v as *mut T as *mut c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
     }
     v
 }
-fn spi_set(a: SYSTEM_PARAMETERS_INFO_ACTION, ui: u32, pv: Option<*mut c_void>) {
+pub(crate) fn spi_set(a: SYSTEM_PARAMETERS_INFO_ACTION, ui: u32, pv: Option<*mut c_void>) {
     unsafe {
         let _ = SystemParametersInfoW(a, ui, pv, SPIF_UPDATEINIFILE | SPIF_SENDWININICHANGE);
     }
@@ -1225,19 +1225,13 @@ pub fn double_click_ms() -> i32 {
     unsafe { comum::windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() as i32 }
 }
 pub fn set_double_click_ms(ms: i32) {
-    spi_set(SPI_SETDOUBLECLICKTIME, ms.clamp(200, 900) as u32, None)
+    spi_set(SPI_SETDOUBLECLICKTIME, ms.clamp(100, 900) as u32, None)
 }
 pub fn buttons_swapped() -> bool {
     unsafe { GetSystemMetrics(SM_SWAPBUTTON) != 0 }
 }
 pub fn set_buttons_swapped(s: bool) {
     spi_set(SPI_SETMOUSEBUTTONSWAP, s as u32, None)
-}
-pub fn wheel_lines() -> i32 {
-    spi_get::<u32>(SPI_GETWHEELSCROLLLINES) as i32
-}
-pub fn set_wheel_lines(n: i32) {
-    spi_set(SPI_SETWHEELSCROLLLINES, n.clamp(1, 20) as u32, None)
 }
 /// o valor gravado (com o Shell rodando o do momento fica desligado: quem encaixa é o Shell, ver src\shell\encaixe.cpp)
 pub fn snap_enabled() -> bool {

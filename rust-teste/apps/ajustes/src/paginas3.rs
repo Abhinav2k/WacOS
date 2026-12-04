@@ -1192,17 +1192,6 @@ fn grava_atalho(id: &str) {
     }
     rebuild();
 }
-pub fn mouse() -> Page {
-    let mut p = Page::default();
-    p.groups.push(g0(vec![
-        slider("Velocidade de rastreamento", 1.0, 20.0, || sys::mouse_speed() as f32, |v| sys::set_mouse_speed(v.round() as i32), "Lenta", "Rápida"),
-        slider("Velocidade do clique duplo", 200.0, 900.0, || (1100 - sys::double_click_ms()) as f32, |v| sys::set_double_click_ms(1100 - v.round() as i32), "Lenta", "Rápida"),
-        slider("Velocidade de rolagem", 1.0, 20.0, || sys::wheel_lines() as f32, |v| sys::set_wheel_lines(v.round() as i32), "Lenta", "Rápida"),
-        popup("Clique secundário", &["Clicar no Lado Direito", "Clicar no Lado Esquerdo"], || sys::buttons_swapped() as i32, |i| sys::set_buttons_swapped(i == 1)),
-    ]));
-    p.groups.push(plain(buttons(vec![("Avançado…", f0(|| open_uri("ms-settings:mousetouchpad")))])));
-    p
-}
 pub fn trackpad() -> Page {
     let mut p = Page::default();
     p.groups.push(g0(vec![uri("Toque e Gestos", "ms-settings:devices-touchpad", 0xEFA5, C_GRAY)]));
@@ -1433,7 +1422,7 @@ pub fn sidebar_items() -> &'static mut Vec<SideItem> {
         it("Game Center", 0xE7FC, C_GREEN, jogos, 4, "jogos xbox", "jogos"),
         it("iCloud", 0xE753, C_CYAN, nuvem, 4, "onedrive nuvem backup", "nuvem"),
         it("Teclado", 0xE765, C_GRAY, teclado, 5, "repetição teclas digitação", "teclado"),
-        it("Mouse", 0xE962, C_GRAY, mouse, 5, "rastreamento clique rolagem", "mouse"),
+        it("Mouse", 0xE962, C_GRAY, crate::mouse::page, 5, "rastreamento clique rolagem", "mouse"),
         it("Trackpad", 0xEFA5, C_GRAY, trackpad, 5, "touchpad gestos", "trackpad"),
         it("Impressoras e Scanners", 0xE749, C_GRAY, impressoras, 5, "imprimir scanner", "impressoras"),
         it("Experimental", 0xE945, C_ORANGE, experimental, 6, "experimental teste beta barra de título botões shell login", "experimental"),
