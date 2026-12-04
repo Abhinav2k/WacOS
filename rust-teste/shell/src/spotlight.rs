@@ -3016,13 +3016,15 @@ fn inside(r: &RectF, p: Ponto) -> bool {
 /// as janelas ficam sempre do tamanho máximo; o que cresce e encolhe é o recorte do vidro e o desenho
 fn place_rect() -> RECT {
     let st = s();
-    let k = sc();
-    let (wpx, hpx) = ((st.w * k).round() as i32, (st.win_h * k).round() as i32);
     unsafe {
         let mut c = POINT::default();
         let _ = GetCursorPos(&mut c);
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(MonitorFromPoint(c, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        let hm = MonitorFromPoint(c, MONITOR_DEFAULTTOPRIMARY);
+        let _ = GetMonitorInfoW(hm, &mut mi);
+        // a escala do monitor onde vai abrir (a da janela pode ser a de outro monitor ainda)
+        let k = if st.foto.is_some() { sc() } else { ui::scale_mon(hm) };
+        let (wpx, hpx) = ((st.w * k).round() as i32, (st.win_h * k).round() as i32);
         let m = mi.rcMonitor;
         // Sequoia: o campo a ~22 % da altura da tela; Tahoe a 30 % (seção 39)
         let (mut x, mut y) = (m.left + (m.right - m.left - wpx) / 2, m.top + ((m.bottom - m.top) as f32 * if liquid::on() { 0.30 } else { 0.22 }) as i32);

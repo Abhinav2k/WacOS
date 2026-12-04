@@ -136,6 +136,18 @@ pub fn scale(h: HWND) -> f32 {
     }
     unsafe { GetDpiForWindow(h) as f32 / 96.0 }
 }
+/// a escala de um monitor. Um painel que vai abrir em outro monitor mede o tamanho por ela: a da janela ainda é a do
+/// monitor antigo (Discord: no monitor de 200 % o Spotlight e os alertas abriam cortados na 1ª vez)
+pub fn scale_mon(hm: HMONITOR) -> f32 {
+    use comum::windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    let (mut dx, mut dy) = (0u32, 0u32);
+    unsafe {
+        if !hm.is_invalid() && GetDpiForMonitor(hm, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() && dx > 0 {
+            return dx as f32 / 96.0;
+        }
+        comum::windows::Win32::UI::HiDpi::GetDpiForSystem() as f32 / 96.0
+    }
+}
 // ---------------------------------------------------------------------------
 // modo foto: um bitmap WIC no lugar da tela
 pub struct Foto {

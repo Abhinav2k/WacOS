@@ -468,6 +468,10 @@ fn set_title() {
     }
 }
 fn open(path: &str) {
+    // vídeo ou música (Discord: um .mp4 abria aqui com "Não foi possível abrir"): vai para o QuickTime/Música
+    if a().foto.is_none() && !is_pdf(path) && !is_image(path) && comum::nomes::abrir_no_app_mac(path) {
+        return;
+    }
     gif_para();
     let a = a();
     a.pages.clear();
@@ -528,7 +532,7 @@ fn open(path: &str) {
 }
 /// aberta pelo Fotos (--lista <arquivo>): ← / → andam pela biblioteca na ordem da galeria
 fn load_list(file: &str) {
-    a().list = app2d::read_lines(std::path::Path::new(file)).into_iter().map(|l| l.trim_start_matches('\u{FEFF}').to_string()).filter(|l| !l.is_empty()).collect();
+    a().list = app2d::read_lines(std::path::Path::new(file)).into_iter().map(|l| l.trim_start_matches('\u{FEFF}').to_string()).filter(|l| !l.is_empty() && (is_image(l) || is_pdf(l))).collect();
 }
 fn neighbor(dir: i32) {
     if a().pdf || a().path.is_empty() {
@@ -1997,7 +2001,15 @@ fn main() {
         std::process::exit(1);
     }
     let foto = arg_valor("--foto");
-    let fam = ["SF Pro Text", "Inter"].into_iter().find(|f| app2d::has_font(f)).unwrap_or("Segoe UI");
+    // aberto só com um vídeo/música (Abrir com, associação do Windows): entrega ao app certo e nem abre a janela
+    if foto.is_none() {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let arqs: Vec<&String> = args.iter().enumerate().filter(|(i, s)| !s.starts_with("--") && (*i == 0 || args[i - 1] != "--lista")).map(|(_, s)| s).collect();
+        if arqs.len() == 1 && arg_valor("--lista").is_none() && !is_pdf(arqs[0]) && !is_image(arqs[0]) && comum::nomes::abrir_no_app_mac(arqs[0]) {
+            std::process::exit(0);
+        }
+    }
+    let fam =["SF Pro Text", "Inter"].into_iter().find(|f| app2d::has_font(f)).unwrap_or("Segoe UI");
     let (lead, cen) = (DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_CENTER);
     let pc_ = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
     let tf_title = fmt(fam, 13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, lead, pc_);

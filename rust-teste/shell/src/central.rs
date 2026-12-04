@@ -1578,14 +1578,18 @@ fn place() {
     if cs.wnd.0.is_null() {
         return;
     }
-    let k = sc();
-    let (wpx, hpx) = ((panel_w() * k).round() as i32, (panel_h() * k).round() as i32);
-    unsafe {
-        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        // Discord (build-66): aberta pela barra de outro monitor, abre lá (abria sempre no principal)
-        let prim = HMONITOR(CC_MON.load(Ordering::Relaxed) as *mut c_void);
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // Discord (build-66): aberta pela barra de outro monitor, abre lá (abria sempre no principal)
+    let prim = HMONITOR(CC_MON.load(Ordering::Relaxed) as *mut c_void);
+    let prim = unsafe {
         let prim = if prim.0.is_null() || !GetMonitorInfoW(prim, &mut mi).as_bool() { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) } else { prim };
         let _ = GetMonitorInfoW(prim, &mut mi);
+        prim
+    };
+    // a escala do monitor onde vai abrir: a da janela ainda pode ser a do outro (abria cortada no de 200 %)
+    let k = if cs.foto.is_some() { sc() } else { ui::scale_mon(prim) };
+    let (wpx, hpx) = ((panel_w() * k).round() as i32, (panel_h() * k).round() as i32);
+    unsafe {
         let barra = if mi.dwFlags & MONITORINFOF_PRIMARY != 0 { menubar::height() } else { menubar::reserved_on(prim) };
         let mut x = mi.rcMonitor.right - wpx - (8.0 * k).round() as i32;
         let mut y = mi.rcMonitor.top + barra + (6.0 * k).round() as i32;

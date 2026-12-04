@@ -1083,8 +1083,6 @@ fn medir() {
 fn show(mut cx: i32, mut cy: i32) {
     let st = g();
     medir();
-    let k = sc();
-    let (wpx, hpx) = ((aw() * k).round() as i32, (panel_h() * k).round() as i32);
     unsafe {
         // a dona da pergunta saiu da tela (a janela de Salvar trocada pelo Finder fica em -32000), ou fora de qualquer
         // monitor: no meio do monitor do ponteiro, a um terço da altura, como o Mac (Firefox, issue #8)
@@ -1101,6 +1099,9 @@ fn show(mut cx: i32, mut cy: i32) {
             cx = (mi.rcWork.left + mi.rcWork.right) / 2;
             cy = mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top) / 3;
         }
+        // a escala do monitor onde vai abrir (a da janela pode ser a de outro monitor ainda: abria cortado)
+        let k = if g().foto { sc() } else { ui::scale_mon(MonitorFromPoint(POINT { x: cx, y: cy }, MONITOR_DEFAULTTOPRIMARY)) };
+        let (wpx, hpx) = ((aw() * k).round() as i32, (panel_h() * k).round() as i32);
         let (x, y) = (cx - wpx / 2, cy - hpx / 2);
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
         let _ = SetWindowPos(st.back, st.wnd, x, y, wpx, hpx, SWP_NOACTIVATE | SWP_SHOWWINDOW);
