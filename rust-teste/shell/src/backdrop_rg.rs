@@ -182,6 +182,10 @@ pub mod rg {
     pub fn d3d() -> Option<ID3D11Device> {
         rg().d3d.clone()
     }
+    /// o dispositivo D2D do vidro real (ui::soltar_gpu esvazia o cache de texturas dele)
+    pub fn d2d_device() -> Option<ID2D1Device> {
+        rg().util.as_ref().and_then(|u| unsafe { u.GetDevice() }.ok())
+    }
     pub fn sem_captura() -> bool {
         rg().sem_captura
     }

@@ -480,11 +480,67 @@ pub fn gpu_end(s: &mut GpuSurface) {
             let _ = sw.Present(0, DXGI_PRESENT(0));
         }
         g.dc.SetTarget(None);
+        ULTIMO_DESENHO.store(GetTickCount() | 1, Ordering::Relaxed);
     }
 }
 pub fn gpu_free(s: &mut GpuSurface) {
     let h = s.hwnd;
     *s = GpuSurface { hwnd: h, ..Default::default() };
+}
+/// quando a GPU desenhou pela última vez (GetTickCount | 1; 0 = nunca): memoria.rs só solta a memória com o Shell parado
+static ULTIMO_DESENHO: AtomicU32 = AtomicU32::new(0);
+pub fn ms_desde_o_ultimo_desenho() -> u32 {
+    match ULTIMO_DESENHO.load(Ordering::Relaxed) {
+        0 => u32::MAX,
+        t => unsafe { GetTickCount() }.wrapping_sub(t),
+    }
+}
+/// memória de vídeo local que o Shell usa agora (MB), pelo adaptador do dispositivo do processo
+pub fn gpu_uso_mb() -> Option<f64> {
+    let d = comum::gpu::compartilhado()?;
+    unsafe {
+        let ad: IDXGIAdapter3 = d.cast::<IDXGIDevice>().ok()?.GetAdapter().ok()?.cast().ok()?;
+        let mut vi = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        ad.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut vi).ok()?;
+        Some(vi.CurrentUsage as f64 / 1048576.0)
+    }
+}
+/// Vazamento de memória (Discord, Blitz, 04/12/2026: 212 MB -> 1,1 GB que só voltava reabrindo o WacOS). Cada painel que
+/// abre, fecha ou muda de tamanho (a Ilha, a Central, menus, o vidro real das janelas) cria e solta texturas de tamanhos
+/// diferentes. O D3D só destrói o que foi solto no próximo Flush, e o driver (NVIDIA: blocos zerados de 32 MB na memória
+/// privada) guarda as alocações soltas para reusar até alguém chamar IDXGIDevice3::Trim; o D2D guarda as texturas
+/// intermediárias (camadas, efeitos) até ClearResources. Medido num teste à parte (ferramentas d2dcache): 600 alvos de
+/// tamanhos variados deixavam 944 MB na GPU e 1,3 GB de memória privada; Flush + ClearResources + Trim voltava a 7 MB / 60
+/// MB. O Shell nunca chamava nenhum dos três (o Trim só na pressão de memória, e só para os apps em soneca).
+/// Chamar na thread da interface, fora de um BeginDraw (os D2D do Shell e do vidro real são desta thread).
+pub fn soltar_gpu() {
+    if em_foto() {
+        return;
+    }
+    let Some(d) = comum::gpu::compartilhado() else { return };
+    unsafe {
+        let trava = d.cast::<ID3D11Multithread>().ok(); // a captura das janelas usa o dispositivo de outras threads
+        if let Some(t) = &trava {
+            t.Enter();
+        }
+        if let Ok(ctx) = d.GetImmediateContext() {
+            ctx.Flush(); // destrói de vez o que já foi solto
+        }
+        if let Some(g) = GPU.get().as_ref() {
+            if let Ok(dev) = g.dc.GetDevice() {
+                dev.ClearResources(0);
+            }
+        }
+        if let Some(dev) = crate::backdrop::rg::d2d_device() {
+            dev.ClearResources(0);
+        }
+        if let Ok(dx) = d.cast::<IDXGIDevice3>() {
+            dx.Trim(); // o driver devolve as alocações que guardava para reusar
+        }
+        if let Some(t) = &trava {
+            t.Leave();
+        }
+    }
 }
 /// superfície do compositor desenhada uma vez com Direct2D (pixels, 96 dpi)
 pub fn comp_surface(w: i32, h: i32, draw: &dyn Fn(&ID2D1DeviceContext)) -> Option<IDCompositionSurface> {

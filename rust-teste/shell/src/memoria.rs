@@ -57,6 +57,12 @@ struct S {
     audio_devs_at: u32,
     /// issue #116: o exe de cada PID com som (TTL de 2 min)
     exe_cache: HashMap<u32, (String, u32)>,
+    /// memória de vídeo e privada do Shell logo depois da última soltura (MB; 0 = ainda não medida)
+    piso_gpu: f64,
+    piso_priv: f64,
+    /// a última soltura da memória da GPU (GetTickCount | 1; 0 = nenhuma)
+    ultima_soltura: u32,
+    solturas: u32,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
@@ -213,6 +219,55 @@ fn trim(pid: u32) {
 fn trim_gpu(d: Option<ID3D11Device>) {
     if let Some(dx) = d.and_then(|d| d.cast::<IDXGIDevice3>().ok()) {
         unsafe { dx.Trim() };
+    }
+}
+/// memória privada do próprio Shell (MB)
+fn privada_mb() -> f64 {
+    use comum::windows::Win32::System::ProcessStatus::*;
+    let mut pm = PROCESS_MEMORY_COUNTERS_EX::default();
+    let ok = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut pm as *mut _ as *mut PROCESS_MEMORY_COUNTERS, std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32) }.is_ok();
+    if ok {
+        pm.PrivateUsage as f64 / 1048576.0
+    } else {
+        0.0
+    }
+}
+/// Vazamento de memória (Discord, 04/12/2026; ver ui::soltar_gpu): o que os painéis soltam fica com o driver e com o
+/// D2D até um Trim. Com o Shell parado há 2,5 s e a memória acima do piso (+24 MB de vídeo ou +48 MB privada), solta;
+/// sem parar de desenhar (a Ilha tocando música anima o tempo todo), solta mesmo assim se subiu 128 MB, no máximo a cada
+/// 30 s. Entre duas solturas, pelo menos 6 s. gpu_soltar=0 no ajustes.txt desliga (para comparar).
+fn soltar_tick(now: u32) {
+    let st = s();
+    if shell::setting("gpu_soltar", "1") == "0" {
+        return;
+    }
+    let (Some(gpu), privada) = (ui::gpu_uso_mb(), privada_mb()) else { return };
+    if st.piso_priv == 0.0 {
+        st.piso_gpu = gpu;
+        st.piso_priv = privada;
+        return;
+    }
+    // o piso desce junto quando a memória cai sozinha (painel fechado e solto pelo próprio Windows)
+    st.piso_gpu = st.piso_gpu.min(gpu);
+    st.piso_priv = st.piso_priv.min(privada);
+    let subiu = (gpu - st.piso_gpu).max((privada - st.piso_priv) / 2.0);
+    let desde = if st.ultima_soltura == 0 { u32::MAX } else { now.wrapping_sub(st.ultima_soltura) };
+    if desde < 6000 || subiu < 24.0 {
+        return;
+    }
+    let parado = ui::ms_desde_o_ultimo_desenho() >= 2500;
+    if !parado && !(subiu >= 128.0 && desde >= 30000) {
+        return;
+    }
+    ui::soltar_gpu();
+    let (gpu2, priv2) = (ui::gpu_uso_mb().unwrap_or(gpu), privada_mb());
+    st.ultima_soltura = now | 1;
+    st.solturas += 1;
+    // o piso novo é o que ficou (o que o Shell precisa de verdade para o que está aberto)
+    st.piso_gpu = gpu2;
+    st.piso_priv = priv2;
+    if gpu - gpu2 >= 16.0 || privada - priv2 >= 32.0 || st.solturas <= 3 {
+        log!("memoria: GPU solta{} — vídeo {:.0} -> {:.0} MB, privada {:.0} -> {:.0} MB", if parado { "" } else { " (animando)" }, gpu, gpu2, privada, priv2);
     }
 }
 fn covered(cov: HRGN, r: &RECT) -> bool {
@@ -462,6 +517,7 @@ unsafe extern "system" fn tick(_: HWND, _: u32, _: usize, _: u32) {
     if st.ticks % 2 == 0 {
         nap_tick(now); // a cada 4 s
     }
+    soltar_tick(now);
     helpers_tick(now);
 }
 unsafe extern "system" fn on_event(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
