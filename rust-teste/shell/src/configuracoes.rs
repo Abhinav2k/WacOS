@@ -51,6 +51,9 @@ pub fn desvia(uri: &str) -> bool {
 pub fn iniciar() {
     unsafe {
         let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(na_frente), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        // aberto por um processo de fundo, o Configurações nem sempre vem para a frente (teste ao vivo, 05/12/2026):
+        // a janela aparecendo também conta
+        let _ = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(na_frente), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     }
 }
 
@@ -89,13 +92,26 @@ fn core_do_configuracoes(frame: HWND) -> Option<HWND> {
     }
 }
 
-unsafe extern "system" fn na_frente(_: HWINEVENTHOOK, _ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
-    if obj != OBJID_WINDOW.0 || h.0.is_null() {
+unsafe extern "system" fn na_frente(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
+    if obj != OBJID_WINDOW.0 || child != 0 || h.0.is_null() {
         return;
     }
-    let cl = classe(h);
-    let antes_ajustes = ANTES_ERA_AJUSTES.swap(cl == "AjustesJanela" || cl == "AjustesJanelaAvulsa", Ordering::Relaxed);
-    if cl != "ApplicationFrameWindow" || !ligado() {
+    let mut h = h;
+    let mut cl = classe(h);
+    let antes_ajustes = if ev == EVENT_SYSTEM_FOREGROUND {
+        ANTES_ERA_AJUSTES.swap(cl == "AjustesJanela" || cl == "AjustesJanelaAvulsa", Ordering::Relaxed)
+    } else {
+        ANTES_ERA_AJUSTES.load(Ordering::Relaxed)
+    };
+    if cl == "Windows.UI.Core.CoreWindow" {
+        // a CoreWindow do app: a moldura é a janela de cima
+        let r = GetAncestor(h, GA_ROOT);
+        if !r.0.is_null() && r != h {
+            h = r;
+            cl = classe(h);
+        }
+    }
+    if cl != "ApplicationFrameWindow" || !ligado() || !IsWindowVisible(h).as_bool() {
         return;
     }
     {
@@ -136,6 +152,7 @@ fn troca(frame: HWND) {
     if core.is_none() {
         return; // outro app UWP
     }
+    log!("configuracoes: o Configurações do Windows apareceu; lendo a página");
     unsafe {
         // some da tela enquanto lê a página
         let ex = GetWindowLongPtrW(frame, GWL_EXSTYLE);
