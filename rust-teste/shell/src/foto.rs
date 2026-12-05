@@ -152,7 +152,7 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             // o Win+P no menu do Mac (projetar.rs), no canto da Central de Controle, com "Estender" marcado
             let k = ui::foto_scale();
             let mut s = ui::GpuSurface { foto_pos: ((w - 250.0) * k, 26.0 * k), ..Default::default() };
-            if let Some(dc) = ui::gpu_begin(&mut s, (260.0 * k) as i32, (160.0 * k) as i32, k) {
+            if let Some(dc) = ui::gpu_begin(&mut s, (260.0 * k) as i32, (200.0 * k) as i32, k) {
                 unsafe { comum::ctxmenu::draw_on(&dc.cast().unwrap(), 0.0, 0.0, &crate::projetar::itens(Some(2), true), ui::dark(), 1, 1.0) };
                 ui::gpu_end(&mut s);
             }
@@ -166,7 +166,7 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
                 ui::gpu_end(&mut s);
             }
         } else if nome == "cores" || nome == "fontes" {
-            crate::paineis::foto(w, h, nome == "fontes"); // Painel de Cores / de Fontes do Mac
+            crate::paineis::foto(w, h, nome == "fontes", match extra { "controles" => 1, "lapis" => 2, _ => 0 }); // --painel=cores[:controles|lapis] // Painel de Cores / de Fontes do Mac
         } else if nome == "executar" {
             crate::executar::foto(w, h, extra); // --painel=executar[:<texto digitado>]
         } else if nome == "alerta" {

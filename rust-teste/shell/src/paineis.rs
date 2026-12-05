@@ -17,6 +17,7 @@ use comum::windows::Win32::Graphics::DirectWrite::*;
 use comum::windows::Win32::Graphics::Dwm::*;
 use comum::windows::Win32::Graphics::Gdi::*;
 use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
+use comum::windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
@@ -48,6 +49,7 @@ struct Lido {
     modo: Modo,
     rgb: [i32; 3],
     familias: Vec<String>,
+    mono: Vec<bool>,
     familia: String,
     estilo: String,
     tamanho: String,
@@ -65,7 +67,7 @@ struct S {
     open_at: f64,
     hover: i32,
     press: i32,
-    /// 1 = roda, 2 = brilho
+    /// 1 = roda, 2 = brilho, 3 = conta-gotas, 4 = régua do tamanho, 5..7 = R/G/B
     arrasto: i32,
     // cor
     h: f32,
@@ -90,11 +92,26 @@ struct S {
     r_tam: RectF,
     /// 0 = Cancelar, 1 = OK
     btn: [RectF; 2],
+    r_fechar: RectF,
+    /// Cores: 0 = Roda, 1 = Controles RGB, 2 = Lápis
+    aba: usize,
+    r_abas: [RectF; 3],
+    r_rgb: [RectF; 3],
+    r_lapis: Vec<RectF>,
+    r_conta: RectF,
+    // Fontes: a coleção (0 = Todas, 1 = Monoespaçadas), quais famílias são monoespaçadas, a régua do tamanho
+    colecao: usize,
+    mono: Vec<bool>,
+    r_col: RectF,
+    r_tam_slider: RectF,
+    /// linha embaixo do ponteiro: coluna * 1000 + índice
+    hover_linha: i32,
+    fechando_em: f64,
     foto: bool,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn g() -> &'static mut S {
-    SS.get().get_or_insert_with(|| S { hover: -1, press: -1, v: 1.0, v_roda: -1.0, tamanho: "12".into(), ..Default::default() })
+    SS.get().get_or_insert_with(|| S { hover: -1, press: -1, hover_linha: -1, v: 1.0, v_roda: -1.0, tamanho: "12".into(), r_lapis: vec![rf(0.0, 0.0, 0.0, 0.0); 48], ..Default::default() })
 }
 fn ligado(m: Modo) -> bool {
     if liquid::leopard() {
@@ -133,16 +150,16 @@ fn raio() -> f32 {
 }
 fn largura() -> f32 {
     if g().modo == Modo::Cor {
-        300.0
+        270.0
     } else {
-        560.0
+        660.0
     }
 }
 fn altura() -> f32 {
     if g().modo == Modo::Cor {
-        376.0
+        430.0
     } else {
-        364.0
+        400.0
     }
 }
 
@@ -262,6 +279,24 @@ fn familias(dw: &IDWriteFactory) -> Vec<String> {
     v.dedup();
     v
 }
+/// quais famílias são monoespaçadas (a coleção "Monoespaçadas" do painel Fontes), pela primeira fonte de cada uma
+fn monoespacadas(dw: &IDWriteFactory, fams: &[String]) -> Vec<bool> {
+    unsafe {
+        let mut col = None;
+        if dw.GetSystemFontCollection(&mut col, false).is_err() {
+            return Vec::new();
+        }
+        let Some(col) = col else { return Vec::new() };
+        fams.iter()
+            .map(|f| {
+                let (mut idx, mut existe) = (0u32, BOOL(0));
+                let fw = wz(f);
+                let _ = col.FindFamilyName(pc(&fw), &mut idx, &mut existe);
+                existe.as_bool() && col.GetFontFamily(idx).and_then(|fa| fa.GetFont(0)).ok().and_then(|fo| fo.cast::<IDWriteFont1>().ok()).map(|f1| f1.IsMonospacedFont().as_bool()).unwrap_or(false)
+            })
+            .collect()
+    }
+}
 /// os estilos de uma família (Regular, Italic, Bold, Black...), na ordem de peso
 fn estilos_de(familia: &str) -> Vec<String> {
     let mut v: Vec<(i32, String)> = Vec::new();
@@ -352,7 +387,7 @@ pub fn take(dlg: HWND) -> bool {
     let (h, wnd) = (dlg.0 as isize, g().wnd.0 as isize);
     std::thread::spawn(move || {
         let dlg = HWND(h as *mut _);
-        let mut l = Lido { dlg: h, onde, modo: m, rgb: [0; 3], familias: Vec::new(), familia: String::new(), estilo: String::new(), tamanho: String::new() };
+        let mut l = Lido { dlg: h, onde, modo: m, rgb: [0; 3], familias: Vec::new(), mono: Vec::new(), familia: String::new(), estilo: String::new(), tamanho: String::new() };
         if m == Modo::Cor {
             for k in 0..3 {
                 l.rgb[k] = texto(item(dlg, ID_COR[k])).trim().parse::<i32>().unwrap_or(0).clamp(0, 255);
@@ -360,6 +395,7 @@ pub fn take(dlg: HWND) -> bool {
         } else {
             if let Ok(dw) = unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) } {
                 l.familias = familias(&dw);
+                l.mono = monoespacadas(&dw, &l.familias);
             }
             l.familia = texto(item(dlg, ID_FAMILIA));
             l.estilo = texto(item(dlg, ID_ESTILO));
@@ -393,6 +429,8 @@ fn abrir(l: Box<Lido>) {
         st.v_roda = -1.0;
     } else {
         st.familias = l.familias;
+        st.mono = l.mono;
+        st.colecao = 0;
         st.familia = l.familia;
         st.estilos = estilos_de(&st.familia);
         st.estilo = if l.estilo.is_empty() { st.estilos.first().cloned().unwrap_or_default() } else { l.estilo };
@@ -415,6 +453,8 @@ fn abrir(l: Box<Lido>) {
         let _ = SetWindowPos(st.back, st.wnd, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         alertas::sombra(&mut st.shadow, st.back, x, y, w, h, k, raio());
         st.open_at = anim::now();
+        st.fechando_em = 0.0;
+        st.aba = 0;
         paint();
         let _ = ShowWindow(st.wnd, SW_SHOW);
         ui::frame_clock(st.wnd, WM_PN_FRAME, true);
@@ -430,19 +470,32 @@ fn mostra_escolhidos() {
     st.rol_est = rol(st.estilos.iter().position(|e| e.eq_ignore_ascii_case(&st.estilo)));
     st.rol_tam = rol(TAMANHOS.iter().position(|t| t.to_string() == st.tamanho.trim()));
 }
+/// sai com a curva do sistema (anim::panel_out), como os painéis do Mac; a sombra some na hora
 fn esconde() {
     let st = g();
     unsafe {
         if !st.shadow.0.is_null() {
             let _ = ShowWindow(st.shadow, SW_HIDE);
         }
+    }
+    if st.foto || !unsafe { IsWindowVisible(st.wnd).as_bool() } {
+        some_ja();
+    } else {
+        st.fechando_em = anim::now();
+        ui::frame_clock(st.wnd, WM_PN_FRAME, true);
+    }
+    st.dlg = HWND::default();
+    st.modo = Modo::Nada;
+    st.arrasto = 0;
+}
+fn some_ja() {
+    let st = g();
+    st.fechando_em = 0.0;
+    unsafe {
         let _ = ShowWindow(st.wnd, SW_HIDE);
         let _ = ShowWindow(st.back, SW_HIDE);
     }
     ui::frame_clock(st.wnd, WM_PN_FRAME, false);
-    st.dlg = HWND::default();
-    st.modo = Modo::Nada;
-    st.arrasto = 0;
 }
 /// digita o texto no campo da lista `id` da janela Fonte (ela acha e seleciona o item sozinha)
 fn escrever(dlg: HWND, id: i32, t: &str) {
@@ -567,52 +620,245 @@ unsafe fn botao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, i: usize, ro
     dc.FillRoundedRectangle(&rr(r, rad, rad), br);
     txt(dc, br, rotulo, &fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER), r, if padrao { col(1.0, 1.0, 1.0, 1.0) } else { texto });
 }
+/// os 48 lápis do painel Cores do Mac (Cantaloupe… Nickel), 8 por fileira, na ordem dele
+const LAPIS: [u32; 48] = [
+    0xFFCC66, 0xCCFF66, 0x66FFCC, 0x66CCFF, 0xCC66FF, 0xFF6FCF, 0x000000, 0xFFFFFF, //
+    0xFF6666, 0xFFFF66, 0x66FF66, 0x66FFFF, 0x6666FF, 0xFF66FF, 0x191919, 0xE6E6E6, //
+    0xFF8000, 0x80FF00, 0x00FF80, 0x0080FF, 0x8000FF, 0xFF0080, 0x333333, 0xCCCCCC, //
+    0xFF0000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0xFF00FF, 0x4C4C4C, 0xB3B3B3, //
+    0x804000, 0x408000, 0x008040, 0x004080, 0x400080, 0x800040, 0x666666, 0x999999, //
+    0x800000, 0x808000, 0x008000, 0x008080, 0x000080, 0x800080, 0x7F7F7F, 0x808080,
+];
+fn rgb_de(c: u32) -> (i32, i32, i32) {
+    (((c >> 16) & 255) as i32, ((c >> 8) & 255) as i32, (c & 255) as i32)
+}
+fn cor_u(c: u32, a: f32) -> Cor {
+    let (r, g_, b) = rgb_de(c);
+    col(r as f32 / 255.0, g_ as f32 / 255.0, b as f32 / 255.0, a)
+}
+fn texto_cor() -> Cor {
+    if ui::dark() {
+        col(1.0, 1.0, 1.0, 0.92)
+    } else {
+        col(0.0, 0.0, 0.0, 0.86)
+    }
+}
+fn fraco_cor() -> Cor {
+    if ui::dark() {
+        col(1.0, 1.0, 1.0, 0.50)
+    } else {
+        col(0.0, 0.0, 0.0, 0.45)
+    }
+}
+unsafe fn triangulo(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, a: Ponto, b: Ponto, c: Ponto, contorno: Option<Cor>) {
+    use comum::windows::Win32::Graphics::Direct2D::Common::{D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED};
+    let Ok(geo) = ui::d2d().CreatePathGeometry() else { return };
+    let Ok(sk) = geo.Open() else { return };
+    sk.BeginFigure(a, D2D1_FIGURE_BEGIN_FILLED);
+    sk.AddLine(b);
+    sk.AddLine(c);
+    sk.EndFigure(D2D1_FIGURE_END_CLOSED);
+    let _ = sk.Close();
+    rt.FillGeometry(&geo, br, None);
+    if let Some(cc) = contorno {
+        br.SetColor(&cc);
+        rt.DrawGeometry(&geo, br, 0.6, None);
+    }
+}
+/// a barra de título de painel utilitário do Mac: os três botões (só o de fechar com cor; fecha = Cancelar) e o título
+unsafe fn barra(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, wd: f32, titulo: &str) {
+    let st = g();
+    let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    for k in 0..3 {
+        let c_ = pt(16.0 + k as f32 * 20.0, 15.0);
+        br.SetColor(&if k == 0 {
+            col(1.0, 0.37, 0.34, 1.0)
+        } else if ui::dark() {
+            col(1.0, 1.0, 1.0, 0.18)
+        } else {
+            col(0.0, 0.0, 0.0, 0.13)
+        });
+        dc.FillEllipse(&ell(c_, 6.0, 6.0), br);
+        if k == 0 {
+            comum::semaforo::gloss(&rt, c_, 6.0, br);
+            if st.hover == 10 {
+                br.SetColor(&col(0.35, 0.0, 0.0, 0.75));
+                dc.DrawLine(pt(c_.x - 2.5, c_.y - 2.5), pt(c_.x + 2.5, c_.y + 2.5), br, 1.2, None);
+                dc.DrawLine(pt(c_.x - 2.5, c_.y + 2.5), pt(c_.x + 2.5, c_.y - 2.5), br, 1.2, None);
+            }
+        }
+    }
+    st.r_fechar = rf(10.0, 9.0, 22.0, 21.0);
+    txt(dc, br, titulo, &fmt(13.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER), rf(70.0, 4.0, wd - 70.0, 26.0), texto_cor());
+}
+/// as abas do painel Cores (Roda, Controles RGB, Lápis), como a barra de ferramentas dele
+unsafe fn abas(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, wd: f32) {
+    let st = g();
+    let dark = ui::dark();
+    let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    for i in 0..3 {
+        let x = wd / 2.0 - 57.0 + i as f32 * 38.0;
+        let r = rf(x, 32.0, x + 32.0, 58.0);
+        st.r_abas[i] = r;
+        if st.aba == i {
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.10) });
+            dc.FillRoundedRectangle(&rr(r, 7.0, 7.0), br);
+        } else if st.hover == 20 + i as i32 {
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.08) } else { col(0.0, 0.0, 0.0, 0.05) });
+            dc.FillRoundedRectangle(&rr(r, 7.0, 7.0), br);
+        }
+        let c = pt((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
+        match i {
+            0 => {
+                // a roda: um disco com as cores
+                for (k, cc) in [0xFF3B30u32, 0xFFCC00, 0x34C759, 0x30B0C7, 0x007AFF, 0xAF52DE].iter().enumerate() {
+                    let a0 = k as f32 / 6.0 * std::f32::consts::TAU;
+                    br.SetColor(&cor_u(*cc, 1.0));
+                    dc.FillEllipse(&ell(pt(c.x + a0.cos() * 4.0, c.y - a0.sin() * 4.0), 4.0, 4.0), br);
+                }
+            }
+            1 => {
+                // os controles: três trilhos com o botão
+                for k in 0..3 {
+                    let y = c.y - 5.0 + k as f32 * 5.0;
+                    br.SetColor(&fraco_cor());
+                    dc.FillRoundedRectangle(&rr(rf(c.x - 8.0, y - 0.8, c.x + 8.0, y + 0.8), 0.8, 0.8), br);
+                    br.SetColor(&texto_cor());
+                    dc.FillEllipse(&ell(pt(c.x - 4.0 + k as f32 * 4.0, y), 1.8, 1.8), br);
+                }
+            }
+            _ => {
+                // os lápis: quatro pontas coloridas
+                for (k, cc) in [0xFF3B30u32, 0xFFCC00, 0x34C759, 0x007AFF].iter().enumerate() {
+                    let x = c.x - 7.5 + k as f32 * 5.0;
+                    br.SetColor(&cor_u(*cc, 1.0));
+                    dc.FillRoundedRectangle(&rr(rf(x - 1.6, c.y - 3.0, x + 1.6, c.y + 7.0), 1.0, 1.0), br);
+                    triangulo(&rt, br, pt(x - 1.6, c.y - 3.0), pt(x, c.y - 7.5), pt(x + 1.6, c.y - 3.0), None);
+                }
+            }
+        }
+    }
+}
+unsafe fn trilho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, de: Cor, ate: Cor, k: f32) {
+    let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    let rad = (r.bottom - r.top) / 2.0;
+    if let Some(lb) = linear(&rt, &[(0.0, de), (1.0, ate)], pt(r.left, 0.0), pt(r.right, 0.0)) {
+        dc.FillRoundedRectangle(&rr(r, rad, rad), &lb);
+    }
+    br.SetColor(&if ui::dark() { col(1.0, 1.0, 1.0, 0.15) } else { col(0.0, 0.0, 0.0, 0.12) });
+    dc.DrawRoundedRectangle(&rr(r, rad, rad), br, 0.8, None);
+    let kc = pt(r.left + k.clamp(0.0, 1.0) * (r.right - r.left), (r.top + r.bottom) / 2.0);
+    br.SetColor(&col(0.0, 0.0, 0.0, 0.25));
+    dc.FillEllipse(&ell(pt(kc.x, kc.y + 0.8), 8.5, 8.5), br);
+    br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+    dc.FillEllipse(&ell(kc, 8.0, 8.0), br);
+}
 unsafe fn desenha_cor(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, wd: f32) {
     let st = g();
     let dark = ui::dark();
-    refaz_roda();
     let rt: ID2D1RenderTarget = dc.cast().unwrap();
-    st.r_roda = rf((wd - RODA as f32) / 2.0, 44.0, (wd + RODA as f32) / 2.0, 44.0 + RODA as f32);
-    if let Some(b) = ui::bitmap(&rt, RODA as u32, RODA as u32, &st.px_roda) {
-        dc.DrawBitmap(&b, Some(&st.r_roda), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None);
-    }
-    // o ponto da cor escolhida na roda
-    let (cx, cy, rr_) = ((st.r_roda.left + st.r_roda.right) / 2.0, (st.r_roda.top + st.r_roda.bottom) / 2.0, RODA as f32 / 2.0);
-    let ang = st.h.to_radians();
-    let p = pt(cx + ang.cos() * st.sat * rr_, cy - ang.sin() * st.sat * rr_);
-    br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
-    dc.DrawEllipse(&ell(p, 5.0, 5.0), br, 2.0, None);
-    br.SetColor(&col(0.0, 0.0, 0.0, 0.5));
-    dc.DrawEllipse(&ell(p, 6.5, 6.5), br, 1.0, None);
-    // brilho
-    st.r_brilho = rf(30.0, 236.0, wd - 30.0, 248.0);
-    let (r1, g1, b1) = para_rgb(st.h, st.sat, 1.0);
-    if let Some(lb) = linear(&rt, &[(0.0, col(0.0, 0.0, 0.0, 1.0)), (1.0, col(r1 as f32 / 255.0, g1 as f32 / 255.0, b1 as f32 / 255.0, 1.0))], pt(st.r_brilho.left, 0.0), pt(st.r_brilho.right, 0.0)) {
-        dc.FillRoundedRectangle(&rr(st.r_brilho, 6.0, 6.0), &lb);
-    }
-    let kx = st.r_brilho.left + st.v * (st.r_brilho.right - st.r_brilho.left);
-    let kc = pt(kx, (st.r_brilho.top + st.r_brilho.bottom) / 2.0);
-    br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
-    dc.FillEllipse(&ell(kc, 8.0, 8.0), br);
-    br.SetColor(&col(0.0, 0.0, 0.0, 0.3));
-    dc.DrawEllipse(&ell(kc, 8.0, 8.0), br, 1.0, None);
-    // amostras (como os lápis do Mac)
-    let passo = (wd - 60.0) / 12.0;
-    for k in 0..12 {
-        let x = 30.0 + k as f32 * passo;
-        st.r_amostras[k] = rf(x + 2.0, 262.0, x + passo - 2.0, 280.0);
-        let c = AMOSTRAS[k];
-        br.SetColor(&col(((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0, 1.0));
-        dc.FillRoundedRectangle(&rr(st.r_amostras[k], 4.0, 4.0), br);
-    }
-    // a cor atual e o hex
+    abas(dc, br, wd);
     let (cr, cg, cb) = para_rgb(st.h, st.sat, st.v);
-    let atual = rf(30.0, 292.0, 90.0, 316.0);
-    br.SetColor(&col(cr as f32 / 255.0, cg as f32 / 255.0, cb as f32 / 255.0, 1.0));
-    dc.FillRoundedRectangle(&rr(atual, 5.0, 5.0), br);
-    br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.20) } else { col(0.0, 0.0, 0.0, 0.15) });
-    dc.DrawRoundedRectangle(&rr(atual, 5.0, 5.0), br, 1.0, None);
-    txt(dc, br, &format!("#{cr:02X}{cg:02X}{cb:02X}"), &fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING), rf(100.0, 292.0, 220.0, 316.0), if dark { col(1.0, 1.0, 1.0, 0.6) } else { col(0.0, 0.0, 0.0, 0.55) });
+    let contorno = col(0.0, 0.0, 0.0, if dark { 0.35 } else { 0.18 });
+    match st.aba {
+        0 => {
+            refaz_roda();
+            st.r_roda = rf((wd - RODA as f32) / 2.0, 70.0, (wd + RODA as f32) / 2.0, 70.0 + RODA as f32);
+            if let Some(b) = ui::bitmap(&rt, RODA as u32, RODA as u32, &st.px_roda) {
+                dc.DrawBitmap(&b, Some(&st.r_roda), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None);
+            }
+            let (cx, cy, rr_) = ((st.r_roda.left + st.r_roda.right) / 2.0, (st.r_roda.top + st.r_roda.bottom) / 2.0, RODA as f32 / 2.0);
+            let ang = st.h.to_radians();
+            let p = pt(cx + ang.cos() * st.sat * rr_, cy - ang.sin() * st.sat * rr_);
+            br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+            dc.DrawEllipse(&ell(p, 5.0, 5.0), br, 2.0, None);
+            br.SetColor(&col(0.0, 0.0, 0.0, 0.5));
+            dc.DrawEllipse(&ell(p, 6.5, 6.5), br, 1.0, None);
+            // o brilho, embaixo da roda
+            st.r_brilho = rf(28.0, 266.0, wd - 28.0, 278.0);
+            let (r1, g1, b1) = para_rgb(st.h, st.sat, 1.0);
+            trilho(dc, br, st.r_brilho, col(0.0, 0.0, 0.0, 1.0), col(r1 as f32 / 255.0, g1 as f32 / 255.0, b1 as f32 / 255.0, 1.0), st.v);
+        }
+        1 => {
+            // Controles RGB: três trilhos com o valor ao lado e o hexadecimal embaixo
+            txt(dc, br, &tr("Controles RGB"), &fmt(11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING), rf(22.0, 66.0, wd - 22.0, 82.0), fraco_cor());
+            let v = [cr, cg, cb];
+            let nomes = [tr("Vermelho"), tr("Verde"), tr("Azul")];
+            for k in 0..3 {
+                let y = 106.0 + k as f32 * 46.0;
+                txt(dc, br, &nomes[k], &fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING), rf(22.0, y - 18.0, wd - 22.0, y - 4.0), texto_cor());
+                let r = rf(22.0, y, wd - 76.0, y + 10.0);
+                st.r_rgb[k] = r;
+                let mut a = [v[0] as f32 / 255.0, v[1] as f32 / 255.0, v[2] as f32 / 255.0];
+                a[k] = 0.0;
+                let de = col(a[0], a[1], a[2], 1.0);
+                a[k] = 1.0;
+                trilho(dc, br, r, de, col(a[0], a[1], a[2], 1.0), v[k] as f32 / 255.0);
+                let caixa_r = rf(wd - 64.0, y - 6.0, wd - 22.0, y + 16.0);
+                caixa(dc, br, caixa_r);
+                txt(dc, br, &v[k].to_string(), &fmt(12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER), caixa_r, texto_cor());
+            }
+            let hy = 238.0;
+            txt(dc, br, &tr("Cor Hexadecimal #"), &fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING), rf(22.0, hy, 150.0, hy + 22.0), texto_cor());
+            let hr = rf(wd - 110.0, hy, wd - 22.0, hy + 22.0);
+            caixa(dc, br, hr);
+            txt(dc, br, &format!("{cr:02X}{cg:02X}{cb:02X}"), &fmt(12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER), hr, texto_cor());
+        }
+        _ => {
+            // os lápis: 8 por fileira, cada um com a ponta
+            let cw = (wd - 36.0) / 8.0;
+            for (i, c) in LAPIS.iter().enumerate() {
+                let (cl, lin) = ((i % 8) as f32, (i / 8) as f32);
+                let x = 18.0 + cl * cw + cw / 2.0;
+                let y = 70.0 + lin * 34.0;
+                let corpo = rf(x - 5.5, y + 10.0, x + 5.5, y + 30.0);
+                st.r_lapis[i] = rf(x - cw / 2.0, y, x + cw / 2.0, y + 32.0);
+                if (cr, cg, cb) == rgb_de(*c) {
+                    br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.08) });
+                    dc.FillRoundedRectangle(&rr(inflate(st.r_lapis[i], -1.0), 6.0, 6.0), br);
+                }
+                br.SetColor(&cor_u(*c, 1.0));
+                dc.FillRoundedRectangle(&rr(corpo, 2.0, 2.0), br);
+                br.SetColor(&cor_u(*c, 1.0));
+                triangulo(&rt, br, pt(x - 5.5, y + 10.5), pt(x, y + 1.0), pt(x + 5.5, y + 10.5), Some(contorno));
+                br.SetColor(&contorno);
+                dc.DrawRoundedRectangle(&rr(corpo, 2.0, 2.0), br, 0.6, None);
+            }
+        }
+    }
+    // a amostra grande, o conta-gotas e o hexadecimal (embaixo, como no Mac)
+    let poco = rf(20.0, 296.0, 112.0, 330.0);
+    br.SetColor(&cor_u(((cr as u32) << 16) | ((cg as u32) << 8) | cb as u32, 1.0));
+    dc.FillRoundedRectangle(&rr(poco, 6.0, 6.0), br);
+    br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.25) } else { col(0.0, 0.0, 0.0, 0.18) });
+    dc.DrawRoundedRectangle(&rr(inflate(poco, 0.5), 6.5, 6.5), br, 1.0, None);
+    let cg_ = pt(132.0, 313.0);
+    st.r_conta = rf(cg_.x - 13.0, cg_.y - 13.0, cg_.x + 13.0, cg_.y + 13.0);
+    br.SetColor(&if st.arrasto == 3 {
+        ui::accent()
+    } else if st.hover == 30 {
+        if dark { col(1.0, 1.0, 1.0, 0.18) } else { col(0.0, 0.0, 0.0, 0.10) }
+    } else if dark {
+        col(1.0, 1.0, 1.0, 0.10)
+    } else {
+        col(0.0, 0.0, 0.0, 0.06)
+    });
+    dc.FillEllipse(&ell(cg_, 13.0, 13.0), br);
+    // a lupa (o conta-gotas do Mac): arraste até qualquer ponto da tela e solte
+    br.SetColor(&if st.arrasto == 3 { col(1.0, 1.0, 1.0, 1.0) } else { texto_cor() });
+    dc.DrawEllipse(&ell(pt(cg_.x - 1.5, cg_.y - 1.5), 4.5, 4.5), br, 1.6, None);
+    dc.DrawLine(pt(cg_.x + 1.8, cg_.y + 1.8), pt(cg_.x + 5.5, cg_.y + 5.5), br, 2.0, None);
+    txt(dc, br, &format!("#{cr:02X}{cg:02X}{cb:02X}"), &fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING), rf(156.0, 296.0, wd - 16.0, 330.0), fraco_cor());
+    // a fileira de cores guardadas
+    let passo = (wd - 40.0) / 12.0;
+    for k in 0..12 {
+        let x = 20.0 + k as f32 * passo;
+        st.r_amostras[k] = rf(x + 1.5, 342.0, x + passo - 1.5, 358.0);
+        br.SetColor(&cor_u(AMOSTRAS[k], 1.0));
+        dc.FillRoundedRectangle(&rr(st.r_amostras[k], 3.0, 3.0), br);
+        br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.15) } else { col(0.0, 0.0, 0.0, 0.12) });
+        dc.DrawRoundedRectangle(&rr(st.r_amostras[k], 3.0, 3.0), br, 0.6, None);
+    }
 }
 fn peso_de(estilo: &str) -> (DWRITE_FONT_WEIGHT, DWRITE_FONT_STYLE) {
     let es = estilo.to_lowercase();
@@ -629,14 +875,24 @@ fn peso_de(estilo: &str) -> (DWRITE_FONT_WEIGHT, DWRITE_FONT_STYLE) {
     };
     (peso, if es.contains("italic") || es.contains("oblique") { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL })
 }
+/// as famílias da coleção escolhida (Todas as Fontes, Monoespaçadas)
+fn familias_vis() -> Vec<String> {
+    let st = g();
+    if st.colecao == 0 {
+        return st.familias.clone();
+    }
+    st.familias.iter().zip(st.mono.iter().chain(std::iter::repeat(&false))).filter(|(_, m)| **m).map(|(f, _)| f.clone()).collect()
+}
+fn colecoes() -> Vec<String> {
+    vec![tr("Todas as Fontes"), tr("Monoespaçadas")]
+}
 unsafe fn desenha_fonte(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, wd: f32, ht: f32) {
     let st = g();
     let dark = ui::dark();
-    let texto = if dark { col(1.0, 1.0, 1.0, 0.92) } else { col(0.0, 0.0, 0.0, 0.86) };
-    let fraco = if dark { col(1.0, 1.0, 1.0, 0.55) } else { col(0.0, 0.0, 0.0, 0.50) };
+    let texto = texto_cor();
     let acc = ui::accent();
-    // prévia, como a faixa do Painel de Fontes do Mac
-    let prev = rf(20.0, 42.0, wd - 20.0, 96.0);
+    // a prévia, como a faixa do painel Fontes
+    let prev = rf(16.0, 36.0, wd - 16.0, 92.0);
     caixa(dc, br, prev);
     let tam = st.tamanho.trim().parse::<f32>().unwrap_or(12.0).clamp(6.0, 40.0);
     let (peso, estilo) = peso_de(&st.estilo);
@@ -649,18 +905,24 @@ unsafe fn desenha_fonte(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, wd: 
             txt(dc, br, &tr("A rápida raposa marrom pula"), &fp, prev, texto);
         }
     }
-    // colunas: Família | Estilo | Tamanho
-    let (y0, y1) = (108.0, ht - 16.0 - 28.0 - 16.0);
-    st.r_fam = rf(20.0, y0 + 18.0, 20.0 + 276.0, y1);
-    st.r_est = rf(st.r_fam.right + 8.0, y0 + 18.0, st.r_fam.right + 8.0 + 150.0, y1);
-    st.r_tam = rf(st.r_est.right + 8.0, y0 + 18.0, wd - 20.0, y1);
+    // Coleção | Família | Tipo | Tamanho
+    let (y0, y1) = (102.0, ht - 16.0 - 28.0 - 14.0);
+    st.r_col = rf(16.0, y0 + 18.0, 136.0, y1);
+    st.r_fam = rf(144.0, y0 + 18.0, 364.0, y1);
+    st.r_est = rf(372.0, y0 + 18.0, 512.0, y1);
+    let tam_x = 520.0;
+    let campo_tam = rf(tam_x, y0 + 18.0, wd - 16.0, y0 + 40.0);
+    st.r_tam = rf(tam_x, y0 + 46.0, wd - 36.0, y1);
+    st.r_tam_slider = rf(wd - 28.0, y0 + 50.0, wd - 20.0, y1 - 4.0);
     let f11 = fmt(11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING);
-    txt(dc, br, &tr("Família"), &f11, rf(st.r_fam.left + 4.0, y0, st.r_fam.right, y0 + 16.0), fraco);
-    txt(dc, br, &tr("Estilo"), &f11, rf(st.r_est.left + 4.0, y0, st.r_est.right, y0 + 16.0), fraco);
-    txt(dc, br, &tr("Tamanho"), &f11, rf(st.r_tam.left + 4.0, y0, st.r_tam.right, y0 + 16.0), fraco);
+    let fraco = fraco_cor();
+    for (x0, x1, t) in [(st.r_col.left, st.r_col.right, tr("Coleção")), (st.r_fam.left, st.r_fam.right, tr("Família")), (st.r_est.left, st.r_est.right, tr("Tipo")), (tam_x, wd, tr("Tamanho"))] {
+        txt(dc, br, &t, &f11, rf(x0 + 4.0, y0, x1, y0 + 16.0), fraco);
+    }
     let f13 = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING);
     let rl = if tahoe() || golden() { 6.0 } else { 4.0 };
-    let coluna = |r: RectF, itens: &[String], rol: i32, atual: &str| {
+    let hover = st.hover_linha;
+    let coluna = |n: i32, r: RectF, itens: &[String], rol: i32, atual: &str| {
         caixa(dc, br, r);
         dc.PushAxisAlignedClip(&inflate(r, -1.0), D2D1_ANTIALIAS_MODE_ALIASED);
         for (i, it) in itens.iter().enumerate().skip(rol.max(0) as usize) {
@@ -673,16 +935,36 @@ unsafe fn desenha_fonte(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, wd: 
             if sel {
                 br.SetColor(&acc);
                 dc.FillRoundedRectangle(&rr(li, rl, rl), br);
+            } else if hover == n * 1000 + i as i32 {
+                br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.08) } else { col(0.0, 0.0, 0.0, 0.05) });
+                dc.FillRoundedRectangle(&rr(li, rl, rl), br);
             }
             txt(dc, br, it, &f13, rf(li.left + 6.0, li.top, li.right - 4.0, li.bottom), if sel { col(1.0, 1.0, 1.0, 1.0) } else { texto });
         }
         dc.PopAxisAlignedClip();
     };
-    let (fams, ests) = (st.familias.clone(), st.estilos.clone());
-    coluna(st.r_fam, &fams, st.rol_fam, &st.familia.clone());
-    coluna(st.r_est, &ests, st.rol_est, &st.estilo.clone());
+    let cols = colecoes();
+    let atual_col = cols[st.colecao.min(1)].clone();
+    coluna(1, st.r_col, &cols, 0, &atual_col);
+    let fams = familias_vis();
+    coluna(2, st.r_fam, &fams, st.rol_fam, &st.familia.clone());
+    let ests = st.estilos.clone();
+    coluna(3, st.r_est, &ests, st.rol_est, &st.estilo.clone());
+    // Tamanho: o campo com o valor, a lista e a régua ao lado (como no Mac)
+    caixa(dc, br, campo_tam);
+    txt(dc, br, &st.tamanho, &fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING), rf(campo_tam.left + 8.0, campo_tam.top, campo_tam.right - 6.0, campo_tam.bottom), texto);
     let tams: Vec<String> = TAMANHOS.iter().map(|t| t.to_string()).collect();
-    coluna(st.r_tam, &tams, st.rol_tam, &st.tamanho.clone());
+    coluna(4, st.r_tam, &tams, st.rol_tam, &st.tamanho.clone());
+    let sr = st.r_tam_slider;
+    let cx = (sr.left + sr.right) / 2.0;
+    br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.15) } else { col(0.0, 0.0, 0.0, 0.12) });
+    dc.FillRoundedRectangle(&rr(rf(cx - 1.5, sr.top, cx + 1.5, sr.bottom), 1.5, 1.5), br);
+    let idx = TAMANHOS.iter().position(|t| t.to_string() == st.tamanho.trim()).unwrap_or(4) as f32 / (TAMANHOS.len() - 1) as f32;
+    let ky = sr.top + idx * (sr.bottom - sr.top);
+    br.SetColor(&col(0.0, 0.0, 0.0, 0.25));
+    dc.FillEllipse(&ell(pt(cx, ky + 0.8), 7.5, 7.5), br);
+    br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+    dc.FillEllipse(&ell(pt(cx, ky), 7.0, 7.0), br);
 }
 fn paint() {
     let st = g();
@@ -695,7 +977,7 @@ fn paint() {
         if let Ok(br) = dc.CreateSolidColorBrush(&col(0.0, 0.0, 0.0, 1.0), None) {
             let rt: ID2D1RenderTarget = dc.cast().unwrap();
             if st.foto {
-                backdrop::foto_vidro(&dc, rf(0.0, 0.0, wd, ht), r_, tinta().0);
+                backdrop::foto_vidro_piso(&dc, rf(0.0, 0.0, wd, ht), r_, tinta().0);
             }
             if !backdrop::liquid() || !backdrop::real() {
                 if liquid::on() {
@@ -705,9 +987,7 @@ fn paint() {
                     dc.DrawRoundedRectangle(&rr(rf(0.5, 0.5, wd - 0.5, ht - 0.5), r_ - 0.5, r_ - 0.5), &br, 1.0, None);
                 }
             }
-            let texto = if ui::dark() { col(1.0, 1.0, 1.0, 0.92) } else { col(0.0, 0.0, 0.0, 0.86) };
-            // título, como a barra do painel do Mac
-            txt(&dc, &br, &if st.modo == Modo::Cor { tr("Cores") } else { tr("Fontes") }, &fmt(13.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER), rf(10.0, 10.0, wd - 10.0, 34.0), texto);
+            barra(&dc, &br, wd, &if st.modo == Modo::Cor { tr("Cores") } else { tr("Fontes") });
             if st.modo == Modo::Cor {
                 desenha_cor(&dc, &br, wd);
             } else {
@@ -754,50 +1034,146 @@ fn brilho_em(x: f32) {
     let st = g();
     st.v = ((x - st.r_brilho.left) / (st.r_brilho.right - st.r_brilho.left)).clamp(0.0, 1.0);
 }
+fn rgb_em(k: usize, x: f32) {
+    let st = g();
+    let r = st.r_rgb[k];
+    let mut v = [0i32; 3];
+    (v[0], v[1], v[2]) = para_rgb(st.h, st.sat, st.v);
+    v[k] = (((x - r.left) / (r.right - r.left)).clamp(0.0, 1.0) * 255.0).round() as i32;
+    (st.h, st.sat, st.v) = de_rgb(v[0], v[1], v[2]);
+}
+fn tamanho_em(y: f32) {
+    let st = g();
+    let sr = st.r_tam_slider;
+    let i = (((y - sr.top) / (sr.bottom - sr.top)).clamp(0.0, 1.0) * (TAMANHOS.len() - 1) as f32).round() as usize;
+    st.tamanho = TAMANHOS[i].to_string();
+}
+/// o conta-gotas: a cor do ponto da tela embaixo do ponteiro
+fn pega_da_tela() {
+    let st = g();
+    unsafe {
+        let mut c = POINT::default();
+        let _ = GetCursorPos(&mut c);
+        let dc = GetDC(None);
+        let px = GetPixel(dc, c.x, c.y);
+        ReleaseDC(None, dc);
+        if px.0 != 0xFFFF_FFFF {
+            let (r, g_, b) = ((px.0 & 255) as i32, ((px.0 >> 8) & 255) as i32, ((px.0 >> 16) & 255) as i32);
+            (st.h, st.sat, st.v) = de_rgb(r, g_, b);
+            log!("cores: conta-gotas em ({}, {}) = RGB({r}, {g_}, {b})", c.x, c.y);
+        }
+    }
+}
+fn linha_em(r: &RectF, rol: i32, y: f32) -> i32 {
+    rol + ((y - r.top - 4.0) / LINHA).floor() as i32
+}
+fn escolhe_familia(f: &str) {
+    let st = g();
+    st.familia = f.to_string();
+    st.estilos = estilos_de(&st.familia);
+    if !st.estilos.contains(&st.estilo) {
+        st.estilo = st.estilos.first().cloned().unwrap_or_default();
+    }
+    st.rol_est = st.estilos.iter().position(|e| *e == st.estilo).map(|i| if i > 6 { i as i32 - 3 } else { 0 }).unwrap_or(0);
+}
 fn clique(x: f32, y: f32) {
     let st = g();
     if st.modo == Modo::Cor {
-        let (cx, cy) = ((st.r_roda.left + st.r_roda.right) / 2.0, (st.r_roda.top + st.r_roda.bottom) / 2.0);
-        if (x - cx).hypot(y - cy) <= RODA as f32 / 2.0 + 2.0 {
-            st.arrasto = 1;
-            cor_na_roda(x, y);
-        } else if in_rect(&inflate(st.r_brilho, 8.0), x, y) {
-            st.arrasto = 2;
-            brilho_em(x);
+        if let Some(i) = (0..3).find(|&i| in_rect(&st.r_abas[i], x, y)) {
+            st.aba = i;
+        } else if in_rect(&st.r_conta, x, y) {
+            st.arrasto = 3;
+        } else if st.aba == 0 {
+            let (cx, cy) = ((st.r_roda.left + st.r_roda.right) / 2.0, (st.r_roda.top + st.r_roda.bottom) / 2.0);
+            if (x - cx).hypot(y - cy) <= RODA as f32 / 2.0 + 2.0 {
+                st.arrasto = 1;
+                cor_na_roda(x, y);
+            } else if in_rect(&inflate(st.r_brilho, 8.0), x, y) {
+                st.arrasto = 2;
+                brilho_em(x);
+            }
+        } else if st.aba == 1 {
+            if let Some(k) = (0..3).find(|&k| in_rect(&inflate(st.r_rgb[k], 8.0), x, y)) {
+                st.arrasto = 5 + k as i32;
+                rgb_em(k, x);
+            }
+        } else if let Some(i) = (0..48).find(|&i| in_rect(&st.r_lapis[i], x, y)) {
+            let (r, g_, b) = rgb_de(LAPIS[i]);
+            (st.h, st.sat, st.v) = de_rgb(r, g_, b);
         }
         for k in 0..12 {
             if in_rect(&st.r_amostras[k], x, y) {
-                let c = AMOSTRAS[k];
-                (st.h, st.sat, st.v) = de_rgb(((c >> 16) & 255) as i32, ((c >> 8) & 255) as i32, (c & 255) as i32);
+                let (r, g_, b) = rgb_de(AMOSTRAS[k]);
+                (st.h, st.sat, st.v) = de_rgb(r, g_, b);
             }
         }
     } else {
-        let linha = |r: &RectF, rol: i32| rol + ((y - r.top - 4.0) / LINHA).floor() as i32;
-        if in_rect(&st.r_fam, x, y) {
-            let i = linha(&st.r_fam, st.rol_fam);
-            if i >= 0 && (i as usize) < st.familias.len() {
-                st.familia = st.familias[i as usize].clone();
-                st.estilos = estilos_de(&st.familia);
-                if !st.estilos.contains(&st.estilo) {
-                    st.estilo = st.estilos.first().cloned().unwrap_or_default();
+        if in_rect(&st.r_col, x, y) {
+            let i = linha_em(&st.r_col, 0, y);
+            if (0..2).contains(&i) {
+                st.colecao = i as usize;
+                let fams = familias_vis();
+                if !fams.iter().any(|f| f.eq_ignore_ascii_case(&st.familia)) {
+                    if let Some(f) = fams.first().cloned() {
+                        escolhe_familia(&f);
+                    }
                 }
-                st.rol_est = st.estilos.iter().position(|e| *e == st.estilo).map(|i| if i > 6 { i as i32 - 3 } else { 0 }).unwrap_or(0);
+                st.rol_fam = fams.iter().position(|f| f.eq_ignore_ascii_case(&st.familia)).map(|i| if i > 6 { i as i32 - 3 } else { 0 }).unwrap_or(0);
+            }
+        }
+        if in_rect(&st.r_fam, x, y) {
+            let i = linha_em(&st.r_fam, st.rol_fam, y);
+            let fams = familias_vis();
+            if i >= 0 && (i as usize) < fams.len() {
+                escolhe_familia(&fams[i as usize].clone());
             }
         }
         if in_rect(&st.r_est, x, y) {
-            let i = linha(&st.r_est, st.rol_est);
+            let i = linha_em(&st.r_est, st.rol_est, y);
             if i >= 0 && (i as usize) < st.estilos.len() {
                 st.estilo = st.estilos[i as usize].clone();
             }
         }
         if in_rect(&st.r_tam, x, y) {
-            let i = linha(&st.r_tam, st.rol_tam);
+            let i = linha_em(&st.r_tam, st.rol_tam, y);
             if i >= 0 && (i as usize) < TAMANHOS.len() {
                 st.tamanho = TAMANHOS[i as usize].to_string();
             }
         }
+        if in_rect(&inflate(st.r_tam_slider, 8.0), x, y) {
+            st.arrasto = 4;
+            tamanho_em(y);
+        }
     }
     paint();
+}
+/// o que está embaixo do ponteiro, para o realce: 0/1 os botões, 10 o fechar, 20+ as abas, 30 o conta-gotas; e a linha
+fn hover_em(x: f32, y: f32) -> (i32, i32) {
+    let st = g();
+    let mut hb = (0..2).find(|&i| in_rect(&st.btn[i], x, y)).map(|i| i as i32).unwrap_or(-1);
+    if in_rect(&inflate(st.r_fechar, 2.0), x, y) {
+        hb = 10;
+    }
+    if st.modo == Modo::Cor {
+        if let Some(i) = (0..3).find(|&i| in_rect(&st.r_abas[i], x, y)) {
+            hb = 20 + i as i32;
+        }
+        if in_rect(&st.r_conta, x, y) {
+            hb = 30;
+        }
+        return (hb, -1);
+    }
+    let fams_n = familias_vis().len();
+    let mut hl = -1;
+    for (n, r, rol, max) in [(1, st.r_col, 0, 2usize), (2, st.r_fam, st.rol_fam, fams_n), (3, st.r_est, st.rol_est, st.estilos.len()), (4, st.r_tam, st.rol_tam, TAMANHOS.len())] {
+        if in_rect(&r, x, y) {
+            let i = linha_em(&r, rol, y);
+            if i >= 0 && (i as usize) < max {
+                hl = n * 1000 + i;
+            }
+        }
+    }
+    (hb, hl)
 }
 unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
     let st = g();
@@ -814,6 +1190,19 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         }
         WM_PN_FRAME => {
             ui::frame_ack(h, WM_PN_FRAME);
+            if st.fechando_em > 0.0 {
+                let mo = anim::panel_out(anim::now() - st.fechando_em);
+                let k = sc();
+                let (wpx, hpx) = (largura() * k, altura() * k);
+                ui::gpu_motion(&st.s, mo.scale, wpx / 2.0, hpx / 2.0, mo.fade);
+                if st.glass {
+                    backdrop::fade(st.back, mo.fade, mo.scale, wpx / 2.0, hpx / 2.0);
+                }
+                if mo.done {
+                    some_ja();
+                }
+                return LRESULT(0);
+            }
             if !st.dlg.0.is_null() {
                 paint();
             }
@@ -822,9 +1211,17 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             }
             LRESULT(0)
         }
+        WM_SETCURSOR if st.arrasto == 3 => {
+            SetCursor(LoadCursorW(None, IDC_CROSS).unwrap_or_default());
+            LRESULT(1)
+        }
         WM_LBUTTONDOWN => {
             let k = sc();
             let (x, y) = (get_x_lparam(l) as f32 / k, get_y_lparam(l) as f32 / k);
+            if in_rect(&inflate(st.r_fechar, 2.0), x, y) {
+                fechar(false);
+                return LRESULT(0);
+            }
             if let Some(i) = (0..2).find(|&i| in_rect(&st.btn[i], x, y)) {
                 st.press = i as i32;
                 st.hover = i as i32;
@@ -835,8 +1232,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             clique(x, y);
             if st.arrasto != 0 {
                 SetCapture(h);
-            } else if y < 36.0 {
-                // a faixa do título arrasta o painel
+                if st.arrasto == 3 {
+                    SetCursor(LoadCursorW(None, IDC_CROSS).unwrap_or_default());
+                }
+            } else if y < 30.0 {
+                // a barra de título arrasta o painel
                 let _ = ReleaseCapture();
                 let _ = SendMessageW(h, WM_NCLBUTTONDOWN, WPARAM(HTCAPTION as usize), l);
             }
@@ -845,16 +1245,42 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         WM_MOUSEMOVE => {
             let k = sc();
             let (x, y) = (get_x_lparam(l) as f32 / k, get_y_lparam(l) as f32 / k);
-            if st.arrasto == 1 {
-                cor_na_roda(x, y);
-                paint();
-            } else if st.arrasto == 2 {
-                brilho_em(x);
-                paint();
-            } else {
-                let hv = (0..2).find(|&i| in_rect(&st.btn[i], x, y)).map(|i| i as i32).unwrap_or(-1);
-                if hv != st.hover {
-                    st.hover = hv;
+            match st.arrasto {
+                1 => {
+                    cor_na_roda(x, y);
+                    paint();
+                }
+                2 => {
+                    brilho_em(x);
+                    paint();
+                }
+                3 => {}
+                4 => {
+                    tamanho_em(y);
+                    paint();
+                }
+                5..=7 => {
+                    rgb_em((st.arrasto - 5) as usize, x);
+                    paint();
+                }
+                _ => {
+                    let (hb, hl) = hover_em(x, y);
+                    if hb != st.hover || hl != st.hover_linha {
+                        st.hover = hb;
+                        st.hover_linha = hl;
+                        paint();
+                    }
+                    let mut te = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+                    let _ = TrackMouseEvent(&mut te);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE => {
+            if st.hover != -1 || st.hover_linha != -1 {
+                st.hover = -1;
+                st.hover_linha = -1;
+                if !st.dlg.0.is_null() {
                     paint();
                 }
             }
@@ -865,6 +1291,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             let (x, y) = (get_x_lparam(l) as f32 / k, get_y_lparam(l) as f32 / k);
             let p = st.press;
             st.press = -1;
+            if st.arrasto == 3 {
+                pega_da_tela(); // o conta-gotas: soltou em cima da cor
+            }
             st.arrasto = 0;
             let _ = ReleaseCapture();
             if p >= 0 && in_rect(&st.btn[p as usize], x, y) {
@@ -881,7 +1310,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             let (x, y) = (p.x as f32 / k, p.y as f32 / k);
             let passo = if ((w_.0 >> 16) as i16) > 0 { -3 } else { 3 };
             if st.modo == Modo::Fonte && in_rect(&st.r_fam, x, y) {
-                st.rol_fam = (st.rol_fam + passo).clamp(0, (st.familias.len() as i32 - 5).max(0));
+                st.rol_fam = (st.rol_fam + passo).clamp(0, (familias_vis().len() as i32 - 5).max(0));
             }
             if st.modo == Modo::Fonte && in_rect(&st.r_est, x, y) {
                 st.rol_est = (st.rol_est + passo).clamp(0, (st.estilos.len() as i32 - 5).max(0));
@@ -963,9 +1392,10 @@ pub fn stop() {
     }
 }
 /// modo foto: --painel=cores ou --painel=fontes
-pub fn foto(tela_w: f32, tela_h: f32, fontes: bool) {
+pub fn foto(tela_w: f32, tela_h: f32, fontes: bool, aba: usize) {
     let st = g();
     st.foto = true;
+    st.aba = aba.min(2);
     if fontes {
         st.modo = Modo::Fonte;
         st.familias = familias(ui::dw());
@@ -974,6 +1404,7 @@ pub fn foto(tela_w: f32, tela_h: f32, fontes: bool) {
         st.estilo = st.estilos.iter().find(|e| e.as_str() == "Bold").cloned().or_else(|| st.estilos.first().cloned()).unwrap_or_default();
         st.tamanho = "24".into();
         mostra_escolhidos();
+        st.mono = monoespacadas(ui::dw(), &st.familias);
     } else {
         st.modo = Modo::Cor;
         (st.h, st.sat, st.v) = de_rgb(0, 122, 255);
