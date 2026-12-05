@@ -398,3 +398,64 @@ mod testes {
         assert_eq!(rastreador_de("https://stats.g.doubleclick.net/x"), Some("doubleclick.net"));
     }
 }
+
+// ---------------------------------------------------------------- abas fixadas e última sessão
+/// abas fixadas: abrem sozinhas em toda janela nova (como no Safari)
+pub fn fixadas() -> Vec<String> {
+    ler("fixadas.txt").into_iter().filter(|s| !s.trim().is_empty()).collect()
+}
+pub fn salvar_fixadas(v: &[String]) {
+    gravar("fixadas.txt", &v.iter().map(|s| limpa(s)).collect::<Vec<_>>());
+}
+/// as abas da última janela fechada (History > Reopen All Windows from Last Session)
+pub fn sessao() -> Vec<String> {
+    ler("sessao.txt").into_iter().filter(|s| !s.trim().is_empty()).collect()
+}
+pub fn salvar_sessao(v: &[String]) {
+    gravar("sessao.txt", &v.iter().map(|s| limpa(s)).collect::<Vec<_>>());
+}
+
+/// sugestões do campo de endereço: favoritos e histórico que batem com o que foi digitado
+pub fn sugestoes(q: &str, favs: &[Link], hist: &[Link], max: usize) -> Vec<Link> {
+    let q = q.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let mut vistos = std::collections::HashSet::new();
+    let mut pontos: Vec<(i32, Link)> = Vec::new();
+    let mut freq: std::collections::HashMap<String, i32> = std::collections::HashMap::new();
+    for l in hist {
+        *freq.entry(l.url.clone()).or_default() += 1;
+    }
+    for (fav, l) in favs.iter().map(|l| (true, l)).chain(hist.iter().map(|l| (false, l))) {
+        if !vistos.insert(l.url.clone()) {
+            continue;
+        }
+        let d = dominio(&l.url).to_lowercase();
+        let d_sem = d.trim_start_matches("www.").to_string();
+        let t = l.titulo.to_lowercase();
+        let u = l.url.to_lowercase();
+        let mut p = if d_sem.starts_with(&q) || d.starts_with(&q) {
+            100
+        } else if t.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(&q)) {
+            60
+        } else if u.contains(&q) || t.contains(&q) {
+            30
+        } else {
+            continue;
+        };
+        if fav {
+            p += 20;
+        }
+        p += freq.get(&l.url).copied().unwrap_or(0).min(30);
+        pontos.push((p, l.clone()));
+    }
+    pontos.sort_by(|a, b| b.0.cmp(&a.0));
+    pontos.into_iter().take(max).map(|x| x.1).collect()
+}
+
+/// a URL da busca no motor escolhido (a linha "Buscar" das sugestões)
+pub fn url_de_busca(q: &str, motor: &str) -> String {
+    let base = MOTORES.iter().find(|x| x.0 == motor).map(|x| x.2).unwrap_or(MOTORES[0].2);
+    format!("{base}{}", codifica(q.trim()))
+}

@@ -28,6 +28,12 @@ pub enum Ev {
     Captura(u32, Vec<u8>),
     Download,
     Fechar(u32),
+    /// a página toca som / está muda
+    Som(u32, bool, bool),
+    /// um vídeo (ou outro elemento) entrou/saiu da tela cheia
+    TelaCheia(u32, bool),
+    /// PDF exportado (caminho, deu certo)
+    Pdf(String, bool),
 }
 
 pub fn postar(e: Ev) {
@@ -143,6 +149,11 @@ fn configurar(id: u32, ctl: ICoreWebView2Controller) {
             let _ = st.SetIsStatusBarEnabled(true);
             let _ = st.SetAreDevToolsEnabled(true);
             let _ = st.SetIsZoomControlEnabled(true);
+            if let Ok(s4) = st.cast::<ICoreWebView2Settings4>() {
+                // AutoPreenchimento: senhas e formulários (guardados no perfil do Chromium)
+                let _ = s4.SetIsPasswordAutosaveEnabled(true);
+                let _ = s4.SetIsGeneralAutofillEnabled(true);
+            }
             if let Ok(s3) = st.cast::<ICoreWebView2Settings3>() {
                 // os atalhos do navegador ficam com a gente (AcceleratorKeyPressed), menos os da página
                 let _ = s3.SetAreBrowserAcceleratorKeysEnabled(true);
@@ -251,6 +262,43 @@ fn configurar(id: u32, ctl: ICoreWebView2Controller) {
                 &mut tk,
             );
         }
+        // som: o alto-falante na aba e no campo (clicar deixa a aba muda)
+        if let Ok(w8) = wv.cast::<ICoreWebView2_8>() {
+            let som = move |w: Option<ICoreWebView2>| {
+                if let Some(w8) = w.and_then(|w| w.cast::<ICoreWebView2_8>().ok()) {
+                    let (mut t, mut m) = (BOOL(0), BOOL(0));
+                    let _ = w8.IsDocumentPlayingAudio(&mut t);
+                    let _ = w8.IsMuted(&mut m);
+                    postar(Ev::Som(id, t.as_bool(), m.as_bool()));
+                }
+            };
+            let _ = w8.add_IsDocumentPlayingAudioChanged(
+                &IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |w, _| {
+                    som(w);
+                    Ok(())
+                })),
+                &mut tk,
+            );
+            let _ = w8.add_IsMutedChanged(
+                &IsMutedChangedEventHandler::create(Box::new(move |w, _| {
+                    som(w);
+                    Ok(())
+                })),
+                &mut tk,
+            );
+        }
+        // vídeo em tela cheia (YouTube etc.): a página cobre o monitor inteiro
+        let _ = wv.add_ContainsFullScreenElementChanged(
+            &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |w, _| {
+                if let Some(w) = w {
+                    let mut b = BOOL(0);
+                    let _ = w.ContainsFullScreenElement(&mut b);
+                    postar(Ev::TelaCheia(id, b.as_bool()));
+                }
+                Ok(())
+            })),
+            &mut tk,
+        );
         // downloads: a nossa lista (o botão da barra), sem o painel do Edge
         if let Ok(w4) = wv.cast::<ICoreWebView2_4>() {
             let _ = w4.add_DownloadStarting(
@@ -516,5 +564,53 @@ mod testes {
     fn b64() {
         assert_eq!(super::base64("aGVsbG8=").unwrap(), b"hello");
         assert_eq!(super::base64("aGk=").unwrap(), b"hi");
+    }
+}
+
+/// deixa a aba muda (ou devolve o som)
+pub fn mudo(wv: &ICoreWebView2, m: bool) {
+    if let Ok(w8) = wv.cast::<ICoreWebView2_8>() {
+        unsafe {
+            let _ = w8.SetIsMuted(BOOL::from(m));
+        }
+    }
+}
+
+/// Develop > Show Web Inspector
+pub fn inspetor(wv: &ICoreWebView2) {
+    unsafe {
+        let _ = wv.OpenDevToolsWindow();
+    }
+}
+
+/// File > Export as PDF…
+pub fn exportar_pdf(wv: &ICoreWebView2, caminho: &str) {
+    let Ok(w7) = wv.cast::<ICoreWebView2_7>() else {
+        postar(Ev::Pdf(caminho.to_string(), false));
+        return;
+    };
+    let c = caminho.to_string();
+    let w_ = wz(caminho);
+    let h = PrintToPdfCompletedHandler::create(Box::new(move |_hr, ok| {
+        postar(Ev::Pdf(c, ok));
+        Ok(())
+    }));
+    unsafe {
+        if w7.PrintToPdf(pc(&w_), None, &h).is_err() {
+            postar(Ev::Pdf(caminho.to_string(), false));
+        }
+    }
+}
+
+/// Develop > Empty Caches: só o cache (cookies e senhas ficam)
+pub fn limpar_cache() {
+    let Some(wv) = a().abas.iter().find_map(|t| t.wv.clone()) else { return };
+    unsafe {
+        if let Ok(p) = wv.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) {
+            if let Ok(p2) = p.cast::<ICoreWebView2Profile2>() {
+                let k = COREWEBVIEW2_BROWSING_DATA_KINDS(COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE.0);
+                let _ = p2.ClearBrowsingData(k, &ClearBrowsingDataCompletedHandler::create(Box::new(|_| Ok(()))));
+            }
+        }
     }
 }

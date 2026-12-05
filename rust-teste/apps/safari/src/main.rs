@@ -75,6 +75,11 @@ pub struct Aba {
     pub zoom: f64,
     pub leitor: bool,
     pub pendente: Option<String>,
+    /// tocando som / muda (o alto-falante na aba)
+    pub som: bool,
+    pub mudo: bool,
+    /// aba fixada: só o ícone, à esquerda, abre em toda janela nova
+    pub fixada: bool,
 }
 
 pub struct Download {
@@ -122,6 +127,8 @@ pub enum Acao {
     Perfil,
     PadraoNavegador,
     LimparHistorico,
+    Som(usize),
+    Sugestao(usize),
     Nada,
 }
 
@@ -156,6 +163,19 @@ pub struct App {
     pub filtro: String,
     pub hmenu: HMENU,
     pub editando: bool,
+    /// tela cheia de verdade (View > Enter Full Screen): a barra some e volta com o mouse no alto
+    pub tela_cheia: bool,
+    pub barra_revelada: bool,
+    /// um vídeo da página pediu tela cheia (e se fomos nós que entramos em tela cheia por ele)
+    pub video_cheio: bool,
+    pub cheia_pelo_video: bool,
+    pub posicao_antes: WINDOWPLACEMENT,
+    /// sugestões do campo de endereço e a selecionada (-1: nenhuma)
+    pub sugestoes: Vec<ui::Sugestao>,
+    pub sug_sel: i32,
+    /// arrastando uma aba (índice atual dela)
+    pub arrastando: Option<usize>,
+    pub fechadas_titulos: Vec<String>,
 }
 static A: Global<Option<App>> = Global::new(None);
 pub fn a() -> &'static mut App {
@@ -214,8 +234,10 @@ pub fn nova_aba(url: Option<&str>, ir: bool) -> usize {
         t.pendente = Some(u.to_string());
         t.carregando = true;
     }
-    let i = if a().abas.is_empty() { 0 } else { a().atual + 1 };
-    a().abas.insert(i.min(a().abas.len()), t);
+    let fix = a().abas.iter().take_while(|t| t.fixada).count();
+    let i = if a().abas.is_empty() { 0 } else { (a().atual + 1).max(fix) };
+    let i = i.min(a().abas.len());
+    a().abas.insert(i, t);
     if url.is_some() {
         web::criar(id);
     }
@@ -249,6 +271,10 @@ pub fn fechar_aba(i: usize) {
     let t = a().abas.remove(i);
     if !t.url.is_empty() && !a().privado {
         a().fechadas.push(t.url.clone());
+        a().fechadas_titulos.push(if t.titulo.is_empty() { dados::dominio(&t.url) } else { t.titulo.clone() });
+    }
+    if t.fixada {
+        salvar_fixadas();
     }
     if let Some(c) = &t.ctl {
         web::fechar(c);
@@ -296,7 +322,7 @@ pub fn posicionar() {
     let s_ = sc();
     // no modo --foto a janela fica escondida, mas o controlador continua "visível" para o Chromium desenhar a
     // página (a imagem vem do DevTools e é pintada no lugar da janela-filha)
-    let mostra_web = a().vista == Vista::Pagina;
+    let mostra_web = a().vista == Vista::Pagina && a().sugestoes.is_empty();
     let atual = a().atual;
     for (i, t) in a().abas.iter().enumerate() {
         let Some(c) = &t.ctl else { continue };
@@ -370,6 +396,15 @@ pub mod cmd {
     pub const AJUDA: u16 = 701;
     pub const AJUSTES: u16 = 702;
     pub const PADRAO: u16 = 703;
+    pub const MINIMIZAR: u16 = 801;
+    pub const AMPLIAR: u16 = 802;
+    pub const FIXAR_ABA: u16 = 803;
+    pub const MUDO_ABA: u16 = 804;
+    pub const MOVER_ABA: u16 = 805;
+    pub const INSPETOR: u16 = 810;
+    pub const LIMPAR_CACHE: u16 = 811;
+    pub const SESSAO: u16 = 820;
+    pub const FECHADA_ITEM: u16 = 830; // 830..849
 }
 
 pub fn ctrl_pressionado() -> bool {
@@ -393,6 +428,9 @@ pub fn atalho(vk: u16) -> Option<u16> {
         return Some(RECARREGAR);
     }
     if vk == VK_F11.0 {
+        return Some(TELA_CHEIA);
+    }
+    if vk == VK_ESCAPE.0 && a().tela_cheia && !a().video_cheio && a().busca.is_none() && !a().editando {
         return Some(TELA_CHEIA);
     }
     if vk == VK_F6.0 {
@@ -425,7 +463,11 @@ pub fn atalho(vk: u16) -> Option<u16> {
         b'L' => ABRIR_LOCAL,
         b'R' if s => LEITOR,
         b'R' => RECARREGAR,
+        b'F' if al => TELA_CHEIA, // ⌃⌘F
         b'F' => BUSCAR,
+        b'I' if al => INSPETOR,
+        b'E' if al => LIMPAR_CACHE,
+        b'M' if !s => MINIMIZAR,
         b'G' if s => BUSCAR_ANT,
         b'G' => BUSCAR_PROX,
         b'Y' => HISTORICO,
@@ -489,7 +531,70 @@ pub fn comando(c: u16) {
             posicionar();
             editar_endereco();
         }
-        FECHAR_ABA => fechar_aba(atual),
+        FECHAR_ABA => {
+            // como no Safari: ⌘W numa aba fixada não fecha, vai para a primeira aba comum
+            if a().abas.get(atual).is_some_and(|t| t.fixada) {
+                if let Some(i) = a().abas.iter().position(|t| !t.fixada) {
+                    mostrar_aba(i);
+                } else {
+                    nova_aba(None, true);
+                }
+            } else {
+                fechar_aba(atual);
+            }
+        }
+        EXPORTAR_PDF => {
+            let t = a().cur();
+            if let Some(wv) = t.wv.clone().filter(|_| !t.inicio) {
+                let nome: String = if t.titulo.is_empty() { dados::dominio(&t.url) } else { t.titulo.clone() }.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '-' } else { c }).collect();
+                if let Some(f) = pick_file(true, &[("PDF", "*.pdf")], Some("pdf"), Some(&format!("{nome}.pdf"))) {
+                    web::exportar_pdf(&wv, &f);
+                }
+            }
+        }
+        MINIMIZAR => unsafe {
+            let _ = ShowWindow(a().hwnd, SW_MINIMIZE);
+        },
+        AMPLIAR => unsafe {
+            let h = a().hwnd;
+            if a().tela_cheia {
+                tela_cheia(false);
+            }
+            let _ = ShowWindow(h, if IsZoomed(h).as_bool() { SW_RESTORE } else { SW_MAXIMIZE });
+        },
+        FIXAR_ABA => fixar_aba(atual),
+        MUDO_ABA => alternar_mudo(atual),
+        MOVER_ABA => {
+            let url = a().cur().url.clone();
+            if !url.is_empty() && a().abas.len() > 1 {
+                abrir_janela(&format!("\"{url}\""));
+                fechar_aba(atual);
+            }
+        }
+        INSPETOR => {
+            if let Some(wv) = wv_atual() {
+                web::inspetor(&wv);
+            }
+        }
+        LIMPAR_CACHE => web::limpar_cache(),
+        SESSAO => {
+            for u in dados::sessao() {
+                nova_aba(Some(&u), true);
+            }
+        }
+        x if (FECHADA_ITEM..FECHADA_ITEM + 20).contains(&x) => {
+            let k = (x - FECHADA_ITEM) as usize;
+            let n = a().fechadas.len();
+            if k < n {
+                let idx = n - 1 - k;
+                let u = a().fechadas.remove(idx);
+                if idx < a().fechadas_titulos.len() {
+                    a().fechadas_titulos.remove(idx);
+                }
+                nova_aba(Some(&u), true);
+                reconstruir_menu();
+            }
+        }
         FECHAR_JANELA => unsafe {
             let _ = DestroyWindow(a().hwnd);
         },
@@ -497,6 +602,7 @@ pub fn comando(c: u16) {
         COMPARTILHAR => ui::menu_compartilhar(),
         REABRIR => {
             if let Some(u) = a().fechadas.pop() {
+                a().fechadas_titulos.pop();
                 nova_aba(Some(&u), true);
             }
         }
@@ -600,10 +706,11 @@ pub fn comando(c: u16) {
             posicionar();
             invalidar();
         }
-        TELA_CHEIA => unsafe {
-            let h = a().hwnd;
-            let _ = ShowWindow(h, if IsZoomed(h).as_bool() { SW_RESTORE } else { SW_MAXIMIZE });
-        },
+        TELA_CHEIA => {
+            let on = !a().tela_cheia;
+            a().cheia_pelo_video = false;
+            tela_cheia(on);
+        }
         CODIGO => {
             let u = a().cur().url.clone();
             if !u.is_empty() {
@@ -714,6 +821,134 @@ pub fn comando(c: u16) {
     }
 }
 
+/// tela cheia de verdade: a janela cobre o monitor inteiro (por cima da barra de menus e do Dock) e a barra do
+/// Safari some; ela volta quando o mouse encosta no alto da tela
+pub fn tela_cheia(on: bool) {
+    let h = a().hwnd;
+    if on == a().tela_cheia {
+        return;
+    }
+    unsafe {
+        if on {
+            let mut wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            let _ = GetWindowPlacement(h, &mut wp);
+            a().posicao_antes = wp;
+            a().tela_cheia = true;
+            a().barra_revelada = false;
+            if IsZoomed(h).as_bool() {
+                let _ = ShowWindow(h, SW_RESTORE);
+            }
+            let st = GetWindowLongW(h, GWL_STYLE) as u32;
+            SetWindowLongW(h, GWL_STYLE, (st & !WS_THICKFRAME.0) as i32);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi);
+            let m = mi.rcMonitor;
+            let _ = SetWindowPos(h, HWND_TOPMOST, m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            SetTimer(h, 4, 120, None);
+        } else {
+            a().tela_cheia = false;
+            a().barra_revelada = false;
+            let _ = KillTimer(h, 4);
+            let st = GetWindowLongW(h, GWL_STYLE) as u32;
+            SetWindowLongW(h, GWL_STYLE, (st | WS_THICKFRAME.0) as i32);
+            let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
+            let wp = a().posicao_antes;
+            if wp.length != 0 {
+                let _ = SetWindowPlacement(h, &wp);
+            }
+        }
+    }
+    reconstruir_menu();
+    posicionar();
+    invalidar();
+}
+
+/// a barra está escondida (tela cheia sem o mouse no alto, ou um vídeo em tela cheia)
+pub fn barra_oculta() -> bool {
+    a().video_cheio || (a().tela_cheia && !a().barra_revelada && !a().editando && a().busca.is_none())
+}
+
+fn vigiar_tela_cheia() {
+    if !a().tela_cheia || a().video_cheio {
+        return;
+    }
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+        let mut r = RECT::default();
+        let _ = GetWindowRect(a().hwnd, &mut r);
+        let y = (p.y - r.top) as f32 / sc();
+        let ativo = GetForegroundWindow() == a().hwnd || GetAncestor(GetForegroundWindow(), GA_ROOT) == a().hwnd;
+        let l = ui::layout_cheio();
+        let rev = if a().barra_revelada { y < l + 24.0 && y >= -2.0 } else { y <= 2.0 && y >= -2.0 && p.x >= r.left && p.x < r.right };
+        let rev = rev && ativo;
+        if rev != a().barra_revelada {
+            a().barra_revelada = rev;
+            posicionar();
+            invalidar();
+        }
+    }
+}
+
+fn salvar_fixadas() {
+    if a().privado {
+        return;
+    }
+    let v: Vec<String> = a().abas.iter().filter(|t| t.fixada && !t.url.is_empty()).map(|t| t.url.clone()).collect();
+    dados::salvar_fixadas(&v);
+}
+
+/// Window > Pin Tab / Unpin Tab: a aba fixada vai para o bloco da esquerda
+pub fn fixar_aba(i: usize) {
+    if i >= a().abas.len() || (a().abas[i].inicio && !a().abas[i].fixada) {
+        return;
+    }
+    let id_atual = a().cur().id;
+    let mut t = a().abas.remove(i);
+    t.fixada = !t.fixada;
+    let fix = a().abas.iter().take_while(|t| t.fixada).count();
+    a().abas.insert(fix.min(a().abas.len()), t);
+    a().atual = a().abas.iter().position(|t| t.id == id_atual).unwrap_or(0);
+    salvar_fixadas();
+    reconstruir_menu();
+    posicionar();
+    invalidar();
+}
+
+/// deixa a aba muda (ou devolve o som)
+pub fn alternar_mudo(i: usize) {
+    let Some(t) = a().abas.get_mut(i) else { return };
+    t.mudo = !t.mudo;
+    if let Some(wv) = t.wv.clone() {
+        web::mudo(&wv, t.mudo);
+    }
+    reconstruir_menu();
+    invalidar();
+}
+
+/// arrastar a aba muda a ordem (sem trocar fixada com comum)
+fn arrastar_aba_para(x: f32, y: f32) {
+    let Some(i) = a().arrastando else { return };
+    let alvo = a().hits.iter().find_map(|(r, ac)| match ac {
+        Acao::Aba(j) if x >= r.left && x < r.right && (y >= r.top - 30.0 && y < r.bottom + 30.0) => Some(*j),
+        _ => None,
+    });
+    let Some(j) = alvo else { return };
+    if j == i || j >= a().abas.len() || a().abas[j].fixada != a().abas[i].fixada {
+        return;
+    }
+    let id_atual = a().cur().id;
+    let t = a().abas.remove(i);
+    a().abas.insert(j, t);
+    a().atual = a().abas.iter().position(|t| t.id == id_atual).unwrap_or(0);
+    a().arrastando = Some(j);
+    if a().abas[j].fixada {
+        salvar_fixadas();
+    }
+    reconstruir_menu();
+    invalidar();
+}
+
 fn buscar_de_novo(voltar: bool, novo: bool) {
     let Some(b) = &a().busca else { return };
     let termo = b.texto.clone();
@@ -781,6 +1016,7 @@ pub fn reconstruir_menu() {
             item(m, REABRIR, &t("Reopen Last Closed Tab"), "Ctrl+Shift+T");
             sep(m);
             item(m, COMPARTILHAR, &t("Share…"), "");
+            item(m, EXPORTAR_PDF, &t("Export as PDF…"), "");
             item(m, IMPRIMIR, &t("Print…"), "Ctrl+P");
         });
         sub(bar, &t("Edit"), |m| {
@@ -813,7 +1049,7 @@ pub fn reconstruir_menu() {
             item(m, ZOOM_MENOS, &t("Zoom Out"), "Ctrl+-");
             sep(m);
             item(m, CODIGO, &t("Show Page Source"), "Ctrl+Alt+U");
-            item(m, TELA_CHEIA, &t("Enter Full Screen"), "F11");
+            item(m, TELA_CHEIA, &if a().tela_cheia { t("Exit Full Screen") } else { t("Enter Full Screen") }, "Ctrl+Alt+F");
         });
         sub(bar, &t("History"), |m| {
             item(m, VOLTAR, &t("Back"), "Ctrl+[");
@@ -821,6 +1057,14 @@ pub fn reconstruir_menu() {
             item(m, INICIO, &t("Home"), "Ctrl+Shift+H");
             sep(m);
             item(m, REABRIR, &t("Reopen Last Closed Tab"), "Ctrl+Shift+T");
+            if let Ok(rc) = CreatePopupMenu() {
+                for (k, tt) in a().fechadas_titulos.iter().rev().take(20).enumerate() {
+                    item(rc, FECHADA_ITEM + k as u16, &tt.chars().take(60).collect::<String>().replace('&', "&&"), "");
+                }
+                let w_ = wz(&t("Recently Closed"));
+                let _ = AppendMenuW(m, MF_POPUP | if a().fechadas.is_empty() { MF_GRAYED } else { MF_ENABLED }, rc.0 as usize, pc(&w_));
+            }
+            append_menu(m, MF_STRING | if a().privado || dados::sessao().is_empty() { MF_GRAYED } else { MF_ENABLED }, SESSAO as usize, &t("Reopen All Windows from Last Session"));
             sep(m);
             let h = dados::historico();
             let mut vistos = std::collections::HashSet::new();
@@ -842,10 +1086,25 @@ pub fn reconstruir_menu() {
                 item(m, FAV_ITEM + k as u16, &f.titulo.replace('&', "&&"), "");
             }
         });
+        sub(bar, &t("Develop"), |m| {
+            item(m, INSPETOR, &t("Show Web Inspector"), "Ctrl+Alt+I");
+            item(m, CODIGO, &t("Show Page Source"), "Ctrl+Alt+U");
+            sep(m);
+            item(m, LIMPAR_CACHE, &t("Empty Caches"), "Ctrl+Alt+E");
+        });
         sub(bar, &t("Window"), |m| {
+            item(m, MINIMIZAR, &t("Minimize"), "Ctrl+M");
+            item(m, AMPLIAR, &t("Zoom"), "");
+            sep(m);
             item(m, ABA_ANT, &t("Show Previous Tab"), "Ctrl+Shift+[");
             item(m, ABA_PROX, &t("Show Next Tab"), "Ctrl+Shift+]");
             item(m, VISAO_ABAS, &t("Show Tab Overview"), "Ctrl+Shift+\\");
+            item(m, MOVER_ABA, &t("Move Tab to New Window"), "");
+            sep(m);
+            let fix = a().abas.get(a().atual).is_some_and(|t| t.fixada);
+            item(m, FIXAR_ABA, &if fix { t("Unpin Tab") } else { t("Pin Tab") }, "");
+            let mudo = a().abas.get(a().atual).is_some_and(|t| t.mudo);
+            item(m, MUDO_ABA, &if mudo { t("Unmute Tab") } else { t("Mute Tab") }, "");
             sep(m);
             for (k, tb) in a().abas.iter().take(70).enumerate() {
                 let tt = if tb.inicio { t("Start Page") } else if tb.titulo.is_empty() { dados::dominio(&tb.url) } else { tb.titulo.chars().take(60).collect() };
@@ -971,6 +1230,35 @@ fn ao_evento(e: web::Ev) {
             }
             invalidar();
         }
+        Ev::Som(id, tocando, mudo) => {
+            if let Some(t) = a().aba_mut(id) {
+                t.som = tocando;
+                t.mudo = mudo;
+            }
+            reconstruir_menu();
+            invalidar();
+        }
+        Ev::TelaCheia(id, on) => {
+            if a().aba(id).is_some_and(|t| t.id == a().cur().id) || !on {
+                a().video_cheio = on;
+                if on && !a().tela_cheia {
+                    tela_cheia(true);
+                    a().cheia_pelo_video = true;
+                } else if !on && a().cheia_pelo_video {
+                    a().cheia_pelo_video = false;
+                    tela_cheia(false);
+                }
+                posicionar();
+                invalidar();
+            }
+        }
+        Ev::Pdf(caminho, ok) => {
+            if !ok {
+                message_box(&t("The PDF couldn't be saved."), "Safari", MB_OK | MB_ICONWARNING);
+            } else {
+                let _ = caminho;
+            }
+        }
         Ev::Fechar(id) => {
             if let Some(i) = a().abas.iter().position(|t| t.id == id) {
                 fechar_aba(i);
@@ -1073,6 +1361,9 @@ unsafe fn hit_test(h: HWND, l: LPARAM) -> LRESULT {
     let _ = GetClientRect(h, &mut rc);
     let s_ = GetDpiForWindow(h).max(96) as f32 / 96.0;
     let b = (6.0 * s_) as i32;
+    if a().tela_cheia {
+        return LRESULT(HTCLIENT as isize);
+    }
     if !IsZoomed(h).as_bool() {
         let e = match (p.y < b, p.y >= rc.bottom - b, p.x < b, p.x >= rc.right - b) {
             (true, _, true, _) => HTTOPLEFT,
@@ -1100,7 +1391,7 @@ fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
     let hits = a().hits.clone();
     let Some((r, ac)) = hits.iter().rev().find(|(r, _)| in_rect(r, x, y)).copied() else {
         if duplo {
-            comando(cmd::TELA_CHEIA);
+            comando(cmd::AMPLIAR);
         }
         return;
     };
@@ -1113,7 +1404,7 @@ fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
             Acao::Minimizar => {
                 let _ = ShowWindow(h, SW_MINIMIZE);
             }
-            Acao::Ampliar => comando(cmd::TELA_CHEIA),
+            Acao::Ampliar => comando(if a().tela_cheia { cmd::TELA_CHEIA } else { cmd::AMPLIAR }),
             Acao::Lateral => comando(cmd::LATERAL),
             Acao::Grupos => ui::menu_grupos(r),
             Acao::Voltar => comando(cmd::VOLTAR),
@@ -1125,6 +1416,13 @@ fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
             Acao::NovaAba => comando(cmd::NOVA_ABA),
             Acao::VisaoAbas => comando(cmd::VISAO_ABAS),
             Acao::Downloads => ui::menu_downloads(),
+            Acao::Som(i) => alternar_mudo(i),
+            Acao::Sugestao(k) => {
+                if let Some(sg) = a().sugestoes.get(k).cloned() {
+                    a().sugestoes.clear();
+                    ir_para(&sg.url);
+                }
+            }
             Acao::Aba(i) => {
                 if direito {
                     ui::menu_aba(i);
@@ -1176,7 +1474,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             }
             WM_NCHITTEST => return hit_test(h, l),
             WM_NCLBUTTONDBLCLK if w_.0 == HTCAPTION as usize => {
-                comando(cmd::TELA_CHEIA);
+                comando(cmd::AMPLIAR);
                 return LRESULT(0);
             }
             WM_NCACTIVATE => {
@@ -1211,6 +1509,20 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 let s_ = GetDpiForWindow(h).max(96) as f32 / 96.0;
                 i.ptMinTrackSize.x = (560.0 * s_) as i32;
                 i.ptMinTrackSize.y = (360.0 * s_) as i32;
+                // janela WS_POPUP maximiza no monitor inteiro (por cima da barra de menus e do Dock): limita à área de
+                // trabalho, com a borda que o WM_NCCALCSIZE tira de volta quando ampliada
+                let mon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if GetMonitorInfoW(mon, &mut mi).as_bool() {
+                    let dpi = GetDpiForWindow(h);
+                    let pad = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    let fx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + pad;
+                    let fy = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + pad;
+                    let (wk, mo) = (mi.rcWork, mi.rcMonitor);
+                    i.ptMaxPosition = POINT { x: wk.left - mo.left - fx, y: wk.top - mo.top - fy };
+                    i.ptMaxSize = POINT { x: wk.right - wk.left + 2 * fx, y: wk.bottom - wk.top + 2 * fy };
+                    i.ptMaxTrackSize = POINT { x: i.ptMaxSize.x.max(i.ptMaxTrackSize.x), y: i.ptMaxSize.y.max(i.ptMaxTrackSize.y) };
+                }
                 return LRESULT(0);
             }
             WM_SETTINGCHANGE | WM_THEMECHANGED => {
@@ -1223,6 +1535,10 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 invalidar();
             }
             WM_ACTIVATE => {
+                if a().tela_cheia {
+                    // em tela cheia fica por cima da barra de menus e do Dock só enquanto está na frente
+                    let _ = SetWindowPos(h, if loword(w_.0) != 0 { HWND_TOPMOST } else { HWND_NOTOPMOST }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
                 if loword(w_.0) != 0 {
                     if let Some(ctl) = a().abas.get(a().atual).and_then(|t| t.ctl.clone()) {
                         if !a().cur().inicio && a().vista == Vista::Pagina && !a().editando {
@@ -1243,6 +1559,10 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 let id = loword(w_.0) as u16;
                 // EN_CHANGE do campo de busca na página
                 if hiword(w_.0) == 0x0300 {
+                    if a().editando && (l.0 as *mut std::ffi::c_void) == app2d::s().field.h.0 {
+                        ui::endereco_mudou();
+                        return LRESULT(0);
+                    }
                     if a().busca.is_some() && (l.0 as *mut std::ffi::c_void) == app2d::s().field.h.0 {
                         let mut b = [0u16; 512];
                         let n = GetWindowTextW(app2d::s().field.h, &mut b) as usize;
@@ -1268,6 +1588,9 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 if w_.0 == 2 {
                     atualizar_downloads();
                 }
+                if w_.0 == 4 {
+                    vigiar_tela_cheia();
+                }
                 if w_.0 == 3 {
                     // a linha de carregamento anda enquanto a aba carrega
                     if !a().abas.iter().any(|t| t.carregando && !t.inicio) {
@@ -1280,6 +1603,9 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_MOUSEMOVE => {
                 let s_ = sc();
                 let p = (get_x_lparam(l) as f32 / s_, get_y_lparam(l) as f32 / s_);
+                if a().arrastando.is_some() && w_.0 & 1 != 0 {
+                    arrastar_aba_para(p.0, p.1);
+                }
                 if p != a().mouse {
                     a().mouse = p;
                     let luzes = p.1 < 40.0 && p.0 < 90.0;
@@ -1313,8 +1639,23 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 }
                 a().editando = false;
                 let s_ = sc();
-                clique(get_x_lparam(l) as f32 / s_, get_y_lparam(l) as f32 / s_, m == WM_RBUTTONUP, m == WM_LBUTTONDBLCLK);
+                let (x, y) = (get_x_lparam(l) as f32 / s_, get_y_lparam(l) as f32 / s_);
+                clique(x, y, m == WM_RBUTTONUP, m == WM_LBUTTONDBLCLK);
+                a().sugestoes.clear();
+                if m == WM_LBUTTONDOWN && !a().editando {
+                    if let Some((_, Acao::Aba(i))) = a().hits.clone().iter().rev().find(|(r, _)| in_rect(r, x, y)) {
+                        a().arrastando = Some(*i);
+                        SetCapture(h);
+                    }
+                }
+                posicionar();
                 invalidar();
+                return LRESULT(0);
+            }
+            WM_LBUTTONUP => {
+                if a().arrastando.take().is_some() {
+                    let _ = ReleaseCapture();
+                }
                 return LRESULT(0);
             }
             WM_MBUTTONUP => {
@@ -1336,6 +1677,13 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             WM_DESTROY => {
+                if !a().privado && !app2d::modo_foto() {
+                    let v: Vec<String> = a().abas.iter().filter(|t| !t.fixada && !t.inicio && !t.url.is_empty()).map(|t| t.url.clone()).collect();
+                    if !v.is_empty() {
+                        dados::salvar_sessao(&v);
+                    }
+                    salvar_fixadas();
+                }
                 for t in &a().abas {
                     if let Some(c) = &t.ctl {
                         web::fechar(c);
@@ -1414,30 +1762,44 @@ fn main() {
         filtro: String::new(),
         hmenu: HMENU::default(),
         editando: false,
+        tela_cheia: false,
+        barra_revelada: false,
+        video_cheio: false,
+        cheia_pelo_video: false,
+        posicao_antes: WINDOWPLACEMENT::default(),
+        sugestoes: Vec::new(),
+        sug_sel: -1,
+        arrastando: None,
+        fechadas_titulos: Vec::new(),
     });
     ui::fontes();
     ui::carregar_icones();
     ui::vidro_dos_menus();
     let Some(h) = criar_janela() else { std::process::exit(1) };
     a().hwnd = h;
+    // as abas fixadas abrem em toda janela nova (menos na privada e nas fotos)
+    if !a().privado && !app2d::modo_foto() {
+        for u in dados::fixadas() {
+            let i = nova_aba(Some(&u), false);
+            a().abas[i].fixada = true;
+            a().atual = i;
+        }
+    }
     let url = urls.first().cloned();
     match &url {
         Some(u) => {
             // a 1ª URL na aba ativa; as outras em abas ao lado (o Windows manda uma por vez, os testes mandam várias)
-            nova_aba(None, true);
+            let base = nova_aba(None, true);
             ir_para(u);
             for (k, o) in urls.iter().enumerate().skip(1) {
-                a().atual = k - 1;
+                a().atual = base + k - 1;
                 nova_aba(Some(o), false);
             }
-            a().atual = 0;
+            a().atual = base;
         }
         None => {
-            if a().abas.is_empty() {
-                nova_aba(None, true);
-            } else {
-                a().atual = 0;
-            }
+            // a janela nova abre na Página Inicial, depois das fixadas
+            nova_aba(None, true);
         }
     }
     match arg_valor("--vista").as_deref() {
@@ -1457,6 +1819,38 @@ fn main() {
         Some("lateral") => {
             a().ajustes.barra_lateral = true;
             a().secao = Secao::Favoritos;
+        }
+        Some("fixada") => {
+            // a 1ª aba fixada e a 2ª tocando som (para conferir o desenho)
+            for u in ["https://www.youtube.com/", "https://www.apple.com/"] {
+                nova_aba(Some(u), false);
+            }
+            let n = a().abas.len();
+            a().abas[n - 1].fixada = true;
+            let t = a().abas.remove(n - 1);
+            a().abas.insert(0, t);
+            a().abas[2].som = true;
+            a().atual = 1;
+        }
+        Some("sugestoes") => {
+            a().historico = dados::historico();
+            a().favoritos.push(dados::Link { titulo: "Wikipedia, the free encyclopedia".into(), url: "https://www.wikipedia.org/".into(), quando: 0 });
+            a().historico.push(dados::Link { titulo: "Wikimedia Commons".into(), url: "https://commons.wikimedia.org/".into(), quando: 0 });
+            a().historico.push(dados::Link { titulo: "WikiHow".into(), url: "https://www.wikihow.com/".into(), quando: 0 });
+            a().editando = true;
+            let q = "wiki";
+            let links = dados::sugestoes(q, &a().favoritos, &a().historico, 7);
+            let mut v = Vec::new();
+            for (k, l) in links.iter().enumerate() {
+                if k == 0 {
+                    v.push(ui::Sugestao { tipo: 0, titulo: l.titulo.clone(), url: l.url.clone() });
+                    v.push(ui::Sugestao { tipo: 1, titulo: q.into(), url: dados::url_de_busca(q, &a().ajustes.motor) });
+                } else {
+                    v.push(ui::Sugestao { tipo: 2, titulo: l.titulo.clone(), url: l.url.clone() });
+                }
+            }
+            a().sugestoes = v;
+            a().sug_sel = 0;
         }
         Some("busca") => {
             a().busca = Some(Busca { texto: "Safari".into(), total: 3, atual: 1 });

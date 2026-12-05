@@ -46,6 +46,18 @@ fn tem_barra_abas() -> bool {
 }
 
 pub fn layout() -> Layout {
+    let mut l = layout_base();
+    if crate::barra_oculta() {
+        // tela cheia: a página ocupa tudo; a barra volta com o mouse no alto
+        l.pagina = rf(0.0, 0.0, l.w, l.h);
+    }
+    l
+}
+/// onde termina a moldura (barra + abas + favoritos) na tela cheia revelada
+pub fn layout_cheio() -> f32 {
+    layout_base().pagina.top
+}
+fn layout_base() -> Layout {
     let sz = size();
     let (w, h) = (sz.width, sz.height);
     let lat = a().ajustes.barra_lateral && a().vista == Vista::Pagina;
@@ -725,6 +737,11 @@ fn campo_endereco(campo: RectF, fundo: Cor, golden: bool) {
             icone_recarregar(br_, tc);
         }
         hit(br_, Acao::Recarregar);
+        // a aba toca som: o alto-falante à direita no campo (clicar deixa muda)
+        let at = a().atual;
+        if a().abas[at].som || a().abas[at].mudo {
+            alto_falante(rf(br_.left - 24.0, (campo.top + campo.bottom) / 2.0 - 9.0, br_.left - 4.0, (campo.top + campo.bottom) / 2.0 + 9.0), at, tc);
+        }
         let f = tf("campo");
         let zona = rf(campo.left + 36.0, campo.top, campo.right - 34.0, campo.bottom);
         // https: cadeado discreto antes do domínio (como o Safari, só quando não é seguro aparece o aviso)
@@ -765,7 +782,7 @@ fn abas_compactas(esq: f32, dir: f32, fundo: Cor) {
     let w_ativa = (largura - w_outra * outras - 6.0 * outras).max(160.0);
     let mut x = esq;
     for i in 0..n {
-        let w_ = if i == atual { w_ativa } else { w_outra };
+        let w_ = if i == atual { w_ativa } else if a().abas[i].fixada { 36.0 } else { w_outra };
         let r = if liquid() { rf(x, 8.0, x + w_, 44.0) } else { rf(x, 11.0, x + w_, 41.0) };
         if i == atual {
             campo_endereco(r, fundo, a().tema == Tema::Golden);
@@ -781,7 +798,7 @@ fn abas_compactas(esq: f32, dir: f32, fundo: Cor) {
             } else {
                 glifo("\u{E774}", "i12", ic, tinta2(fundo));
             }
-            if w_ > 60.0 {
+            if w_ > 60.0 && !a().abas[i].fixada {
                 text(&titulo, tf("abaL"), rf(ic.right + 6.0, r.top, r.right - 8.0, r.bottom), tinta(fundo));
             }
             hit(r, Acao::Aba(i));
@@ -806,9 +823,9 @@ fn barra_abas(l: &Layout) {
             fill(r, mistura(fundo, if e { rgb(0, 0, 0, 1.0) } else { rgb(0, 0, 0, 1.0) }, if e { 0.28 } else { 0.075 }), 0.0);
             fill(rf(r.left, r.bottom - 1.0, r.right, r.bottom), col(0.0, 0.0, 0.0, if e { 0.5 } else { 0.12 }), 0.0);
             let mais = rf(r.right - 30.0, r.top, r.right, r.bottom);
-            let w_ = (mais.left - r.left) / n as f32;
+            let pos = posicoes_abas(r.left, mais.left);
             for i in 0..n {
-                let x = r.left + i as f32 * w_;
+                let (x, w_) = pos[i];
                 let ab = rf(x, r.top, x + w_, r.bottom - 1.0);
                 if i == atual {
                     fill(rf(ab.left, ab.top, ab.right, ab.bottom + 1.0), fundo, 0.0);
@@ -834,9 +851,9 @@ fn barra_abas(l: &Layout) {
             let canal = rf(r.left + 8.0, r.top + 3.0, r.right - 8.0, r.bottom - 7.0);
             let rad = (canal.bottom - canal.top) / 2.0;
             fill(canal, if e { col(0.0, 0.0, 0.0, 0.28) } else { col(0.0, 0.0, 0.0, 0.055) }, rad);
-            let w_ = (canal.right - canal.left - 4.0) / n as f32;
+            let pos = posicoes_abas(canal.left + 2.0, canal.right - 2.0);
             for i in 0..n {
-                let x = canal.left + 2.0 + i as f32 * w_;
+                let (x, w_) = pos[i];
                 let ab = rf(x + 1.0, canal.top + 2.0, x + w_ - 1.0, canal.bottom - 2.0);
                 let rr_ = (ab.bottom - ab.top) / 2.0;
                 if i == atual {
@@ -858,7 +875,56 @@ fn barra_abas(l: &Layout) {
         }
     }
 }
+/// as posições das abas na barra: as fixadas são quadradinhas (só o ícone), as outras dividem o resto
+fn posicoes_abas(x0: f32, x1: f32) -> Vec<(f32, f32)> {
+    let n = a().abas.len();
+    let fix = a().abas.iter().filter(|t| t.fixada).count();
+    const W_FIX: f32 = 42.0;
+    let resto = ((x1 - x0) - fix as f32 * W_FIX).max(0.0);
+    let w_comum = if n > fix { resto / (n - fix) as f32 } else { 0.0 };
+    let mut x = x0;
+    a().abas
+        .iter()
+        .map(|t| {
+            let w_ = if t.fixada { W_FIX } else { w_comum };
+            let r = (x, w_);
+            x += w_;
+            r
+        })
+        .collect()
+}
+
+/// o alto-falante (aba tocando som; riscado quando muda): clicar deixa muda
+fn alto_falante(r: RectF, i: usize, c: Cor) {
+    let mudo = a().abas[i].mudo;
+    if quente(&r) {
+        fill(inflate(r, -1.0), col(c.r, c.g, c.b, 0.12), 4.0);
+    }
+    glifo(if mudo { "\u{E74F}" } else { "\u{E767}" }, "i11", r, if mudo { col(c.r, c.g, c.b, 0.6) } else { azul() });
+    hit(r, Acao::Som(i));
+}
+
 fn conteudo_aba(i: usize, ab: RectF, fundo: Cor, ativa: bool) {
+    if a().abas[i].fixada {
+        // fixada: só o ícone do site, centrado
+        let (url, id) = (a().abas[i].url.clone(), a().abas[i].id);
+        let cy = (ab.top + ab.bottom) / 2.0;
+        let cx = (ab.left + ab.right) / 2.0;
+        let ic = rf(cx - 8.0, cy - 8.0, cx + 8.0, cy + 8.0);
+        if let Some(b) = icone_do_site(&url, Some(id)) {
+            desenha_bmp(&b, ic, if ativa { 1.0 } else { 0.85 });
+        } else {
+            let d = dados::dominio(&url);
+            let letra: String = d.trim_start_matches("www.").chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+            fill(ic, mistura(fundo, tinta(fundo), 0.35), 4.0);
+            text(&letra, tf("abaB"), ic, fundo);
+        }
+        if a().abas[i].som || a().abas[i].mudo {
+            fill(rf(ab.right - 9.0, ab.top + 4.0, ab.right - 4.0, ab.top + 9.0), azul(), 2.5);
+        }
+        hit(ab, Acao::Aba(i));
+        return;
+    }
     let tb = &a().abas[i];
     let (url, id) = (tb.url.clone(), tb.id);
     let titulo = if tb.inicio { t("Start Page") } else if tb.titulo.is_empty() { dados::dominio(&tb.url) } else { tb.titulo.clone() };
@@ -879,6 +945,10 @@ fn conteudo_aba(i: usize, ab: RectF, fundo: Cor, ativa: bool) {
     }
     text(&titulo, f, rf(ab.left + 26.0, ab.top, ab.right - 26.0, ab.bottom), tc);
     hit(ab, Acao::Aba(i));
+    if (a().abas[i].som || a().abas[i].mudo) && ab.right - ab.left > 70.0 {
+        let cy = (ab.top + ab.bottom) / 2.0;
+        alto_falante(rf(ab.right - 24.0, cy - 8.0, ab.right - 6.0, cy + 8.0), i, tinta(fundo));
+    }
     // o x de fechar aparece no hover, à esquerda (como no Safari)
     if quente(&ab) || (ativa && a().abas.len() > 1 && !liquid()) {
         let x = rf(ab.left + 6.0, (ab.top + ab.bottom) / 2.0 - 8.0, ab.left + 22.0, (ab.top + ab.bottom) / 2.0 + 8.0);
@@ -1499,6 +1569,12 @@ pub fn pintar() {
             let (inicio, id, mini) = (tb.inicio, tb.id, tb.miniatura.clone());
             if inicio {
                 pagina_inicial(p);
+            } else if !a().sugestoes.is_empty() && !app2d::modo_foto() {
+                // digitando no campo: a página vira a imagem dela (a janela-filha não deixa nada por cima)
+                match mini.and_then(|png| bitmap((id, 1), &png)) {
+                    Some(b) => desenha_bmp(&b, rf(p.left, p.top, p.left + unsafe { b.GetSize() }.width, p.top + unsafe { b.GetSize() }.height), 1.0),
+                    None => fill(p, fundo_pagina(), 0.0),
+                }
             } else if a().erro_motor {
                 fill(p, fundo_pagina(), 0.0);
                 text(&t("Safari can't open pages because the Microsoft Edge WebView2 Runtime isn't installed."), tf("corpoC"), rf(p.left, p.top + 80.0, p.right, p.top + 110.0), cinza_c());
@@ -1517,6 +1593,7 @@ pub fn pintar() {
     barra_abas(&l);
     barra(&l);
     lateral(&l);
+    lista_sugestoes();
     // o canto: no Sequoia/Tahoe/Golden a janela tem cantos arredondados do DWM; nada a fazer aqui
     end_paint();
 }
@@ -1541,13 +1618,195 @@ pub fn abrir_campo_endereco() {
     }
     let url = if a().cur().inicio || a().vista != Vista::Pagina { String::new() } else { a().cur().url.clone() };
     let campo = rf(r.left + 34.0, r.top + 2.0, r.right - 34.0, r.bottom - 2.0);
+    // as sugestões usam o histórico; a página atual vira imagem para ficar por baixo da lista
+    a().historico = dados::historico();
+    a().sugestoes.clear();
+    a().sug_sel = -1;
+    *LEN_ANTES.get() = url.chars().count();
+    {
+        let t = a().cur();
+        if let (Some(wv), false) = (t.wv.clone(), t.inicio) {
+            crate::web::capturar(t.id, &wv);
+        }
+    }
     field_open(campo, &url, 13.0, false, |texto, tecla| {
         a().editando = false;
+        let escolhida = a().sugestoes.get(a().sug_sel.max(-1) as usize).cloned().filter(|_| a().sug_sel >= 0);
+        a().sugestoes.clear();
+        a().sug_sel = -1;
         if tecla == 0x0D {
-            crate::ir_para(&texto);
+            match escolhida {
+                Some(sg) => crate::ir_para(&sg.url),
+                None => crate::ir_para(&texto),
+            }
         }
+        crate::posicionar();
         crate::invalidar();
     });
+    // ↑ e ↓ andam pela lista de sugestões (o campo do comum só trata Enter/Esc/Tab)
+    unsafe {
+        let h = app2d::s().field.h;
+        if !h.0.is_null() {
+            let velho = SetWindowLongPtrW(h, GWLP_WNDPROC, campo_proc as *const () as isize);
+            *PROC_CAMPO.get() = velho;
+        }
+    }
+}
+
+static PROC_CAMPO: Global<isize> = Global::new(0);
+static LEN_ANTES: Global<usize> = Global::new(0);
+static COMPLETANDO: Global<bool> = Global::new(false);
+
+extern "system" fn campo_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        let velho: WNDPROC = std::mem::transmute(*PROC_CAMPO.get());
+        if m == WM_KEYDOWN && (w_.0 == 0x26 || w_.0 == 0x28) && !a().sugestoes.is_empty() {
+            let n = a().sugestoes.len() as i32;
+            let s_ = a().sug_sel;
+            a().sug_sel = if w_.0 == 0x28 { (s_ + 1).min(n - 1) } else { (s_ - 1).max(-1) };
+            crate::invalidar();
+            return LRESULT(0);
+        }
+        CallWindowProcW(velho, h, m, w_, l)
+    }
+}
+
+/// uma linha da lista de sugestões: 0 principal resultado, 1 buscar no motor, 2 favorito/histórico
+#[derive(Clone, Debug)]
+pub struct Sugestao {
+    pub tipo: u8,
+    pub titulo: String,
+    pub url: String,
+}
+
+/// EN_CHANGE do campo de endereço: refaz as sugestões e completa o domínio (como o Safari)
+pub fn endereco_mudou() {
+    if *COMPLETANDO.get() {
+        return;
+    }
+    let h = app2d::s().field.h;
+    if h.0.is_null() {
+        return;
+    }
+    let mut b = [0u16; 2048];
+    let n = unsafe { GetWindowTextW(h, &mut b) } as usize;
+    let texto = String::from_utf16_lossy(&b[..n]);
+    let q = texto.trim().to_string();
+    let cresceu = texto.chars().count() > *LEN_ANTES.get();
+    *LEN_ANTES.get() = texto.chars().count();
+    a().sug_sel = -1;
+    if q.is_empty() {
+        a().sugestoes.clear();
+        crate::posicionar();
+        crate::invalidar();
+        return;
+    }
+    let links = dados::sugestoes(&q, &a().favoritos, &a().historico, 7);
+    let ql = q.to_lowercase();
+    let mut v = Vec::new();
+    let topo = links.first().filter(|l| {
+        let d = dados::dominio(&l.url).to_lowercase();
+        d.trim_start_matches("www.").starts_with(&ql) || d.starts_with(&ql)
+    });
+    if let Some(l) = topo {
+        v.push(Sugestao { tipo: 0, titulo: if l.titulo.is_empty() { dados::dominio(&l.url) } else { l.titulo.clone() }, url: l.url.clone() });
+    }
+    v.push(Sugestao { tipo: 1, titulo: q.clone(), url: dados::url_de_busca(&q, &a().ajustes.motor) });
+    for l in links.iter().skip(if topo.is_some() { 1 } else { 0 }) {
+        v.push(Sugestao { tipo: 2, titulo: if l.titulo.is_empty() { dados::dominio(&l.url) } else { l.titulo.clone() }, url: l.url.clone() });
+    }
+    // completa o domínio do principal resultado enquanto digita (só ao acrescentar letras, nunca ao apagar)
+    if cresceu && !q.contains(' ') && !q.contains('/') {
+        if let Some(l) = topo {
+            let d = dados::dominio(&l.url);
+            let d = d.trim_start_matches("www.");
+            let dl = d.to_lowercase();
+            if dl.starts_with(&ql) && dl.len() > ql.len() {
+                let completo = format!("{}{}", texto.trim_start(), &d[ql.len()..]);
+                let w_ = wz(&completo);
+                *COMPLETANDO.get() = true;
+                unsafe {
+                    let _ = SetWindowTextW(h, pc(&w_));
+                    let ini = texto.trim_start().encode_utf16().count();
+                    let fim = completo.encode_utf16().count();
+                    SendMessageW(h, 0x00B1, WPARAM(ini), LPARAM(fim as isize)); // EM_SETSEL
+                }
+                *COMPLETANDO.get() = false;
+            }
+        }
+    }
+    a().sugestoes = v;
+    crate::posicionar();
+    crate::invalidar();
+}
+
+/// a lista de sugestões embaixo do campo (por cima da página, que fica como imagem enquanto se digita)
+fn lista_sugestoes() {
+    if a().sugestoes.is_empty() || !a().editando {
+        return;
+    }
+    let campo = *RET_CAMPO.get();
+    let e = crate::escuro();
+    let larg = (campo.right - campo.left).max(420.0);
+    let x0 = ((campo.left + campo.right) / 2.0 - larg / 2.0).max(8.0);
+    let linha_h = 30.0;
+    let cab_h = 24.0;
+    // as linhas e os cabeçalhos
+    let mut itens: Vec<(Option<String>, Option<usize>)> = Vec::new();
+    let mut ultimo = 255u8;
+    for (k, sg) in a().sugestoes.iter().enumerate() {
+        let tipo = if sg.tipo == 1 { 1 } else { sg.tipo };
+        if tipo != ultimo {
+            let cab = match tipo {
+                0 => t("Top Hit"),
+                1 => format!("{} {}", dados::nome_motor(&a().ajustes.motor), t("Search")),
+                _ => t("Bookmarks and History"),
+            };
+            itens.push((Some(cab), None));
+            ultimo = tipo;
+        }
+        itens.push((None, Some(k)));
+    }
+    let altura: f32 = itens.iter().map(|x| if x.0.is_some() { cab_h } else { linha_h }).sum::<f32>() + 12.0;
+    let caixa = rf(x0, campo.bottom + 6.0, x0 + larg, campo.bottom + 6.0 + altura);
+    let rad = if a().tema == Tema::Sequoia { 10.0 } else { 16.0 };
+    sombra(caixa, rad, 2.0);
+    fill(caixa, if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) }, rad);
+    stroke_rect(inflate(caixa, -0.5), if e { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.1) }, rad - 0.5, 1.0);
+    let mut y = caixa.top + 6.0;
+    for (cab, k) in itens {
+        if let Some(c) = cab {
+            text(&c, tf("latB"), rf(caixa.left + 16.0, y, caixa.right - 16.0, y + cab_h), cinza_c());
+            y += cab_h;
+            continue;
+        }
+        let k = k.unwrap_or(0);
+        let sg = a().sugestoes[k].clone();
+        let r = rf(caixa.left + 6.0, y, caixa.right - 6.0, y + linha_h);
+        let sel = a().sug_sel == k as i32 || (a().sug_sel < 0 && quente(&r));
+        if sel {
+            fill(r, azul(), 7.0);
+        }
+        let tc = if sel { rgb(255, 255, 255, 1.0) } else { texto_c() };
+        let t2 = if sel { rgb(255, 255, 255, 0.8) } else { cinza_c() };
+        let ic = rf(r.left + 10.0, r.top + 7.0, r.left + 26.0, r.top + 23.0);
+        if sg.tipo == 1 {
+            icone_lupa(ic, tc);
+            text(&sg.titulo, tf("corpo"), rf(ic.right + 10.0, r.top, r.right - 10.0, r.bottom), tc);
+        } else {
+            if let Some(b) = icone_do_site(&sg.url, None) {
+                desenha_bmp(&b, ic, 1.0);
+            } else {
+                glifo("\u{E774}", "i12", ic, t2);
+            }
+            let tw = text_w(tf("corpo"), &sg.titulo).min((r.right - r.left) * 0.6);
+            text(&sg.titulo, tf("corpo"), rf(ic.right + 10.0, r.top, ic.right + 10.0 + tw, r.bottom), tc);
+            let d = dados::dominio(&sg.url);
+            text(&format!("— {}", d.trim_start_matches("www.")), tf("corpo"), rf(ic.right + 16.0 + tw, r.top, r.right - 10.0, r.bottom), t2);
+        }
+        hit(r, Acao::Sugestao(k));
+        y += linha_h;
+    }
 }
 
 pub fn editar_busca() {
