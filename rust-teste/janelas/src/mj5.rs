@@ -472,6 +472,12 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                     return LRESULT(1);
                 }
                 i.active = w_.0 != 0;
+                if i.custom {
+                    // a cor lembrada do novo estado já neste quadro (antes ficava a do estado anterior até a leitura)
+                    cores_do_estado(i, i.active);
+                    i.ativou_at = tick() | 1;
+                    i.cor_conferida = false;
+                }
                 paint(i);
                 update_shadow(i);
                 if i.active && !i.overlay.0.is_null() {
@@ -482,14 +488,22 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                     i.fast_until = tick().wrapping_add(700); // barra própria: a cor de inativa, logo que o app repintar
                     SetTimer(i.overlay, 1, 33, None);
                 }
-                // faixa filha: as cópias do ˅ e do grupo movido refeitas depois de o app repintar na cor nova
-                if i.filho && !i.overlay.0.is_null() {
+                // faixa filha: as cópias do ˅ e do grupo movido refeitas depois de o app repintar na cor nova (só no
+                // Chromium: fora dele a foto é a janela inteira e o WinUI piscava a cada ativação)
+                if i.filho && i.cromo && !i.overlay.0.is_null() {
                     i.recap_ate = tick().wrapping_add(500);
                     if !i.recap_on {
                         i.recap_on = true;
                         SetTimer(i.overlay, 11, REFOTO_MS, None);
                     }
                 }
+                DefSubclassProc(h, m, w_, l)
+            }
+            WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED if i.custom && !i.overlay.0.is_null() => {
+                // o app trocou de tema (claro/escuro, cor de destaque): relê a cor da barra a cada 33 ms por 1,5 s em vez
+                // de esperar a volta lenta do relógio (1,5 s ativa, 4 s inativa)
+                i.fast_until = tick().wrapping_add(1500);
+                SetTimer(i.overlay, 1, RELE_COR_MS, None);
                 DefSubclassProc(h, m, w_, l)
             }
             WM_SETTEXT => {
@@ -648,6 +662,17 @@ pub fn attach(h: HWND, mode: i32) {
             return;
         }
         i.custom = mode == 2;
+        if i.custom {
+            // as cores lembradas deste programa: a faixa já abre na cor da barra dele, sem o cinza #202020 inicial
+            for ativa in [false, true] {
+                if let Some(c) = cores_lidas(h, ativa) {
+                    i.cores_mem[ativa as usize] = c;
+                    i.cores_ok[ativa as usize] = true;
+                }
+            }
+            let ativa = GetForegroundWindow() == h;
+            cores_do_estado(i, ativa);
+        }
         if !i.custom {
             // sem título, ícone e botões do Windows (a barra fica só com a cor)
             let flags = WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON | WTNCA_NOSYSMENU;

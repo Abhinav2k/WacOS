@@ -56,6 +56,7 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             if i.sobre != 0 {
                                 i.recap_ate = tick().wrapping_add(400); // e mais uma vez logo depois de sair (o realce apaga)
                             }
+                            i.foto_motivo = "realce do mouse ou ativou";
                             medir_barra(i);
                         }
                         _ => {
@@ -119,9 +120,15 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             (false, true) => 8000,
                             (false, false) => 30000,
                         };
-                        if i.layout_at == 0 || ((i.active || i.recusa) && tick().wrapping_sub(i.layout_at) > cada) {
+                        // fora do Chromium a foto é a janela inteira (PrintWindow com o conteúdo do DWM), e no WinUI ela faz
+                        // a janela piscar: lá só mede quando pedido (aparecer, mudar de tamanho) ou recusada, sem a volta
+                        // periódica
+                        let periodica = i.cromo || i.recusa;
+                        if i.layout_at == 0 || (periodica && (i.active || i.recusa) && tick().wrapping_sub(i.layout_at) > cada) {
+                            i.foto_motivo = if i.layout_at == 0 { "pedida" } else if i.recusa { "recusada" } else { "periódica" };
                             medir_barra(i);
                         }
+                        diag_barra(i);
                     } else {
                         sample_caption(i);
                     }
@@ -593,7 +600,7 @@ pub fn sample_bar(i: &mut Info) {
             let estado = i.active as i32;
             // (200 ms depois de ativar/desativar: o app ainda repinta a barra na cor nova)
             let desde = tick().wrapping_sub(i.fast_until.wrapping_sub(700));
-            if i.cor_foto_ativa != estado && i.layout_at != 0 && desde > 200 {
+            if i.cromo && i.cor_foto_ativa != estado && i.layout_at != 0 && desde > 200 {
                 i.cor_foto_ativa = estado;
                 i.layout_at = 0; // a próxima volta do relógio mede pela foto do app, e as cores vêm junto
             }
@@ -658,6 +665,26 @@ pub fn sample_bar(i: &mut Info) {
         }
         let lc = if ver_esq { bgr_to_cor(left) } else { i.left_color };
         let rc = if ver_dir { bgr_to_cor(right) } else { i.right_color };
+        // a cor deste estado, já assentada (250 ms depois de ativar/desativar o app repintou), fica lembrada
+        let assentada = i.ativou_at == 0 || tick().wrapping_sub(i.ativou_at) > 250;
+        if ver_esq && ver_dir && assentada {
+            let k = i.active as usize;
+            if !i.cores_ok[k] || i.cores_mem[k] != (lc, rc) {
+                i.cores_mem[k] = (lc, rc);
+                i.cores_ok[k] = true;
+                cores_gravar(i.owner, i.active, (lc, rc));
+            }
+            // medida: a faixa ficou na cor certa já no quadro da troca, ou quanto tempo levou
+            if !i.cor_conferida {
+                i.cor_conferida = true;
+                let ms = tick().wrapping_sub(i.ativou_at);
+                if lc == i.left_color && rc == i.right_color {
+                    conta(i.owner, &format!("cor certa já ao {} (lembrada)", if i.active { "ativar" } else { "desativar" }));
+                } else {
+                    conta(i.owner, &format!("cor errada ao {}: certa {} ms depois", if i.active { "ativar" } else { "desativar" }, ms));
+                }
+            }
+        }
         if lc == i.left_color && rc == i.right_color && bar_h == i.bar_h {
             return;
         }

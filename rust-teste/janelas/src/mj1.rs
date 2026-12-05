@@ -15,7 +15,7 @@ pub static G_PROPRIO: AtomicBool = AtomicBool::new(false);
 pub static G_MSG_UNDO: AtomicU32 = AtomicU32::new(0);
 pub static G_MSG_ZOOM: AtomicU32 = AtomicU32::new(0);
 /// barra própria: ler a tela custa ~5,5 ms e a foto do app até ~30 ms, na thread da janela DELE (não baixar sem medir)
-pub const RELE_COR_MS: u32 = 100;
+pub const RELE_COR_MS: u32 = 33; // logo depois de ativar/trocar o tema: a cor do app lida a cada quadro (antes 100 ms)
 pub const REFOTO_MS: u32 = 250;
 pub const CLR_INVALID: u32 = 0xFFFF_FFFF;
 
@@ -166,6 +166,20 @@ pub struct Info {
     pub sobra_avisada: bool,
     /// já houve uma medida da barra (as seguintes só mudam a recusa confirmada por uma segunda)
     pub medida_feita: bool,
+    /// diagnóstico (linhas "barra:" a cada 5 s com atividade): pinturas, pinturas iguais à anterior (não enviadas à
+    /// composição), fotos da janela e o motivo da última
+    pub n_pint: u32,
+    pub n_igual: u32,
+    pub n_foto: u32,
+    pub diag_at: u32,
+    pub foto_motivo: &'static str,
+    pub ultimo_hash: u64,
+    /// a cor da barra do app por estado ([inativa, ativa]): esquerda e direita. Lembrada no Registro por programa e
+    /// classe, a faixa já abre e troca de estado na cor certa, sem esperar a leitura da tela
+    pub cores_mem: [(u32, u32); 2],
+    pub cores_ok: [bool; 2],
+    pub ativou_at: u32,
+    pub cor_conferida: bool,
     /// tamanho com que o recorte arredondado foi feito (0 = sem recorte)
     pub rgn: SIZE,
     pub il: i32,
@@ -270,6 +284,16 @@ impl Info {
             direita: false,
             sobra_avisada: false,
             medida_feita: false,
+            n_pint: 0,
+            n_igual: 0,
+            n_foto: 0,
+            diag_at: 0,
+            foto_motivo: "",
+            ultimo_hash: 0,
+            cores_mem: [(0, 0); 2],
+            cores_ok: [false; 2],
+            ativou_at: 0,
+            cor_conferida: true,
             rgn: SIZE::default(),
             il: -1,
             it: 0,
@@ -1181,9 +1205,23 @@ pub fn paint(i: &mut Info) {
             let mut c = dst;
             let _ = ScreenToClient(i.owner, &mut c);
             let _ = GdiFlush();
+            i.n_pint += 1;
             if !bits.is_null() {
-                dc_faixa(i, bits, w_, h);
+                // igual à última (o mesmo desenho, do mesmo tamanho): não vai para a composição. Cada envio era um quadro
+                // novo do DWM, e o mouse passando pela barra mandava vários por segundo
+                let px = std::slice::from_raw_parts(bits as *const u64, (w_ * h / 2) as usize);
+                let mut hs = 0xcbf2_9ce4_8422_2325u64 ^ ((w_ as u64) << 32 | h as u64);
+                for v in px {
+                    hs = (hs ^ v).wrapping_mul(0x100_0000_01b3);
+                }
+                if hs == i.ultimo_hash && i.dc_w == w_ && i.dc_h == h {
+                    i.n_igual += 1;
+                } else {
+                    i.ultimo_hash = hs;
+                    dc_faixa(i, bits, w_, h);
+                }
             }
+            diag_barra(i);
             // só quando muda de lugar/tamanho ou não está no topo das filhas (a cada movimento o app redesenhava à toa)
             let cur = win_rect(i.overlay);
             let mut cc = POINT { x: cur.left, y: cur.top };
@@ -1544,6 +1582,58 @@ pub fn saved_color(h: HWND) -> u32 {
         return saved_color(HWND::default()); // diálogo novo: a do programa por enquanto
     }
     CLR_INVALID
+}
+/// barra própria: as duas cores (esquerda, direita) da barra do app ativa ou inativa, por programa e classe
+fn cores_nome(h: HWND, ativa: bool) -> String {
+    format!("{}|{}|{}", exe_name(), class_name(h), if ativa { "propria-ativa" } else { "propria-inativa" })
+}
+pub fn cores_lidas(h: HWND, ativa: bool) -> Option<(u32, u32)> {
+    let mut v = 0u64;
+    let mut cb = 8u32;
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, COLORS_KEY, pc(&wz(&cores_nome(h, ativa))), RRF_RT_REG_QWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut cb)) }
+        .is_ok()
+        .then_some(((v >> 32) as u32, v as u32))
+}
+pub fn cores_gravar(h: HWND, ativa: bool, c: (u32, u32)) {
+    let nome = cores_nome(h, ativa);
+    let _ = std::thread::Builder::new().spawn(move || unsafe {
+        let v = ((c.0 as u64) << 32 | c.1 as u64).to_le_bytes();
+        let _ = RegSetKeyValueW(HKEY_CURRENT_USER, COLORS_KEY, pc(&wz(&nome)), REG_QWORD.0, Some(v.as_ptr() as *const _), 8);
+    });
+}
+/// a cor lembrada do estado `ativa` vai já para a faixa (abrir, ativar, desativar): false se não há
+pub fn cores_do_estado(i: &mut Info, ativa: bool) -> bool {
+    let k = ativa as usize;
+    if !i.cores_ok[k] {
+        return false;
+    }
+    let (l, r) = i.cores_mem[k];
+    i.left_color = l;
+    i.right_color = r;
+    i.dark = luma_escura_(l);
+    true
+}
+fn luma_escura_(c: u32) -> bool {
+    (get_r(c) as u32 * 299 + get_g(c) as u32 * 587 + get_b(c) as u32 * 114) / 1000 < 128
+}
+/// uma linha "barra:" a cada 5 s com atividade: quantas pinturas (e quantas iguais à anterior, que não foram para a
+/// composição) e fotos da janela, com o motivo da última foto
+pub fn diag_barra(i: &mut Info) {
+    let agora = tick() | 1;
+    if i.diag_at == 0 {
+        i.diag_at = agora;
+        return;
+    }
+    if agora.wrapping_sub(i.diag_at) < 5000 {
+        return;
+    }
+    if i.n_pint + i.n_foto > 0 {
+        conta(i.owner, &format!("5 s: {} pinturas ({} iguais, não enviadas), {} fotos da janela{}", i.n_pint, i.n_igual, i.n_foto, if i.n_foto > 0 { format!(" (última: {})", i.foto_motivo) } else { String::new() }));
+    }
+    i.n_pint = 0;
+    i.n_igual = 0;
+    i.n_foto = 0;
+    i.diag_at = agora;
 }
 /// grava em outra thread: escrever no Registro também espera o disco
 pub fn save_color(h: HWND, c: u32) {
