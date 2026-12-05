@@ -48,8 +48,9 @@
   .mw-controls-container > button .sc-symbol, .mw-zoom-controls > button .sc-symbol { background-color: var(--w-fg) !important; }
   .mw-compass { border-radius: 50% !important; }
   html.wacos-golden { --w-gap: 0px; --w-card-gap: 8px; }
-  html.wacos-golden #wacos-side .w-topo { height: 42px; }
-  html.wacos-plano #wacos-side .w-topo { height: 44px; }
+  /* o botão da lateral na linha dos semáforos (centro a 26 pt do topo da janela) */
+  html.wacos-golden #wacos-side .w-topo { height: 46px; padding-top: 8px; }
+  html.wacos-plano #wacos-side .w-topo { height: 44px; padding-top: 8px; }
   html.wacos-golden #wacos-side { border-radius: 0; box-shadow: .5px 0 0 var(--w-line); }
 
   /* o que saiu da página: a coluna de ícones, o botão dela, os links legais (vão para o rodapé da lateral) */
@@ -88,12 +89,14 @@
   html.wacos-sem-lateral #wacos-side { transform: translateX(calc(-100% - 20px)); opacity: 0; pointer-events: none; }
   /* topo da lateral: os semáforos (centro a 26 pt) à esquerda e o botão da lateral à direita; a busca começa em 48 pt
      no Tahoe (lateral solta, macOS 26) e em 42 pt no Golden Gate (lateral colada, macOS 27) */
-  #wacos-side .w-topo { height: 38px; flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 0 9px; -webkit-app-region: drag; app-region: drag; }
+  #wacos-side .w-topo { height: 38px; flex: none; display: flex; align-items: flex-start; justify-content: flex-end; padding: 2px 9px 0; -webkit-app-region: drag; app-region: drag; }
   .w-botao { -webkit-app-region: no-drag; app-region: no-drag; width: 30px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--w-fg2);
     display: grid; place-items: center; cursor: default; padding: 0; }
   .w-botao:hover { background: var(--w-hover); color: var(--w-fg); }
   .w-botao .wacos-sym { width: 18px; height: 18px; }
-  html.wacos-golden .w-botao.w-redondo { width: 36px; height: 36px; border-radius: 18px; background: var(--w-glass); box-shadow: var(--w-shadow); color: var(--w-fg); }
+  html.wacos-golden .w-botao.w-redondo { width: 36px; height: 36px; border-radius: 18px; color: var(--w-fg);
+    background-color: var(--w-liq-cor); background-image: var(--w-liq-brilho); box-shadow: var(--w-liq-sombra);
+    backdrop-filter: blur(14px) saturate(190%); -webkit-backdrop-filter: blur(14px) saturate(190%); }
 
   .w-busca { margin: 0 12px 10px; height: 34px; flex: none; border-radius: 17px; background: var(--w-field); display: flex; align-items: center; gap: 6px; padding: 0 10px; }
   .w-busca .wacos-sym { width: 14px; height: 14px; color: var(--w-fg2); }
