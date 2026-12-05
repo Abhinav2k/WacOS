@@ -492,6 +492,9 @@ fn fan_progress(i: usize) -> f32 {
     if st.foto {
         return 1.0;
     }
+    if anim::reduce_motion() {
+        return if st.closing { 0.0 } else { 1.0 }; // Reduzir movimento: o leque aparece e some sem subir
+    }
     if st.closing {
         let u = (((anim::now() - st.close_at) / 160.0) as f32).min(1.0);
         return 1.0 - u * u;

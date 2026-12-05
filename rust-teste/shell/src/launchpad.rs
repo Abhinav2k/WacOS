@@ -144,7 +144,7 @@ fn comp_animate(closing: bool) {
             (anim::ease((t * 1000.0 / ANIM_MS as f32).min(1.0)), anim::spring(t, 0.42, 0.86))
         };
         op[k] = ease;
-        z[k] = 1.10 - 0.10 * zoom_k;
+        z[k] = if anim::reduce_motion() { 1.0 } else { 1.10 - 0.10 * zoom_k }; // Reduzir movimento: só o fade
     }
     if !closing {
         op[K - 1] = 1.0;
@@ -975,7 +975,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
     }
     let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(None), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: ease, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
     dc.PushLayer(&lp, None);
-    let z = 1.10 - 0.10 * zoom_k; // os ícones chegam um pouco maiores e assentam
+    let z = if anim::reduce_motion() { 1.0 } else { 1.10 - 0.10 * zoom_k }; // os ícones chegam um pouco maiores e assentam
     dc.SetTransform(&mat::mul(&mat::scale(z, z, g.w / 2.0, g.h / 2.0), &base));
     let mut zb = Default::default();
     dc.GetTransform(&mut zb);

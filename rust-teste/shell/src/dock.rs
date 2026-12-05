@@ -3303,7 +3303,11 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             }
             if st.autohide {
                 st.hidden = want_hidden();
-                st.reveal = (st.reveal + if st.hidden { -dt } else { dt } / 0.32).clamp(0.0, 1.0);
+                st.reveal = if anim::reduce_motion() {
+                    if st.hidden { 0.0 } else { 1.0 } // Reduzir movimento: aparece e some sem deslizar
+                } else {
+                    (st.reveal + if st.hidden { -dt } else { dt } / 0.32).clamp(0.0, 1.0)
+                };
             } else {
                 st.reveal = 1.0;
             }

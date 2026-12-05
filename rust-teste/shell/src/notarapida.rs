@@ -100,7 +100,7 @@ fn current_vis() -> f32 {
     if st.anim_at == 0.0 {
         return st.vis;
     }
-    let dur = if st.to > st.from { 240.0 } else { 170.0 };
+    let dur = if anim::reduce_motion() { 1.0 } else if st.to > st.from { 240.0 } else { 170.0 }; // Reduzir movimento: sem deslizar
     let k = ((anim::now() - st.anim_at) / dur).min(1.0) as f32;
     st.from + (st.to - st.from) * (1.0 - (1.0 - k).powi(3))
 }
@@ -112,7 +112,7 @@ fn animate_to(vis: f32) {
     st.from = current_vis();
     st.to = vis;
     st.anim_at = anim::now();
-    let dur = if st.to > st.from { 240.0 } else { 170.0 };
+    let dur = if anim::reduce_motion() { 1.0 } else if st.to > st.from { 240.0 } else { 170.0 }; // Reduzir movimento: sem deslizar
     ui::gpu_slide(&st.s, offset_for(st.from), offset_for(st.from), offset_for(st.to), offset_for(st.to), dur);
     unsafe {
         if vis == 0.0 {

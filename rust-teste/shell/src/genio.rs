@@ -1168,11 +1168,12 @@ fn min_animate_salvo() -> Option<bool> {
 // o gênio liga e desliga pelo Ajustes na hora, sem reiniciar o Shell (#404, #448)
 static LIGADO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static COMP_INICIADO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Reduzir movimento: sem o gênio (a janela minimiza e volta como no Windows, sem deformar e deslizar até o Dock)
 fn ligado() -> bool {
-    LIGADO.load(std::sync::atomic::Ordering::Relaxed)
+    LIGADO.load(std::sync::atomic::Ordering::Relaxed) && !anim::reduce_motion()
 }
 pub fn create(hi: HINSTANCE) -> bool {
-    if ligado() {
+    if LIGADO.load(std::sync::atomic::Ordering::Relaxed) {
         return true;
     }
     let salvo = min_animate_salvo();

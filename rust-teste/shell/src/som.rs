@@ -1232,8 +1232,8 @@ fn paint_hud() {
     let (wpx, hpx) = ((ww * k).round() as i32, (hh * k).round() as i32);
     let now = anim::now();
     let (mut fade, mut scale) = (1.0f32, 1.0f32);
-    if st.hud_tahoe && !st.foto {
-        // aparece crescendo um pouco a partir do ícone, com a mola do Mac
+    if st.hud_tahoe && !st.foto && !anim::reduce_motion() {
+        // aparece crescendo um pouco a partir do ícone, com a mola do Mac (Reduzir movimento: aparece parado)
         let sp = anim::spring(((now - st.hud_shown_at) / 1000.0) as f32, 0.38, 0.8);
         scale = 0.86 + 0.14 * sp;
         fade = (((now - st.hud_shown_at) / 120.0) as f32).min(1.0);
@@ -1241,7 +1241,7 @@ fn paint_hud() {
     if st.hud_fade_at > 0.0 {
         let f = (1.0 - ((now - st.hud_fade_at) / if st.hud_tahoe { HUD_FADE_T } else { HUD_FADE_SQ }) as f32).clamp(0.0, 1.0);
         fade *= f;
-        if st.hud_tahoe {
+        if st.hud_tahoe && !anim::reduce_motion() {
             scale *= 0.96 + 0.04 * f;
         }
     }
