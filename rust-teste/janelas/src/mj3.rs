@@ -156,7 +156,9 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                         }
                     }
                     // os símbolos (× − +) só em cima dos botões do Mac, como no Mac
-                    let luzes = alvo == 0 && (!i.custom || (p.x as f32 / scale(i.owner)) < patch_l(i));
+                    let sc_ = scale(i.owner);
+                    let luzes = alvo == 0
+                        && (!i.custom || if i.direita { (bar_rect(i).right - bar_rect(i).left - p.x) as f32 / sc_ < patch_l(i) } else { (p.x as f32 / sc_) < patch_l(i) });
                     if luzes != i.hover_lights {
                         i.hover_lights = luzes;
                         paint(i);

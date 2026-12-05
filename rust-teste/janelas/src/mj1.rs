@@ -155,6 +155,10 @@ pub struct Info {
     pub right_color: u32,
     /// estado (ativa 1, inativa 0) em que a cor da barra foi pedida à foto do app (-1: nenhum); a tela estava coberta
     pub cor_foto_ativa: i32,
+    /// barra própria de um app que não é Chromium (WinUI 3, UWP, Terminal, Office, Firefox): não aceita mouse repassado,
+    /// então nada de grupo movido; com o lado esquerdo ocupado pelo app, os botões vão para a direita (direita)
+    pub cromo: bool,
+    pub direita: bool,
     /// tamanho com que o recorte arredondado foi feito (0 = sem recorte)
     pub rgn: SIZE,
     pub il: i32,
@@ -253,6 +257,8 @@ impl Info {
             left_color: rgb(32, 32, 32),
             right_color: rgb(32, 32, 32),
             cor_foto_ativa: -1,
+            cromo: false,
+            direita: false,
             rgn: SIZE::default(),
             il: -1,
             it: 0,
@@ -507,7 +513,8 @@ pub fn mode(h: HWND, showing: bool) -> i32 {
     // barra própria (Chrome, Discord, Electron): os três botões do Mac à esquerda e a faixa da cor da barra por cima
     // dos botões do Windows, SEM converter o maximizar (o F11 continua o dele) e sem recorte. barra_mac_propria=1 liga.
     if (cap as f32) < 20.0 * sc && barra_propria() && st & WS_THICKFRAME.0 != 0 && st & WS_MAXIMIZEBOX.0 != 0 && ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0 && !fullscreen(h) {
-        if class_name(h) == "Chrome_WidgetWin_1" && processo_chromium() && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
+        let cls = class_name(h);
+        if ((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls)) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
             return 2;
         }
     }
@@ -833,7 +840,7 @@ pub fn lights_layout(i: &Info) -> (f32, f32, f32) {
 /// estão
 pub fn lights_right(i: &Info) -> bool {
     tema_tahoe();
-    G_DIREITA.load(Ordering::SeqCst) && !i.custom && i.gr_w == 0 && i.seta_w == 0 && unified_bar(i.owner) == 0
+    (i.custom && i.direita) || (G_DIREITA.load(Ordering::SeqCst) && !i.custom && i.gr_w == 0 && i.seta_w == 0 && unified_bar(i.owner) == 0)
 }
 /// centro (pt) do botão k (0 vermelho, 1 amarelo, 2 verde) numa barra de ww pt; o desenho e o clique usam esta
 pub fn light_x(i: &Info, k: usize, ww: f32) -> f32 {
@@ -852,6 +859,9 @@ pub fn patch_l(i: &Info) -> f32 {
 }
 /// a faixa da esquerda pintada: os botões e, quando há, o grupo movido para depois deles
 pub fn patch_left(i: &Info) -> f32 {
+    if i.custom && i.direita {
+        return 0.0; // os botões estão na faixa da direita
+    }
     let sc = scale(i.owner);
     let mut w_ = patch_l(i);
     if i.chunk_w != 0 {
@@ -1279,7 +1289,9 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
                 rt.FillGeometry(&g, b, None);
             }
         };
-        fill(i.left_color, rf(0.0, 0.0, patch_left(i), hh), true);
+        if patch_left(i) > 0.0 {
+            fill(i.left_color, rf(0.0, 0.0, patch_left(i), hh), true);
+        }
         fill(i.right_color, rf(ww - patch_r(i), 0.0, ww, hh), false);
         if i.filho {
             // o grupo movido e o ˅ (cópias da foto do app), no lugar deles na faixa

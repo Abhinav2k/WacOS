@@ -672,10 +672,11 @@ pub fn attach(h: HWND, mode: i32) {
             }
         } else {
             i.dark = dark(); // barra própria: os botões do Mac e a faixa por cima dos botões do app
+            i.cromo = class_name(h) == "Chrome_WidgetWin_1" && processo_chromium();
             let _ = SetPropW(h, w!("MacJanelaPropria"), HANDLE(1 as *mut _));
             i.patch_r = *G_ULTIMO_PATCH.get();
             lead_w_set(lead_w(i) - *G_SETA_AJUSTE.get());
-            if gancho_abas(true) {
+            if i.cromo && gancho_abas(true) {
                 let _ = SetPropW(h, w!("MacJanelaAbas"), HANDLE(1 as *mut _));
                 refaz_barra(h); // Chrome medido: as abas começam depois dos botões do Mac
             }

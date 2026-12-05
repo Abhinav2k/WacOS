@@ -217,6 +217,15 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             }
         }
     }
+    // WinUI 3: os três botões do Windows são uma filha (ReunionWindowingCaptionControls); a faixa vai até a borda
+    // esquerda dela, sem depender do desenho
+    if let Some(c) = filha_classe(h, "ReunionWindowingCaptionControls") {
+        let cr = win_rect(c);
+        let f = frame_rect(h);
+        if cr.right > cr.left && cr.left > f.left {
+            pr = (f.right - cr.left) as f32 / sc + 2.0;
+        }
+    }
     if pr > 0.0 && (pr - i.patch_r).abs() >= 1.0 {
         i.patch_r = pr;
         *G_ULTIMO_PATCH.get() = pr;
@@ -264,7 +273,8 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         let (ba, bb) = (ya.max(cy - (10.0 * sc) as i32), yb.min(cy + (10.0 * sc) as i32));
         let ink = |x: i32| (ba..bb).any(|y| dist3(at(x, y), bg) > 40);
         let lights = (patch_l(i) * sc) as i32;
-        let s0 = (x0 + 1..x1.min(x0 + lights)).find(|&x| ink(x)).unwrap_or(-1);
+        // (o grupo movido recebe o mouse repassado por mensagem: só o Chromium aceita)
+        let s0 = if i.cromo { (x0 + 1..x1.min(x0 + lights)).find(|&x| ink(x)).unwrap_or(-1) } else { -1 };
         if s0 >= 0 {
             let need = (24.0 * sc) as i32;
             // o fim de um grupo que começa em `de`: o último ponto com desenho antes de um vão de 24 pt (e o vão achado)
@@ -385,7 +395,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             y += 1;
         }
         // (5) o grupo do app logo antes dos botões do Windows vai para a borda direita (só com a faixa filha)
-        if i.filho && i.patch_r > 0.0 {
+        if i.filho && i.cromo && i.patch_r > 0.0 {
             let pr0 = x1 - (i.patch_r * sc) as i32;
             let need = (24.0 * sc) as i32;
             let mut e1 = -1;
@@ -435,6 +445,16 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
                     i.gr_h = tb - ta;
                 }
             }
+        }
+        if sobra && !i.cromo && !recusa {
+            // o app desenha debaixo dos botões do Mac (ícone e título do WhatsApp, abas do Terminal e do Bloco de Notas,
+            // a barra de acesso rápido do Office): os botões vão para a faixa da direita, no lugar dos do Windows. Fica
+            // assim para esta janela (sem ir e voltar a cada medida)
+            if !i.direita {
+                i.direita = true;
+                place_overlay(i);
+            }
+            sobra = false;
         }
         if sobra && !recusa {
             recusa = true;
@@ -637,4 +657,27 @@ pub fn gancho_abas(on: bool) -> bool {
         // no slot 124): só versões conferidas ao vivo entram na tabela; nas outras a faixa recusa como antes
     }
     false
+}
+
+/// a primeira filha visível desta classe (direta ou não)
+pub fn filha_classe(h: HWND, classe: &str) -> Option<HWND> {
+    struct B<'a> {
+        classe: &'a str,
+        achou: HWND,
+    }
+    unsafe extern "system" fn cb(c: HWND, l: LPARAM) -> BOOL {
+        crate::guarda(FALSE, || {
+            let b = &mut *(l.0 as *mut B);
+            if IsWindowVisible(c).as_bool() && class_name(c) == b.classe {
+                b.achou = c;
+                return FALSE;
+            }
+            TRUE
+        })
+    }
+    let mut b = B { classe, achou: HWND::default() };
+    unsafe {
+        let _ = EnumChildWindows(h, Some(cb), LPARAM(&mut b as *mut _ as isize));
+    }
+    (!b.achou.0.is_null()).then_some(b.achou)
 }
