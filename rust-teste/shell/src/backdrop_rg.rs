@@ -925,7 +925,10 @@ pub mod rg {
     }
 
     /// Monta o fundo em tex: o papel de parede, a mesa e as janelas na ordem (só na área das peças)
+    /// muda a cada montagem do fundo (e quando a tela montada é recriada): o desenho de uma peça só muda com ela
+    static MONTAGEM: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     fn compose() {
+        MONTAGEM.fetch_add(1, Ordering::SeqCst);
         let r = rg();
         let (Some(target), Some(util)) = (r.target.clone(), r.util.clone()) else { return };
         let areas = glass_areas();
@@ -1294,6 +1297,7 @@ pub mod rg {
                 let sf: IDXGISurface = tex.cast()?;
                 let util = r.util.as_ref().unwrap();
                 let mk = |opt, alpha| D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: alpha }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: opt, colorContext: std::mem::ManuallyDrop::new(None) };
+                MONTAGEM.fetch_add(1, Ordering::SeqCst);
                 r.screen = Some(util.CreateBitmapFromDxgiSurface(&sf, Some(&mk(D2D1_BITMAP_OPTIONS_NONE, D2D1_ALPHA_MODE_IGNORE)))?);
                 r.target = Some(util.CreateBitmapFromDxgiSurface(&sf, Some(&mk(D2D1_BITMAP_OPTIONS_TARGET, D2D1_ALPHA_MODE_PREMULTIPLIED)))?);
                 r.tex = Some(tex);
@@ -1625,6 +1629,18 @@ pub mod rg {
         }
     }
 
+    /// a mesma peça pedida de novo (painel animando opacidade ou escala pela Composição): o desenho só muda se a
+    /// janela andou ou o fundo foi montado de novo; antes refazia a peça inteira (camadas, ruído) a cada quadro
+    pub(super) fn redraw_se_mudou(e: &mut Entry) {
+        if e.rg_gen != 0 && e.rg_gen == MONTAGEM.load(Ordering::SeqCst) && e.surf.is_some() {
+            let wr = win_rect(e.hwnd);
+            let l = e.last_rect;
+            if wr.left == l.left && wr.top == l.top && wr.right == l.right && wr.bottom == l.bottom {
+                return;
+            }
+        }
+        redraw(e);
+    }
     pub(super) fn redraw(e: &mut Entry) {
         ST_REDRAWS.fetch_add(1, Ordering::Relaxed);
         let r = rg();
@@ -1632,6 +1648,7 @@ pub mod rg {
             return;
         }
         if covered_by_fullscreen(e.hwnd) {
+            e.rg_gen = 0;
             return; // atrás do app em tela cheia: ninguém vê; redesenha quando ele sair
         }
         // peça nova ou que se mexeu para fora da área montada: monta o fundo de novo (a montagem redesenha todas)
@@ -1643,6 +1660,7 @@ pub mod rg {
         }
         let wr = win_rect(e.hwnd);
         e.last_rect = wr;
+        e.rg_gen = MONTAGEM.load(Ordering::SeqCst);
         let px = unsafe { GetDpiForWindow(e.hwnd) } as f32 / 96.0;
         let px = if px <= 0.0 { 1.0 } else { px };
         let Ok(si) = e.surf.as_ref().unwrap().cast::<ICompositionDrawingSurfaceInterop>() else { return };
