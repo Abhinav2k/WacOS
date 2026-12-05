@@ -72,6 +72,8 @@ struct S {
     // o alerta
     target: HWND,
     on_yes: Option<Box<dyn FnOnce()>>,
+    /// pergunta de três respostas do próprio Shell (escolher): 1 = o botão azul, 2 = o terceiro, 0 = Cancelar
+    on_choice: Option<Box<dyn FnOnce(i32)>>,
     title: String,
     info: String,
     yes: String,
@@ -691,6 +693,7 @@ fn close() {
     }
     st.target = HWND::default();
     st.on_yes = None;
+    st.on_choice = None;
     st.id_yes = 0;
     st.id_no = 0;
     st.id_third = 0;
@@ -701,19 +704,24 @@ fn close() {
 }
 /// alerta na tela (de outro programa ou do próprio Shell)
 fn aberto() -> bool {
-    !g().target.0.is_null() || g().on_yes.is_some()
+    !g().target.0.is_null() || g().on_yes.is_some() || g().on_choice.is_some()
 }
 /// responde na janela original (o botão dela) ou faz a pergunta do próprio Shell
 fn answer(yes: bool, third: bool) {
     let st = g();
     let t = st.target;
     let on_yes = st.on_yes.take();
+    let on_choice = st.on_choice.take();
     let (id_yes, id_no, id_third, task_dlg) = (st.id_yes, st.id_no, st.id_third, st.task_dlg);
     let mut back = RECT::default();
     unsafe {
         let _ = GetWindowRect(st.wnd, &mut back);
     }
     close();
+    if let Some(f) = on_choice {
+        f(if third { 2 } else if yes { 1 } else { 0 });
+        return;
+    }
     if let Some(f) = on_yes {
         if yes {
             f();
@@ -821,7 +829,7 @@ fn tira_da_tela(dlg: HWND) -> Option<RECT> {
 /// textos da janela original (pergunta, nome do arquivo) e o alerta do Mac no lugar
 fn take(dlg: HWND) {
     let st = g();
-    if !st.target.0.is_null() {
+    if !st.target.0.is_null() || st.on_choice.is_some() {
         return;
     }
     // os textos direto dos Static da janela (a UI Automation voltava vazia nas caixas de mensagem do Ableton); uma linha
@@ -979,7 +987,7 @@ fn rotulo(s_: &str) -> String {
 /// caixa de mensagem comum (MessageBox) de qualquer programa → alerta do Mac
 fn take_message(dlg: HWND) {
     let st = g();
-    if !st.target.0.is_null() || !unsafe { IsWindowVisible(dlg).as_bool() } {
+    if !st.target.0.is_null() || st.on_choice.is_some() || !unsafe { IsWindowVisible(dlg).as_bool() } {
         return;
     }
     let (mut text_w, mut outro) = (HWND::default(), false);
@@ -1131,7 +1139,7 @@ fn show(mut cx: i32, mut cy: i32) {
 /// pergunta do próprio Shell (Esvaziar Lixeira do Dock, Desligar...): o mesmo alerta, no meio da tela
 pub fn confirm(titulo: &str, texto: &str, botao: &str, ok: Box<dyn FnOnce()>, icone: &str) {
     let st = g();
-    if !st.target.0.is_null() {
+    if !st.target.0.is_null() || st.on_choice.is_some() {
         return; // já tem um alerta aberto
     }
     st.title = titulo.into();
@@ -1148,6 +1156,34 @@ pub fn confirm(titulo: &str, texto: &str, botao: &str, ok: Box<dyn FnOnce()>, ic
     }
     show((mi.rcWork.left + mi.rcWork.right) / 2, mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top) / 3);
     g().target = HWND::default();
+}
+/// pergunta do próprio Shell com três respostas (o conflito de cópia: Substituir, Ignorar, Parar; o Desligar do
+/// Windows: Desligar, Reiniciar, Cancelar). `f` recebe 1 (`sim`, o botão azul), 2 (`terceiro`) ou 0 (`nao`, Esc).
+/// Devolve false (e não chama `f`) se já houver um alerta na tela.
+pub fn escolher(titulo: &str, texto: &str, sim: &str, nao: &str, terceiro: &str, f: Box<dyn FnOnce(i32)>, icone: &str) -> bool {
+    let st = g();
+    if aberto() {
+        return false;
+    }
+    st.title = titulo.into();
+    st.info = texto.into();
+    st.yes = sim.into();
+    st.no = nao.into();
+    st.third = terceiro.into();
+    st.id_third = 7; // três botões (o desenho só olha se há um terceiro)
+    st.single = false;
+    st.on_yes = None;
+    st.on_choice = Some(f);
+    set_icon(icone);
+    let mut c = POINT::default();
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GetCursorPos(&mut c);
+        let _ = GetMonitorInfoW(MonitorFromPoint(c, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+    }
+    show((mi.rcWork.left + mi.rcWork.right) / 2, mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top) / 3);
+    g().target = HWND::default();
+    true
 }
 /// aviso do próprio Shell com um botão só (o "Sobre" dos apps do WacOS, issue #548): fecha no OK, Esc ou Enter
 pub fn informar(titulo: &str, texto: &str, icone: &str) {
@@ -1443,10 +1479,32 @@ pub fn stop() {
 }
 /// modo foto: o alerta de Esvaziar Lixeira (ou, com `tres`, uma caixa de três botões) no meio da tela
 pub fn foto(tela_w: f32, tela_h: f32, tres: bool) {
+    foto_de(tela_w, tela_h, if tres { "tres" } else { "" });
+}
+/// --painel=alerta[:tres|desligar|conflito]: o Desligar do Windows (desligar.rs) e o Substituir ou Ignorar
+/// (progresso.rs) no alerta do Mac
+pub fn foto_de(tela_w: f32, tela_h: f32, qual: &str) {
     let st = g();
     st.foto = true;
     st.on_yes = Some(Box::new(|| {}));
-    if tres {
+    let tres = qual == "tres";
+    if qual == "desligar" {
+        st.title = tr("Tem certeza de que deseja desligar o computador agora?");
+        st.info.clear();
+        st.yes = tr("Desligar");
+        st.no = tr("Cancelar");
+        st.third = tr("Reiniciar");
+        st.id_third = 7;
+        set_icon("sym:pc");
+    } else if qual == "conflito" {
+        st.title = format!("{}relatorio.pdf{}", tr("Já existe um item chamado “"), tr("” neste local."));
+        st.info = tr("Deseja substituí-lo pelo que você está copiando?");
+        st.yes = tr("Substituir");
+        st.no = tr("Parar");
+        st.third = tr("Ignorar");
+        st.id_third = 7;
+        set_icon("pack:Finder");
+    } else if tres {
         st.title = tr("Deseja salvar as alterações feitas no documento?");
         st.info = tr("Suas alterações serão perdidas se você não salvá-las.");
         st.yes = tr("Salvar");

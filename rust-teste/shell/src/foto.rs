@@ -151,7 +151,7 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         } else if nome == "executar" {
             crate::executar::foto(w, h, extra); // --painel=executar[:<texto digitado>]
         } else if nome == "alerta" {
-            crate::alertas::foto(w, h, extra == "tres");
+            crate::alertas::foto_de(w, h, extra); // --painel=alerta[:tres|desligar|conflito]
         } else if nome == "menu" {
             crate::menus::foto(w, h);
         } else if nome == "progresso" {

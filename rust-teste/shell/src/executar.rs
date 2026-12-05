@@ -993,7 +993,7 @@ unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, _
     if obj != OBJID_WINDOW.0 || h.0.is_null() || GetAncestor(h, GA_ROOT) != h {
         return;
     }
-    if classe(h) == "#32770" && ligado() {
+    if classe(h) == "#32770" && (ligado() || crate::desligar::ligado()) {
         let _ = PostMessageW(g().wnd, WM_EX_CHECK, WPARAM(0), LPARAM(h.0 as isize));
     }
 }
@@ -1003,7 +1003,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         WM_EX_CHECK => {
             let t = HWND(l.0 as *mut _);
             if IsWindow(t).as_bool() && IsWindowVisible(t).as_bool() {
-                take(t);
+                if crate::desligar::e_desligar(t) {
+                    crate::desligar::take(t); // Alt+F4 na área de trabalho (desligar.rs)
+                } else {
+                    take(t);
+                }
             }
             LRESULT(0)
         }
