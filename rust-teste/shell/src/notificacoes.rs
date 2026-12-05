@@ -2799,7 +2799,8 @@ fn is_toast(h: HWND) -> bool {
     }
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
-    if !apps::exe_of_pid(pid).to_lowercase().contains("shellexperiencehost.exe") {
+    let exe = apps::exe_of_pid(pid).to_lowercase();
+    if !exe.contains("shellexperiencehost.exe") && !exe.contains("explorer.exe") {
         return false;
     }
     st.toast = h;
@@ -2818,6 +2819,7 @@ unsafe extern "system" fn on_toast(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, 
     st.toast_rect = r;
     st.toast_moved = true;
     let _ = SetWindowPos(h, None, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    let _ = ShowWindow(h, SW_HIDE);
     RAPIDO_ATE.store(GetTickCount().wrapping_add(3000), Ordering::Relaxed); // a leitura vem já, e depressa por 3 s
     wake();
 }
