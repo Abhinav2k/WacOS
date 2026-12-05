@@ -572,6 +572,9 @@ pub fn load(finder_exe: &str) {
         for a in l.iter_mut() {
             healed |= heal(a);
         }
+        if mapas_no_dock() {
+            healed = true;
+        }
         if healed {
             save();
         }
@@ -595,7 +598,27 @@ pub fn load(finder_exe: &str) {
         }
     }
     log!("dock: importados {} apps fixos da barra de tarefas", l.len() - 1);
+    mapas_no_dock();
     save();
+}
+/// O Mapas entra no Dock por padrão: numa instalação nova junto com o que veio da barra de tarefas, e num Dock que já
+/// existia uma vez só, no fim (dock_mapas=1 no ajustes.txt); se a pessoa tirar, não volta. true: entrou agora
+fn mapas_no_dock() -> bool {
+    if shell::foto() || shell::setting("dock_mapas", "0") == "1" {
+        return false;
+    }
+    let exe = format!("{}\\{}", shell::dir(), comum::nomes::EXE_MAPS);
+    if !std::path::Path::new(&exe).exists() {
+        return false;
+    }
+    shell::set_setting("dock_mapas", "1");
+    let low = lower(&exe);
+    if list().iter().any(|a| a.id == low || lower(&a.exe) == low) {
+        return false;
+    }
+    list().push(App { id: low.clone(), exe: low, launch: exe.clone(), name: our_name(&exe), pinned: true, ..Default::default() });
+    log!("dock: Mapas fixado (padrão)");
+    true
 }
 /// issue #49: um .exe que é um app só (não navegador Chromium, não app da Loja nem o hospedeiro UWP)
 fn exe_de_um_app(exe_lower: &str) -> bool {
