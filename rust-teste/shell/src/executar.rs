@@ -450,12 +450,14 @@ fn pos_botoes(h: f32) {
 }
 fn tinta() -> (Cor, f32) {
     let dark = ui::dark();
+    // como os alertas (alertas::tint): o material do Mac apaga o que está atrás; Piece::piso segura esta opacidade
+    // mesmo com a transparência no mínimo nos Ajustes
     if golden() {
-        (if dark { col(0.16, 0.16, 0.17, 0.86) } else { col(0.97, 0.96, 0.95, 0.86) }, 30.0)
+        (if dark { col(0.15, 0.15, 0.16, 0.88) } else { col(0.97, 0.96, 0.95, 0.86) }, 30.0)
     } else if tahoe() {
-        (if dark { col(0.16, 0.16, 0.17, 0.82) } else { col(0.96, 0.96, 0.97, 0.86) }, 30.0)
+        (if dark { col(0.15, 0.15, 0.16, 0.88) } else { col(0.97, 0.97, 0.98, 0.86) }, 30.0)
     } else {
-        (if dark { col(0.16, 0.16, 0.17, 0.80) } else { col(0.94, 0.94, 0.95, 0.74) }, 30.0)
+        (if dark { col(0.17, 0.17, 0.18, 0.88) } else { col(0.95, 0.95, 0.96, 0.85) }, 30.0)
     }
 }
 unsafe fn txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: &IDWriteTextFormat, r: RectF) {
@@ -625,7 +627,7 @@ fn paint() {
     }
     let (tn, frost) = tinta();
     if st.glass {
-        backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: r_ * k, ..Default::default() }], tn, frost);
+        backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: r_ * k, piso: tn.a, ..Default::default() }], tn, frost);
     }
     let mo = anim::panel_in(anim::now() - st.open_at);
     ui::gpu_motion(&st.s, mo.scale, wpx as f32 / 2.0, hpx as f32 / 2.0, mo.fade);
@@ -694,7 +696,8 @@ fn take(dlg: HWND) {
     }
     unsafe {
         if !st.target.0.is_null() && IsWindow(st.target).as_bool() && st.target != dlg {
-            return; // já há uma no painel: a segunda fica a do Windows
+            devolve_original(dlg); // já há uma no painel: a segunda fica a do Windows (de volta à tela)
+            return;
         }
         let mut wr = RECT::default();
         let _ = GetWindowRect(dlg, &mut wr);
@@ -754,6 +757,14 @@ fn frente() {
         let _ = SetFocus(st.wnd);
         if att {
             let _ = AttachThreadInput(me, ft, false);
+        }
+        // a Executar veio sem o foco (aberta por outro programa, ou o Windows recusou): sem isto o painel ficava na
+        // tela sem o teclado, e o que se digitava ia para a janela de trás
+        if GetForegroundWindow() != st.wnd {
+            shell::libera_frente();
+            let _ = SetForegroundWindow(st.wnd);
+            let _ = SetFocus(st.wnd);
+            log!("executar: o painel pediu o foco de novo ({})", if GetForegroundWindow() == st.wnd { "ok" } else { "recusado" });
         }
     }
 }
@@ -989,11 +1000,35 @@ unsafe fn tecla(vk: VIRTUAL_KEY) {
         }
     }
 }
-unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
-    if obj != OBJID_WINDOW.0 || h.0.is_null() || GetAncestor(h, GA_ROOT) != h {
+/// a Executar do Windows sai da tela na hora, dentro do evento (só chamadas locais: classe, ids, posição assíncrona).
+/// Esperar a mensagem posta deixava a janela do Windows piscar no canto antes do painel (o dialogs.rs a revela no SHOW)
+fn esconde_ja(dlg: HWND) {
+    unsafe {
+        if !GetPropW(dlg, w!("ShellExecutarFora")).is_invalid() {
+            return;
+        }
+        let mut wr = RECT::default();
+        let _ = GetWindowRect(dlg, &mut wr);
+        if wr.left > -30000 {
+            guarda_lugar(dlg, &wr);
+        }
+        if SetWindowPos(dlg, None, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS).is_ok() {
+            let _ = SetPropW(dlg, w!("ShellExecutarFora"), HANDLE(1 as *mut _));
+        }
+    }
+}
+unsafe extern "system" fn on_show(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
+    if (ev != EVENT_OBJECT_CREATE && ev != EVENT_OBJECT_SHOW) || obj != OBJID_WINDOW.0 || h.0.is_null() || GetAncestor(h, GA_ROOT) != h {
         return;
     }
-    if classe(h) == "#32770" && (ligado() || crate::desligar::ligado() || crate::propriedades::ligado() || crate::paineis::algum_ligado()) {
+    if classe(h) != "#32770" {
+        return;
+    }
+    // no CREATE os controles quase sempre já existem (o evento chega depois, fora do processo); senão, no SHOW
+    if ligado() && e_executar(h) {
+        esconde_ja(h);
+    }
+    if ev == EVENT_OBJECT_SHOW && (ligado() || crate::desligar::ligado() || crate::propriedades::ligado() || crate::paineis::algum_ligado()) {
         let _ = PostMessageW(g().wnd, WM_EX_CHECK, WPARAM(0), LPARAM(h.0 as isize));
     }
 }
@@ -1244,7 +1279,7 @@ pub fn create(hi: HINSTANCE) -> bool {
         apps::ours().push(st.back);
         st.s.hwnd = st.wnd;
         // sempre ouvindo (barato); o ajuste é lido a cada janela, então ligar e desligar não pede reiniciar o Shell
-        st.hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio());
+        st.hook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio());
     }
     true
 }

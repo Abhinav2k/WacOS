@@ -65,6 +65,9 @@ pub struct Piece {
     pub cap_r: f32,
     pub circ: Vec<D2D1_ELLIPSE>,
     pub broken: u32,
+    /// opacidade mínima da tinta, acima do ajuste de transparência (alertas e painéis de diálogo: no Mac o material
+    /// deles apaga o que está atrás; com a transparência no mínimo eles ficavam quase invisíveis). 0 = só o ajuste
+    pub piso: f32,
 }
 static STYLE: Global<Style> = Global::new(Style { liquid: false, golden: false, leopard: false, tinted: false, refraction: 0.6, reduce: false, tint_k: 0.5, real: false });
 /// a opacidade da tinta dos menus de contexto conforme Ajustes > Transparência e Efeitos (backdrop.cpp, mg.alpha)
@@ -345,7 +348,7 @@ fn pecas_sem_real(e: &mut Entry, ativo: bool) -> Result<()> {
         kids.InsertAbove(&v, &below)?;
         e.pecas_fosco.push(v);
     }
-    let pt_ = adjust_tint(e.piece_tint);
+    let pt0 = adjust_tint(e.piece_tint);
     for (i, v) in e.pecas_fosco.iter().enumerate() {
         let k = i / 2;
         if k >= e.pieces.len() {
@@ -353,6 +356,7 @@ fn pecas_sem_real(e: &mut Entry, ativo: bool) -> Result<()> {
             continue;
         }
         let pc = &e.pieces[k];
+        let pt_ = Cor { a: pt0.a.max(pc.piso.min(1.0)), ..pt0 };
         let (pw, ph) = (pc.r.right - pc.r.left, pc.r.bottom - pc.r.top);
         v.SetOffset(Vector3 { X: pc.r.left, Y: pc.r.top, Z: 0.0 })?;
         v.SetSize(v2(pw, ph))?;
@@ -412,7 +416,8 @@ fn apply(e: &mut Entry) -> Result<()> {
             let p = e.pieces[0].clone();
             if p.r.left <= 1.0 && p.r.top <= 1.0 && p.r.right >= e.w - 1.0 && p.r.bottom >= e.h - 1.0 {
                 e.geo.SetCornerRadius(v2(p.radius, p.radius))?;
-                let pt_ = adjust_tint(e.piece_tint);
+                let mut pt_ = adjust_tint(e.piece_tint);
+                pt_.a = pt_.a.max(p.piso.min(1.0));
                 e.tint_brush.SetColor(ucol(pt_.r, pt_.g, pt_.b, pt_.a))?;
             } else {
                 pecas_sem_real(e, true)?;

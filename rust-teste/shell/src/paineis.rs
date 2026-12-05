@@ -518,12 +518,14 @@ fn fmt(size: f32, wt: DWRITE_FONT_WEIGHT, a: DWRITE_TEXT_ALIGNMENT) -> IDWriteTe
 }
 fn tinta() -> (Cor, f32) {
     let dark = ui::dark();
+    // como os alertas (alertas::tint): o material do Mac apaga o que está atrás; Piece::piso segura esta opacidade
+    // mesmo com a transparência no mínimo nos Ajustes
     if golden() {
-        (if dark { col(0.16, 0.16, 0.17, 0.86) } else { col(0.97, 0.96, 0.95, 0.86) }, 30.0)
+        (if dark { col(0.15, 0.15, 0.16, 0.88) } else { col(0.97, 0.96, 0.95, 0.86) }, 30.0)
     } else if tahoe() {
-        (if dark { col(0.16, 0.16, 0.17, 0.82) } else { col(0.96, 0.96, 0.97, 0.86) }, 30.0)
+        (if dark { col(0.15, 0.15, 0.16, 0.88) } else { col(0.97, 0.97, 0.98, 0.86) }, 30.0)
     } else {
-        (if dark { col(0.16, 0.16, 0.17, 0.88) } else { col(0.94, 0.94, 0.95, 0.86) }, 30.0)
+        (if dark { col(0.17, 0.17, 0.18, 0.88) } else { col(0.95, 0.95, 0.96, 0.85) }, 30.0)
     }
 }
 unsafe fn txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: &IDWriteTextFormat, r: RectF, c: Cor) {
@@ -724,7 +726,7 @@ fn paint() {
     }
     let (tn, frost) = tinta();
     if st.glass {
-        backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: r_ * k, ..Default::default() }], tn, frost);
+        backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: r_ * k, piso: tn.a, ..Default::default() }], tn, frost);
     }
     let mo = anim::panel_in(anim::now() - st.open_at);
     ui::gpu_motion(&st.s, mo.scale, wpx as f32 / 2.0, hpx as f32 / 2.0, mo.fade);

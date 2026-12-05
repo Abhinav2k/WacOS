@@ -555,11 +555,13 @@ fn tint() -> (Cor, f32) {
     } else if golden_wide() {
         (if dark { col(0.16, 0.16, 0.17, 0.98) } else { col(1.0, 1.0, 1.0, 0.98) }, 30.0)
     } else if golden() {
-        (if dark { col(0.16, 0.16, 0.17, 0.82) } else { col(0.96, 0.95, 0.94, 0.80) }, 30.0)
+        (if dark { col(0.15, 0.15, 0.16, 0.88) } else { col(0.97, 0.96, 0.95, 0.86) }, 30.0)
     } else if tahoe() {
-        (if dark { col(0.16, 0.16, 0.17, 0.82) } else { col(0.96, 0.96, 0.97, 0.86) }, 30.0)
+        // o material do NSAlert do macOS 26 (guia, layers_alert_sheet): o fundo vira uma faixa de brilho de 0,2 a 0,6
+        // com 35 % de preto por cima; aqui, desfoque largo e tinta quase fechada (o que está atrás só aparece apagado)
+        (if dark { col(0.15, 0.15, 0.16, 0.88) } else { col(0.97, 0.97, 0.98, 0.86) }, 30.0)
     } else {
-        (if dark { col(0.16, 0.16, 0.17, 0.80) } else { col(0.94, 0.94, 0.95, 0.70) }, 30.0)
+        (if dark { col(0.17, 0.17, 0.18, 0.88) } else { col(0.95, 0.95, 0.96, 0.85) }, 30.0)
     }
 }
 fn paint() {
@@ -607,7 +609,7 @@ fn paint() {
     }
     let (tn, frost) = tint();
     if st.glass {
-        backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: if golden_wide() { 16.0 } else { r_ } * k, ..Default::default() }], tn, frost);
+        backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: if golden_wide() { 16.0 } else { r_ } * k, piso: tn.a, ..Default::default() }], tn, frost);
     }
     let mo = anim::panel_in(anim::now() - st.open_at); // aparece com a mola comum, em volta do centro
     ui::gpu_motion(&st.s, mo.scale, wpx as f32 / 2.0, hpx as f32 / 2.0, mo.fade);
