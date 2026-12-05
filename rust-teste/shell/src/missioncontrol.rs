@@ -1876,3 +1876,7 @@ pub fn foto(tela_w: f32, tela_h: f32, aberta: bool) {
     st.wall = None;
     st.desk_wall = None;
 }
+/// modo foto --medir: só repinta (o estado do foto() continua)
+pub fn foto_repinta() {
+    paint();
+}

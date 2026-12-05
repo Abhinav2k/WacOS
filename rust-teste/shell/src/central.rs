@@ -3975,3 +3975,7 @@ pub fn refresh_bluetooth_batteries() {
 pub fn bluetooth_batteries() -> Vec<BtDevice> {
     DET_LIST.lock().unwrap().1.iter().filter(|d| d.connected && d.battery >= 0).cloned().collect()
 }
+/// modo foto --medir: só repinta (o estado do foto() continua)
+pub fn foto_repinta() {
+    paint();
+}

@@ -14,6 +14,7 @@ mod bloqueio;
 mod atualizacao;
 mod copiados; // histórico da área de transferência no Win+V (pedido do Discord), historico_copiar
 mod dashboard;
+mod desempenho; // medições de quadros, timers e CPU (diag_desempenho=1)
 mod dica;
 mod dialogs;
 mod dock;

@@ -829,6 +829,17 @@ struct Clock {
     pending: AtomicBool,
     acks: AtomicBool,
     posted_at: AtomicU32,
+    // medições (desempenho.rs): classe da janela, pedido desta corrida, último quadro tratado e último aviso (ms, QPC)
+    nome: String,
+    pedido: std::sync::atomic::AtomicU64,
+    ultimo: std::sync::atomic::AtomicU64,
+    aviso: std::sync::atomic::AtomicU64,
+}
+fn ms_set(a: &std::sync::atomic::AtomicU64, v: f64) {
+    a.store(v.to_bits(), Ordering::Relaxed);
+}
+fn ms_get(a: &std::sync::atomic::AtomicU64) -> f64 {
+    f64::from_bits(a.load(Ordering::Relaxed))
 }
 static CLOCKS: Global<Vec<&'static Clock>> = Global::new(Vec::new());
 /// no começo do tratamento do quadro: o próximo só vem depois deste (sem fila)
@@ -837,6 +848,13 @@ pub fn frame_ack(hwnd: HWND, msg: u32) {
         if c.hwnd == hwnd.0 as isize && c.msg == msg {
             c.acks.store(true, Ordering::Relaxed);
             c.pending.store(false, Ordering::Relaxed);
+            if crate::desempenho::ligado() {
+                let agora = crate::anim::now();
+                let (ult, ped) = (ms_get(&c.ultimo), ms_get(&c.pedido));
+                ms_set(&c.ultimo, agora);
+                ms_set(&c.pedido, 0.0);
+                crate::desempenho::quadro(&c.nome, if ult > 0.0 { agora - ult } else { 0.0 }, (agora - ms_get(&c.aviso)).max(0.0), if ped > 0.0 { agora - ped } else { 0.0 });
+            }
             return;
         }
     }
@@ -863,6 +881,8 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
     for c in CLOCKS.get().iter() {
         if c.hwnd == hwnd.0 as isize && c.msg == msg {
             if on && !c.on.load(Ordering::Relaxed) {
+                ms_set(&c.pedido, crate::anim::now());
+                ms_set(&c.ultimo, 0.0);
                 c.on.store(true, Ordering::Relaxed);
                 unsafe {
                     let _ = SetEvent(HANDLE(c.wake as *mut c_void));
@@ -878,7 +898,19 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
     }
     unsafe {
         let wake = CreateEventW(None, false, false, PCWSTR::null()).unwrap_or_default();
-        let c: &'static Clock = Box::leak(Box::new(Clock { hwnd: hwnd.0 as isize, msg, on: AtomicBool::new(true), wake: wake.0 as isize, pending: AtomicBool::new(false), acks: AtomicBool::new(false), posted_at: AtomicU32::new(0) }));
+        let c: &'static Clock = Box::leak(Box::new(Clock {
+            hwnd: hwnd.0 as isize,
+            msg,
+            on: AtomicBool::new(true),
+            wake: wake.0 as isize,
+            pending: AtomicBool::new(false),
+            acks: AtomicBool::new(false),
+            posted_at: AtomicU32::new(0),
+            nome: crate::desempenho::nome_janela(hwnd),
+            pedido: std::sync::atomic::AtomicU64::new(crate::anim::now().to_bits()),
+            ultimo: std::sync::atomic::AtomicU64::new(0),
+            aviso: std::sync::atomic::AtomicU64::new(0),
+        }));
         thread_local!(static GANCHO: std::cell::Cell<isize> = const { std::cell::Cell::new(0) });
         let me = GetCurrentThreadId();
         if GetWindowThreadProcessId(hwnd, None) == me {
@@ -941,8 +973,10 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
                     continue;
                 }
                 if c.acks.load(Ordering::Relaxed) && c.pending.load(Ordering::Relaxed) && GetTickCount().wrapping_sub(c.posted_at.load(Ordering::Relaxed)) < 250 {
+                    crate::desempenho::perdido(&c.nome);
                     continue; // o anterior ainda não foi tratado
                 }
+                ms_set(&c.aviso, crate::anim::now());
                 c.pending.store(true, Ordering::Relaxed);
                 c.posted_at.store(GetTickCount(), Ordering::Relaxed);
                 let _ = PostMessageW(h, c.msg, WPARAM(0), LPARAM(0));

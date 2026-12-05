@@ -2228,6 +2228,7 @@ pub fn rodar(args: &[String]) -> i32 {
             dialogs::start();
             janelas::start();
             encaixe::start();
+            crate::desempenho::iniciar();
             memoria::start();
             pastas::start();
         }

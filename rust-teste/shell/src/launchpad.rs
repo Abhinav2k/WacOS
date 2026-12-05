@@ -2122,3 +2122,7 @@ pub fn foto(tela_w: f32, tela_h: f32, busca: &str, tremendo: bool) {
     st.s.foto_pos = (0.0, 0.0);
     paint();
 }
+/// modo foto --medir: só repinta (o estado do foto() continua)
+pub fn foto_repinta() {
+    paint();
+}

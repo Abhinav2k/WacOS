@@ -4522,3 +4522,7 @@ pub fn foto(tela_w: f32, tela_h: f32, busca: &str, modo: i32, circulos: bool) {
 #[allow(unused)]
 fn _tipos(_: MODIFIERKEYS_FLAGS, _: RegistryValue) {}
 type RegistryValue = u32;
+/// modo foto --medir: só repinta (o estado do foto() continua)
+pub fn foto_repinta() {
+    paint();
+}
