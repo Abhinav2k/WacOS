@@ -691,6 +691,8 @@ pub fn sample_bar(i: &mut Info) {
         if bar_h != i.bar_h {
             i.layout_at = 0; // outra altura de barra: mede de novo onde ficam os botões
         }
+        i.n_cor += 1;
+        i.cor_ult = format!("esq {:06X}->{:06X} dir {:06X}->{:06X} altura {}->{}", i.left_color, lc, i.right_color, rc, i.bar_h, bar_h);
         i.left_color = lc;
         i.right_color = rc;
         i.bar_h = bar_h;

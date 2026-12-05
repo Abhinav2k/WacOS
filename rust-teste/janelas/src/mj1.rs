@@ -171,6 +171,8 @@ pub struct Info {
     pub n_pint: u32,
     pub n_igual: u32,
     pub n_foto: u32,
+    pub n_cor: u32,
+    pub cor_ult: String,
     pub diag_at: u32,
     pub foto_motivo: &'static str,
     pub ultimo_hash: u64,
@@ -287,6 +289,8 @@ impl Info {
             n_pint: 0,
             n_igual: 0,
             n_foto: 0,
+            n_cor: 0,
+            cor_ult: String::new(),
             diag_at: 0,
             foto_motivo: "",
             ultimo_hash: 0,
@@ -1628,8 +1632,20 @@ pub fn diag_barra(i: &mut Info) {
         return;
     }
     if i.n_pint + i.n_foto > 0 {
-        conta(i.owner, &format!("5 s: {} pinturas ({} iguais, não enviadas), {} fotos da janela{}", i.n_pint, i.n_igual, i.n_foto, if i.n_foto > 0 { format!(" (última: {})", i.foto_motivo) } else { String::new() }));
+        conta(
+            i.owner,
+            &format!(
+                "5 s: {} pinturas ({} iguais, não enviadas), {} fotos da janela{}, {} trocas de cor{}",
+                i.n_pint,
+                i.n_igual,
+                i.n_foto,
+                if i.n_foto > 0 { format!(" (última: {})", i.foto_motivo) } else { String::new() },
+                i.n_cor,
+                if i.n_cor > 0 { format!(" (última: {})", i.cor_ult) } else { String::new() }
+            ),
+        );
     }
+    i.n_cor = 0;
     i.n_pint = 0;
     i.n_igual = 0;
     i.n_foto = 0;
