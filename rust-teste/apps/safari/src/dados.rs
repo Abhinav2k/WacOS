@@ -12,7 +12,7 @@ pub fn pasta() -> PathBuf {
 /// o perfil em uso: favoritos, histórico, Lista de Leitura, abas fixadas, sessão, privacidade e o vínculo com o
 /// Chrome são de cada perfil (o "Personal" fica na raiz, como antes; os outros em perfis\<nome>)
 static PERFIL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-const DO_PERFIL: &[&str] = &["favoritos.txt", "leitura.txt", "historico.txt", "fixadas.txt", "sessao.txt", "privacidade.txt", "chrome.txt", "extensoes.txt", "extensoes_pendentes.txt"];
+const DO_PERFIL: &[&str] = &["favoritos.txt", "leitura.txt", "historico.txt", "fixadas.txt", "sessao.txt", "privacidade.txt", "chrome.txt", "extensoes.txt", "extensoes_pendentes.txt", "extensoes_ocultas.txt"];
 
 pub fn usar_perfil(p: &str) {
     *PERFIL.lock().unwrap() = p.to_string();
@@ -621,4 +621,12 @@ pub fn sugestoes(q: &str, favs: &[Link], hist: &[Link], max: usize) -> Vec<Link>
 pub fn url_de_busca(q: &str, motor: &str) -> String {
     let base = MOTORES.iter().find(|x| x.0 == motor).map(|x| x.2).unwrap_or(MOTORES[0].2);
     format!("{base}{}", codifica(q.trim()))
+}
+
+/// extensões que não aparecem na barra (continuam ligadas)
+pub fn extensoes_ocultas() -> Vec<String> {
+    ler("extensoes_ocultas.txt").into_iter().filter(|x| !x.trim().is_empty()).collect()
+}
+pub fn salvar_extensoes_ocultas(v: &[String]) {
+    gravar("extensoes_ocultas.txt", v);
 }

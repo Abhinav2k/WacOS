@@ -212,6 +212,8 @@ const T: &[L] = &[
 ("Open Image in New Tab", ["Abrir Imagem em Nova Aba","Abrir imagen en una pestaña nueva","Ouvrir l’image dans un nouvel onglet","Bild in neuem Tab öffnen","Apri immagine in un nuovo pannello","イメージを新規タブで開く","在新标签页中打开图像","이미지를 새로운 탭에서 열기","Открыть изображение в новой вкладке","Otwórz obrazek w nowej karcie","Görüntüyü Yeni Sekmede Aç","Mở hình ảnh trong tab mới"]),
 ("Copy Image", ["Copiar Imagem","Copiar imagen","Copier l’image","Bild kopieren","Copia immagine","イメージをコピー","拷贝图像","이미지 복사하기","Скопировать изображение","Kopiuj obrazek","Görüntüyü Kopyala","Sao chép hình ảnh"]),
 ("Save Image As…", ["Salvar Imagem Como…","Guardar imagen como…","Enregistrer l’image sous…","Bild sichern unter …","Salva immagine come…","イメージを別名で保存…","将图像存储为…","이미지를 다른 이름으로 저장…","Сохранить изображение как…","Zachowaj obrazek jako…","Görüntüyü Farklı Kaydet…","Lưu hình ảnh thành…"]),
+("Hide in Toolbar", ["Ocultar na Barra","Ocultar en la barra","Masquer dans la barre","In Symbolleiste ausblenden","Nascondi nella barra","ツールバーで非表示","在工具栏中隐藏","도구 막대에서 가리기","Скрыть на панели","Ukryj na pasku","Araç Çubuğunda Gizle","Ẩn trên thanh công cụ"]),
+("Show in Toolbar", ["Mostrar na Barra","Mostrar en la barra","Afficher dans la barre","In Symbolleiste einblenden","Mostra nella barra","ツールバーに表示","在工具栏中显示","도구 막대에서 보기","Показать на панели","Pokaż na pasku","Araç Çubuğunda Göster","Hiện trên thanh công cụ"]),
 ];
 
 /// o texto no idioma do WacOS (o inglês é o original)

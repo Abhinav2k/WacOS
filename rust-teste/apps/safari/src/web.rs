@@ -38,6 +38,8 @@ pub enum Ev {
     ExtBaixada(String, String, bool),
     /// botão direito na página: o menu do motor vira o nosso (vidro do WacOS)
     Menu(Box<PedidoMenu>),
+    /// a sincronização com o Chrome terminou (favoritos, visitas, extensões novos)
+    Sincronizado(usize, usize, usize),
 }
 
 /// um item do menu do motor (lido no evento; o menu abre depois, fora dele)
@@ -161,6 +163,7 @@ pub fn iniciar() {
             crate::invalidar();
             return Ok(());
         }
+        crate::medir("ambiente do motor criado");
         a().env = env;
         let ids: Vec<u32> = a().abas.iter().filter(|t| t.ctl.is_none()).map(|t| t.id).collect();
         for id in ids {
@@ -466,6 +469,7 @@ fn configurar(id: u32, ctl: ICoreWebView2Controller) {
         t.zoom = a_zoom();
         t.pendente.take()
     });
+    crate::medir("controlador criado");
     if let Some(Some(u)) = pend {
         navegar_wv(&wv, &u);
     }

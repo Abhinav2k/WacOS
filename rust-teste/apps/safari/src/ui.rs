@@ -55,9 +55,25 @@ pub fn animar(nome: &'static str, dur: u32) {
     }
 }
 /// 0..1 com desaceleração (a curva "ease out" do macOS); 1 quando parada
+/// a mola (como a do SwiftUI: resposta ~0,4 s, amortecimento 0,72): passa um pouco do ponto e assenta; 1 parada
 pub fn anim(nome: &str) -> f32 {
     let Some(x) = ANIM.get().iter().find(|x| x.0 == nome) else { return 1.0 };
-    let t = (crate::tick().wrapping_sub(x.1) as f32 / x.2.max(1) as f32).clamp(0.0, 1.0);
+    let t = crate::tick().wrapping_sub(x.1) as f32 / 1000.0;
+    if t * 1000.0 >= x.2 as f32 {
+        return 1.0;
+    }
+    mola(t, 0.40, 0.72)
+}
+fn mola(t: f32, resposta: f32, amort: f32) -> f32 {
+    let w0 = 2.0 * std::f32::consts::PI / resposta;
+    let wd = w0 * (1.0 - amort * amort).sqrt();
+    let e = (-amort * w0 * t).exp();
+    1.0 - e * ((wd * t).cos() + (amort * w0 / wd) * (wd * t).sin())
+}
+/// sem passar do ponto (esmaecer, cores): ease-out
+pub fn anim_suave(nome: &str) -> f32 {
+    let Some(x) = ANIM.get().iter().find(|x| x.0 == nome) else { return 1.0 };
+    let t = (crate::tick().wrapping_sub(x.1) as f32 / (x.2.max(1) as f32 * 0.6)).clamp(0.0, 1.0);
     1.0 - (1.0 - t).powi(3)
 }
 /// timer 5: avança; devolve se a página precisa ser reposicionada (barra lateral, busca)
@@ -680,7 +696,8 @@ fn barra(l: &Layout) {
     }
     // --- extensões ligadas: ícones numa cápsula (Tahoe/Golden) ou soltos (Sequoia), à esquerda dos botões da direita
     let mut dir_ini = dir_ini;
-    let exts: Vec<usize> = if a().privado { Vec::new() } else { (0..a().extensoes.len()).filter(|i| a().extensoes[*i].ativa).take(6).collect() };
+    let ocultas = dados::extensoes_ocultas();
+    let exts: Vec<usize> = if a().privado { Vec::new() } else { (0..a().extensoes.len()).filter(|i| a().extensoes[*i].ativa && !ocultas.contains(&a().extensoes[*i].id)).take(6).collect() };
     if !exts.is_empty() && l.w > 760.0 {
         let passo = if liquid() { 34.0 } else { 32.0 };
         let largura = exts.len() as f32 * passo + if liquid() { 6.0 } else { 0.0 };
@@ -1136,6 +1153,9 @@ fn barra_busca(l: &Layout) {
 fn lateral(l: &Layout) {
     let r = l.lateral;
     if r.right <= r.left {
+        if vidro_ativo() {
+            comum::tahoe::set_panel(a().hwnd, rf(0.0, 0.0, 0.0, 0.0), 0.0);
+        }
         return;
     }
     let e = crate::escuro();
@@ -1144,17 +1164,31 @@ fn lateral(l: &Layout) {
     } else {
         tinted(if e { rgb(40, 40, 42, 1.0) } else { rgb(232, 232, 232, 1.0) })
     };
+    let vidro = vidro_ativo();
+    if vidro {
+        // o painel de vidro de baixo (tahoe::frame) aparece pelo furo, no mesmo canto
+        let rad = if liquid() { 18.0 } else { 0.0 };
+        comum::tahoe::set_panel(a().hwnd, r, rad);
+    }
     if liquid() {
         let rad = if a().tema == Tema::Golden { 16.0 } else { 18.0 };
         sombra(r, rad, 1.6);
-        fill(r, fundo_l, rad);
+        if vidro {
+            furar(r, rad);
+        } else {
+            fill(r, fundo_l, rad);
+        }
         stroke_rect(r, if e { col(1.0, 1.0, 1.0, 0.1) } else { col(0.0, 0.0, 0.0, 0.08) }, rad, 0.5);
         if a().tema == Tema::Tahoe {
             stroke_rect(inflate(r, -0.75), col(1.0, 1.0, 1.0, if e { 0.12 } else { 0.85 }), rad - 0.75, 1.0);
         }
         semaforos(25.75, 0.0);
     } else {
-        fill(r, fundo_l, 0.0);
+        if vidro {
+            furar(r, 0.0);
+        } else {
+            fill(r, fundo_l, 0.0);
+        }
         fill(rf(r.right - 1.0, 0.0, r.right, r.bottom), col(0.0, 0.0, 0.0, if e { 0.5 } else { 0.1 }), 0.0);
         semaforos(26.0, 0.0);
     }
@@ -1659,7 +1693,11 @@ fn ajustes(p: RectF) {
                     rot: x.nome.clone(),
                     sub: if x.versao.is_empty() { String::new() } else { format!("{} {}", t("Version"), x.versao) },
                     icone: Some((chave_dom(&x.id), x.icone.clone().unwrap_or_default())),
-                    ctls: vec![(if x.ativa { "1".into() } else { "0".into() }, 100 + i as u8), (format!("!{}", t("Remove")), 140 + i as u8)],
+                    ctls: vec![
+                        (if x.ativa { "1".into() } else { "0".into() }, 100 + i as u8),
+                        (format!("!{}", t("Remove")), 140 + i as u8),
+                        (format!("!{}", if dados::extensoes_ocultas().contains(&x.id) { t("Show in Toolbar") } else { t("Hide in Toolbar") }), (220 + i).min(255) as u8),
+                    ],
                 })
                 .collect();
             if v.is_empty() {
@@ -1833,6 +1871,17 @@ pub fn mudar_ajuste(k: u8, r: RectF) {
             }
         }
         180..=199 => importar_chrome((k - 180) as usize, r),
+        220..=255 => {
+            if let Some(x) = a().extensoes.get((k - 220) as usize) {
+                let mut v = dados::extensoes_ocultas();
+                if v.contains(&x.id) {
+                    v.retain(|y| *y != x.id);
+                } else {
+                    v.push(x.id.clone());
+                }
+                dados::salvar_extensoes_ocultas(&v);
+            }
+        }
         200..=219 => {
             if let Some(p) = dados::perfis().get((k - 200) as usize) {
                 let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -2013,10 +2062,89 @@ fn borda_janela(l: &Layout) {
     }
 }
 
+// ------------------------------------------------------------------ vidro (Liquid Glass)
+// Tahoe e Sequoia: a janela desenha numa swap chain da Composição (comum::tahoe::Gfx, por baixo da página do motor) e
+// o vidro desfocado do papel de parede (tahoe::frame) aparece onde a barra lateral fica transparente (set_panel),
+// como no Finder e nos Ajustes. Golden Gate: a barra lateral é quase chapada (macOS 27), sem vidro.
+static GFX: Global<Option<comum::tahoe::Gfx>> = Global::new(None);
+static VIDRO_FALHOU: Global<bool> = Global::new(false);
+fn quer_vidro() -> bool {
+    !app2d::modo_foto() && a().tema != Tema::Golden && !*VIDRO_FALHOU.get()
+}
+pub fn vidro_ativo() -> bool {
+    GFX.get().is_some() && quer_vidro()
+}
+/// o tamanho da swap chain segue a janela (WM_SIZE)
+pub fn vidro_tamanho() {
+    if let Some(g) = GFX.get().as_mut() {
+        let mut r = RECT::default();
+        unsafe {
+            let _ = comum::windows::Win32::UI::WindowsAndMessaging::GetClientRect(a().hwnd, &mut r);
+        }
+        if r.right > 0 && r.bottom > 0 {
+            g.resize(r.right as u32, r.bottom as u32);
+        }
+    }
+}
+/// tema mudou: liga/desliga o vidro
+pub fn vidro_tema() {
+    let h = a().hwnd;
+    if quer_vidro() {
+        if GFX.get().is_some() {
+            comum::tahoe::frame(h, true);
+            comum::tahoe::size(h, crate::escuro(), false);
+        }
+    } else if GFX.get().is_some() {
+        comum::tahoe::frame(h, false);
+    }
+}
+/// apaga (deixa transparente) uma área já pintada: ali aparece o vidro de baixo
+fn furar(r: RectF, rad: f32) {
+    unsafe {
+        let Ok(dc) = comum::windows::core::Interface::cast::<ID2D1DeviceContext>(rt()) else { return };
+        dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+        fill(r, col(0.0, 0.0, 0.0, 0.0), rad);
+        dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+    }
+}
+
 pub fn pintar() {
+    if quer_vidro() {
+        let h = a().hwnd;
+        if GFX.get().is_none() {
+            match comum::tahoe::Gfx::init_below_children(h) {
+                Some(g) => {
+                    *GFX.get() = Some(g);
+                    comum::tahoe::frame(h, true);
+                    comum::tahoe::size(h, crate::escuro(), false);
+                    vidro_tamanho();
+                }
+                None => *VIDRO_FALHOU.get() = true,
+            }
+        }
+        if let Some(g) = GFX.get().as_ref() {
+            if let Some(dc) = g.begin(sc() * 96.0) {
+                let alvo: Option<ID2D1RenderTarget> = comum::windows::core::Interface::cast(&dc).ok();
+                let pincel = unsafe { dc.CreateSolidColorBrush(&col(0.0, 0.0, 0.0, 1.0), None) }.ok();
+                if let (Some(alvo), Some(pincel)) = (alvo, pincel) {
+                    app2d::s().rt = Some(alvo);
+                    app2d::s().br = Some(pincel);
+                    corpo();
+                    let _ = g.end();
+                    return;
+                }
+                let _ = g.end();
+            }
+        }
+    }
     if !begin_paint() {
         return;
     }
+    corpo();
+    end_paint();
+}
+
+fn corpo() {
     a().hits.clear();
     // os cantos: fora da curva fica transparente (na janela o recorte já corta; na foto vira o canto de verdade)
     let cantos = com_cantos();
@@ -2041,6 +2169,15 @@ pub fn pintar() {
     }
     let p = l.pagina;
     // área da página
+    let pv = anim("vista");
+    let escala_vista = pv < 1.0 && a().vista != Vista::Pagina;
+    if escala_vista {
+        let k = 0.94 + 0.06 * pv;
+        let (cx, cy) = ((l.barra.left + l.w) / 2.0, (BARRA + l.h) / 2.0);
+        unsafe {
+            rt().SetTransform(&comum::windows::Foundation::Numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: cx * (1.0 - k), M32: cy * (1.0 - k) });
+        }
+    }
     match a().vista {
         Vista::VisaoAbas => visao_abas(rf(l.barra.left, BARRA, l.w, l.h)),
         Vista::Ajustes => ajustes(rf(l.barra.left, BARRA, l.w, l.h)),
@@ -2069,7 +2206,12 @@ pub fn pintar() {
             }
         }
     }
-    let fv = anim("vista");
+    if escala_vista {
+        unsafe {
+            rt().SetTransform(&comum::windows::Foundation::Numerics::Matrix3x2::identity());
+        }
+    }
+    let fv = anim_suave("vista");
     if fv < 1.0 && a().vista != Vista::Pagina {
         fill(rf(l.barra.left, BARRA, l.w, l.h), col(fundo_pagina().r, fundo_pagina().g, fundo_pagina().b, 1.0 - fv), 0.0);
     }
@@ -2084,8 +2226,6 @@ pub fn pintar() {
         pop_geo_layer();
         borda_janela(&l);
     }
-    // o canto: no Sequoia/Tahoe/Golden a janela tem cantos arredondados do DWM; nada a fazer aqui
-    end_paint();
 }
 
 /// WM_CTLCOLOREDIT: o campo de texto (endereço ou busca na página) com o fundo do campo desenhado
@@ -2357,9 +2497,41 @@ pub fn editar_busca() {
 fn menu_em(r: RectF, itens: &[Item]) -> i32 {
     let s_ = sc();
     let p = to_screen(a().hwnd, (r.left * s_) as i32, ((r.bottom + 4.0) * s_) as i32);
-    let id = ctxmenu::show_items(a().hwnd, p, itens);
+    let id = mostrar_menu(p, itens);
     crate::invalidar();
     id
+}
+/// abre um menu de vidro vigiando os cliques na página: a página é uma janela do motor (outro processo) e o laço do
+/// menu não via o clique, então o menu não fechava ao clicar nela
+pub fn mostrar_menu(p: POINT, itens: &[Item]) -> i32 {
+    unsafe {
+        comum::windows::Win32::UI::WindowsAndMessaging::SetTimer(a().hwnd, 6, 30, None);
+    }
+    let id = ctxmenu::show_items(a().hwnd, p, itens);
+    unsafe {
+        let _ = comum::windows::Win32::UI::WindowsAndMessaging::KillTimer(a().hwnd, 6);
+    }
+    id
+}
+/// timer 6: botão apertado em cima da janela do Safari (fora do menu) fecha o menu aberto
+pub fn vigiar_menu() {
+    use comum::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+    use comum::windows::Win32::UI::WindowsAndMessaging::*;
+    if !ctxmenu::is_open() {
+        return;
+    }
+    unsafe {
+        let apertado = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|k| (GetAsyncKeyState(k.0 as i32) as u16 & 0x8000) != 0);
+        if !apertado {
+            return;
+        }
+        let mut c = POINT::default();
+        let _ = GetCursorPos(&mut c);
+        let w = WindowFromPoint(c);
+        if !w.0.is_null() && GetAncestor(w, GA_ROOT) == a().hwnd {
+            ctxmenu::close();
+        }
+    }
 }
 
 pub fn menu_pagina(r: RectF) {
@@ -2614,6 +2786,7 @@ pub fn menu_extensao(i: usize, r: RectF) {
         Item::new(x.nome.clone(), 0).disabled(true),
         Item::sep(),
         Item::new(t("Options…"), 1).disabled(x.opcoes.is_none()),
+        Item::new(t("Hide in Toolbar"), 5),
         Item::new(t("Turn Off"), 2),
         Item::new(t("Remove"), 3),
         Item::sep(),
@@ -2624,6 +2797,7 @@ pub fn menu_extensao(i: usize, r: RectF) {
         2 => crate::extensoes::ativar(i),
         3 => mudar_ajuste(140 + i as u8, r),
         4 => crate::comando(cmd::EXTENSOES),
+        5 => mudar_ajuste(220 + i as u8, r),
         _ => {}
     }
 }

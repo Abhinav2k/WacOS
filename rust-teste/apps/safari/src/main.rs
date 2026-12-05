@@ -396,7 +396,10 @@ fn recortar_paginas() {
         let raio = ((ui::raio_janela() * sc()).round() as i32 - k).max(0);
         let mut f = GetWindow(h, GW_CHILD).unwrap_or_default();
         while !f.0.is_null() {
-            {
+            // só as do motor: o campo de endereço também é janela-filha (recortado, ele sumia)
+            let mut cls = [0u16; 64];
+            let n = GetClassNameW(f, &mut cls);
+            if String::from_utf16_lossy(&cls[..n.max(0) as usize]).starts_with("Chrome_WidgetWin") {
                 if k == 0 {
                     let _ = SetWindowRgn(f, None, true);
                 } else {
@@ -666,14 +669,14 @@ pub fn comando(c: u16) {
             invalidar();
         }
         SINCRONIZAR => {
-            if let Some(r) = chrome::sincronizar() {
-                a().favoritos = dados::favoritos();
-                a().historico = dados::historico();
-                extensoes::instalar_pendentes();
-                a().aviso_import = resumo_import(&r);
-                reconstruir_menu();
-                invalidar();
-            }
+            // lê o Chrome numa thread (copiar o History e o SQLite levam tempo); o resultado volta por WM_WEB
+            let perfil = dados::perfil_atual();
+            std::thread::spawn(move || {
+                dados::usar_perfil(&perfil);
+                if let Some(r) = chrome::sincronizar() {
+                    web::postar(web::Ev::Sincronizado(r.favoritos, r.historico, r.extensoes));
+                }
+            });
         }
         SESSAO => {
             for u in dados::sessao() {
@@ -855,6 +858,7 @@ pub fn comando(c: u16) {
         LIMPAR_HIST => {
             if message_box(&t("Clear all history? This also removes cookies and other website data."), "Safari", MB_OKCANCEL | MB_ICONQUESTION) == IDOK {
                 dados::limpar_historico();
+                HIST_MENU.get().take();
                 web::limpar_dados();
                 a().historico.clear();
                 reconstruir_menu();
@@ -862,10 +866,7 @@ pub fn comando(c: u16) {
             }
         }
         x if (HIST_ITEM..HIST_ITEM + 30).contains(&x) => {
-            let h = dados::historico();
-            let mut vistos = std::collections::HashSet::new();
-            let v: Vec<&dados::Link> = h.iter().filter(|l| vistos.insert(l.url.clone())).take(15).collect();
-            if let Some(l) = v.get((x - HIST_ITEM) as usize) {
+            if let Some(l) = hist_menu().get((x - HIST_ITEM) as usize) {
                 ir_para(&l.url.clone());
             }
         }
@@ -1136,6 +1137,18 @@ fn arrastar_aba_para(x: f32, y: f32) {
     invalidar();
 }
 
+/// --medir: grava os tempos da abertura em %TEMP%\safari-tempo.log
+pub fn medir(etapa: &str) {
+    use std::io::Write;
+    static INICIO: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let i = INICIO.get_or_init(std::time::Instant::now);
+    if tem_arg("--medir") {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("safari-tempo.log")) {
+            let _ = writeln!(f, "{:6} ms  {etapa}", i.elapsed().as_millis());
+        }
+    }
+}
+
 pub fn tick() -> u32 {
     unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount() }
 }
@@ -1181,11 +1194,35 @@ fn menu_da_pagina(pm: web::PedidoMenu) {
                     "selectAll" => (t("Select All"), "Ctrl+A".to_string()),
                     _ => (it.rotulo.clone(), it.atalho.replace("Left arrow", "←").replace("Right arrow", "→")),
                 };
-                Item::new(rot, cmds.len() as i32).disabled(!it.ativo).checked(it.marcado).shortcut(atalho)
+                // os símbolos do menu (como os do Tahoe), da Segoe Fluent Icons
+                let g: u16 = match it.nome.as_str() {
+                    "back" => 0xE72B,
+                    "forward" => 0xE72A,
+                    "reload" => 0xE72C,
+                    "saveAs" | "saveImageAs" | "saveLinkAs" => 0xE74E,
+                    "print" => 0xE749,
+                    "inspectElement" => 0xE943,
+                    "openLinkInNewWindow" | "openImageInNewWindow" => 0xE8A7,
+                    "copyLinkLocation" => 0xE71B,
+                    "copy" | "copyImage" => 0xE8C8,
+                    "paste" | "pasteAndMatchStyle" => 0xE77F,
+                    "cut" => 0xE8C6,
+                    "selectAll" => 0xE8B3,
+                    "share" => 0xE72D,
+                    "emoji" => 0xE76E,
+                    _ => 0,
+                };
+                Item::new(rot, cmds.len() as i32).disabled(!it.ativo).checked(it.marcado).shortcut(atalho).icon(g)
             };
-            if let Some(px) = it.icone.as_ref().and_then(|p| ui::png_bgra(p, 32)) {
+            // o ícone do item: o do motor ou, nos itens das extensões, o da própria extensão
+            let png = it.icone.clone().or_else(|| {
+                let r = it.rotulo.to_lowercase();
+                a().extensoes.iter().find(|e| !e.nome.is_empty() && (r.contains(&e.nome.to_lowercase()) || e.nome.to_lowercase().contains(&r))).and_then(|e| e.icone.clone())
+            });
+            if let Some(px) = png.as_ref().and_then(|p| ui::png_bgra(p, 32)) {
                 x.img_px = px;
                 x.img = 32;
+                x.icon = 0;
             }
             out.push(x);
         }
@@ -1204,7 +1241,7 @@ fn menu_da_pagina(pm: web::PedidoMenu) {
         }
         return;
     }
-    let id = if itens.is_empty() { 0 } else { comum::ctxmenu::show_items(a().hwnd, POINT { x: pm.x, y: pm.y }, &itens) };
+    let id = if itens.is_empty() { 0 } else { ui::mostrar_menu(POINT { x: pm.x, y: pm.y }, &itens) };
     unsafe {
         if id > 0 {
             if let Some(c) = cmds.get((id - 1) as usize) {
@@ -1272,6 +1309,19 @@ fn sub(bar: HMENU, titulo: &str, f: impl FnOnce(HMENU)) {
         }
     }
 }
+/// os 15 últimos sites do menu History (lidos uma vez; anotar_visita só acrescenta)
+static HIST_MENU: Global<Option<Vec<dados::Link>>> = Global::new(None);
+fn hist_menu() -> Vec<dados::Link> {
+    HIST_MENU
+        .get()
+        .get_or_insert_with(|| {
+            let h = dados::historico();
+            let mut vistos = std::collections::HashSet::new();
+            h.into_iter().filter(|l| vistos.insert(l.url.clone())).take(15).collect()
+        })
+        .clone()
+}
+
 pub fn reconstruir_menu() {
     use cmd::*;
     unsafe {
@@ -1340,7 +1390,7 @@ pub fn reconstruir_menu() {
             }
             append_menu(m, MF_STRING | if a().privado || dados::sessao().is_empty() { MF_GRAYED } else { MF_ENABLED }, SESSAO as usize, &t("Reopen All Windows from Last Session"));
             sep(m);
-            let h = dados::historico();
+            let h = hist_menu();
             let mut vistos = std::collections::HashSet::new();
             for (k, l) in h.iter().filter(|l| vistos.insert(l.url.clone())).take(15).enumerate() {
                 let tt = if l.titulo.is_empty() { dados::dominio(&l.url) } else { l.titulo.chars().take(60).collect() };
@@ -1407,7 +1457,10 @@ pub fn reconstruir_menu() {
 fn ao_evento(e: web::Ev) {
     use web::Ev;
     match e {
-        Ev::Pronto => posicionar(),
+        Ev::Pronto => {
+            medir("motor pronto (1ª aba)");
+            posicionar();
+        }
         Ev::Navegando(id, u) => {
             if let Some(t) = a().aba_mut(id) {
                 t.carregando = true;
@@ -1449,6 +1502,7 @@ fn ao_evento(e: web::Ev) {
             invalidar();
         }
         Ev::Concluido(id, _ok) => {
+            medir("página carregada");
             // teste: --testar-menu simula um clique direito na página (DevTools) para conferir o nosso menu
             if tem_arg("--testar-menu") {
                 static FEITO: std::sync::Once = std::sync::Once::new();
@@ -1467,6 +1521,12 @@ fn ao_evento(e: web::Ev) {
                 t.carregando = false;
                 if !privado && !t.inicio {
                     dados::anotar_visita(&t.titulo, &t.url);
+                    let l = dados::Link { titulo: t.titulo.clone(), url: t.url.clone(), quando: dados::agora() };
+                    if let Some(v) = HIST_MENU.get().as_mut() {
+                        v.retain(|x| x.url != l.url);
+                        v.insert(0, l);
+                        v.truncate(15);
+                    }
                 }
                 if let Some(wv) = t.wv.clone() {
                     if app2d::modo_foto() {
@@ -1555,6 +1615,15 @@ fn ao_evento(e: web::Ev) {
             invalidar();
         }
         Ev::Menu(pm) => menu_da_pagina(*pm),
+        Ev::Sincronizado(f, h, e) => {
+            a().favoritos = dados::favoritos();
+            a().historico = dados::historico();
+            HIST_MENU.get().take();
+            extensoes::instalar_pendentes();
+            a().aviso_import = resumo_import(&chrome::Resumo { favoritos: f, historico: h, extensoes: e });
+            reconstruir_menu();
+            invalidar();
+        }
         Ev::Pdf(caminho, ok) => {
             if !ok {
                 message_box(&t("The PDF couldn't be saved."), "Safari", MB_OK | MB_ICONWARNING);
@@ -1820,6 +1889,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_ERASEBKGND => return LRESULT(1),
             WM_SIZE => {
                 on_size(l);
+                ui::vidro_tamanho();
                 aplicar_cantos();
                 posicionar();
                 if let Some(ctl) = a().abas.get(a().atual).and_then(|t| t.ctl.clone()) {
@@ -1865,6 +1935,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 if t != a().tema && !app2d::modo_foto() {
                     a().tema = t;
                     aplicar_cantos();
+                    ui::vidro_tema();
                     ui::vidro_dos_menus();
                     posicionar();
                 }
@@ -1929,6 +2000,9 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 }
                 if w_.0 == 5 && ui::tique_anim() {
                     posicionar();
+                }
+                if w_.0 == 6 {
+                    ui::vigiar_menu();
                 }
                 if w_.0 == 3 {
                     // a linha de carregamento anda enquanto a aba carrega
@@ -2038,6 +2112,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
 }
 
 fn main() {
+    medir("início");
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|x| x == "--registrar") {
         padrao::registrar();
@@ -2247,7 +2322,9 @@ fn main() {
     } else {
         a().erro_motor = true;
     }
+    medir("antes de mostrar");
     app2d::show(h, SW_SHOWNORMAL);
+    medir("janela na tela");
     posicionar();
     // perfil vinculado a um perfil do Chrome: puxa o que é novo lá (depois de a janela aparecer)
     if !a().privado && !app2d::modo_foto() && !dados::vinculo().pasta.is_empty() {
