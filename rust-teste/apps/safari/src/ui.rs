@@ -1892,16 +1892,94 @@ fn data_de(s: i64) -> String {
 }
 
 // ------------------------------------------------------------------ pintura
+/// o canto da janela (pt): Sequoia ~10, Tahoe 26 (janela com barra de ferramentas), Golden Gate 16 (MEDIDAS.md)
+pub fn raio_janela() -> f32 {
+    match a().tema {
+        Tema::Sequoia => 10.0,
+        Tema::Tahoe => 26.0,
+        Tema::Golden => 16.0,
+    }
+}
+fn com_cantos() -> bool {
+    !a().tela_cheia && unsafe { !comum::windows::Win32::UI::WindowsAndMessaging::IsZoomed(a().hwnd).as_bool() }
+}
+fn draw_geo(g: &ID2D1PathGeometry, c: Cor, w_: f32) {
+    unsafe {
+        if let Ok(b) = rt().CreateSolidColorBrush(&c, None) {
+            rt().DrawGeometry(g, &b, w_, None);
+        }
+    }
+}
+fn push_geo_layer(g: &ID2D1PathGeometry) {
+    unsafe {
+        let Ok(layer) = rt().CreateLayer(None) else { return };
+        let gm: ID2D1Geometry = match comum::windows::core::Interface::cast(g) {
+            Ok(x) => x,
+            Err(_) => return,
+        };
+        let p = D2D1_LAYER_PARAMETERS {
+            contentBounds: comum::windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F { left: -1e6, top: -1e6, right: 1e6, bottom: 1e6 },
+            geometricMask: std::mem::ManuallyDrop::new(Some(gm)),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform: comum::windows::Foundation::Numerics::Matrix3x2::identity(),
+            opacity: 1.0,
+            opacityBrush: std::mem::ManuallyDrop::new(None),
+            layerOptions: D2D1_LAYER_OPTIONS_NONE,
+        };
+        rt().PushLayer(&p, &layer);
+        let _ = std::mem::ManuallyDrop::into_inner(p.geometricMask);
+        *CAMADA.get() = true;
+    }
+}
+fn pop_geo_layer() {
+    if std::mem::replace(CAMADA.get(), false) {
+        unsafe { rt().PopLayer() };
+    }
+}
+static CAMADA: Global<bool> = Global::new(false);
+
+/// o fio de 1 px em volta da janela (no Mac: escuro por fora e, no escuro, um brilho claro por dentro)
+fn borda_janela(l: &Layout) {
+    let r = raio_janela();
+    let e = crate::escuro();
+    unsafe {
+        if let Some(g) = comum::squircle::squircle(d2d(), rf(0.5, 0.5, l.w - 0.5, l.h - 0.5), r - 0.5) {
+            draw_geo(&g, if e { col(0.0, 0.0, 0.0, 0.85) } else { col(0.0, 0.0, 0.0, 0.22) }, 1.0);
+        }
+        if e {
+            if let Some(g) = comum::squircle::squircle(d2d(), rf(1.5, 1.5, l.w - 1.5, l.h - 1.5), r - 1.5) {
+                draw_geo(&g, col(1.0, 1.0, 1.0, 0.13), 1.0);
+            }
+        }
+    }
+}
+
 pub fn pintar() {
     if !begin_paint() {
         return;
     }
     a().hits.clear();
+    // os cantos: fora da curva fica transparente (na janela o recorte já corta; na foto vira o canto de verdade)
+    let cantos = com_cantos();
+    let mascara = if cantos {
+        let l0 = layout();
+        clear(col(0.0, 0.0, 0.0, 0.0));
+        unsafe { comum::squircle::squircle(d2d(), rf(0.0, 0.0, l0.w, l0.h), raio_janela()) }
+    } else {
+        None
+    };
+    if let Some(g) = &mascara {
+        push_geo_layer(g);
+    }
     if a().tema != Tema::Sequoia && !app2d::modo_foto() {
         // o tema pode ter mudado nos Ajustes do WacOS
     }
     let l = layout();
-    clear(fundo_pagina());
+    if mascara.is_some() {
+        fill(rf(0.0, 0.0, l.w, l.h), fundo_pagina(), 0.0);
+    } else {
+        clear(fundo_pagina());
+    }
     let p = l.pagina;
     // área da página
     match a().vista {
@@ -1939,6 +2017,10 @@ pub fn pintar() {
     barra(&l);
     lateral(&l);
     lista_sugestoes();
+    if mascara.is_some() {
+        pop_geo_layer();
+        borda_janela(&l);
+    }
     // o canto: no Sequoia/Tahoe/Golden a janela tem cantos arredondados do DWM; nada a fazer aqui
     end_paint();
 }

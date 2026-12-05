@@ -901,6 +901,7 @@ pub fn tela_cheia(on: bool) {
         }
     }
     reconstruir_menu();
+    aplicar_cantos();
     posicionar();
     invalidar();
 }
@@ -929,6 +930,88 @@ fn vigiar_tela_cheia() {
             posicionar();
             invalidar();
         }
+    }
+}
+
+/// os cantos da janela como no Mac (canto contínuo): Sequoia 10 pt, Tahoe 26 pt (janela com barra), Golden Gate 16 pt
+/// (MEDIDAS.md). O DWM só arredonda 8 px: a janela ganha um recorte (SetWindowRgn, que corta também a página do
+/// WebView2) e o fio da borda é desenhado por nós (ui::borda_janela). Ampliada ou em tela cheia: sem recorte.
+pub fn aplicar_cantos() {
+    let h = a().hwnd;
+    if h.0.is_null() || app2d::modo_foto() {
+        return;
+    }
+    unsafe {
+        let sem = IsZoomed(h).as_bool() || a().tela_cheia || IsIconic(h).as_bool();
+        let mut wr = RECT::default();
+        let _ = GetWindowRect(h, &mut wr);
+        let (w, hh) = (wr.right - wr.left, wr.bottom - wr.top);
+        let chave = if sem { (0, 0, 0) } else { (w, hh, (ui::raio_janela() * sc()).round() as i32) };
+        if *CANTOS.get() == chave {
+            return;
+        }
+        *CANTOS.get() = chave;
+        if sem {
+            let _ = SetWindowRgn(h, None, true);
+            let p = DWMNCRP_USEWINDOWSTYLE;
+            let _ = DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &p as *const _ as _, 4);
+            let c = if a().tela_cheia { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
+            let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &c as *const _ as _, 4);
+            return;
+        }
+        // sem o quadro do DWM: senão ele ainda desenha a borda e o fundo do retângulo inteiro por fora do recorte
+        let c = DWMWCP_DONOTROUND;
+        let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &c as *const _ as _, 4);
+        let p = DWMNCRP_DISABLED;
+        let _ = DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &p as *const _ as _, 4);
+        let _ = SetWindowRgn(h, regiao_squircle(w, hh, chave.2), true);
+    }
+}
+static CANTOS: Global<(i32, i32, i32)> = Global::new((0, 0, 0));
+
+/// recorte w × h com os quatro cantos contínuos de raio r (px), linha por linha (o CreateRoundRectRgn do Windows é um
+/// arco simples e não é simétrico); o pixel entra quando o centro dele está dentro da curva
+fn regiao_squircle(w: i32, h: i32, r: i32) -> HRGN {
+    let rr = comum::squircle::sq_raio(r as f32, w as f32 / 2.0, h as f32 / 2.0);
+    let pf = comum::squircle::perfil_sq(rr);
+    let e = if rr > 0.0 { pf.p } else { 0.0 };
+    let ei = e.ceil() as i32;
+    // quantos pixels ficam de fora no começo da linha (y a partir da borda mais perto)
+    let recuo = |yy: i32| -> i32 {
+        if rr <= 0.0 || yy as f32 >= e {
+            return 0;
+        }
+        let dy = yy as f32 + 0.5;
+        // a curva: na distância dx da borda esquerda ela está na altura y_at(dx); o pixel entra quando dy >= y_at(dx)
+        let mut k = 0;
+        while k < ei && dy < pf.y_at(k as f32 + 0.5) {
+            k += 1;
+        }
+        k
+    };
+    let mut rows: Vec<RECT> = Vec::new();
+    let mut y = 0;
+    while y < h {
+        if y >= ei && y < h - ei {
+            rows.push(RECT { left: 0, top: y, right: w, bottom: h - ei });
+            y = h - ei;
+            continue;
+        }
+        let yy = if y < ei { y } else { h - 1 - y };
+        let k = recuo(yy);
+        if 2 * k < w {
+            rows.push(RECT { left: k, top: y, right: w - k, bottom: y + 1 });
+        }
+        y += 1;
+    }
+    let hdr = std::mem::size_of::<RGNDATAHEADER>();
+    let n = rows.len() * std::mem::size_of::<RECT>();
+    let mut buf = vec![0u8; hdr + n];
+    unsafe {
+        let rd = buf.as_mut_ptr() as *mut RGNDATAHEADER;
+        *rd = RGNDATAHEADER { dwSize: hdr as u32, iType: RDH_RECTANGLES, nCount: rows.len() as u32, nRgnSize: n as u32, rcBound: RECT { left: 0, top: 0, right: w, bottom: h } };
+        std::ptr::copy_nonoverlapping(rows.as_ptr() as *const u8, buf.as_mut_ptr().add(hdr), n);
+        ExtCreateRegion(None, buf.len() as u32, buf.as_ptr() as *const RGNDATA)
     }
 }
 
@@ -1581,6 +1664,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_ERASEBKGND => return LRESULT(1),
             WM_SIZE => {
                 on_size(l);
+                aplicar_cantos();
                 posicionar();
                 if let Some(ctl) = a().abas.get(a().atual).and_then(|t| t.ctl.clone()) {
                     let _ = ctl.NotifyParentWindowPositionChanged();
@@ -1624,6 +1708,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 let t = tema_atual();
                 if t != a().tema && !app2d::modo_foto() {
                     a().tema = t;
+                    aplicar_cantos();
                     ui::vidro_dos_menus();
                     posicionar();
                 }
@@ -1891,6 +1976,7 @@ fn main() {
     ui::vidro_dos_menus();
     let Some(h) = criar_janela() else { std::process::exit(1) };
     a().hwnd = h;
+    aplicar_cantos();
     // as abas fixadas abrem em toda janela nova (menos na privada e nas fotos)
     if !a().privado && !app2d::modo_foto() {
         for u in dados::fixadas() {
