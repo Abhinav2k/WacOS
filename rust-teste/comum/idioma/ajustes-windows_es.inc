@@ -256,3 +256,4 @@
 { L"O Windows aprende as suas palavras para sugerir e reconhecer melhor o que você digita e escreve à mão", L"Windows aprende tus palabras para sugerir y reconocer mejor lo que escribes con el teclado y a mano" },
 { L"Pesquisa e Fala", L"Búsqueda y voz" },
 { L" (principal)", L" (principal)" },
+{ L"Recursos que ainda estão em teste. Podem mudar ou ter falhas: ligue para experimentar e conte o que achou no GitLab do WacOS.", L"Funciones que aún están en prueba. Pueden cambiar o tener fallos: actívalas para probarlas y cuéntanos qué te parecen en el GitLab de WacOS." },

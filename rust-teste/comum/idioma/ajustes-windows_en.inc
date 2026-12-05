@@ -256,3 +256,4 @@
 { L"O Windows aprende as suas palavras para sugerir e reconhecer melhor o que você digita e escreve à mão", L"Windows learns your words to better suggest and recognize what you type and handwrite" },
 { L"Pesquisa e Fala", L"Search & Speech" },
 { L" (principal)", L" (main)" },
+{ L"Recursos que ainda estão em teste. Podem mudar ou ter falhas: ligue para experimentar e conte o que achou no GitLab do WacOS.", L"Features that are still being tested. They may change or have bugs: turn them on to try them and tell us what you think on the WacOS GitLab." },

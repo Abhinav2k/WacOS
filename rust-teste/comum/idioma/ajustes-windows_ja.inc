@@ -256,3 +256,4 @@
 { L"O Windows aprende as suas palavras para sugerir e reconhecer melhor o que você digita e escreve à mão", L"Windows があなたの単語を学習し、入力や手書きの候補と認識を向上させます" },
 { L"Pesquisa e Fala", L"検索と音声" },
 { L" (principal)", L" (メイン)" },
+{ L"Recursos que ainda estão em teste. Podem mudar ou ter falhas: ligue para experimentar e conte o que achou no GitLab do WacOS.", L"まだテスト中の機能です。変更されたり不具合があったりする可能性があります。オンにして試し、感想を WacOS の GitLab でお知らせください。" },

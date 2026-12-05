@@ -256,3 +256,4 @@
 { L"O Windows aprende as suas palavras para sugerir e reconhecer melhor o que você digita e escreve à mão", L"Windows học các từ của bạn để gợi ý và nhận dạng tốt hơn những gì bạn gõ và viết tay" },
 { L"Pesquisa e Fala", L"Tìm kiếm và Giọng nói" },
 { L" (principal)", L" (chính)" },
+{ L"Recursos que ainda estão em teste. Podem mudar ou ter falhas: ligue para experimentar e conte o que achou no GitLab do WacOS.", L"Các tính năng vẫn đang được thử nghiệm. Chúng có thể thay đổi hoặc gặp lỗi: hãy bật lên để dùng thử và cho chúng tôi biết ý kiến trên GitLab của WacOS." },

@@ -451,7 +451,21 @@ pub fn select_side_id(id: &str) {
 }
 /// todo texto das páginas passa por aqui: o idioma (Geral > Idioma) se aplica no desenho
 pub fn text(c: &Ctx, s: &str, r: RectF, tf: &IDWriteTextFormat, cor: Cor) {
+    anota_sem_traducao(s);
     text_raw(c, &tr(s), r, tf, cor);
+}
+/// --foto ... --textos-faltando=<arquivo>: guarda os textos desenhados que não têm tradução na língua da foto (os que já
+/// chegam traduzidos, números e nomes ficam de fora)
+static FALTANDO: Global<Option<std::collections::BTreeSet<String>>> = Global::new(None);
+fn anota_sem_traducao(s: &str) {
+    let Some(set) = FALTANDO.get().as_mut() else { return };
+    if idioma::pt() || !s.chars().any(|c| c.is_alphabetic()) || idioma::lookup(s).is_some() {
+        return;
+    }
+    let ja_traduzido = idioma::map_for(idioma::current()).map(|m| m.values().any(|v| *v == s)).unwrap_or(false);
+    if !ja_traduzido {
+        set.insert(s.to_string());
+    }
 }
 /// o texto já traduzido (ou que não se traduz: números, nomes); a !43 chamava de text_literal
 fn text_literal(c: &Ctx, s: &str, r: RectF, tf: &IDWriteTextFormat, cor: Cor) {
@@ -3644,6 +3658,12 @@ fn main() {
     if let Some(l) = SETTINGS.get().get("idioma").cloned() {
         idioma::set(idioma::from_code(&l));
     }
+    // --foto --idioma=<código>: a foto noutra língua (só na memória, o ajustes.txt fica como está)
+    if foto_dir.is_some() {
+        if let Some(l) = args.iter().find_map(|x| x.strip_prefix("--idioma=")) {
+            idioma::set(idioma::from_code(l));
+        }
+    }
     apply_window_theme();
     update_side_visible();
     let start = {
@@ -3660,7 +3680,19 @@ fn main() {
     a().leo_all = page.is_empty(); // Leopard: abre no Mostrar Todos, a não ser que tenham pedido um painel
     if let Some(dir) = foto_dir {
         let so = if page.is_empty() { None } else { Some(page.clone()) };
+        let faltando = args.iter().find_map(|x| x.strip_prefix("--textos-faltando=")).map(|s| s.to_string());
+        if faltando.is_some() {
+            *FALTANDO.get() = Some(Default::default());
+        }
         foto(&dir, so);
+        if let (Some(arq), Some(set)) = (faltando, FALTANDO.get().take()) {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(arq) {
+                for s in set {
+                    let _ = writeln!(f, "{}\t{}", page, s.replace('\n', " / "));
+                }
+            }
+        }
         return;
     }
     if page == "atualizacao" {

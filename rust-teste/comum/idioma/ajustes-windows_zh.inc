@@ -256,3 +256,4 @@
 { L"O Windows aprende as suas palavras para sugerir e reconhecer melhor o que você digita e escreve à mão", L"Windows 会学习你的用词，以更好地建议和识别你键入和手写的内容" },
 { L"Pesquisa e Fala", L"搜索与语音" },
 { L" (principal)", L" (主显示器)" },
+{ L"Recursos que ainda estão em teste. Podem mudar ou ter falhas: ligue para experimentar e conte o que achou no GitLab do WacOS.", L"仍在测试中的功能。它们可能会变化或存在问题：打开即可试用，并在 WacOS 的 GitLab 上告诉我们你的想法。" },
