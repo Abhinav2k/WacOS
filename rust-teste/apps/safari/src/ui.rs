@@ -1407,6 +1407,10 @@ fn tile(r: RectF, titulo: &str, url: &str, ac: Acao) {
 fn pagina_inicial(p: RectF) {
     let e = crate::escuro();
     fill(p, fundo_pagina(), 0.0);
+    // Ajustes > Geral > "abrir com página vazia"
+    if a().ajustes.abrir_aba == "vazia" && !app2d::modo_foto() {
+        return;
+    }
     push_clip(p);
     // a imagem de fundo escolhida (Personalizar > Imagem de Fundo), cobrindo a página, com um véu para os nomes
     let fundo = a().ajustes.fundo_inicial.clone();
@@ -1430,7 +1434,7 @@ fn pagina_inicial(p: RectF) {
     };
     // Favoritos
     let favs = a().favoritos.clone();
-    if !favs.is_empty() {
+    if !favs.is_empty() && a().ajustes.inicial_favoritos {
         secao(&mut y, &t("Favorites"));
         // os soltos e as pastas (um bloco com a pasta; clicar abre a lista)
         let mut blocos: Vec<(String, String, Acao)> = favs.iter().enumerate().filter(|(_, f)| f.pasta.is_empty()).map(|(i, f)| (f.titulo.clone(), f.url.clone(), Acao::Link(0, i))).collect();
@@ -1778,6 +1782,8 @@ fn ajustes(p: RectF) {
                 &[
                     ln(padrao_txt, if crate::padrao::eh_padrao() { String::new() } else { t("Set Default…") }, 10),
                     ln(t("Safari opens with"), if aj.abrir_com == "sessao" { t("All windows from last session") } else { t("A new window") }, 13),
+                    ln(t("New windows and tabs open with"), match aj.abrir_aba.as_str() { "vazia" => t("Empty Page"), "home" => t("Homepage"), _ => t("Start Page") }, 40),
+                    ln(t("Homepage"), if aj.homepage.is_empty() { t("Not Set") } else { dados::dominio(&aj.homepage) }, 41),
                     ln(t("Profile"), a().perfil.clone(), 11),
                     ln(t("File download location"), if aj.pasta_downloads.is_empty() { t("Downloads") } else { std::path::Path::new(&aj.pasta_downloads).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() }, 28),
                     ln(t("Ask where to save each download"), b(aj.perguntar_download), 29),
@@ -1796,7 +1802,7 @@ fn ajustes(p: RectF) {
                     ln(t("Show Favorites Bar"), b(aj.barra_favoritos), 5),
                 ],
             );
-            caixa(&mut y, &t("Start Page"), &[ln(t("Frequently Visited"), b(aj.inicial_frequentes), 6), ln(t("Privacy Report"), b(aj.inicial_privacidade), 7), ln(t("Reading List"), b(aj.inicial_leitura), 8)]);
+            caixa(&mut y, &t("Start Page"), &[ln(t("Favorites"), b(aj.inicial_favoritos), 39), ln(t("Frequently Visited"), b(aj.inicial_frequentes), 6), ln(t("Privacy Report"), b(aj.inicial_privacidade), 7), ln(t("Reading List"), b(aj.inicial_leitura), 8)]);
         }
         2 => {
             caixa(&mut y, &t("Search"), &[ln(t("Search engine"), dados::nome_motor(&aj.motor).to_string(), 0), ln(t("Show suggestions while typing"), b(aj.sugestoes), 14)]);
@@ -2108,6 +2114,34 @@ pub fn mudar_ajuste(k: u16, r: RectF) {
             crate::web::aplicar_seguranca();
         }
         38 => aj.bloquear_popups = !aj.bloquear_popups,
+        39 => aj.inicial_favoritos = !aj.inicial_favoritos,
+        40 => {
+            let atual = aj.abrir_aba.clone();
+            let id = menu_em(r, &[Item::new(t("Start Page"), 1).checked(atual == "inicio"), Item::new(t("Empty Page"), 2).checked(atual == "vazia"), Item::new(t("Homepage"), 3).checked(atual == "home")]);
+            if id > 0 {
+                a().ajustes.abrir_aba = ["inicio", "vazia", "home"][(id - 1) as usize].into();
+            }
+        }
+        41 => {
+            let atual = aj.homepage.clone();
+            let tem_pagina = !a().cur().inicio && !a().cur().url.is_empty();
+            let id = menu_em(r, &[Item::new(t("Set to Current Page"), 1).disabled(!tem_pagina), Item::new(t("Edit…"), 2), Item::new(t("Remove"), 3).disabled(atual.is_empty())]);
+            match id {
+                1 => a().ajustes.homepage = a().cur().url.clone(),
+                2 => {
+                    field_open(rf(r.left - 180.0, r.top, r.right, r.bottom), &atual, 13.0, false, |texto, tecla| {
+                        if tecla == 0x0D {
+                            let u = dados::para_url(&texto, &a().ajustes.motor);
+                            a().ajustes.homepage = u;
+                            dados::salvar_ajustes(&a().ajustes);
+                        }
+                        crate::invalidar();
+                    });
+                }
+                3 => a().ajustes.homepage.clear(),
+                _ => {}
+            }
+        }
         600..=699 => {
             if let Some(x) = a().extensoes.get((k - 600) as usize).cloned() {
                 let ps = crate::extensoes::permissoes(&x.pasta);
@@ -3881,7 +3915,7 @@ static FUNDO_INICIAL: Global<Option<Vec<u8>>> = Global::new(None);
 pub fn menu_personalizar(r: RectF) {
     let aj = a().ajustes.clone();
     let itens = vec![
-        Item::new(t("Favorites"), 0).checked(true).disabled(true),
+        Item::new(t("Favorites"), 8).checked(aj.inicial_favoritos),
         Item::new(t("Frequently Visited"), 1).checked(aj.inicial_frequentes),
         Item::new(t("Privacy Report"), 2).checked(aj.inicial_privacidade),
         Item::new(t("Reading List"), 3).checked(aj.inicial_leitura),
@@ -3898,6 +3932,7 @@ pub fn menu_personalizar(r: RectF) {
         3 => a().ajustes.inicial_leitura = !aj.inicial_leitura,
         4 => crate::comando(cmd::AJUSTES),
         5 => a().ajustes.inicial_fechadas = !aj.inicial_fechadas,
+        8 => a().ajustes.inicial_favoritos = !aj.inicial_favoritos,
         6 => {
             if let Some(f) = pick_file(false, &[(t("Images").as_str(), "*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp"), ("*", "*.*")], None, None) {
                 a().ajustes.fundo_inicial = f;

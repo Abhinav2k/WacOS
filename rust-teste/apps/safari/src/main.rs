@@ -268,6 +268,9 @@ fn tema_atual() -> Tema {
 
 // ------------------------------------------------------------------ abas
 pub fn nova_aba(url: Option<&str>, ir: bool) -> usize {
+    // Ajustes > Geral: janelas e abas novas abrem com a página inicial escolhida
+    let home = a().ajustes.homepage.clone();
+    let url = if url.is_none() && a().ajustes.abrir_aba == "home" && !home.is_empty() && !app2d::modo_foto() { Some(home.as_str()) } else { url };
     let id = a().prox_id;
     a().prox_id += 1;
     let mut t = Aba { id, inicio: url.is_none(), zoom: a().ajustes.zoom, ..Default::default() };
@@ -710,6 +713,7 @@ pub fn comando(c: u16) {
             for u in dados::sessao() {
                 nova_aba(Some(&u), true);
             }
+            dados::limpar_sessao();
         }
         x if (FECHADA_ITEM..FECHADA_ITEM + 20).contains(&x) => {
             let k = (x - FECHADA_ITEM) as usize;
@@ -1088,13 +1092,24 @@ pub fn aplicar_cantos() {
         let mut wr = RECT::default();
         let _ = GetWindowRect(h, &mut wr);
         let (w, hh) = (wr.right - wr.left, wr.bottom - wr.top);
-        let chave = if sem { (0, 0, 0) } else { (w, hh, (ui::raio_janela() * sc()).round() as i32) };
+        let chave = if sem { if IsZoomed(h).as_bool() && !a().tela_cheia { (w, hh, -1) } else { (0, 0, 0) } } else { (w, hh, (ui::raio_janela() * sc()).round() as i32) };
         if *CANTOS.get() == chave {
             return;
         }
         *CANTOS.get() = chave;
         if sem {
-            let _ = SetWindowRgn(h, None, true);
+            if IsZoomed(h).as_bool() && !a().tela_cheia {
+                // ampliada: a janela passa da área útil pela moldura; com o vidro (DWM na janela inteira) essa sobra
+                // aparecia cinza-clara pela barra de menus e pelo Dock. Recorta exatamente na área do cliente.
+                let dpi = GetDpiForWindow(h);
+                let pad = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                let fx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + pad;
+                let fy = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + pad;
+                let _ = SetWindowRgn(h, CreateRectRgn(fx, fy, w - fx, hh - fy), true);
+                *CANTOS.get() = (w, hh, -1);
+            } else {
+                let _ = SetWindowRgn(h, None, true);
+            }
             let p = DWMNCRP_USEWINDOWSTYLE;
             let _ = DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &p as *const _ as _, 4);
             let c = if a().tela_cheia { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
@@ -2526,6 +2541,16 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 let _ = DestroyWindow(h);
                 return LRESULT(0);
             }
+            WM_QUERYENDSESSION => return LRESULT(1),
+            WM_ENDSESSION if w_.0 != 0 => {
+                // o Windows vai desligar: todas as janelas guardam as abas (voltam juntas)
+                if !a().privado {
+                    let v: Vec<String> = a().abas.iter().filter(|t| !t.fixada && !t.inicio && !t.url.is_empty()).map(|t| t.url.clone()).collect();
+                    dados::salvar_sessao_janela(std::process::id(), &v);
+                    guardar_grupo_atual();
+                }
+                return LRESULT(0);
+            }
             WM_JUNTAR => {
                 // só junta com o mesmo perfil (e nunca a janela privada)
                 if !a().privado {
@@ -2549,9 +2574,13 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_DESTROY => {
                 if !a().privado && !app2d::modo_foto() {
                     guardar_grupo_atual();
+                    // a sessão: se ficaram outras janelas, esta foi fechada de propósito (não volta); se é a última,
+                    // as abas dela ficam para a próxima abertura junto com as das que fecharam ao sair do Windows
                     let v: Vec<String> = a().abas.iter().filter(|t| !t.fixada && !t.inicio && !t.url.is_empty()).map(|t| t.url.clone()).collect();
-                    if !v.is_empty() {
-                        dados::salvar_sessao(&v);
+                    if outras_janelas().iter().any(|x| x.2) {
+                        dados::apagar_sessao_janela(std::process::id());
+                    } else {
+                        dados::salvar_sessao_janela(std::process::id(), &v);
                     }
                     salvar_fixadas();
                 }
@@ -2698,7 +2727,11 @@ fn main() {
         }
         None => {
             // Ajustes > Geral > "O Safari abre com": as janelas da última sessão ou uma janela nova
-            let sessao = if a().ajustes.abrir_com == "sessao" && !a().privado && !app2d::modo_foto() { dados::sessao() } else { Vec::new() };
+            // a 1ª janela pega a sessão (as outras abertas depois começam novas)
+            let sessao = if a().ajustes.abrir_com == "sessao" && !a().privado && !app2d::modo_foto() && !outras_janelas().iter().any(|x| x.2) { dados::sessao() } else { Vec::new() };
+            if !sessao.is_empty() {
+                dados::limpar_sessao();
+            }
             if sessao.is_empty() {
                 nova_aba(None, true);
             } else {

@@ -437,6 +437,11 @@ pub struct Ajustes {
     pub aviso_fraude: bool,
     pub javascript: bool,
     pub bloquear_popups: bool,
+    /// Página Inicial: mostrar os Favoritos
+    pub inicial_favoritos: bool,
+    /// janelas e abas novas abrem com: inicio (Página Inicial) | vazia | home (a página inicial escolhida)
+    pub abrir_aba: String,
+    pub homepage: String,
 }
 impl Default for Ajustes {
     fn default() -> Self {
@@ -471,6 +476,9 @@ impl Default for Ajustes {
             aviso_fraude: false,
             javascript: true,
             bloquear_popups: true,
+            inicial_favoritos: true,
+            abrir_aba: "inicio".into(),
+            homepage: String::new(),
         }
     }
 }
@@ -510,6 +518,9 @@ pub fn ajustes() -> Ajustes {
             "aviso_fraude" => a.aviso_fraude = b,
             "javascript" => a.javascript = b,
             "bloquear_popups" => a.bloquear_popups = b,
+            "inicial_favoritos" => a.inicial_favoritos = b,
+            "abrir_aba" => a.abrir_aba = v.trim().into(),
+            "homepage" => a.homepage = v.trim().into(),
             _ => {}
         }
     }
@@ -550,6 +561,9 @@ pub fn salvar_ajustes(a: &Ajustes) {
             format!("aviso_fraude={}", b(a.aviso_fraude)),
             format!("javascript={}", b(a.javascript)),
             format!("bloquear_popups={}", b(a.bloquear_popups)),
+            format!("inicial_favoritos={}", b(a.inicial_favoritos)),
+            format!("abrir_aba={}", a.abrir_aba),
+            format!("homepage={}", limpa(&a.homepage)),
         ],
     );
 }
@@ -731,11 +745,42 @@ pub fn salvar_fixadas(v: &[String]) {
     gravar("fixadas.txt", &v.iter().map(|s| limpa(s)).collect::<Vec<_>>());
 }
 /// as abas da última janela fechada (History > Reopen All Windows from Last Session)
-pub fn sessao() -> Vec<String> {
-    ler("sessao.txt").into_iter().filter(|s| !s.trim().is_empty()).collect()
+/// a última sessão: um arquivo por janela (como o Chrome, todas as janelas abertas ao sair voltam juntas)
+fn pasta_sessao() -> PathBuf {
+    let p = pasta_do_perfil().join("sessao");
+    let _ = std::fs::create_dir_all(&p);
+    p
 }
-pub fn salvar_sessao(v: &[String]) {
-    gravar("sessao.txt", &v.iter().map(|s| limpa(s)).collect::<Vec<_>>());
+pub fn sessao() -> Vec<String> {
+    let mut v: Vec<String> = ler("sessao.txt").into_iter().filter(|s| !s.trim().is_empty()).collect();
+    if let Ok(rd) = std::fs::read_dir(pasta_sessao()) {
+        let mut arqs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        arqs.sort();
+        for a in arqs {
+            if let Ok(s) = std::fs::read_to_string(&a) {
+                v.extend(s.lines().filter(|l| !l.trim().is_empty()).map(str::to_string));
+            }
+        }
+    }
+    v
+}
+/// grava as abas desta janela na sessão (id = o processo)
+pub fn salvar_sessao_janela(id: u32, v: &[String]) {
+    let p = pasta_sessao().join(format!("{id}.txt"));
+    if v.is_empty() {
+        let _ = std::fs::remove_file(p);
+    } else {
+        let _ = std::fs::write(p, v.iter().map(|s| limpa(s)).collect::<Vec<_>>().join("\r\n"));
+    }
+}
+/// esta janela foi fechada de propósito (ficaram outras): não volta na próxima abertura
+pub fn apagar_sessao_janela(id: u32) {
+    let _ = std::fs::remove_file(pasta_sessao().join(format!("{id}.txt")));
+}
+/// a sessão foi reaberta: começa uma nova
+pub fn limpar_sessao() {
+    let _ = std::fs::remove_file(arq("sessao.txt"));
+    let _ = std::fs::remove_dir_all(pasta_sessao());
 }
 
 /// sugestões do campo de endereço: favoritos e histórico que batem com o que foi digitado

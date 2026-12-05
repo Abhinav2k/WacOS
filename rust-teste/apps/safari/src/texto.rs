@@ -314,6 +314,12 @@ const T: &[L] = &[
 ("your current location", ["a sua localização","tu ubicación actual","votre position actuelle","deinen aktuellen Standort","la tua posizione","現在地","你的当前位置","현재 위치","текущую геопозицию","bieżącej lokalizacji","mevcut konumunuzu","vị trí hiện tại"]),
 ("your microphone", ["o seu microfone","tu micrófono","votre micro","dein Mikrofon","il microfono","マイク","你的麦克风","마이크","микрофон","mikrofonu","mikrofonunuzu","micrô của bạn"]),
 ("Websites", ["Sites","Sitios web","Sites web","Websites","Siti web","Webサイト","网站","웹 사이트","Веб-сайты","Witryny","Web Siteleri","Trang web"]),
+("New windows and tabs open with", ["Janelas e abas novas abrem com","Las ventanas y pestañas nuevas se abren con","Les nouvelles fenêtres et les nouveaux onglets s’ouvrent avec","Neue Fenster und Tabs öffnen mit","Nuove finestre e pannelli si aprono con","新規ウインドウとタブを開くときに表示","新窗口和标签页打开时显示","새로운 윈도우와 탭 열기","Новые окна и вкладки открываются с","Nowe okna i karty otwierają się z","Yeni pencereler ve sekmeler şununla açılır","Cửa sổ và tab mới mở với"]),
+("Empty Page", ["Página Vazia","Página vacía","Page vide","Leere Seite","Pagina vuota","空のページ","空白页","빈 페이지","Пустая страница","Pusta strona","Boş Sayfa","Trang trống"]),
+("Homepage", ["Página Inicial Própria","Página de inicio","Page d’accueil","Homepage","Homepage","ホームページ","主页","홈페이지","Домашняя страница","Strona domowa","Ana Sayfa","Trang chủ"]),
+("Not Set", ["Não definida","Sin definir","Non définie","Nicht festgelegt","Non impostata","未設定","未设定","설정 안 됨","Не задана","Nie ustawiono","Ayarlanmadı","Chưa đặt"]),
+("Set to Current Page", ["Usar a Página Atual","Usar página actual","Utiliser la page actuelle","Aktuelle Seite verwenden","Usa pagina attuale","現在のページに設定","设为当前页面","현재 페이지로 설정","Текущая страница","Ustaw bieżącą stronę","Geçerli Sayfaya Ayarla","Đặt trang hiện tại"]),
+("Edit…", ["Editar…","Editar…","Modifier…","Bearbeiten …","Modifica…","編集…","编辑…","편집…","Изменить…","Edytuj…","Düzenle…","Sửa…"]),
 ];
 
 /// o texto no idioma do WacOS (o inglês é o original)
