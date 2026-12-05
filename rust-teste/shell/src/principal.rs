@@ -51,6 +51,9 @@ const WM_APP_VOLUME: u32 = WM_APP + 42;
 const WM_APP_MACKEY: u32 = WM_APP + 43;
 const WM_APP_EXPOSE: u32 = WM_APP + 44;
 const WM_APP_SIRI: u32 = WM_APP + 45;
+const WM_APP_CICLA: u32 = WM_APP + 47; // GitLab #12: Alt+` (wParam 1 = para trás)
+/// alternar_janelas_app (padrão ligado), lido com os ajustes
+static ALT_CRASE: AtomicBool = AtomicBool::new(true);
 const MM_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
 
 static MSG_WND: AtomicIsize = AtomicIsize::new(0);
@@ -470,6 +473,18 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
     if !full {
         return next(); // só o Alt+Tab: o resto (tecla Windows e atalhos) fica com o Windows
+    }
+    // GitLab #12: Alt+` (a tecla acima do Tab, scan code 0x29 em qualquer layout) passa pelas janelas do app da frente,
+    // como o Cmd+` do Mac; com Shift, para trás. Desliga com alternar_janelas_app=0; fica com o Windows nos teclados
+    // japonês, coreano e chinês, onde Alt+` liga o IME
+    if k.scanCode == 0x29 && alt && !ctrl && !st.win_down && !ALT_TAB.load(Ordering::Relaxed) && ALT_CRASE.load(Ordering::Relaxed) && !ime_usa_alt_crase() {
+        if down {
+            // a tecla muda, como no Alt+Tab: o app não vê um Alt sozinho ao soltar (abriria o menu dele)
+            inject(0xE8, false);
+            inject(0xE8, true);
+            post(WM_APP_CICLA, shift as usize, 0);
+        }
+        return LRESULT(1);
     }
     if is(VK_ESCAPE) && down && ctrl && shift && !alt {
         post(WM_APP_MONITOR, 0, 0); // Ctrl+Shift+Esc: o nosso Monitor de Atividade
@@ -1448,6 +1463,47 @@ fn auto_appearance() {
 fn reg_msg(n: &str) -> u32 {
     unsafe { RegisterWindowMessageW(pc(&wz(n))) }
 }
+/// Alt+` no teclado japonês/coreano/chinês liga e desliga o IME: lá fica com o Windows
+fn ime_usa_alt_crase() -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        let tid = GetWindowThreadProcessId(fg, None);
+        let lang = GetKeyboardLayout(tid).0 as usize & 0x3FF;
+        matches!(lang, 0x11 | 0x12 | 0x04)
+    }
+}
+/// GitLab #12: a próxima janela do app da frente (Alt+`), como o Cmd+` do Mac. Para a frente, a de cima vai para baixo
+/// das outras do app e a seguinte sobe; para trás, a de baixo sobe. Uma janela só: nada.
+fn cicla_janelas_do_app(para_tras: bool) {
+    unsafe {
+        let fg = GetAncestor(GetForegroundWindow(), GA_ROOTOWNER);
+        if fg.0.is_null() {
+            return;
+        }
+        let Some(app) = apps::list().iter().find(|a| a.wins.iter().any(|w| w.hwnd == fg)) else { return };
+        let minhas: Vec<HWND> = app.wins.iter().filter(|w| !w.minimized && IsWindowVisible(w.hwnd).as_bool()).map(|w| w.hwnd).collect();
+        // na ordem da pilha (de cima para baixo)
+        let mut pilha = Vec::new();
+        let mut w = GetTopWindow(None).unwrap_or_default();
+        while !w.0.is_null() && pilha.len() < minhas.len() {
+            if minhas.contains(&w) {
+                pilha.push(w);
+            }
+            w = GetWindow(w, GW_HWNDNEXT).unwrap_or_default();
+        }
+        if pilha.len() < 2 {
+            return;
+        }
+        let alvo = if para_tras {
+            *pilha.last().unwrap()
+        } else {
+            let _ = SetWindowPos(pilha[0], *pilha.last().unwrap(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            pilha[1]
+        };
+        shell::traz_pra_frente(alvo);
+        log!("Alt+`: {} janelas do app, {}", pilha.len(), if para_tras { "para trás" } else { "para a frente" });
+    }
+}
 /// ajustes que mudam o que a IA pode fazer ou de onde vem a atualização (GitLab #4, item D)
 fn ajuste_sensivel(k: &str) -> bool {
     let k = k.to_ascii_lowercase();
@@ -1514,6 +1570,7 @@ fn ajustes_mudaram() {
     MAC_KEYS.store(!shell::so_dock() && shell::setting("atalhos_mac", "1") == "1", Ordering::Relaxed);
     WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
+    ALT_CRASE.store(shell::setting("alternar_janelas_app", "1") != "0", Ordering::Relaxed);
     SIRI_PRONTA.store(siri::pronta(), Ordering::Relaxed);
     SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
     update_keyboard_remap();
@@ -2057,6 +2114,10 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             seletor::step(w_.0 as isize as i32);
             return LRESULT(0);
         }
+        WM_APP_CICLA => {
+            cicla_janelas_do_app(w_.0 != 0);
+            return LRESULT(0);
+        }
         WM_APP_SWITCH_KEY => {
             seletor::key(w_.0 as u32);
             return LRESULT(0);
@@ -2287,6 +2348,7 @@ pub fn rodar(args: &[String]) -> i32 {
         MAC_KEYS.store(!so_dock && shell::setting("atalhos_mac", "1") == "1", Ordering::Relaxed);
         WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
+    ALT_CRASE.store(shell::setting("alternar_janelas_app", "1") != "0", Ordering::Relaxed);
         SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
         update_keyboard_remap();
         CAPTURA_EXE.store(!so_dock && std::path::Path::new(&format!("{dir}\\{}", nomes::EXE_SCREENSHOT)).exists(), Ordering::Relaxed);
