@@ -56,7 +56,9 @@ pub fn abrir() {
         // no canto da Central de Controle (o menu se ajusta para dentro da tela)
         POINT { x: mi.rcMonitor.right - (240.0 * k) as i32, y: mi.rcMonitor.top + menubar::height_on(mon) }
     };
-    let id = ctxmenu::show_items(shell::msg_wnd(), p, &itens(atual(), monitores() > 1 || atual().is_some_and(|a| a != 0)));
+    let dono = crate::winx::dono_na_frente(p);
+    let id = ctxmenu::show_items(dono, p, &itens(atual(), monitores() > 1 || atual().is_some_and(|a| a != 0)));
+    crate::winx::esconde_dono(dono);
     if (1..=4).contains(&id) {
         let r = unsafe { SetDisplayConfig(None, None, TOPOLOGIAS[id as usize - 1] | SDC_APPLY) };
         log!("projetar: modo {} pelo menu do Mac (resultado {r})", id - 1);

@@ -45,6 +45,36 @@ pub fn itens() -> Vec<Item> {
         Item::new(tr("Mesa"), 17).shortcut("Win+D"),
     ]
 }
+unsafe extern "system" fn dono_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
+    DefWindowProcW(h, m, w_, l)
+}
+/// o dono do menu, na frente: o menu de vidro (ctxmenu) fecha na hora se o dono não for a janela da frente, e a janela
+/// de mensagens do Shell, escondida, não fica na frente. Uma janela de 1 px, transparente, no ponto do menu
+pub fn dono_na_frente(p: POINT) -> HWND {
+    static DONO: comum::Global<isize> = comum::Global::new(0);
+    unsafe {
+        let mut h = HWND(*DONO.get() as *mut _);
+        if h.0.is_null() || !IsWindow(h).as_bool() {
+            let hi = shell::inst();
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(dono_proc), hInstance: hi, lpszClassName: comum::windows::core::w!("ShellMenuDono"), ..Default::default() });
+            h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TOPMOST, comum::windows::core::w!("ShellMenuDono"), comum::windows::core::w!(""), WS_POPUP, 0, 0, 1, 1, None, None, hi, None).unwrap_or_default();
+            let _ = SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA);
+            crate::apps::ours().push(h);
+            *DONO.get() = h.0 as isize;
+        }
+        let _ = SetWindowPos(h, HWND_TOPMOST, p.x, p.y, 1, 1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        shell::traz_pra_frente(h);
+        if GetForegroundWindow() != h {
+            let _ = SetForegroundWindow(h); // depois do libera_frente do traz_pra_frente
+        }
+        h
+    }
+}
+pub fn esconde_dono(h: HWND) {
+    unsafe {
+        let _ = ShowWindow(h, SW_HIDE);
+    }
+}
 fn abre(arquivo: &str, args: &str) {
     shell::abrir(Some("open"), arquivo, args, "", SW_SHOWNORMAL);
 }
@@ -60,7 +90,9 @@ pub fn abrir() {
         POINT { x: mi.rcMonitor.left + (8.0 * k) as i32, y: mi.rcMonitor.top + menubar::height_on(mon) }
     };
     log!("winx: menu do Mac no lugar do Win+X");
-    let id = ctxmenu::show_items(shell::msg_wnd(), p, &itens());
+    let dono = dono_na_frente(p);
+    let id = ctxmenu::show_items(dono, p, &itens());
+    esconde_dono(dono);
     match id {
         1 => shell::open_settings("ms-settings:appsfeatures"),
         2 => shell::open_settings("ms-settings:powersleep"),
