@@ -584,3 +584,5 @@
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"場所のカードから保存すると、ここに表示されます。" },
 { L"Guias", L"ガイド" },
 { L"Rotas", L"経路" },
+{ L"Relatar um Problema", L"問題を報告" },
+{ L"Conta", L"アカウント" },

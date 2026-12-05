@@ -584,3 +584,5 @@
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Сохраните место в его карточке, чтобы видеть его здесь." },
 { L"Guias", L"Путеводители" },
 { L"Rotas", L"Маршруты" },
+{ L"Relatar um Problema", L"Сообщить о проблеме" },
+{ L"Conta", L"Учетная запись" },

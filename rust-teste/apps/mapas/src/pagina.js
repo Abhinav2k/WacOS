@@ -127,6 +127,28 @@
   #wacos-tempo .w-aqi { font-size: 10px; font-weight: 600; color: var(--w-fg2); display: flex; align-items: center; gap: 4px; }
   #wacos-tempo .w-aqi i { width: 6px; height: 6px; border-radius: 3px; display: inline-block; }
 
+  /* sugestões enquanto digita: no lugar da lista da lateral (o cartão do site sai de vista) */
+  #w-sugestoes { flex: 1; overflow: auto; padding: 0 10px 8px; display: none; }
+  html.wacos-sugerindo #w-sugestoes { display: block; }
+  html.wacos-sugerindo #wacos-side .w-rolagem { display: none; }
+  html.wacos-sugerindo #shell-tray-card-container { visibility: hidden !important; }
+  .w-sug { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 8px; border-radius: 8px; cursor: default; }
+  .w-sug:hover, .w-sug.w-sel { background: var(--w-sel); }
+  .w-ic { width: 28px; height: 28px; border-radius: 14px; flex: none; display: grid; place-items: center; overflow: hidden; background: var(--w-field); color: var(--w-fg2); }
+  .w-ic img { width: 28px; height: 28px; display: block; }
+  .w-ic .wacos-sym { width: 13px; height: 13px; }
+  .w-col { min-width: 0; flex: 1; }
+  .w-t1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .w-t2 { font-size: 11px; color: var(--w-fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .w-lugar .w-bola.w-img { background: transparent; }
+  .w-lugar .w-bola img { width: 28px; height: 28px; border-radius: 14px; display: block; }
+
+  /* a conta, no alto da coluna de botões (macOS 26/27) */
+  #wacos-conta { position: fixed; z-index: 20; top: 10px; right: 10px; width: 36px; height: 36px; border-radius: 18px; border: 0; padding: 0;
+    display: grid; place-items: center; color: var(--w-fg2); cursor: default; }
+  #wacos-conta .wacos-sym { width: 17px; height: 17px; }
+  #wacos-conta:hover { color: var(--w-fg); }
+
   #wacos-menu { position: fixed; z-index: 1001; min-width: 150px; padding: 5px; border-radius: 10px; display: none; }
   #wacos-menu.w-aberto { display: block; }
   #wacos-menu div { padding: 4px 10px; border-radius: 5px; cursor: default; }
@@ -140,7 +162,8 @@
   const lugarAtual = () => {
     if (!/^\/place/.test(location.pathname)) return null;
     const n = (new URLSearchParams(location.search).get('name') || (document.title || '').replace(/\s*[-–|]\s*Apple Maps\s*$/i, '').replace(/\s+in\s+[^,]+,.*$/, '')).trim();
-    if (!n || /^apple maps$/i.test(n)) return null;
+    // logo depois do clique a página do lugar ainda tem o título da anterior ("Search", "Guides")
+    if (!n || /^(apple maps|search|guides|directions|maps)$/i.test(n)) return null;
     return { n, u: location.pathname + location.search };
   };
 
@@ -154,6 +177,11 @@
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   let lado, busca, rolagem, cartao, acoes, tempo, menu;
 
+  // bolinha do lugar: o ícone da categoria da Apple (guardado como data:) ou a cor da categoria do mapa
+  const bola = (p, cor, glifo) => p && p.ic
+    ? `<span class="w-bola w-img"><img src="${esc(p.ic)}" alt=""></span>`
+    : `<span class="w-bola" style="background:${esc((p && p.c) || cor)}">${sym(glifo)}</span>`;
+
   const desenharLista = () => {
     const d = ler();
     rolagem.innerHTML = '';
@@ -166,7 +194,7 @@
     if (d.recentes.length) {
       rolagem.append(el('div', 'w-secao', esc(T('Recentes', 'Recents'))));
       for (const r of d.recentes.slice(0, 8)) {
-        const i = el('div', 'w-item w-lugar', `<span class="w-bola">${sym('pin-point-of-interest-fill')}</span><span class="w-txt">${esc(r.n)}</span>`);
+        const i = el('div', 'w-item w-lugar', `${bola(r, '#ff3b30', 'pin-point-of-interest-fill')}<span class="w-txt">${esc(r.n)}</span>`);
         i.onclick = () => { location.href = r.u; };
         rolagem.append(i);
       }
@@ -187,7 +215,7 @@
     const lista = d[qual] || [];
     if (!lista.length) r.append(el('div', 'w-vazio', esc(qual === 'fixados' ? T('Fixe um lugar no cartão dele para vê-lo aqui.', 'Pin a place from its card to see it here.') : T('Salve um lugar no cartão dele para vê-lo aqui.', 'Save a place from its card to see it here.'))));
     for (const p of lista) {
-      const i = el('div', 'w-item w-lugar', `<span class="w-bola" style="background:${qual === 'fixados' ? '#ff9500' : '#0a84ff'}">${sym(qual === 'fixados' ? 'pin' : 'star-fill')}</span><span class="w-txt">${esc(p.n)}</span>`);
+      const i = el('div', 'w-item w-lugar', `${bola(p, qual === 'fixados' ? '#ff9500' : '#0a84ff', qual === 'fixados' ? 'pin' : 'star-fill')}<span class="w-txt">${esc(p.n)}</span>`);
       i.onclick = () => { location.href = p.u; };
       r.append(i);
     }
@@ -208,6 +236,7 @@
 
   const buscar = async (t) => {
     if (!t) return;
+    parar();
     fecharCartao();
     let i = q('form.mw-search-header input');
     if (!i) { clicar('.search-button'); await espera(350); i = q('form.mw-search-header input'); }
@@ -216,6 +245,70 @@
     i.dispatchEvent(new Event('input', { bubbles: true }));
     await espera(30);
     if (i.form && i.form.requestSubmit) i.form.requestSubmit();
+  };
+
+  // ------------------------------------------------------------------ sugestões enquanto digita
+  // o texto vai para o campo (escondido) do site; a lista do autocompletar dele (ul.mw-search-list) aparece na lateral
+  let sugAssin = '', sugSel = -1, sugTimer = 0, sugLista = null, arte = null;
+  const parar = () => { document.documentElement.classList.remove('wacos-sugerindo'); sugAssin = ''; sugSel = -1; };
+  const linhasDoSite = () => [...document.querySelectorAll('ul.mw-search-list li')];
+  const digitar = async (t) => {
+    if (!t) { parar(); return; }
+    fecharCartao();
+    document.documentElement.classList.add('wacos-sugerindo');
+    let i = q('form.mw-search-header input');
+    if (!i) { clicar('.search-button'); await espera(300); i = q('form.mw-search-header input'); }
+    if (!i) return;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, t);
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const desenharSugestoes = () => {
+    if (!sugLista || !document.documentElement.classList.contains('wacos-sugerindo')) return;
+    const lis = linhasDoSite();
+    const assin = lis.map((li) => li.textContent).join('|');
+    if (assin === sugAssin) return;
+    sugAssin = assin; sugSel = -1;
+    sugLista.innerHTML = '';
+    lis.forEach((li, k) => {
+      const t1 = ((li.querySelector('.mw-headline') || li).textContent || '').trim();
+      const t2 = ((li.querySelector('.mw-subheadline') || {}).textContent || '').trim();
+      const img = li.querySelector('img');
+      const src = img && (img.currentSrc || img.src);
+      const row = el('div', 'w-sug', `<span class="w-ic">${src ? `<img src="${esc(src)}" alt="">` : sym('magnifyingglass-semibold')}</span><span class="w-col"><div class="w-t1">${esc(t1)}</div>${t2 ? `<div class="w-t2">${esc(t2)}</div>` : ''}</span>`);
+      row.onmousedown = (e) => e.preventDefault(); // o campo continua com o foco
+      row.onclick = () => escolher(k);
+      sugLista.append(row);
+    });
+  };
+  const escolher = (k) => {
+    const li = linhasDoSite()[k]; if (!li) return;
+    const img = li.querySelector('img');
+    arte = { n: ((li.querySelector('.mw-headline') || li).textContent || '').trim(), src: img && (img.currentSrc || img.src), t: Date.now() };
+    parar();
+    busca.querySelector('input').blur();
+    (li.querySelector('.mw-search-autocomplete-result-item') || li).click();
+  };
+  const marcarSugestao = (d) => {
+    const rows = sugLista ? [...sugLista.children] : [];
+    if (!rows.length) return false;
+    sugSel = Math.max(-1, Math.min(rows.length - 1, sugSel + d));
+    rows.forEach((r, k) => r.classList.toggle('w-sel', k === sugSel));
+    if (sugSel >= 0) rows[sugSel].scrollIntoView({ block: 'nearest' });
+    return true;
+  };
+
+  // menu da conta: o que no Mac fica no botão da conta e faz sentido sem conta Apple
+  const abrirConta = (b) => {
+    menu.innerHTML = '';
+    const op = (txt, fn) => { const d = el('div', '', esc(txt)); d.onclick = () => { menu.classList.remove('w-aberto'); fn(); }; menu.append(d); };
+    op(T('Fixados', 'Pinned'), () => { lateral(true); abrirLista('fixados'); });
+    op(T('Lugares Salvos', 'Saved Places'), () => { lateral(true); abrirLista('salvos'); });
+    op(T('Limpar Recentes', 'Clear Recents'), () => { const d = ler(); d.recentes = []; gravar(d); desenharLista(); });
+    op(T('Relatar um Problema', 'Report an Issue'), () => window.open('https://www.apple.com/feedback/maps.html', '_blank'));
+    menu.classList.add('w-aberto');
+    const r = b.getBoundingClientRect();
+    menu.style.left = Math.max(8, r.right - menu.offsetWidth) + 'px';
+    menu.style.top = (r.bottom + 6) + 'px';
   };
 
   const montar = () => {
@@ -231,16 +324,24 @@
     topo.append(bt);
     busca = el('div', 'w-busca', sym('magnifyingglass-semibold') + `<input type="text" spellcheck="false" placeholder="${esc(T('Buscar no Mapas', 'Search Maps'))}"><button class="w-limpar">${sym('xmark-circle-fill')}</button>`);
     const inp = busca.querySelector('input');
-    inp.addEventListener('input', () => busca.classList.toggle('w-tem', !!inp.value));
-    inp.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); buscar(inp.value.trim()); }
-      if (e.key === 'Escape') { inp.value = ''; busca.classList.remove('w-tem'); inp.blur(); }
+    inp.addEventListener('input', () => {
+      busca.classList.toggle('w-tem', !!inp.value);
+      clearTimeout(sugTimer);
+      sugTimer = setTimeout(() => digitar(inp.value.trim()), 120);
     });
-    busca.querySelector('.w-limpar').onclick = () => { inp.value = ''; busca.classList.remove('w-tem'); if (/^\/search/.test(location.pathname)) clicar('.mw-card .mw-close'); inp.focus(); };
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (marcarSugestao(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault(); }
+      if (e.key === 'Enter') { e.preventDefault(); if (sugSel >= 0) escolher(sugSel); else buscar(inp.value.trim()); }
+      if (e.key === 'Escape') { inp.value = ''; busca.classList.remove('w-tem'); parar(); inp.blur(); }
+    });
+    inp.addEventListener('blur', () => setTimeout(parar, 150));
+    busca.querySelector('.w-limpar').onmousedown = (e) => e.preventDefault();
+    busca.querySelector('.w-limpar').onclick = () => { inp.value = ''; busca.classList.remove('w-tem'); parar(); if (/^\/search/.test(location.pathname)) clicar('.mw-card .mw-close'); inp.focus(); };
+    sugLista = el('div'); sugLista.id = 'w-sugestoes';
     rolagem = el('div', 'w-rolagem');
     const rod = el('div', 'w-rodape', esc(T('Termos e Condições', 'Terms & Conditions')) + ' ›');
     rod.onclick = () => { const r = rod.getBoundingClientRect(); abrirMenu(r.left + 18, r.top); };
-    lado.append(topo, busca, rolagem, rod);
+    lado.append(topo, busca, sugLista, rolagem, rod);
 
     const mini = el('div', 'wacos-vidro'); mini.id = 'wacos-mini'; mini.style.borderRadius = '18px';
     const bm = el('button', 'w-botao', sym('sidebar-left')); bm.title = T('Mostrar Barra Lateral', 'Show Sidebar'); bm.onclick = () => lateral(true);
@@ -251,7 +352,9 @@
     tempo = el('div', 'wacos-vidro'); tempo.id = 'wacos-tempo';
     menu = el('div', 'wacos-vidro'); menu.id = 'wacos-menu';
     document.addEventListener('mousedown', (e) => { if (!menu.contains(e.target)) menu.classList.remove('w-aberto'); }, true);
-    document.body.append(arr, lado, mini, cartao, tempo, menu);
+    const conta = el('button', 'wacos-vidro', sym('person-fill')); conta.id = 'wacos-conta'; conta.title = T('Conta', 'Account');
+    conta.onclick = () => abrirConta(conta);
+    document.body.append(arr, lado, mini, cartao, tempo, conta, menu);
     desenharLista();
   };
 
@@ -290,7 +393,8 @@
         const lp = lugarAtual(); if (!lp) return;
         const d = ler(); const l = d[x.dataset.k];
         const i = l.findIndex((v) => v.n === lp.n);
-        if (i >= 0) l.splice(i, 1); else l.unshift(lp);
+        const rec = d.recentes.find((v) => v.n === lp.n);
+        if (i >= 0) l.splice(i, 1); else l.unshift(Object.assign({}, lp, rec ? { ic: rec.ic, c: rec.c } : {}));
         gravar(d); marcar();
       };
       card.append(acoes);
@@ -310,6 +414,25 @@
     }
   };
 
+  const norm = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const parecido = (a, b) => { const x = norm(a), y = norm(b); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
+  const paraData = async (src) => {
+    try {
+      const b = await (await fetch(src)).blob();
+      if (b.size > 60000) return null;
+      return await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.onerror = () => r(null); f.readAsDataURL(b); });
+    } catch (e) { return null; }
+  };
+  // grava ícone/cor do lugar nos recentes, fixados e salvos (soSeFalta: não troca o que já tem)
+  const atualizarLugar = (n, extra, soSeFalta) => {
+    const d = ler(); let mudou = false;
+    for (const k of ['recentes', 'fixados', 'salvos']) for (const v of d[k]) {
+      if (v.n !== n) continue;
+      for (const [kk, vv] of Object.entries(extra)) if (vv && (!soSeFalta || !v[kk]) && v[kk] !== vv) { v[kk] = vv; mudou = true; }
+    }
+    if (mudou) { gravar(d); if (rolagem) desenharLista(); }
+  };
+
   // recentes: cada lugar aberto
   let ultimoLugar = '';
   const vigiar = () => {
@@ -320,10 +443,21 @@
       ultimoLugar = chave;
       if (p) {
         const d = ler();
-        d.recentes = [p].concat(d.recentes.filter((v) => v.n !== p.n)).slice(0, 12);
+        const velho = d.recentes.find((v) => v.n === p.n) || {};
+        d.recentes = [Object.assign({ ic: velho.ic, c: velho.c }, p)].concat(d.recentes.filter((v) => v.n !== p.n)).slice(0, 12);
         gravar(d);
         if (rolagem) desenharLista();
+        // veio de uma sugestão: o ícone dela (o endereço do CDN tem chave que vence; guarda a imagem)
+        const a = arte;
+        if (a && Date.now() - a.t > 20000) arte = null;
+        else if (a && a.src && parecido(a.n, p.n)) { arte = null; paraData(a.src).then((ic) => atualizarLugar(p.n, { ic })); }
       }
+    }
+    // a cor da categoria vem do marcador selecionado no mapa (chega um pouco depois da página)
+    if (p) {
+      const m = window.mapkit && mapkit.maps && mapkit.maps[0];
+      const sel = m && m.selectedAnnotation;
+      if (sel && sel.color && parecido(sel.title || '', p.n)) atualizarLugar(p.n, { c: sel.color }, true);
     }
     acoesDoLugar();
     tempoDoMapa();
@@ -392,4 +526,5 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montar); else montar();
   setInterval(vigiar, 500);
+  setInterval(desenharSugestoes, 150);
 })();

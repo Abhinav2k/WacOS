@@ -584,3 +584,5 @@
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Guarda un lugar desde su tarjeta para verlo aquí." },
 { L"Guias", L"Guías" },
 { L"Rotas", L"Rutas" },
+{ L"Relatar um Problema", L"Informar de un problema" },
+{ L"Conta", L"Cuenta" },

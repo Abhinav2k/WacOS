@@ -584,3 +584,5 @@
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Burada görmek için bir yeri kartından kaydedin." },
 { L"Guias", L"Rehberler" },
 { L"Rotas", L"Rotalar" },
+{ L"Relatar um Problema", L"Sorun Bildir" },
+{ L"Conta", L"Hesap" },

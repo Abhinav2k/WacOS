@@ -584,3 +584,5 @@
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Enregistrez un lieu depuis sa fiche pour le voir ici." },
 { L"Guias", L"Guides" },
 { L"Rotas", L"Itinéraires" },
+{ L"Relatar um Problema", L"Signaler un problème" },
+{ L"Conta", L"Compte" },

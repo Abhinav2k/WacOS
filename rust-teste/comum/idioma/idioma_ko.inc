@@ -584,3 +584,5 @@
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"장소 카드에서 저장하면 여기에 표시됩니다." },
 { L"Guias", L"가이드" },
 { L"Rotas", L"경로" },
+{ L"Relatar um Problema", L"문제 보고" },
+{ L"Conta", L"계정" },

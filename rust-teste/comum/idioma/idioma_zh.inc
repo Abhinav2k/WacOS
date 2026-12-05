@@ -748,3 +748,5 @@
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"从地点卡片存储地点即可在此查看。" },
 { L"Guias", L"指南" },
 { L"Rotas", L"路线" },
+{ L"Relatar um Problema", L"报告问题" },
+{ L"Conta", L"账户" },

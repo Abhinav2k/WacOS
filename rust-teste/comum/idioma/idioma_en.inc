@@ -783,3 +783,5 @@
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Save a place from its card to see it here." },
 { L"Guias", L"Guides" },
 { L"Rotas", L"Routes" },
+{ L"Relatar um Problema", L"Report an Issue" },
+{ L"Conta", L"Account" },

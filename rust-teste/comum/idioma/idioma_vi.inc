@@ -652,3 +652,5 @@
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Lưu một địa điểm từ thẻ của nó để xem tại đây." },
 { L"Guias", L"Hướng dẫn" },
 { L"Rotas", L"Tuyến đường" },
+{ L"Relatar um Problema", L"Báo cáo sự cố" },
+{ L"Conta", L"Tài khoản" },

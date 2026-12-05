@@ -584,3 +584,5 @@
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Sichere einen Ort über seine Karte, um ihn hier zu sehen." },
 { L"Guias", L"Guides" },
 { L"Rotas", L"Routen" },
+{ L"Relatar um Problema", L"Problem melden" },
+{ L"Conta", L"Account" },
