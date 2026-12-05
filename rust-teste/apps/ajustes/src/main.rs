@@ -24,6 +24,7 @@ mod w_apps;
 mod w_comum;
 mod w_energia;
 mod w_hora;
+mod w_mac;
 mod w_mapa;
 mod w_notif;
 mod w_priv;

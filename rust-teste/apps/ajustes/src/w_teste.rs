@@ -9,6 +9,9 @@ use crate::w_tela::NL_KEY;
 
 
 pub fn rodar(out: &str) -> i32 {
+    if let Some(o) = out.strip_prefix("mac=") {
+        return crate::w_mac::teste(o); // o lote do Mac (w_mac.rs)
+    }
     if out == "desligar-luz" {
         return !crate::w_tela::set_luz_noturna(false) as i32; // só deixa a Luz Noturna desligada
     }

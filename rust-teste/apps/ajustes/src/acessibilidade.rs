@@ -741,6 +741,13 @@ fn pointer() -> Page {
                 },
                 "",
             ),
+            // o "Sacudir o ponteiro do mouse para localizá-lo" do Mac (shell/src/ponteiro.rs, sacudir_ponteiro)
+            toggle(
+                "Sacudir o ponteiro do mouse para localizá-lo",
+                || crate::setting("sacudir_ponteiro", "1") == "1",
+                |on| crate::set_setting("sacudir_ponteiro", if on { "1" } else { "0" }),
+                "",
+            ),
             uri("Estilo e cor do ponteiro", URI, 0xE962, C_GRAY),
             feature_toggle!(
                 "Teclas do mouse",

@@ -970,7 +970,10 @@ pub fn geral() -> Page {
         link("Aplicativos", || push_page("Aplicativos", crate::w_apps::pagina), 0xE71D, C_BLUE),
         link("Windows Update", || push_page("Windows Update", crate::w_update::pagina), 0xE895, C_GRAY),
     ]));
-    p.groups.push(g0(vec![uri("Compartilhamento por Proximidade", "ms-settings:crossdevice", 0xE72D, C_BLUE), link("Itens de Início", || push_page("Itens de Início", inicio), 0xE8FD, C_GRAY)]));
+    // como o Geral do macOS 26/27: AirDrop e Continuidade, Preenchimento Automático e Senhas (w_mac.rs)
+    let mais = crate::w_mac::linhas_geral();
+    p.groups.push(g0(vec![mais[0].clone()]));
+    p.groups.push(g0(vec![mais[1].clone(), link("Itens de Início", || push_page("Itens de Início", inicio), 0xE8FD, C_GRAY)]));
     // Idioma do WacOS (idioma=<código> no ajustes.txt): o Shell troca na hora; este app também; os outros ao abrir
     let langs: Vec<String> = idioma::MENU_ORDER.iter().map(|&l| idioma::INFO[l].native.to_string()).collect();
     let mut lang = popup_v("Idioma", langs, || {
@@ -990,7 +993,7 @@ pub fn geral() -> Page {
     lang.icon_color = C_BLUE;
     p.groups.push(g(vec![lang, note("O Shell muda na hora. Os apps abertos (Finder, Notas, Terminal…) mudam ao serem reabertos.")], "Idioma do WacOS", ""));
     p.groups.push(g0(vec![link("Idioma e Região", || push_page("Idioma e Região", crate::w_hora::idioma_regiao), 0xE774, C_BLUE), link("Data e Hora", || push_page("Data e Hora", crate::w_hora::data_hora), 0xE787, C_BLUE)]));
-    p.groups.push(g0(vec![uri("Compartilhamento", "ms-settings:sharedexperiences", 0xE72D, C_GRAY), uri("Histórico de Arquivos", "control.exe /name Microsoft.FileHistory", 0xE81C, C_GREEN), uri("Transferir ou Redefinir", "ms-settings:recovery", 0xE777, C_GRAY)]));
+    p.groups.push(g0(vec![mais[2].clone(), mais[3].clone(), uri("Histórico de Arquivos", "control.exe /name Microsoft.FileHistory", 0xE81C, C_GREEN), uri("Transferir ou Redefinir", "ms-settings:recovery", 0xE777, C_GRAY)]));
     p.groups.push(g(vec![
         toggle("Abrir ao entrar no Windows", shell_auto_start_cached, set_shell_auto_start_async, ""),
         toggle("Abrir pastas no Finder", || setting("finder_padrao", "1") == "1", |on| {

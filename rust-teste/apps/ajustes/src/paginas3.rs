@@ -503,6 +503,8 @@ pub fn spotlight() -> Page {
         _ => "win",
     }));
     p.groups.push(g(vec![atalho], "Teclado", "Com Alt+Espaço ou Ctrl+Espaço, o Win+Espaço volta a trocar o idioma do teclado no Windows."));
+    // o Spotlight do Mac tem "Ajudar a melhorar a busca" e as sugestões da web; no WacOS, as do Google (spotlight_google)
+    p.groups.push(g0(vec![toggle("Sugestões da web", || setting("spotlight_google", "1") == "1", |on| set_setting("spotlight_google", if on { "1" } else { "0" }), "O que você digita vai para o Google para sugerir pesquisas")]));
     p.groups.push(g(vec![uri("Permissões de Pesquisa", "ms-settings:search-permissions", 0xE721, C_GRAY), uri("Pesquisa no Windows (Indexação)", "ms-settings:cortana-windowssearch", 0xE8B7, C_BLUE)], "Resultados da Pesquisa", "O Spotlight usa o índice de pesquisa do Windows para achar arquivos."));
     p
 }
@@ -809,9 +811,7 @@ pub fn notificacoes() -> Page {
 static SOUND_TAB: Global<i32> = Global::new(0);
 pub fn som() -> Page {
     let mut p = Page::default();
-    p.groups.push(g(vec![link("Sons de alerta", || {
-        shell_open("control.exe", Some("mmsys.cpl,,2"));
-    }, 0, 0)], "Efeitos Sonoros", ""));
+    p.groups.push(crate::w_mac::efeitos_sonoros()); // som de alerta, volume, som ao ligar, sons da interface
     let tabs = custom(44.0, |c, rr| unsafe {
         let (w_, cx) = (160.0, (rr.left + rr.right) / 2.0);
         let seg = rf(cx - w_ / 2.0, rr.top + 10.0, cx + w_ / 2.0, rr.top + 34.0);
@@ -867,13 +867,7 @@ pub fn tempo_uso() -> Page {
     p
 }
 pub fn tela_bloqueada() -> Page {
-    let mut p = Page::default();
-    // a imagem de fundo da tela de bloqueio do WacOS saiu junto com ela (21/11/2026); fica o que é do Windows
-    p.groups.push(g0(vec![
-        popup_v("Desligar a tela quando inativo", minute_labels("Após "), || minute_index(sys::display_off_minutes()), |i| sys::set_display_off_minutes(MINUTES[i as usize])),
-        toggle("Exigir senha ao sair do protetor de tela", || reg_sz("Control Panel\\Desktop", "ScreenSaverIsSecure").starts_with('1'), |on| reg_set_sz("Control Panel\\Desktop", "ScreenSaverIsSecure", if on { "1" } else { "0" }), ""),
-    ]));
-    p
+    crate::w_mac::tela_bloqueada() // o layout da Tela Bloqueada do macOS 27
 }
 pub fn privacidade() -> Page {
     crate::w_priv::pagina() // cada permissão com a lista de apps, como no Mac
@@ -889,7 +883,10 @@ pub fn usuarios() -> Page {
     let inf = sys::about();
     let mut gr = g0(vec![]);
     for u in sys::local_users() {
-        let mut r = value_s(&u, if u.eq_ignore_ascii_case(&inf.user) { "Você" } else { "" });
+        let tipo = crate::w_mac::tipo_conta(&u);
+        let v = if u.eq_ignore_ascii_case(&inf.user) { format!("{} · {}", tr("Você"), tipo) } else { tipo };
+        let mut r = value_s(&u, &v);
+        r.literal_value = true;
         r.icon = 0xE77B;
         r.icon_color = C_GRAY;
         gr.rows.push(r);
@@ -907,9 +904,7 @@ pub fn contas_internet() -> Page {
     p
 }
 pub fn jogos() -> Page {
-    let mut p = Page::default();
-    p.groups.push(g0(vec![uri("Barra de Jogo", "ms-settings:gaming-gamebar", 0xE7FC, C_GREEN), uri("Capturas", "ms-settings:gaming-gamedvr", 0xE714, C_GRAY), uri("Modo de Jogo", "ms-settings:gaming-gamemode", 0xE945, C_GREEN)]));
-    p
+    crate::w_mac::jogos() // Game Center: Modo de Jogo, Barra de Jogo e capturas
 }
 pub fn nuvem() -> Page {
     let mut p = Page::default();
@@ -1244,6 +1239,7 @@ pub fn experimental() -> Page {
     let mut no_lugar = flag1("Abrir este Ajustes no lugar das Configurações do Windows", "ajustes_no_lugar_windows", "0");
     no_lugar.detail = "Os links para as Configurações do Windows (de apps, do Spotlight, do menu da área de trabalho) abrem a página equivalente daqui. O que só o Windows muda continua abrindo nele pelo botão \"Abrir no Windows…\".".into();
     p.groups.push(g(vec![no_lugar], "Configurações do Windows", ""));
+    p.groups.push(crate::w_mac::janelas_windows_mac());
     let shell_win = toggle("Abrir no lugar da área de trabalho do Windows", crate::paginas::shell_do_windows, |on| {
         crate::paginas::set_shell_do_windows(on);
         rebuild();
