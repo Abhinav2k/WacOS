@@ -129,6 +129,8 @@ struct App {
     imgs: HashMap<String, Img>,
     rt_atual: usize,
     instalados: HashSet<String>,
+    pfns: HashSet<String>,
+    programas: HashSet<String>,
     nomes_inst: Vec<(String, String)>,
     atualizacoes: Vec<winget::Atualizacao>,
     estado_ok: bool,
@@ -353,6 +355,14 @@ fn texto_alto(t: &str, f: &IDWriteTextFormat, larg: f32) -> f32 {
     }
 }
 
+/// instalado: pelo id da Store no winget, pela família do pacote (o mesmo registro que a Store lê) ou, para os apps
+/// Win32 da Store, pelo nome em Programas e Recursos
+fn instalado(p: &Produto) -> bool {
+    let ap = a();
+    ap.instalados.contains(&p.id.to_uppercase())
+        || p.pfn.iter().any(|f| ap.pfns.contains(&f.to_lowercase()))
+        || (p.pfn.is_empty() && !p.titulo.is_empty() && ap.programas.contains(&p.titulo.to_lowercase()))
+}
 #[derive(PartialEq)]
 enum EstadoBotao {
     Obter,
@@ -370,7 +380,7 @@ fn estado_botao(p: &Produto) -> EstadoBotao {
     if winget::na_fila().iter().any(|i| i.eq_ignore_ascii_case(&id)) {
         return EstadoBotao::Fila;
     }
-    if a().instalados.contains(&id) {
+    if instalado(p) {
         if a().atualizacoes.iter().any(|u| u.id.eq_ignore_ascii_case(&id)) {
             return EstadoBotao::Atualizar;
         }
@@ -471,7 +481,7 @@ fn linha_app(p: &Produto, r: RectF, sep: bool) {
     }
     hit(K::Produto, &p.id, rf(r.left, r.top, br_.left - 4.0, r.bottom));
     botao_app(p, br_, false);
-    if p.iap && !a().instalados.contains(&p.id.to_uppercase()) {
+    if p.iap && !instalado(p) {
         text(&tr("Compras no app"), tf("mini_c"), rf(br_.left - 20.0, br_.bottom + 1.0, br_.right + 20.0, br_.bottom + 13.0), c.cinza);
     }
 }
@@ -1203,7 +1213,7 @@ fn timer_animacao() {
 }
 fn menu_produto(id: &str, r: RectF) {
     let Some(p) = produto(id) else { return };
-    let inst = a().instalados.contains(&p.id.to_uppercase());
+    let inst = instalado(&p);
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
         append_menu(m, MF_STRING, 1, &tr("Abrir na Microsoft Store"));
@@ -1494,8 +1504,10 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 let r = *Box::from_raw(l.0 as *mut winget::Resposta);
                 teste_anota(&r);
                 match r {
-                    winget::Resposta::Estado { instalados, nomes, atualizacoes } => {
+                    winget::Resposta::Estado { instalados, nomes, atualizacoes, pfns, programas } => {
                         a().instalados = instalados;
+                        a().pfns = pfns;
+                        a().programas = programas;
                         a().nomes_inst = nomes;
                         a().atualizacoes = atualizacoes;
                         a().estado_ok = true;
@@ -1508,6 +1520,8 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     winget::Resposta::Fim { id, acao, ok, msg } => {
                         let idu = id.to_uppercase();
                         a().ops.remove(&idu);
+                        // 0x8A15002B: "já instalado e sem atualização" (o winget tenta atualizar o que já existe): é sucesso
+                        let ok = ok || (acao == Acao::Instalar && msg.contains("0x8A15002B"));
                         if ok {
                             match acao {
                                 Acao::Instalar => {

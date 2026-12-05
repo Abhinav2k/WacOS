@@ -38,7 +38,8 @@ pub enum Acao {
 }
 
 pub enum Resposta {
-    Estado { instalados: HashSet<String>, nomes: Vec<(String, String)>, atualizacoes: Vec<Atualizacao> },
+    /// pfns: famílias de pacote instaladas (o mesmo registro que a Store lê); programas: nomes em Programas e Recursos
+    Estado { instalados: HashSet<String>, nomes: Vec<(String, String)>, atualizacoes: Vec<Atualizacao>, pfns: HashSet<String>, programas: HashSet<String> },
     Progresso { id: String, frac: f32, fase: String },
     Fim { id: String, acao: Acao, ok: bool, msg: String },
     Aberto { id: String, ok: bool },
@@ -146,12 +147,44 @@ pub fn atualizar_estado() {
         let icones = icones_instalados();
         for u in at.iter_mut() {
             let n = u.nome.trim_end_matches('…').to_lowercase();
+            let icones: Vec<&(String, String)> = icones.iter().filter(|(_, ic)| !ic.is_empty()).collect();
             if let Some((_, ic)) = icones.iter().find(|(d, _)| *d == n).or_else(|| icones.iter().find(|(d, _)| n.len() >= 4 && (d.starts_with(&n) || n.starts_with(d.as_str())))) {
                 u.icone = ic.clone();
             }
         }
-        enviar(Resposta::Estado { instalados: inst, nomes, atualizacoes: at });
+        let programas = icones.iter().map(|(d, _)| d.clone()).collect();
+        enviar(Resposta::Estado { instalados: inst, nomes, atualizacoes: at, pfns: pacotes(), programas });
     });
+}
+
+/// as famílias de pacote (PFN, em minúsculas) instaladas para o usuário: o repositório de pacotes do AppModel, que é o
+/// que a Store consulta. "5319275A.WhatsAppDesktop_2.2647.101.0_x64__cv1g1gvanyjgm" -> "5319275a.whatsappdesktop_cv1g1gvanyjgm"
+fn pacotes() -> HashSet<String> {
+    use comum::windows::Win32::System::Registry::*;
+    let mut v = HashSet::new();
+    unsafe {
+        let b = comum::wz(r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
+        let mut h = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, comum::pc(&b), 0, KEY_READ, &mut h).is_err() {
+            return v;
+        }
+        let mut i = 0u32;
+        loop {
+            let mut nome = [0u16; 512];
+            let mut n = nome.len() as u32;
+            if RegEnumKeyExW(h, i, PWSTR(nome.as_mut_ptr()), &mut n, None, PWSTR::null(), None, None).is_err() {
+                break;
+            }
+            i += 1;
+            let full = String::from_utf16_lossy(&nome[..n as usize]).to_lowercase();
+            let partes: Vec<&str> = full.split('_').collect();
+            if partes.len() >= 5 {
+                v.insert(format!("{}_{}", partes[0], partes[partes.len() - 1]));
+            }
+        }
+        let _ = RegCloseKey(h);
+    }
+    v
 }
 
 /// (nome em minúsculas, ícone) dos programas em Programas e Recursos (HKLM 64/32 bits e HKCU)
@@ -186,7 +219,7 @@ fn icones_instalados() -> Vec<(String, String)> {
                 };
                 let dn = ler("DisplayName");
                 let mut ic = ler("DisplayIcon");
-                if dn.is_empty() || ic.is_empty() {
+                if dn.is_empty() {
                     continue;
                 }
                 // "C:\x\app.exe,0" ou "\"C:\x\app.exe\"": só o caminho
@@ -196,9 +229,8 @@ fn icones_instalados() -> Vec<(String, String)> {
                     }
                 }
                 let ic = ic.trim().trim_matches('"').to_string();
-                if std::path::Path::new(&ic).exists() {
-                    v.push((dn.to_lowercase(), ic));
-                }
+                let ic = if !ic.is_empty() && std::path::Path::new(&ic).exists() { ic } else { String::new() };
+                v.push((dn.to_lowercase(), ic));
             }
             let _ = RegCloseKey(h);
         }
