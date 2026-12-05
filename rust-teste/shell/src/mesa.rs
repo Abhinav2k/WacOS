@@ -1753,6 +1753,8 @@ fn set_live(on: bool) {
     for m in st.mons.iter_mut() {
         unsafe {
             let ex = GetWindowLongW(m.h, GWL_EXSTYLE);
+            // sem WS_EX_NOACTIVATE (que a !49 punha): com ele, clicar num ícone não ativava a mesa e o teclado (Delete,
+            // F2, renomear) parava; o MA_NOACTIVATE do clique no vazio basta para o papel vivo não pausar
             SetWindowLongW(m.h, GWL_EXSTYLE, if on { ex | WS_EX_LAYERED.0 as i32 } else { ex & !(WS_EX_LAYERED.0 as i32) });
             if on {
                 paint_layered(m);
@@ -2646,6 +2648,28 @@ fn mon_of(h: HWND) -> Option<&'static mut Mon> {
 fn lp_point(l: LPARAM) -> POINT {
     POINT { x: get_x_lparam(l), y: get_y_lparam(l) }
 }
+fn live_background_host(is_primary: bool, point: POINT) -> HWND {
+    if s().live && (!is_primary || hit_client(point) < 0) {
+        explorer_progman()
+    } else {
+        HWND::default()
+    }
+}
+fn focus_wallpaper_host(host: HWND) {
+    unsafe {
+        if GetForegroundWindow() != host && !SetForegroundWindow(host).as_bool() {
+            shell::libera_frente();
+            let _ = SetForegroundWindow(host);
+        }
+    }
+}
+pub fn focus_wallpaper_desktop() -> HWND {
+    let host = explorer_progman();
+    if !host.0.is_null() {
+        focus_wallpaper_host(host);
+    }
+    host
+}
 unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT {
     if matches!(m, WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR) {
         // o menu do shell (enviado para, novo...) precisa das mensagens do dono
@@ -2705,7 +2729,13 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
             }
             return LRESULT(0);
         }
-        WM_MOUSEACTIVATE => return LRESULT(MA_ACTIVATE as isize),
+        WM_MOUSEACTIVATE => {
+            let mut point = POINT::default();
+            let background = GetCursorPos(&mut point).is_ok()
+                && ScreenToClient(h, &mut point).as_bool()
+                && !live_background_host(is_primary, point).0.is_null();
+            return LRESULT(if background { MA_NOACTIVATE } else { MA_ACTIVATE } as isize);
+        }
         WM_CTLCOLOREDIT if !st.edit.0.is_null() && HWND(l.0 as *mut std::ffi::c_void) == st.edit => {
             // as cores do campo de renomear: claro no tema claro, grafite no escuro (era sempre o branco do Windows)
             static PINCEIS: std::sync::Mutex<[isize; 2]> = std::sync::Mutex::new([0, 0]);
@@ -2746,7 +2776,12 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
             if !st.edit.0.is_null() {
                 end_edit(true);
             }
-            let _ = SetFocus(h);
+            let host = live_background_host(is_primary, p);
+            if host.0.is_null() {
+                let _ = SetFocus(h);
+            } else {
+                focus_wallpaper_host(host);
+            }
             if !is_primary {
                 return LRESULT(0);
             }
@@ -2829,13 +2864,6 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
             if GetCapture() == h {
                 let _ = ReleaseCapture();
             }
-            // papel de parede animado: clique num lugar vazio devolve o primeiro plano à mesa do Windows (o Lively achava
-            // que um app em tela cheia estava aberto e pausava)
-            if st.live && st.band && (st.band_b.x - st.band_a.x).abs() < 4 && (st.band_b.y - st.band_a.y).abs() < 4 {
-                if let Ok(pm) = FindWindowW(w!("Progman"), None) {
-                    let _ = SetForegroundWindow(pm);
-                }
-            }
             if st.press >= 0 && !st.press_ctrl {
                 let pr = st.press as usize;
                 for (i, it) in st.items.iter_mut().enumerate() {
@@ -2883,7 +2911,12 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
             if !st.edit.0.is_null() {
                 end_edit(true);
             }
-            let _ = SetFocus(h);
+            let host = live_background_host(is_primary, lp_point(l));
+            if host.0.is_null() {
+                let _ = SetFocus(h);
+            } else {
+                focus_wallpaper_host(host);
+            }
             if !is_primary {
                 return LRESULT(0);
             }
@@ -3629,7 +3662,8 @@ fn show_desktop_toggle() {
             let f = if f.0.is_null() { f } else { GetAncestor(f, GA_ROOTOWNER) };
             st.frente_antes = if !f.0.is_null() && !apps::is_shell_window(f) { f.0 as isize } else { 0 };
         }
-        unsafe extern "system" fn cb(h: HWND, _: LPARAM) -> BOOL {
+        let host = if st.live || live_wallpaper_now() { focus_wallpaper_desktop() } else { HWND::default() };
+        unsafe extern "system" fn cb(h: HWND, mode: LPARAM) -> BOOL {
             if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || apps::is_shell_window(h) {
                 return TRUE;
             }
@@ -3646,10 +3680,11 @@ fn show_desktop_toggle() {
             }
             s().shown.push(h);
             crate::genio::pause(1200); // todas de uma vez, sem o gênio (várias animações juntas travavam com Win+D repetido)
-            let _ = ShowWindowAsync(h, SW_MINIMIZE);
+            let _ = ShowWindowAsync(h, SHOW_WINDOW_CMD(mode.0 as i32));
             TRUE
         }
-        let _ = EnumWindows(Some(cb), LPARAM(0));
+        let mode = if host.0.is_null() { SW_MINIMIZE } else { SW_SHOWMINNOACTIVE };
+        let _ = EnumWindows(Some(cb), LPARAM(mode.0 as isize));
     }
 }
 // ================================================================== API
