@@ -360,7 +360,23 @@ fn loader() {
             }
         }
     }
-    found.sort_by_key(|a| a.name.to_lowercase());
+    // os nossos apps no idioma escolhido (os atalhos do Menu Iniciar e a lista acima têm o nome em inglês). O nome
+    // traduzido pode bater com um app do Windows de mesmo nome (Clima → "Hava Durumu", o MSN Weather): no dedup abaixo
+    // fica o nosso, senão o do Windows ficava e era escondido como app do sistema
+    let mut nossos = std::collections::HashSet::new();
+    for a in found.iter_mut() {
+        let mut o = crate::apps::our_name(&a.parsing);
+        // só para os nossos (WacOS*.exe): senão, no Windows em inglês, a Calculadora, o Clima e as Fotos do Windows
+        // (atalhos "Calculator", "Weather"...) ganhavam o nome dos nossos apps
+        if o.is_empty() && a.parsing.to_lowercase().contains("wacos") {
+            o = crate::apps::our_name_label(&a.name);
+        }
+        if !o.is_empty() {
+            a.name = o;
+            nossos.insert(a.parsing.clone());
+        }
+    }
+    found.sort_by_key(|a| (a.name.to_lowercase(), !(a.proprio || nossos.contains(&a.parsing))));
     found.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
     // tamanho em que os ícones aparecem (108 de 1080 da altura da tela, com folga): guardar a 256 px custava ~90 MB
     let keep = ((unsafe { GetSystemMetrics(SM_CYSCREEN) } as f32 * 0.1 * 1.15).ceil() as u32).clamp(96, 256);
