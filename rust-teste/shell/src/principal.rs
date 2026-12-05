@@ -1658,6 +1658,10 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         quit("reiniciar");
         return LRESULT(0);
     }
+    if m == reg_msg("WacOSConfiguracoesDoWindows") {
+        crate::configuracoes::permitir(); // o Ajustes vai abrir o Configurações do Windows de propósito
+        return LRESULT(0);
+    }
     if m == reg_msg("ShellAbrirCentral") {
         central::toggle();
         return LRESULT(0);
@@ -2268,6 +2272,7 @@ pub fn rodar(args: &[String]) -> i32 {
         ensure_key_thread(FULL_HOOK.load(Ordering::Relaxed) || VOLUME_KEYS.load(Ordering::Relaxed) || SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed) || (!so_dock && shell::setting("bloqueio", "1") != "0"));
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
         jogo::gancho_posicao(on_win_event, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        crate::configuracoes::iniciar();
         SetTimer(g_msg, 1, 1000, None);
         SetTimer(g_msg, 2, 200, None);
         log!("pronto: {} apps no Dock", apps::list().len());

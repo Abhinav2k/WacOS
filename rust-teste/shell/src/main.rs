@@ -16,6 +16,7 @@ mod apps;
 mod atalhos;
 mod bloqueio;
 mod atualizacao;
+mod configuracoes; // o nosso Ajustes no lugar das Configurações do Windows (ajustes_no_lugar_windows)
 mod copiados; // histórico da área de transferência no Win+V (pedido do Discord), historico_copiar
 mod dashboard;
 mod desempenho; // medições de quadros, timers e CPU (diag_desempenho=1)
@@ -134,6 +135,9 @@ fn main() {
     }
     if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--teste-spotify=")) {
         std::process::exit(spotify::teste(out));
+    }
+    if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--teste-configuracoes=")) {
+        std::process::exit(configuracoes::teste(out)); // só lê a página do Configurações aberto (não fecha nada)
     }
     if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--foto=")) {
         std::process::exit(match foto::rodar(out, &args) {

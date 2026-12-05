@@ -397,6 +397,9 @@ pub fn abrir(verb: Option<&str>, file: &str, args: &str, dir: &str, show: SHOW_W
     if foto() || file.is_empty() {
         return;
     }
+    if crate::configuracoes::desvia(file) {
+        return; // ms-settings: no nosso Ajustes (ajustes_no_lugar_windows)
+    }
     unsafe {
         let _ = AllowSetForegroundWindow(ASFW_ANY);
     }
