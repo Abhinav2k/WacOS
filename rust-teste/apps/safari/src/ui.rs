@@ -91,6 +91,11 @@ pub fn tique_anim() -> bool {
     mexe_pagina
 }
 
+/// o efeito da borda de rolagem (Safari 26/27): só nos temas de vidro
+pub fn borda_de_rolagem() -> bool {
+    a().tema != Tema::Sequoia
+}
+
 fn liquid() -> bool {
     a().tema != Tema::Sequoia
 }

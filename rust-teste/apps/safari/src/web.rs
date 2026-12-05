@@ -102,6 +102,26 @@ fn ler_itens(c: &ICoreWebView2ContextMenuItemCollection, nivel: u32) -> Vec<Item
     v
 }
 
+const BORDA_JS: &str = r#"(() => {
+  if (window.top !== window) return;
+  const montar = () => {
+    if (document.getElementById('__wacos_borda')) return;
+    const d = document.createElement('div');
+    d.id = '__wacos_borda';
+    d.setAttribute('aria-hidden', 'true');
+    d.style.cssText = 'position:fixed;left:0;right:0;top:0;height:22px;pointer-events:none;z-index:2147483647;' +
+      'backdrop-filter:blur(7px) saturate(1.4);-webkit-backdrop-filter:blur(7px) saturate(1.4);' +
+      'mask-image:linear-gradient(to bottom,#000 0%,rgba(0,0,0,.55) 45%,transparent 100%);' +
+      '-webkit-mask-image:linear-gradient(to bottom,#000 0%,rgba(0,0,0,.55) 45%,transparent 100%);' +
+      'opacity:0;transition:opacity .18s ease-out;contain:strict;';
+    (document.body || document.documentElement).appendChild(d);
+    const ver = () => { d.style.opacity = Math.min(1, (window.scrollY || 0) / 24); };
+    addEventListener('scroll', ver, { passive: true });
+    ver();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montar); else montar();
+})();"#;
+
 pub fn postar(e: Ev) {
     let b = Box::into_raw(Box::new(e));
     unsafe {
@@ -214,6 +234,13 @@ pub fn criar(id: u32) {
 fn configurar(id: u32, ctl: ICoreWebView2Controller) {
     let Ok(wv) = (unsafe { ctl.CoreWebView2() }) else { return };
     unsafe {
+        // Tahoe / Golden Gate: o efeito da borda de rolagem do Safari 26. O conteúdo que passa pela borda de cima da
+        // página fica desfocado (backdrop-filter do próprio Chromium) e some na cor da barra, só depois de rolar.
+        // A faixa não recebe cliques (pointer-events: none) e não entra nos quadros (iframes).
+        if crate::ui::borda_de_rolagem() {
+            let js = wz(BORDA_JS);
+            let _ = wv.AddScriptToExecuteOnDocumentCreated(pc(&js), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))));
+        }
         if let Ok(st) = wv.Settings() {
             let _ = st.SetIsStatusBarEnabled(true);
             let _ = st.SetAreDevToolsEnabled(true);

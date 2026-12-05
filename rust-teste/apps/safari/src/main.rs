@@ -1503,6 +1503,12 @@ fn ao_evento(e: web::Ev) {
         }
         Ev::Concluido(id, _ok) => {
             medir("página carregada");
+            // teste: --rolar N rola a página (para ver o efeito da borda de rolagem na foto)
+            if let Some(n) = arg_valor("--rolar") {
+                if let Some(wv) = a().aba(id).and_then(|t| t.wv.clone()) {
+                    web::script(&wv, &format!("window.scrollTo(0,{n})"), |_| {});
+                }
+            }
             // teste: --testar-menu simula um clique direito na página (DevTools) para conferir o nosso menu
             if tem_arg("--testar-menu") {
                 static FEITO: std::sync::Once = std::sync::Once::new();
@@ -2047,9 +2053,12 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             WM_LBUTTONDOWN | WM_RBUTTONUP | WM_LBUTTONDBLCLK => {
+                // o clique numa sugestão: fechar o campo apagava a lista antes de o clique ser lido
+                let sugestoes = a().sugestoes.clone();
                 if !app2d::s().field.h.0.is_null() {
                     field_close();
                 }
+                a().sugestoes = sugestoes;
                 a().editando = false;
                 let s_ = sc();
                 let (x, y) = (get_x_lparam(l) as f32 / s_, get_y_lparam(l) as f32 / s_);
@@ -2143,7 +2152,7 @@ fn main() {
             pula = false;
             continue;
         }
-        if ["--foto", "--estilo", "--tema", "--vista", "--perfil", "--foto-espera", "--largura", "--altura", "--painel", "--instalar-ext", "--checar-chrome", "--importar-chrome", "--abrir-popup"].contains(&x.as_str()) {
+        if ["--foto", "--estilo", "--tema", "--vista", "--perfil", "--foto-espera", "--largura", "--altura", "--painel", "--instalar-ext", "--checar-chrome", "--importar-chrome", "--abrir-popup", "--rolar"].contains(&x.as_str()) {
             pula = true;
             continue;
         }
