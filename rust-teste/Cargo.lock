@@ -885,6 +885,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-safari"
+version = "0.1.0"
+dependencies = [
+ "wacos-comum",
+ "webview2-com",
+]
+
+[[package]]
 name = "wacos-setup"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,520 @@
+//! O motor: WebView2 (Chromium do Edge instalado no Windows). Um ambiente por janela e um controlador por aba
+//! (cada aba é uma janela-filha do WebView2 dentro da nossa). Os eventos chegam na thread da interface; o que
+//! precisa abrir janela ou menu é adiado com PostMessage (não dá para fazer laço modal dentro do evento).
+
+use comum::windows::core::{Interface, PCWSTR, PWSTR};
+use comum::windows::Win32::Foundation::*;
+use comum::windows::Win32::System::Com::*;
+use comum::windows::Win32::UI::WindowsAndMessaging::*;
+use comum::windows::Win32::System::WinRT::EventRegistrationToken;
+use comum::*;
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::*;
+
+use crate::{a, dados, WM_CMD, WM_WEB};
+
+/// o que muda numa aba (vai para a interface em WM_WEB)
+pub enum Ev {
+    Pronto,
+    Navegando(u32, String),
+    Fonte(u32, String),
+    Titulo(u32, String),
+    Historico(u32, bool, bool),
+    Concluido(u32, bool),
+    Icone(u32, Vec<u8>),
+    Cor(u32, String),
+    NovaJanela(String),
+    Busca(i32, i32),
+    Captura(u32, Vec<u8>),
+    Download,
+    Fechar(u32),
+}
+
+pub fn postar(e: Ev) {
+    let b = Box::into_raw(Box::new(e));
+    unsafe {
+        if PostMessageW(a().hwnd, WM_WEB, WPARAM(0), LPARAM(b as isize)).is_err() {
+            drop(Box::from_raw(b));
+        }
+    }
+}
+
+fn pwstr(p: PWSTR) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    let s = unsafe { p.to_string().unwrap_or_default() };
+    unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
+    s
+}
+fn texto_de(f: impl FnOnce(*mut PWSTR) -> comum::windows::core::Result<()>) -> String {
+    let mut p = PWSTR::null();
+    if f(&mut p).is_ok() {
+        pwstr(p)
+    } else {
+        String::new()
+    }
+}
+
+/// pasta de dados do Chromium: %LOCALAPPDATA%\WacOS\Safari (cache, cookies, senhas do site)
+fn pasta_dados() -> String {
+    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(dados::pasta);
+    let p = base.join("WacOS").join("Safari");
+    let _ = std::fs::create_dir_all(&p);
+    p.to_string_lossy().into_owned()
+}
+
+/// O runtime do WebView2 está instalado?
+pub fn tem_runtime() -> bool {
+    let mut v = PWSTR::null();
+    let ok = unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &mut v) }.is_ok() && !v.is_null();
+    let s = pwstr(v);
+    ok && !s.is_empty()
+}
+
+pub fn iniciar() {
+    let opts = CoreWebView2EnvironmentOptions::default();
+    unsafe {
+        opts.set_language(comum::idioma::locale().to_string());
+        opts.set_enable_tracking_prevention(true);
+        // barras de rolagem finas que somem, como as do macOS
+        opts.set_scroll_bar_style(COREWEBVIEW2_SCROLLBAR_STYLE_FLUENT_OVERLAY);
+        opts.set_additional_browser_arguments("--disable-features=msSmartScreenProtection,msEdgeShoppingUI".into());
+    }
+    let opts: ICoreWebView2EnvironmentOptions = opts.into();
+    let dir = wz(&pasta_dados());
+    let h = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |hr, env| {
+        if hr.is_err() || env.is_none() {
+            a().erro_motor = true;
+            crate::invalidar();
+            return Ok(());
+        }
+        a().env = env;
+        let ids: Vec<u32> = a().abas.iter().filter(|t| t.ctl.is_none()).map(|t| t.id).collect();
+        for id in ids {
+            criar(id);
+        }
+        Ok(())
+    }));
+    unsafe {
+        if CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), pc(&dir), &opts, &h).is_err() {
+            a().erro_motor = true;
+        }
+    }
+}
+
+/// cria o controlador da aba (assíncrono). Janela privada: InPrivate; perfil: um ProfileName próprio.
+pub fn criar(id: u32) {
+    let Some(env) = a().env.clone() else { return };
+    if let Some(t) = a().aba_mut(id) {
+        if t.criando || t.ctl.is_some() {
+            return;
+        }
+        t.criando = true;
+    }
+    let h = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |hr, ctl| {
+        if let (true, Some(ctl)) = (hr.is_ok(), ctl) {
+            configurar(id, ctl);
+        } else if let Some(t) = a().aba_mut(id) {
+            t.criando = false;
+        }
+        Ok(())
+    }));
+    unsafe {
+        let hwnd = a().hwnd;
+        if let Ok(env10) = env.cast::<ICoreWebView2Environment10>() {
+            if let Ok(o) = env10.CreateCoreWebView2ControllerOptions() {
+                let _ = o.SetIsInPrivateModeEnabled(BOOL::from(a().privado));
+                let perfil = wz(&a().perfil_motor());
+                let _ = o.SetProfileName(pc(&perfil));
+                if env10.CreateCoreWebView2ControllerWithOptions(hwnd, &o, &h).is_ok() {
+                    return;
+                }
+            }
+        }
+        let _ = env.CreateCoreWebView2Controller(hwnd, &h);
+    }
+}
+
+fn configurar(id: u32, ctl: ICoreWebView2Controller) {
+    let Ok(wv) = (unsafe { ctl.CoreWebView2() }) else { return };
+    unsafe {
+        if let Ok(st) = wv.Settings() {
+            let _ = st.SetIsStatusBarEnabled(true);
+            let _ = st.SetAreDevToolsEnabled(true);
+            let _ = st.SetIsZoomControlEnabled(true);
+            if let Ok(s3) = st.cast::<ICoreWebView2Settings3>() {
+                // os atalhos do navegador ficam com a gente (AcceleratorKeyPressed), menos os da página
+                let _ = s3.SetAreBrowserAcceleratorKeysEnabled(true);
+            }
+        }
+        if let Ok(c2) = ctl.cast::<ICoreWebView2Controller2>() {
+            let bg = crate::ui::fundo_pagina();
+            let _ = c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: (bg.r * 255.0) as u8, G: (bg.g * 255.0) as u8, B: (bg.b * 255.0) as u8 });
+        }
+        if let Ok(w13) = wv.cast::<ICoreWebView2_13>() {
+            if let Ok(p) = w13.Profile() {
+                let _ = p.SetPreferredColorScheme(if crate::escuro() { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK } else { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT });
+            }
+        }
+        let mut tk = EventRegistrationToken::default();
+        let _ = wv.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let u = texto_de(|p| args.Uri(p));
+                    postar(Ev::Navegando(id, u));
+                }
+                Ok(())
+            })),
+            &mut tk,
+        );
+        let _ = wv.add_SourceChanged(
+            &SourceChangedEventHandler::create(Box::new(move |w, _| {
+                if let Some(w) = w {
+                    postar(Ev::Fonte(id, texto_de(|p| w.Source(p))));
+                }
+                Ok(())
+            })),
+            &mut tk,
+        );
+        let _ = wv.add_DocumentTitleChanged(
+            &DocumentTitleChangedEventHandler::create(Box::new(move |w, _| {
+                if let Some(w) = w {
+                    postar(Ev::Titulo(id, texto_de(|p| w.DocumentTitle(p))));
+                }
+                Ok(())
+            })),
+            &mut tk,
+        );
+        let _ = wv.add_HistoryChanged(
+            &HistoryChangedEventHandler::create(Box::new(move |w, _| {
+                if let Some(w) = w {
+                    let (mut b, mut f) = (BOOL(0), BOOL(0));
+                    let _ = w.CanGoBack(&mut b);
+                    let _ = w.CanGoForward(&mut f);
+                    postar(Ev::Historico(id, b.as_bool(), f.as_bool()));
+                }
+                Ok(())
+            })),
+            &mut tk,
+        );
+        let _ = wv.add_NavigationCompleted(
+            &NavigationCompletedEventHandler::create(Box::new(move |w, args| {
+                let mut ok = BOOL(1);
+                if let Some(args) = args {
+                    let _ = args.IsSuccess(&mut ok);
+                }
+                postar(Ev::Concluido(id, ok.as_bool()));
+                if let Some(w) = w {
+                    cor_da_pagina(id, &w);
+                }
+                Ok(())
+            })),
+            &mut tk,
+        );
+        let _ = wv.add_NewWindowRequested(
+            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let u = texto_de(|p| args.Uri(p));
+                    let _ = args.SetHandled(true);
+                    postar(Ev::NovaJanela(u));
+                }
+                Ok(())
+            })),
+            &mut tk,
+        );
+        let _ = wv.add_WindowCloseRequested(
+            &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                postar(Ev::Fechar(id));
+                Ok(())
+            })),
+            &mut tk,
+        );
+        if let Ok(w15) = wv.cast::<ICoreWebView2_15>() {
+            let _ = w15.add_FaviconChanged(
+                &FaviconChangedEventHandler::create(Box::new(move |w, _| {
+                    if let Some(w) = w.and_then(|w| w.cast::<ICoreWebView2_15>().ok()) {
+                        let _ = w.GetFavicon(
+                            COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
+                            &GetFaviconCompletedHandler::create(Box::new(move |hr, st| {
+                                if let (true, Some(st)) = (hr.is_ok(), st) {
+                                    if let Some(b) = ler_stream(&st) {
+                                        postar(Ev::Icone(id, b));
+                                    }
+                                }
+                                Ok(())
+                            })),
+                        );
+                    }
+                    Ok(())
+                })),
+                &mut tk,
+            );
+        }
+        // downloads: a nossa lista (o botão da barra), sem o painel do Edge
+        if let Ok(w4) = wv.cast::<ICoreWebView2_4>() {
+            let _ = w4.add_DownloadStarting(
+                &DownloadStartingEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        let _ = args.SetHandled(true);
+                        if let Ok(op) = args.DownloadOperation() {
+                            let caminho = texto_de(|p| args.ResultFilePath(p));
+                            a().downloads.push(crate::Download { op: Some(op), caminho, recebido: 0, total: 0, estado: 0 });
+                            postar(Ev::Download);
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut tk,
+            );
+        }
+        // rastreadores conhecidos: bloqueados e contados no Relatório de Privacidade
+        if a().ajustes.bloquear_rastreadores {
+            for r in dados::RASTREADORES {
+                let f = wz(&format!("*://*.{r}/*"));
+                let _ = wv.AddWebResourceRequestedFilter(pc(&f), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+                let f = wz(&format!("*://{r}/*"));
+                let _ = wv.AddWebResourceRequestedFilter(pc(&f), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+            }
+            let _ = wv.add_WebResourceRequested(
+                &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let Ok(req) = args.Request() else { return Ok(()) };
+                    let u = texto_de(|p| req.Uri(p));
+                    if let Some(r) = dados::rastreador_de(&u) {
+                        if let Some(env) = a().env.clone() {
+                            let frase = wz("Blocked");
+                            let cab = wz("");
+                            if let Ok(resp) = env.CreateWebResourceResponse(None, 403, pc(&frase), pc(&cab)) {
+                                let _ = args.SetResponse(&resp);
+                            }
+                        }
+                        let site = a().aba(id).map(|t| dados::dominio(&t.url)).unwrap_or_default();
+                        if !a().privado {
+                            dados::anotar_rastreador(r, &site);
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut tk,
+            );
+        }
+        let _ = ctl.add_AcceleratorKeyPressed(
+            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+                let _ = args.KeyEventKind(&mut kind);
+                if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
+                    return Ok(());
+                }
+                let mut vk = 0u32;
+                let _ = args.VirtualKey(&mut vk);
+                if let Some(cmd) = crate::atalho(vk as u16) {
+                    let _ = args.SetHandled(true);
+                    let _ = PostMessageW(a().hwnd, WM_CMD, WPARAM(cmd as usize), LPARAM(0));
+                }
+                Ok(())
+            })),
+            &mut tk,
+        );
+        let z = a().ajustes.zoom;
+        let _ = ctl.SetZoomFactor(z);
+        let _ = ctl.SetIsVisible(false);
+    }
+    let pend = a().aba_mut(id).map(|t| {
+        t.ctl = Some(ctl.clone());
+        t.wv = Some(wv.clone());
+        t.criando = false;
+        t.zoom = a_zoom();
+        t.pendente.take()
+    });
+    if let Some(Some(u)) = pend {
+        navegar_wv(&wv, &u);
+    }
+    postar(Ev::Pronto);
+}
+fn a_zoom() -> f64 {
+    a().ajustes.zoom
+}
+
+pub fn navegar_wv(wv: &ICoreWebView2, url: &str) {
+    let u = wz(url);
+    unsafe {
+        let _ = wv.Navigate(pc(&u));
+    }
+}
+
+pub fn ler_stream(st: &IStream) -> Option<Vec<u8>> {
+    unsafe {
+        let _ = st.Seek(0, STREAM_SEEK_SET, None);
+        let mut out = Vec::new();
+        let mut buf = [0u8; 16384];
+        loop {
+            let mut n = 0u32;
+            let hr = st.Read(buf.as_mut_ptr() as *mut _, buf.len() as u32, Some(&mut n));
+            if n > 0 {
+                out.extend_from_slice(&buf[..n as usize]);
+            }
+            if hr.is_err() || n == 0 {
+                break;
+            }
+        }
+        (!out.is_empty()).then_some(out)
+    }
+}
+
+/// roda um script; o resultado (JSON) vai para `f`
+pub fn script(wv: &ICoreWebView2, js: &str, f: impl FnOnce(String) + 'static) {
+    let j = wz(js);
+    let h = ExecuteScriptCompletedHandler::create(Box::new(move |hr, r| {
+        if hr.is_ok() {
+            f(r);
+        }
+        Ok(())
+    }));
+    unsafe {
+        let _ = wv.ExecuteScript(pc(&j), &h);
+    }
+}
+
+/// a cor de fundo da página (Safari 26: do html/body ou do que está fixo no alto), para tingir a barra
+pub fn cor_da_pagina(id: u32, wv: &ICoreWebView2) {
+    const JS: &str = r#"(function(){function c(e){if(!e)return'';var s=getComputedStyle(e).backgroundColor;return(s&&s!=='rgba(0, 0, 0, 0)'&&s!=='transparent')?s:'';}
+var t=document.elementFromPoint(Math.max(1,innerWidth/2),2);var r='';
+for(var e=t;e&&!r;e=e.parentElement){r=c(e);}
+if(!r)r=c(document.body)||c(document.documentElement);
+var m=document.querySelector('meta[name="theme-color"]');return r||(m?m.content:'');})()"#;
+    script(wv, JS, move |r| postar(Ev::Cor(id, r.trim_matches('"').to_string())));
+}
+
+/// Buscar na página: window.find e a contagem pelo texto (o WebView2 desta versão não tem a API de busca)
+pub fn buscar(wv: &ICoreWebView2, termo: &str, voltar: bool, novo: bool) {
+    let t = termo.replace('\\', "\\\\").replace('\'', "\\'").replace('\n', " ");
+    let js = format!(
+        r#"(function(){{var q='{t}';if(!q){{getSelection().removeAllRanges();return [0,0];}}
+var tx=(document.body&&document.body.innerText||'').toLowerCase(),n=0,p=0,ql=q.toLowerCase();while((p=tx.indexOf(ql,p))>=0){{n++;p+=ql.length;}}
+if({novo}){{getSelection().removeAllRanges();window.__sfI=0;}}
+var ok=window.find(q,false,{voltar},true,false,false,false);
+window.__sfI=ok?(((window.__sfI||0)+({voltar}?-1:1)+n-1)%Math.max(n,1))+1:0;if({novo}&&ok)window.__sfI=1;
+return [n,window.__sfI];}})()"#
+    );
+    script(wv, &js, move |r| {
+        let v: Vec<i32> = r.trim_matches(['[', ']']).split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        postar(Ev::Busca(*v.first().unwrap_or(&0), *v.get(1).unwrap_or(&0)));
+    });
+}
+
+/// Leitor: o artigo limpo, na tipografia do Leitor do Safari (liga e desliga)
+pub fn leitor(wv: &ICoreWebView2, ligar: bool, escuro: bool) {
+    if !ligar {
+        script(wv, "(function(){var d=document.getElementById('__wacos_leitor');if(d){d.remove();document.documentElement.style.overflow='';}})()", |_| {});
+        return;
+    }
+    let (bg, fg, sub) = if escuro { ("#1e1e1e", "#e6e6e6", "#9a9a9a") } else { ("#ffffff", "#1d1d1f", "#6e6e73") };
+    let js = format!(
+        r#"(function(){{if(document.getElementById('__wacos_leitor'))return;
+function score(e){{var t=e.innerText||'';return t.length+e.querySelectorAll('p').length*120;}}
+var cand=[].slice.call(document.querySelectorAll('article,main,[role=main],.post,.entry-content,.article,#content,.content'));
+if(!cand.length)cand=[document.body];var best=cand[0];cand.forEach(function(c){{if(score(c)>score(best))best=c;}});
+var c=best.cloneNode(true);c.querySelectorAll('script,style,nav,aside,footer,form,iframe,button,svg,noscript,[aria-hidden=true],.ad,.ads,.share,.social,.comments').forEach(function(x){{x.remove();}});
+var h=document.querySelector('h1');var t=h?h.innerText:document.title;
+var d=document.createElement('div');d.id='__wacos_leitor';
+d.style.cssText='position:fixed;inset:0;z-index:2147483647;overflow:auto;background:{bg};color:{fg};';
+d.innerHTML='<div style="max-width:680px;margin:0 auto;padding:56px 28px 120px;font:20px/1.6 -apple-system,\'SF Pro Text\',\'New York\',Georgia,serif"><div style="color:{sub};font:15px -apple-system,\'Segoe UI\',sans-serif;margin-bottom:6px">'+location.hostname.replace(/^www\./,'')+'</div><h1 style="font:700 34px/1.2 -apple-system,\'SF Pro Display\',\'Segoe UI\',sans-serif;margin:0 0 28px">'+t.replace(/</g,'&lt;')+'</h1><div id="__wl_c"></div></div>';
+document.documentElement.appendChild(d);var body=d.querySelector('#__wl_c');body.appendChild(c);
+c.querySelectorAll('h1').forEach(function(x){{if(x.innerText===t)x.remove();}});
+c.querySelectorAll('*').forEach(function(x){{x.style.maxWidth='100%';x.style.background='transparent';x.style.color='inherit';x.style.position='static';x.style.float='none';x.style.fontFamily='inherit';}});
+c.querySelectorAll('img').forEach(function(x){{x.style.height='auto';x.style.borderRadius='8px';}});
+c.querySelectorAll('a').forEach(function(x){{x.style.color='#0a84ff';}});
+document.documentElement.style.overflow='hidden';}})()"#
+    );
+    script(wv, &js, |_| {});
+}
+
+/// Destaques: o resumo que a página dá dela mesma (descrição, autor, data) para o menu da página
+pub fn destaques(wv: &ICoreWebView2, f: impl FnOnce(String) + 'static) {
+    const JS: &str = r#"(function(){function m(n){var e=document.querySelector('meta[name="'+n+'"],meta[property="'+n+'"]');return e?e.content:'';}
+var r=[m('og:description')||m('description'),m('author')||m('article:author'),m('article:published_time'),m('og:site_name')];
+var a=document.querySelector('address');if(a)r.push(a.innerText.slice(0,160));return r.filter(function(x){return x;}).join('\n');})()"#;
+    script(wv, JS, move |r| {
+        let s = r.trim_matches('"').replace("\\n", "\n").replace("\\\"", "\"");
+        f(s)
+    });
+}
+
+/// a imagem da aba para a Visão Geral (e para o modo --foto, que não mostra a janela-filha)
+pub fn capturar(id: u32, wv: &ICoreWebView2) {
+    let m = wz("Page.captureScreenshot");
+    let p = wz(r#"{"format":"png","fromSurface":true}"#);
+    let h = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, json| {
+        if hr.is_ok() {
+            if let Some(i) = json.find("\"data\":\"") {
+                let r = &json[i + 8..];
+                let b64 = &r[..r.find('"').unwrap_or(r.len())];
+                if let Some(png) = base64(b64) {
+                    postar(Ev::Captura(id, png));
+                }
+            }
+        }
+        Ok(())
+    }));
+    unsafe {
+        let _ = wv.CallDevToolsProtocolMethod(pc(&m), pc(&p), &h);
+    }
+}
+
+fn base64(s: &str) -> Option<Vec<u8>> {
+    let val = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let b: Vec<u8> = s.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=').collect();
+    let mut out = Vec::with_capacity(b.len() * 3 / 4);
+    for ch in b.chunks(4) {
+        let mut n = 0u32;
+        for (i, c) in ch.iter().enumerate() {
+            n |= val(*c)? << (18 - 6 * i);
+        }
+        out.push((n >> 16) as u8);
+        if ch.len() > 2 {
+            out.push((n >> 8) as u8);
+        }
+        if ch.len() > 3 {
+            out.push(n as u8);
+        }
+    }
+    Some(out)
+}
+
+/// apaga o histórico e os dados dos sites do perfil (Limpar Histórico…)
+pub fn limpar_dados() {
+    let Some(wv) = a().abas.iter().find_map(|t| t.wv.clone()) else { return };
+    unsafe {
+        if let Ok(p) = wv.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) {
+            if let Ok(p2) = p.cast::<ICoreWebView2Profile2>() {
+                let _ = p2.ClearBrowsingDataAll(&ClearBrowsingDataCompletedHandler::create(Box::new(|_| Ok(()))));
+            }
+        }
+    }
+}
+
+pub fn fechar(ctl: &ICoreWebView2Controller) {
+    unsafe {
+        let _ = ctl.Close();
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    #[test]
+    fn b64() {
+        assert_eq!(super::base64("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(super::base64("aGk=").unwrap(), b"hi");
+    }
+}

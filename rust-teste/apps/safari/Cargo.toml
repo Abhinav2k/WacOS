@@ -1,0 +1,15 @@
+[package]
+name = "wacos-safari"
+version = "0.1.0"
+edition = "2021"
+description = "Safari: navegador com o motor do WebView2 (Chromium) e a interface do Safari do Sequoia, do Tahoe e do Golden Gate"
+publish = false
+build = "../../recursos/build.rs"
+
+[[bin]]
+name = "WacOSSafari"
+path = "src/main.rs"
+
+[dependencies]
+comum = { package = "wacos-comum", path = "../../comum" }
+webview2-com = "0.33"
