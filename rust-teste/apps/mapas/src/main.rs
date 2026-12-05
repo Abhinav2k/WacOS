@@ -77,14 +77,101 @@ fn config() -> String {
     };
     let textos = [
         "Lugares", "Fixados", "Lugares Salvos", "Guias", "Rotas", "Recentes", "Limpar Recentes", "Termos e Condições", "Buscar no Mapas",
-        "Ocultar Barra Lateral", "Mostrar Barra Lateral", "Fixar", "Salvar", "IQA", "Relatar um Problema", "Conta",
+        "Ocultar Barra Lateral", "Mostrar Barra Lateral", "Fixar", "Salvar", "IQA", "Relatar um Problema", "Conta", "Relatórios", "Ajustes", "Tipo de Mapa", "Mostrar o Tempo",
         "Fixe um lugar no cartão dele para vê-lo aqui.", "Salve um lugar no cartão dele para vê-lo aqui.",
     ];
     let t: Vec<String> = textos.iter().map(|k| format!("{}:{}", js_str(k), js_str(&tr(k)))).collect();
     let f = comum::temperatura::fahrenheit(comum::ajustes::ler_padrao().get("temperatura").map(String::as_str).unwrap_or("auto"));
     // --foto: a janela não tem a DLL, mas a foto mostra o espaço dos semáforos como na janela de verdade
     let luzes = bar() > 0.0 || (app2d::modo_foto() && if teste.is_some() { modo != "plano" } else { semaforo::liquid() });
-    format!("window.__wacos={{modo:{},luzes:{},fahrenheit:{},t:{{{}}}}};\n", js_str(modo), luzes, f, t.join(","))
+    let (nome, email, foto) = conta();
+    format!(
+        "window.__wacos={{modo:{},luzes:{},fahrenheit:{},conta:{{nome:{},email:{},foto:{}}},t:{{{}}}}};\n",
+        js_str(modo),
+        luzes,
+        f,
+        js_str(&nome),
+        js_str(&email),
+        js_str(&foto),
+        t.join(",")
+    )
+}
+
+// ---------------------------------------------------------------- a conta (o cartão do perfil, como a conta Apple no Mac)
+/// nome completo, e-mail da conta Microsoft (se houver) e a foto da conta como data: (tudo local; nada sai do PC)
+fn conta() -> (String, String, String) {
+    use comum::windows::Win32::Security::Authentication::Identity::{GetUserNameExW, NameDisplay};
+    use comum::windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use comum::windows::Win32::Security::*;
+    use comum::windows::Win32::System::Registry::*;
+    use comum::windows::Win32::System::Threading::*;
+    unsafe {
+        let mut b = [0u16; 256];
+        let mut n = 256u32;
+        let mut nome = if GetUserNameExW(NameDisplay, PWSTR(b.as_mut_ptr()), &mut n).as_bool() && b[0] != 0 { from_w(&b) } else { String::new() };
+        if nome.is_empty() {
+            nome = std::env::var("USERNAME").unwrap_or_default();
+        }
+        // conta Microsoft: o e-mail é o nome da subchave em IdentityCRL\UserExtendedProperties
+        let mut email = String::new();
+        let k = wz("Software\\Microsoft\\IdentityCRL\\UserExtendedProperties");
+        let mut hk = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, pc(&k), 0, KEY_READ, &mut hk).is_ok() {
+            let mut nb = [0u16; 256];
+            let mut nl = 256u32;
+            if RegEnumKeyExW(hk, 0, PWSTR(nb.as_mut_ptr()), &mut nl, None, PWSTR::null(), None, None).is_ok() {
+                let e = from_w(&nb[..nl as usize]);
+                if e.contains('@') {
+                    email = e;
+                }
+            }
+            let _ = RegCloseKey(hk);
+        }
+        // a foto: a mesma do Ajustes e da App Store (HKLM\...\AccountPicture\Users\<SID>)
+        let mut foto = String::new();
+        let mut tok = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok).is_ok() {
+            let mut buf = [0u8; 256];
+            let mut tam = 0u32;
+            if GetTokenInformation(tok, TokenUser, Some(buf.as_mut_ptr() as *mut _), 256, &mut tam).is_ok() {
+                let tu = &*(buf.as_ptr() as *const TOKEN_USER);
+                let mut sid = PWSTR::null();
+                if ConvertSidToStringSidW(tu.User.Sid, &mut sid).is_ok() {
+                    let key = wz(&format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AccountPicture\\Users\\{}", sid.to_string().unwrap_or_default()));
+                    for img in ["Image240", "Image192", "Image448", "Image208"] {
+                        let v = wz(img);
+                        let mut pb = [0u16; 520];
+                        let mut pl = (pb.len() * 2) as u32;
+                        if RegGetValueW(HKEY_LOCAL_MACHINE, pc(&key), pc(&v), RRF_RT_REG_SZ, None, Some(pb.as_mut_ptr() as *mut _), Some(&mut pl)).is_ok() {
+                            if let Ok(bytes) = std::fs::read(from_w(&pb)) {
+                                if bytes.len() < 400_000 {
+                                    let mime = if bytes.starts_with(&[0x89, b'P']) { "image/png" } else if bytes.starts_with(b"BM") { "image/bmp" } else { "image/jpeg" };
+                                    foto = format!("data:{mime};base64,{}", base64(&bytes));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    let _ = LocalFree(HLOCAL(sid.0 as *mut _));
+                }
+            }
+            let _ = CloseHandle(tok);
+        }
+        (nome, email, foto)
+    }
+}
+
+fn base64(d: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut o = String::with_capacity(d.len() * 4 / 3 + 4);
+    for c in d.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        o.push(T[(n >> 18) as usize & 63] as char);
+        o.push(T[(n >> 12) as usize & 63] as char);
+        o.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        o.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    o
 }
 
 fn script(js: &str) {

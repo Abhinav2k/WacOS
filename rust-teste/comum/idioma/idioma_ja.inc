@@ -683,3 +683,7 @@
 { L"Abrir a App Store no lugar da Microsoft Store", L"Microsoft Storeの代わりにApp Storeを開く" },
 { L"A Microsoft Store e os links ms-windows-store: abrem na App Store do WacOS.", L"Microsoft Storeとms-windows-store:リンクはWacOSのApp Storeで開きます。" },
 { L"Em destaque", L"注目" },
+{ L"Relatórios", L"報告" },
+{ L"Tipo de Mapa", L"マップの種類" },
+{ L"Mostrar o Tempo", L"天気を表示" },
+{ L"Ajustes", L"設定" },

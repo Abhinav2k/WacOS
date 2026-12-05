@@ -683,3 +683,7 @@
 { L"Abrir a App Store no lugar da Microsoft Store", L"Microsoft Store 대신 App Store 열기" },
 { L"A Microsoft Store e os links ms-windows-store: abrem na App Store do WacOS.", L"Microsoft Store 및 ms-windows-store: 링크가 WacOS App Store에서 열립니다." },
 { L"Em destaque", L"추천" },
+{ L"Relatórios", L"보고" },
+{ L"Tipo de Mapa", L"지도 유형" },
+{ L"Mostrar o Tempo", L"날씨 보기" },
+{ L"Ajustes", L"설정" },

@@ -847,3 +847,7 @@
 { L"Abrir a App Store no lugar da Microsoft Store", L"打开 App Store 而不是 Microsoft Store" },
 { L"A Microsoft Store e os links ms-windows-store: abrem na App Store do WacOS.", L"Microsoft Store 和 ms-windows-store: 链接将在 WacOS 的 App Store 中打开。" },
 { L"Em destaque", L"精选" },
+{ L"Relatórios", L"报告" },
+{ L"Tipo de Mapa", L"地图类型" },
+{ L"Mostrar o Tempo", L"显示天气" },
+{ L"Ajustes", L"设置" },

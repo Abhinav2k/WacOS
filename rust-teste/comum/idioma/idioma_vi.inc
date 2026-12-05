@@ -751,3 +751,7 @@
 { L"Abrir a App Store no lugar da Microsoft Store", L"Mở App Store thay cho Microsoft Store" },
 { L"A Microsoft Store e os links ms-windows-store: abrem na App Store do WacOS.", L"Microsoft Store và các liên kết ms-windows-store: mở trong App Store của WacOS." },
 { L"Em destaque", L"Nổi bật" },
+{ L"Relatórios", L"Báo cáo" },
+{ L"Tipo de Mapa", L"Loại bản đồ" },
+{ L"Mostrar o Tempo", L"Hiển thị thời tiết" },
+{ L"Ajustes", L"Cài đặt" },

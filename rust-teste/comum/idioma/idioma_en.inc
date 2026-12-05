@@ -917,3 +917,7 @@
 { L"Coleção", L"Collection" },
 { L"Todas as Fontes", L"All Fonts" },
 { L"Monoespaçadas", L"Fixed Width" },
+{ L"Relatórios", L"Reports" },
+{ L"Tipo de Mapa", L"Map Type" },
+{ L"Mostrar o Tempo", L"Show Weather" },
+{ L"Ajustes", L"Settings" },

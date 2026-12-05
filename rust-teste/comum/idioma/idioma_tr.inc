@@ -683,3 +683,7 @@
 { L"Abrir a App Store no lugar da Microsoft Store", L"Microsoft Store yerine App Store’u aç" },
 { L"A Microsoft Store e os links ms-windows-store: abrem na App Store do WacOS.", L"Microsoft Store ve ms-windows-store: bağlantıları WacOS App Store’da açılır." },
 { L"Em destaque", L"Öne Çıkanlar" },
+{ L"Relatórios", L"Raporlar" },
+{ L"Tipo de Mapa", L"Harita Türü" },
+{ L"Mostrar o Tempo", L"Hava Durumunu Göster" },
+{ L"Ajustes", L"Ayarlar" },

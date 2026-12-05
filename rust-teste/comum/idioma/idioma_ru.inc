@@ -683,3 +683,7 @@
 { L"Abrir a App Store no lugar da Microsoft Store", L"Открывать App Store вместо Microsoft Store" },
 { L"A Microsoft Store e os links ms-windows-store: abrem na App Store do WacOS.", L"Microsoft Store и ссылки ms-windows-store: открываются в App Store из WacOS." },
 { L"Em destaque", L"Рекомендуем" },
+{ L"Relatórios", L"Отчеты" },
+{ L"Tipo de Mapa", L"Тип карты" },
+{ L"Mostrar o Tempo", L"Показывать погоду" },
+{ L"Ajustes", L"Настройки" },
