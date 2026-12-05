@@ -204,6 +204,17 @@ pub fn listar() {
         }
         v.sort_by_key(|e| e.nome.to_lowercase());
         a().extensoes = v;
+        // teste: --abrir-popup <nome> abre o popup dessa extensão quando a lista chega
+        if let Some(nome) = comum::arg_valor("--abrir-popup") {
+            static FEITO: std::sync::Once = std::sync::Once::new();
+            if let Some(i) = a().extensoes.iter().position(|e| e.nome.to_lowercase().contains(&nome.to_lowercase())) {
+                FEITO.call_once(|| unsafe {
+                    let mut r = RECT::default();
+                    let _ = GetWindowRect(a().hwnd, &mut r);
+                    abrir_popup(i, r.right - 300, r.top + 60, r.right - 200);
+                });
+            }
+        }
         a().bitmaps.retain(|k, _| k.1 != 2);
         crate::invalidar();
         Ok(())
@@ -380,6 +391,39 @@ pub fn fechar_popup() {
     }
 }
 
+/// o tamanho que o conteúdo do popup quer (como o Chrome): largura "max-content" do documento e a altura com ela
+const MEDIR: &str = "(()=>{const d=document.documentElement,b=document.body;const w0=d.style.width,h0=d.style.height;d.style.width='max-content';d.style.height='max-content';const r=d.getBoundingClientRect();const w=Math.ceil(Math.max(r.width,b?b.scrollWidth:0));const h=Math.ceil(Math.max(r.height,b?b.offsetHeight:0));d.style.width=w0;d.style.height=h0;return JSON.stringify([w,h]);})()";
+
+/// mede de novo (páginas de popup feitas em React terminam de montar depois do carregamento)
+fn remedir(hw: HWND) {
+    let Some(Some(c)) = POPUP.get().as_ref().filter(|p| p.hwnd == hw).map(|p| p.ctl.clone()) else { return };
+    let Ok(w) = (unsafe { c.CoreWebView2() }) else { return };
+    crate::web::script(&w, MEDIR, move |r| {
+        let r = r.trim_matches('"').replace("\\", "");
+        let n: Vec<f32> = r.trim_matches(['[', ']']).split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        if n.len() == 2 {
+            unsafe {
+                let s_ = sc();
+                let (w, h) = ((n[0].clamp(25.0, 800.0) * s_) as i32, (n[1].clamp(25.0, 600.0) * s_) as i32);
+                let mut wr = RECT::default();
+                let _ = GetWindowRect(hw, &mut wr);
+                if (wr.right - wr.left - w).abs() > 2 || (wr.bottom - wr.top - h).abs() > 2 {
+                    // fica alinhado pela direita do botão
+                    let _ = SetWindowPos(hw, None, wr.right - w, wr.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+            }
+        }
+    });
+}
+
+/// %TEMP%\safari-popup.log: o caminho do popup de extensão (para achar onde falha)
+fn log_popup(s: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("safari-popup.log")) {
+        let _ = writeln!(f, "{} {s}", crate::tick());
+    }
+}
+
 pub fn popup_aberto(id: &str) -> bool {
     POPUP.get().as_ref().is_some_and(|p| p.ext == id)
 }
@@ -390,6 +434,25 @@ extern "system" fn popup_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT
             WM_ACTIVATE if (w_.0 & 0xFFFF) == 0 => {
                 // clicou fora: fecha (depois, fora do laço do evento)
                 let _ = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            WM_TIMER => {
+                remedir(h);
+                let n = comum::util::get_wlp(h, GWLP_USERDATA) + 1;
+                let _ = SetWindowLongPtrW(h, GWLP_USERDATA, n);
+                if n >= 3 {
+                    let _ = KillTimer(h, 1);
+                }
+                return LRESULT(0);
+            }
+            WM_ERASEBKGND => {
+                // fundo do tema enquanto a página do popup não desenha (sem isso a janela ficava transparente)
+                let mut r = RECT::default();
+                let _ = GetClientRect(h, &mut r);
+                let c = if crate::escuro() { 0x00262626u32 } else { 0x00FFFFFFu32 };
+                let br = comum::windows::Win32::Graphics::Gdi::CreateSolidBrush(COLORREF(c));
+                let _ = comum::windows::Win32::Graphics::Gdi::FillRect(comum::windows::Win32::Graphics::Gdi::HDC(w_.0 as *mut _), &r, br);
+                let _ = comum::windows::Win32::Graphics::Gdi::DeleteObject(br);
+                return LRESULT(1);
             }
             WM_CLOSE => {
                 if POPUP.get().as_ref().is_some_and(|p| p.hwnd == h) {
@@ -446,8 +509,13 @@ pub fn abrir_popup(i: usize, x: i32, y: i32, direita: i32) {
         let _ = DwmSetWindowAttribute(hw, DWMWINDOWATTRIBUTE(20), &d as *const _ as _, 4);
         *POPUP.get() = Some(Popup { hwnd: hw, ctl: None, ext: e.id.clone() });
         let url = format!("chrome-extension://{}/{}", e.id, pag);
+        log_popup(&format!("abrindo {url}"));
         let hc = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |hr, ctl| {
-            let Some(ctl) = ctl.filter(|_| hr.is_ok()) else { return Ok(()) };
+            log_popup(&format!("controlador: {:?}", hr));
+            let Some(ctl) = ctl.filter(|_| hr.is_ok()) else {
+                fechar_popup();
+                return Ok(());
+            };
             if !POPUP.get().as_ref().is_some_and(|p| p.hwnd == hw) {
                 let _ = ctl.Close();
                 return Ok(());
@@ -468,10 +536,16 @@ pub fn abrir_popup(i: usize, x: i32, y: i32, direita: i32) {
                     &mut tk,
                 );
                 let _ = wv.add_NavigationCompleted(
-                    &NavigationCompletedEventHandler::create(Box::new(move |w, _| {
+                    &NavigationCompletedEventHandler::create(Box::new(move |w, args| {
+                        let mut ok = BOOL(0);
+                        if let Some(a_) = &args {
+                            let _ = a_.IsSuccess(&mut ok);
+                        }
+                        log_popup(&format!("navegou: ok={}", ok.as_bool()));
                         // o popup diz o tamanho dele: a janela segue (como no Chrome, até 800 × 600)
                         if let Some(w) = w {
-                            crate::web::script(&w, "JSON.stringify([document.documentElement.scrollWidth, document.documentElement.scrollHeight])", move |r| {
+                            crate::web::script(&w, MEDIR, move |r| {
+                                log_popup(&format!("tamanho: {r}"));
                                 let r = r.trim_matches('"').replace("\\", "");
                                 let n: Vec<f32> = r.trim_matches(['[', ']']).split(',').filter_map(|x| x.trim().parse().ok()).collect();
                                 if n.len() == 2 {
@@ -479,13 +553,20 @@ pub fn abrir_popup(i: usize, x: i32, y: i32, direita: i32) {
                                     let (w, h) = ((n[0].clamp(25.0, 800.0) * s_) as i32, (n[1].clamp(25.0, 600.0) * s_) as i32);
                                     let mut wr = RECT::default();
                                     let _ = GetWindowRect(hw, &mut wr);
-                                    let _ = SetWindowPos(hw, None, (wr.right - w).max(0).min(wr.left), wr.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+                                    let _ = SetWindowPos(hw, None, wr.right - w, wr.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
                                 }
                                 let _ = ShowWindow(hw, SW_SHOW);
                                 let _ = SetForegroundWindow(hw);
                                 if let Some(Some(c)) = POPUP.get().as_ref().map(|p| p.ctl.clone()) {
+                                    // o motor não desenha numa janela que estava escondida até ser avisado
+                                    let mut r = RECT::default();
+                                    let _ = GetClientRect(hw, &mut r);
+                                    let _ = c.SetBounds(r);
+                                    let _ = c.SetIsVisible(true);
+                                    let _ = c.NotifyParentWindowPositionChanged();
                                     let _ = c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
                                 }
+                                SetTimer(hw, 1, 300, None);
                             });
                         }
                         Ok(())

@@ -36,6 +36,68 @@ pub enum Ev {
     Pdf(String, bool),
     /// extensão baixada da loja (id da loja, pasta, deu certo)
     ExtBaixada(String, String, bool),
+    /// botão direito na página: o menu do motor vira o nosso (vidro do WacOS)
+    Menu(Box<PedidoMenu>),
+}
+
+/// um item do menu do motor (lido no evento; o menu abre depois, fora dele)
+pub struct ItemMotor {
+    pub nome: String,
+    pub rotulo: String,
+    pub cmd: i32,
+    /// 0 comando, 1 caixa, 2 rádio, 3 separador, 4 submenu
+    pub tipo: u8,
+    pub ativo: bool,
+    pub marcado: bool,
+    pub atalho: String,
+    pub icone: Option<Vec<u8>>,
+    pub filhos: Vec<ItemMotor>,
+}
+pub struct PedidoMenu {
+    pub args: ICoreWebView2ContextMenuRequestedEventArgs,
+    pub adiar: ICoreWebView2Deferral,
+    pub itens: Vec<ItemMotor>,
+    /// onde abrir (tela)
+    pub x: i32,
+    pub y: i32,
+}
+
+fn ler_itens(c: &ICoreWebView2ContextMenuItemCollection, nivel: u32) -> Vec<ItemMotor> {
+    let mut v = Vec::new();
+    let mut n = 0u32;
+    unsafe {
+        let _ = c.Count(&mut n);
+        for i in 0..n {
+            let Ok(it) = c.GetValueAtIndex(i) else { continue };
+            let mut k = COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND::default();
+            let _ = it.Kind(&mut k);
+            let tipo = match k {
+                COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_CHECK_BOX => 1,
+                COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_RADIO => 2,
+                COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR => 3,
+                COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU => 4,
+                _ => 0,
+            };
+            let (mut at, mut mc, mut cmd) = (BOOL(1), BOOL(0), 0i32);
+            let _ = it.IsEnabled(&mut at);
+            let _ = it.IsChecked(&mut mc);
+            let _ = it.CommandId(&mut cmd);
+            let icone = it.Icon().ok().and_then(|st| ler_stream(&st));
+            let filhos = if tipo == 4 && nivel < 2 { it.Children().map(|c| ler_itens(&c, nivel + 1)).unwrap_or_default() } else { Vec::new() };
+            v.push(ItemMotor {
+                nome: texto_de(|p| it.Name(p)),
+                rotulo: texto_de(|p| it.Label(p)).replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&"),
+                cmd,
+                tipo,
+                ativo: at.as_bool(),
+                marcado: mc.as_bool(),
+                atalho: texto_de(|p| it.ShortcutKeyDescription(p)),
+                icone,
+                filhos,
+            });
+        }
+    }
+    v
 }
 
 pub fn postar(e: Ev) {
@@ -261,6 +323,30 @@ fn configurar(id: u32, ctl: ICoreWebView2Controller) {
                             })),
                         );
                     }
+                    Ok(())
+                })),
+                &mut tk,
+            );
+        }
+        // botão direito: o nosso menu (o do motor tem a cara do Edge)
+        if let Ok(w11) = wv.cast::<ICoreWebView2_11>() {
+            let _ = w11.add_ContextMenuRequested(
+                &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let Ok(lista) = args.MenuItems() else { return Ok(()) };
+                    let Ok(adiar) = args.GetDeferral() else { return Ok(()) };
+                    let _ = args.SetHandled(true);
+                    let itens = ler_itens(&lista, 0);
+                    let mut p = POINT::default();
+                    let _ = args.Location(&mut p);
+                    // a posição vem na página: soma onde a página está na janela
+                    let mut b = RECT::default();
+                    if let Some(c) = a().aba(id).and_then(|t| t.ctl.clone()) {
+                        let _ = c.Bounds(&mut b);
+                    }
+                    let mut tela = POINT { x: b.left + p.x, y: b.top + p.y };
+                    let _ = comum::windows::Win32::Graphics::Gdi::ClientToScreen(a().hwnd, &mut tela);
+                    postar(Ev::Menu(Box::new(PedidoMenu { args, adiar, itens, x: tela.x, y: tela.y })));
                     Ok(())
                 })),
                 &mut tk,
@@ -618,5 +704,15 @@ pub fn limpar_cache() {
                 let _ = p2.ClearBrowsingData(k, &ClearBrowsingDataCompletedHandler::create(Box::new(|_| Ok(()))));
             }
         }
+    }
+}
+
+/// um método do DevTools sem esperar resposta (testes)
+pub fn cdp(wv: &ICoreWebView2, metodo: &str, json: &str) {
+    let m = wz(metodo);
+    let p = wz(json);
+    let h = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+    unsafe {
+        let _ = wv.CallDevToolsProtocolMethod(pc(&m), pc(&p), &h);
     }
 }

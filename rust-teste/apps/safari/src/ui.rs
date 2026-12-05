@@ -40,6 +40,41 @@ pub struct Layout {
     pub pagina: RectF,
 }
 
+// ------------------------------------------------------------------ animações
+// cada uma é (início, duração) em ms; o timer 5 da janela redesenha a ~60 qps enquanto alguma corre
+static ANIM: Global<Vec<(&'static str, u32, u32)>> = Global::new(Vec::new());
+pub fn animar(nome: &'static str, dur: u32) {
+    if app2d::modo_foto() {
+        return;
+    }
+    let v = ANIM.get();
+    v.retain(|x| x.0 != nome);
+    v.push((nome, crate::tick(), dur));
+    unsafe {
+        comum::windows::Win32::UI::WindowsAndMessaging::SetTimer(a().hwnd, 5, 15, None);
+    }
+}
+/// 0..1 com desaceleração (a curva "ease out" do macOS); 1 quando parada
+pub fn anim(nome: &str) -> f32 {
+    let Some(x) = ANIM.get().iter().find(|x| x.0 == nome) else { return 1.0 };
+    let t = (crate::tick().wrapping_sub(x.1) as f32 / x.2.max(1) as f32).clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+/// timer 5: avança; devolve se a página precisa ser reposicionada (barra lateral, busca)
+pub fn tique_anim() -> bool {
+    let agora = crate::tick();
+    let v = ANIM.get();
+    let mexe_pagina = v.iter().any(|x| matches!(x.0, "lateral" | "busca"));
+    v.retain(|x| agora.wrapping_sub(x.1) < x.2 + 20);
+    if v.is_empty() {
+        unsafe {
+            let _ = comum::windows::Win32::UI::WindowsAndMessaging::KillTimer(a().hwnd, 5);
+        }
+    }
+    crate::invalidar();
+    mexe_pagina
+}
+
 fn liquid() -> bool {
     a().tema != Tema::Sequoia
 }
@@ -62,15 +97,19 @@ pub fn layout_cheio() -> f32 {
 fn layout_base() -> Layout {
     let sz = size();
     let (w, h) = (sz.width, sz.height);
-    let lat = a().ajustes.barra_lateral && a().vista == Vista::Pagina;
+    // a barra lateral entra e sai deslizando pela esquerda
+    let p = anim("lateral");
+    let abertura = if a().ajustes.barra_lateral { p } else { 1.0 - p };
+    let lat = abertura > 0.001 && a().vista == Vista::Pagina;
+    let fora = (1.0 - abertura) * (LATERAL_W + 16.0);
     let lateral = if !lat {
         rf(0.0, 0.0, 0.0, h)
     } else if liquid() {
-        rf(8.0, 8.0, 8.0 + LATERAL_W, h - 8.0)
+        rf(8.0 - fora, 8.0, 8.0 + LATERAL_W - fora, h - 8.0)
     } else {
-        rf(0.0, 0.0, LATERAL_W, h)
+        rf(-fora, 0.0, LATERAL_W - fora, h)
     };
-    let x0 = if lat { lateral.right + if liquid() { 0.0 } else { 0.0 } } else { 0.0 };
+    let x0 = if lat { lateral.right.max(0.0) } else { 0.0 };
     let barra = rf(x0, 0.0, w, BARRA);
     let mut y = BARRA;
     let ab = if tem_barra_abas() { if liquid() { 38.0 } else { 30.0 } } else { 0.0 };
@@ -79,13 +118,13 @@ fn layout_base() -> Layout {
     let fv = if a().ajustes.barra_favoritos && a().vista == Vista::Pagina { 28.0 } else { 0.0 };
     let favs = rf(x0, y, w, y + fv);
     y += fv;
-    let bh = if a().busca.is_some() && a().vista == Vista::Pagina { 34.0 } else { 0.0 };
+    let bh = if a().busca.is_some() && a().vista == Vista::Pagina { 34.0 * anim("busca") } else { 0.0 };
     let busca = rf(x0, y, w, y + bh);
     y += bh;
     let lh = if a().vista == Vista::Pagina && !a().privado && !a().abas.is_empty() && !a().cur().inicio && crate::extensoes::id_da_loja(&a().cur().url).is_some() { 44.0 } else { 0.0 };
     let loja = rf(x0, y, w, y + lh);
     y += lh;
-    let pagina = rf(if lat && liquid() { lateral.right + 8.0 } else { x0 }, y, w, h);
+    let pagina = rf(if lat && liquid() { (lateral.right + 8.0 * abertura).max(0.0) } else { x0 }, y, w, h);
     Layout { w, h, lateral, barra, abas, favs, busca, loja, pagina }
 }
 
@@ -735,6 +774,8 @@ fn campo_endereco(campo: RectF, fundo: Cor, golden: bool) {
     let tb_carregando = a().cur().carregando && !a().cur().inicio;
     hit(campo, crate::Acao::Endereco);
     if a().editando {
+        // em foco: a lupa à esquerda e o endereço inteiro (o campo de texto fica por cima)
+        icone_lupa(rf(campo.left + 10.0, campo.top, campo.left + 30.0, campo.bottom), t2);
         return;
     }
     if vazio {
@@ -1903,6 +1944,24 @@ pub fn raio_janela() -> f32 {
 fn com_cantos() -> bool {
     !a().tela_cheia && unsafe { !comum::windows::Win32::UI::WindowsAndMessaging::IsZoomed(a().hwnd).as_bool() }
 }
+/// PNG -> px × px BGRA pré-multiplicado (ícones nos menus)
+pub fn png_bgra(png: &[u8], px: u32) -> Option<Vec<u8>> {
+    unsafe {
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let st = wic.CreateStream().ok()?;
+        st.InitializeFromMemory(png).ok()?;
+        let dec = wic.CreateDecoderFromStream(&st, std::ptr::null(), WICDecodeMetadataCacheOnLoad).ok()?;
+        let fr = dec.GetFrame(0).ok()?;
+        let sc_ = wic.CreateBitmapScaler().ok()?;
+        sc_.Initialize(&fr, px, px, WICBitmapInterpolationModeFant).ok()?;
+        let cv = wic.CreateFormatConverter().ok()?;
+        cv.Initialize(&sc_, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
+        let mut buf = vec![0u8; (px * px * 4) as usize];
+        cv.CopyPixels(std::ptr::null(), px * 4, &mut buf).ok()?;
+        Some(buf)
+    }
+}
+
 fn draw_geo(g: &ID2D1PathGeometry, c: Cor, w_: f32) {
     unsafe {
         if let Ok(b) = rt().CreateSolidColorBrush(&c, None) {
@@ -2010,6 +2069,10 @@ pub fn pintar() {
             }
         }
     }
+    let fv = anim("vista");
+    if fv < 1.0 && a().vista != Vista::Pagina {
+        fill(rf(l.barra.left, BARRA, l.w, l.h), col(fundo_pagina().r, fundo_pagina().g, fundo_pagina().b, 1.0 - fv), 0.0);
+    }
     barra_busca(&l);
     faixa_loja(&l);
     barra_favoritos(&l);
@@ -2087,6 +2150,23 @@ static COMPLETANDO: Global<bool> = Global::new(false);
 extern "system" fn campo_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         let velho: WNDPROC = std::mem::transmute(*PROC_CAMPO.get());
+        // Ctrl+A seleciona tudo (o campo do Windows não faz); os outros atalhos do Safari (Ctrl+T, Ctrl+W...) seguem
+        // para a janela, menos os de texto (copiar, colar, desfazer...)
+        if m == WM_KEYDOWN && crate::ctrl_pressionado() {
+            let vk = w_.0 as u8;
+            if vk == b'A' {
+                SendMessageW(h, 0x00B1, WPARAM(0), LPARAM(-1)); // EM_SETSEL
+                return LRESULT(0);
+            }
+            if !matches!(vk, b'C' | b'V' | b'X' | b'Z' | b'Y' | 0x25 | 0x27 | 0x08 | 0x2E | 0x24 | 0x23) {
+                if let Some(c) = crate::atalho(w_.0 as u16) {
+                    if c != cmd::ABRIR_LOCAL {
+                        let _ = PostMessageW(a().hwnd, crate::WM_CMD, WPARAM(c as usize), LPARAM(0));
+                    }
+                    return LRESULT(0);
+                }
+            }
+        }
         if m == WM_KEYDOWN && (w_.0 == 0x26 || w_.0 == 0x28) && !a().sugestoes.is_empty() {
             let n = a().sugestoes.len() as i32;
             let s_ = a().sug_sel;
@@ -2166,6 +2246,9 @@ pub fn endereco_mudou() {
             }
         }
     }
+    if a().sugestoes.is_empty() {
+        animar("sug", 170);
+    }
     a().sugestoes = v;
     crate::posicionar();
     crate::invalidar();
@@ -2200,6 +2283,8 @@ fn lista_sugestoes() {
     }
     let altura: f32 = itens.iter().map(|x| if x.0.is_some() { cab_h } else { linha_h }).sum::<f32>() + 12.0;
     let caixa = rf(x0, campo.bottom + 6.0, x0 + larg, campo.bottom + 6.0 + altura);
+    let abre = anim("sug");
+    push_clip(rf(caixa.left - 30.0, caixa.top - 10.0, caixa.right + 30.0, caixa.top + (altura + 40.0) * abre));
     let rad = if a().tema == Tema::Sequoia { 10.0 } else { 16.0 };
     sombra(caixa, rad, 2.0);
     fill(caixa, if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) }, rad);
@@ -2238,6 +2323,7 @@ fn lista_sugestoes() {
         hit(r, Acao::Sugestao(k));
         y += linha_h;
     }
+    pop_clip();
 }
 
 pub fn editar_busca() {

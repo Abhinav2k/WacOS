@@ -205,6 +205,13 @@ const T: &[L] = &[
 ("bookmarks", ["favoritos","marcadores","signets","Lesezeichen","segnalibri","件のブックマーク","个书签","개의 책갈피","закладок","zakładek","yer imi","dấu trang"]),
 ("extensions", ["extensões","extensiones","extensions","Erweiterungen","estensioni","件の機能拡張","个扩展","개의 확장 프로그램","расширений","rozszerzeń","uzantı","tiện ích"]),
 ("history items", ["itens do histórico","elementos del historial","éléments d’historique","Verlaufseinträge","elementi della cronologia","件の履歴","条历史记录","개의 방문 기록","записей истории","pozycji historii","geçmiş öğesi","mục lịch sử"]),
+("Save Page As…", ["Salvar Página Como…","Guardar página como…","Enregistrer la page sous…","Seite sichern unter …","Salva pagina come…","ページを別名で保存…","将页面存储为…","페이지를 다른 이름으로 저장…","Сохранить страницу как…","Zachowaj stronę jako…","Sayfayı Farklı Kaydet…","Lưu trang thành…"]),
+("Print Page…", ["Imprimir Página…","Imprimir página…","Imprimer la page…","Seite drucken …","Stampa pagina…","ページをプリント…","打印页面…","페이지 프린트…","Напечатать страницу…","Drukuj stronę…","Sayfayı Yazdır…","In trang…"]),
+("Inspect Element", ["Inspecionar Elemento","Inspeccionar elemento","Inspecter l’élément","Element-Informationen","Ispeziona elemento","要素の詳細を表示","检查元素","요소 검사","Проверить элемент","Zbadaj element","Öğeyi Denetle","Kiểm tra phần tử"]),
+("Open Link in New Tab", ["Abrir Link em Nova Aba","Abrir enlace en una pestaña nueva","Ouvrir le lien dans un nouvel onglet","Link in neuem Tab öffnen","Apri link in un nuovo pannello","リンクを新規タブで開く","在新标签页中打开链接","링크를 새로운 탭에서 열기","Открыть ссылку в новой вкладке","Otwórz łącze w nowej karcie","Bağlantıyı Yeni Sekmede Aç","Mở liên kết trong tab mới"]),
+("Open Image in New Tab", ["Abrir Imagem em Nova Aba","Abrir imagen en una pestaña nueva","Ouvrir l’image dans un nouvel onglet","Bild in neuem Tab öffnen","Apri immagine in un nuovo pannello","イメージを新規タブで開く","在新标签页中打开图像","이미지를 새로운 탭에서 열기","Открыть изображение в новой вкладке","Otwórz obrazek w nowej karcie","Görüntüyü Yeni Sekmede Aç","Mở hình ảnh trong tab mới"]),
+("Copy Image", ["Copiar Imagem","Copiar imagen","Copier l’image","Bild kopieren","Copia immagine","イメージをコピー","拷贝图像","이미지 복사하기","Скопировать изображение","Kopiuj obrazek","Görüntüyü Kopyala","Sao chép hình ảnh"]),
+("Save Image As…", ["Salvar Imagem Como…","Guardar imagen como…","Enregistrer l’image sous…","Bild sichern unter …","Salva immagine come…","イメージを別名で保存…","将图像存储为…","이미지를 다른 이름으로 저장…","Сохранить изображение как…","Zachowaj obrazek jako…","Görüntüyü Farklı Kaydet…","Lưu hình ảnh thành…"]),
 ];
 
 /// o texto no idioma do WacOS (o inglês é o original)

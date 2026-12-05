@@ -349,15 +349,67 @@ pub fn posicionar() {
         let vis = (mostra_web && i == atual && !t.inicio) || (app2d::modo_foto() && !t.inicio);
         unsafe {
             if vis {
-                let r = RECT {
+                // com cantos: a página fica 1 px (2 no escuro) para dentro, deixando o fio da borda da janela à vista
+                let k = margem_borda();
+                let w = (l.w * s_).round() as i32;
+                let hh = (l.h * s_).round() as i32;
+                let mut r = RECT {
                     left: (l.pagina.left * s_).round() as i32,
                     top: (l.pagina.top * s_).round() as i32,
                     right: (l.pagina.right * s_).round() as i32,
                     bottom: (l.pagina.bottom * s_).round() as i32,
                 };
+                r.left = r.left.max(k);
+                r.right = r.right.min(w - k);
+                r.bottom = r.bottom.min(hh - k);
                 let _ = c.SetBounds(r);
             }
             let _ = c.SetIsVisible(vis);
+        }
+    }
+    recortar_paginas();
+}
+
+/// quantos px a página fica para dentro da borda da janela (0 ampliada/tela cheia)
+fn margem_borda() -> i32 {
+    let h = a().hwnd;
+    if h.0.is_null() || app2d::modo_foto() || a().tela_cheia || unsafe { IsZoomed(h).as_bool() } {
+        0
+    } else if escuro() {
+        2
+    } else {
+        1
+    }
+}
+
+/// as janelas-filhas do WebView2 (a página) ganham o mesmo canto da janela por dentro do fio: sem isso, nos cantos de
+/// baixo a página cobria a borda e a curva ficava serrilhada
+fn recortar_paginas() {
+    let h = a().hwnd;
+    if h.0.is_null() || app2d::modo_foto() {
+        return;
+    }
+    let k = margem_borda();
+    unsafe {
+        let mut wr = RECT::default();
+        let _ = GetClientRect(h, &mut wr);
+        let raio = ((ui::raio_janela() * sc()).round() as i32 - k).max(0);
+        let mut f = GetWindow(h, GW_CHILD).unwrap_or_default();
+        while !f.0.is_null() {
+            {
+                if k == 0 {
+                    let _ = SetWindowRgn(f, None, true);
+                } else {
+                    let mut cr = RECT::default();
+                    let _ = GetWindowRect(f, &mut cr);
+                    let mut pt0 = POINT { x: cr.left, y: cr.top };
+                    let _ = ScreenToClient(h, &mut pt0);
+                    let rg = regiao_squircle(wr.right - 2 * k, wr.bottom - 2 * k, raio);
+                    let _ = OffsetRgn(rg, k - pt0.x, k - pt0.y);
+                    let _ = SetWindowRgn(f, rg, true);
+                }
+            }
+            f = GetWindow(f, GW_HWNDNEXT).unwrap_or_default();
         }
     }
 }
@@ -433,14 +485,19 @@ pub mod cmd {
 pub fn ctrl_pressionado() -> bool {
     ctrl()
 }
+// GetAsyncKeyState: com o foco na página (janela do motor) o estado do teclado desta thread (GetKeyState) não via o
+// Ctrl, e os atalhos do Safari não funcionavam com a página em foco
+fn tecla(vk: VIRTUAL_KEY) -> bool {
+    unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 }
+}
 fn ctrl() -> bool {
-    key_down(VK_CONTROL.0)
+    tecla(VK_CONTROL)
 }
 fn shift() -> bool {
-    key_down(VK_SHIFT.0)
+    tecla(VK_SHIFT)
 }
 fn alt() -> bool {
-    key_down(VK_MENU.0)
+    tecla(VK_MENU)
 }
 
 /// a tecla vira comando (o ⌘ do Mac é o Ctrl aqui)
@@ -664,6 +721,7 @@ pub fn comando(c: u16) {
                 exec("getSelection().removeAllRanges()");
                 field_close();
             } else if wv_atual().is_some() {
+                ui::animar("busca", 180);
                 a().busca = Some(Busca::default());
                 posicionar();
                 ui::editar_busca();
@@ -673,6 +731,7 @@ pub fn comando(c: u16) {
         }
         BUSCAR_PROX | BUSCAR_ANT => buscar_de_novo(c == BUSCAR_ANT, false),
         LATERAL => {
+            ui::animar("lateral", 260);
             a().ajustes.barra_lateral = !a().ajustes.barra_lateral;
             dados::salvar_ajustes(&a().ajustes);
             posicionar();
@@ -683,6 +742,7 @@ pub fn comando(c: u16) {
                 a().vista = Vista::Pagina;
             } else {
                 capturar_todas();
+                ui::animar("vista", 220);
                 a().vista = Vista::VisaoAbas;
                 a().rolagem = 0.0;
             }
@@ -785,6 +845,7 @@ pub fn comando(c: u16) {
         }
         HISTORICO => {
             a().historico = dados::historico();
+            ui::animar("vista", 200);
             a().vista = if a().vista == Vista::Historico { Vista::Pagina } else { Vista::Historico };
             a().rolagem = 0.0;
             a().filtro.clear();
@@ -852,6 +913,7 @@ pub fn comando(c: u16) {
         }
         AJUSTES => {
             a().chrome_perfis = chrome::perfis();
+            ui::animar("vista", 200);
             a().vista = if a().vista == Vista::Ajustes { Vista::Pagina } else { Vista::Ajustes };
             a().rolagem = 0.0;
             posicionar();
@@ -1076,6 +1138,82 @@ fn arrastar_aba_para(x: f32, y: f32) {
 
 pub fn tick() -> u32 {
     unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount() }
+}
+
+/// o menu do botão direito da página no vidro do WacOS, com os itens do motor (e das extensões)
+fn menu_da_pagina(pm: web::PedidoMenu) {
+    use comum::ctxmenu::Item;
+    let mut cmds: Vec<i32> = Vec::new();
+    let develop = a().ajustes.menu_develop;
+    fn montar(v: &[web::ItemMotor], cmds: &mut Vec<i32>, develop: bool) -> Vec<Item> {
+        let mut out: Vec<Item> = Vec::new();
+        for it in v {
+            // "Inspecionar" só com os recursos de desenvolvedor ligados (como o Safari)
+            if it.nome == "inspectElement" && !develop {
+                continue;
+            }
+            if it.tipo == 3 {
+                if out.last().is_some_and(|x| !x.separator) {
+                    out.push(Item::sep());
+                }
+                continue;
+            }
+            let mut x = if it.tipo == 4 {
+                Item::new(it.rotulo.clone(), 0).sub(montar(&it.filhos, cmds, develop))
+            } else {
+                cmds.push(it.cmd);
+                // os nomes e atalhos do Safari para os itens que ele também tem
+                let (rot, atalho) = match it.nome.as_str() {
+                    "back" => (t("Back"), "Ctrl+[".to_string()),
+                    "forward" => (t("Forward"), "Ctrl+]".to_string()),
+                    "reload" => (t("Reload Page"), "Ctrl+R".to_string()),
+                    "saveAs" => (t("Save Page As…"), "Ctrl+S".to_string()),
+                    "print" => (t("Print Page…"), "Ctrl+P".to_string()),
+                    "inspectElement" => (t("Inspect Element"), String::new()),
+                    "openLinkInNewWindow" => (t("Open Link in New Tab"), String::new()),
+                    "copyLinkLocation" => (t("Copy Link"), String::new()),
+                    "openImageInNewWindow" => (t("Open Image in New Tab"), String::new()),
+                    "copyImage" => (t("Copy Image"), String::new()),
+                    "saveImageAs" => (t("Save Image As…"), String::new()),
+                    "copy" => (t("Copy"), "Ctrl+C".to_string()),
+                    "paste" => (t("Paste"), "Ctrl+V".to_string()),
+                    "cut" => (t("Cut"), "Ctrl+X".to_string()),
+                    "selectAll" => (t("Select All"), "Ctrl+A".to_string()),
+                    _ => (it.rotulo.clone(), it.atalho.replace("Left arrow", "←").replace("Right arrow", "→")),
+                };
+                Item::new(rot, cmds.len() as i32).disabled(!it.ativo).checked(it.marcado).shortcut(atalho)
+            };
+            if let Some(px) = it.icone.as_ref().and_then(|p| ui::png_bgra(p, 32)) {
+                x.img_px = px;
+                x.img = 32;
+            }
+            out.push(x);
+        }
+        while out.last().is_some_and(|x| x.separator) {
+            out.pop();
+        }
+        out
+    }
+    let itens = montar(&pm.itens, &mut cmds, develop);
+    if tem_arg("--testar-menu") {
+        // teste: grava o menu montado em vez de abrir
+        let linhas: Vec<String> = itens.iter().map(|x| if x.separator { "---".into() } else { format!("{} | {} | sub={} | icone={}", x.label, x.shortcut, x.sub.len(), x.img) }).collect();
+        let _ = std::fs::write(std::env::temp_dir().join("safari-menu.txt"), linhas.join("\r\n"));
+        unsafe {
+            let _ = pm.adiar.Complete();
+        }
+        return;
+    }
+    let id = if itens.is_empty() { 0 } else { comum::ctxmenu::show_items(a().hwnd, POINT { x: pm.x, y: pm.y }, &itens) };
+    unsafe {
+        if id > 0 {
+            if let Some(c) = cmds.get((id - 1) as usize) {
+                let _ = pm.args.SetSelectedCommandId(*c);
+            }
+        }
+        let _ = pm.adiar.Complete();
+    }
+    invalidar();
 }
 
 /// "12 bookmarks, 300 history items and 2 extensions imported."
@@ -1311,6 +1449,19 @@ fn ao_evento(e: web::Ev) {
             invalidar();
         }
         Ev::Concluido(id, _ok) => {
+            // teste: --testar-menu simula um clique direito na página (DevTools) para conferir o nosso menu
+            if tem_arg("--testar-menu") {
+                static FEITO: std::sync::Once = std::sync::Once::new();
+                if let Some(wv) = a().aba(id).and_then(|t| t.wv.clone()) {
+                    FEITO.call_once(|| {
+                        for tipo in ["mousePressed", "mouseReleased"] {
+                            web::cdp(&wv, "Input.dispatchMouseEvent", &format!(r#"{{"type":"{tipo}","x":300,"y":200,"button":"right","clickCount":1}}"#));
+                        }
+                    });
+                }
+            }
+            // a janela-filha do motor só existe depois da 1ª página: recorta agora
+            recortar_paginas();
             let privado = a().privado;
             if let Some(t) = a().aba_mut(id) {
                 t.carregando = false;
@@ -1403,6 +1554,7 @@ fn ao_evento(e: web::Ev) {
             }
             invalidar();
         }
+        Ev::Menu(pm) => menu_da_pagina(*pm),
         Ev::Pdf(caminho, ok) => {
             if !ok {
                 message_box(&t("The PDF couldn't be saved."), "Safari", MB_OK | MB_ICONWARNING);
@@ -1540,6 +1692,10 @@ unsafe fn hit_test(h: HWND, l: LPARAM) -> LRESULT {
 
 fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
     let hits = a().hits.clone();
+    // clicar fora do botão da extensão fecha o popup aberto (o botão abre/fecha ele mesmo)
+    if !hits.iter().any(|(r, ac)| matches!(ac, Acao::Extensao(_)) && in_rect(r, x, y)) {
+        extensoes::fechar_popup();
+    }
     let Some((r, ac)) = hits.iter().rev().find(|(r, _)| in_rect(r, x, y)).copied() else {
         if duplo {
             comando(cmd::AMPLIAR);
@@ -1771,6 +1927,9 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 if w_.0 == 4 {
                     vigiar_tela_cheia();
                 }
+                if w_.0 == 5 && ui::tique_anim() {
+                    posicionar();
+                }
                 if w_.0 == 3 {
                     // a linha de carregamento anda enquanto a aba carrega
                     if !a().abas.iter().any(|t| t.carregando && !t.inicio) {
@@ -1909,7 +2068,7 @@ fn main() {
             pula = false;
             continue;
         }
-        if ["--foto", "--estilo", "--tema", "--vista", "--perfil", "--foto-espera", "--largura", "--altura", "--painel", "--instalar-ext", "--checar-chrome", "--importar-chrome"].contains(&x.as_str()) {
+        if ["--foto", "--estilo", "--tema", "--vista", "--perfil", "--foto-espera", "--largura", "--altura", "--painel", "--instalar-ext", "--checar-chrome", "--importar-chrome", "--abrir-popup"].contains(&x.as_str()) {
             pula = true;
             continue;
         }
