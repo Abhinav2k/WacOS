@@ -454,7 +454,11 @@ pub fn bluetooth() -> Page {
             c.rt.DrawEllipse(&ell(pt(cx, cy), 9.0, 9.0), &c.br, 1.2, None);
             text(c, "i", rf(cx - 9.0, cy - 9.0, cx + 9.0, cy + 9.0), &c.center, c.text2);
         });
-        mine.rows.push(on_click_at(r, |_, _| open_uri("ms-settings:bluetooth")));
+        let nm2 = d.name.clone();
+        mine.rows.push(on_click_at(r, move |_, _| {
+            let (n, c) = (nm2.clone(), con);
+            push(&n.clone(), Rc::new(move || crate::w_rede::bt_detalhe(n.clone(), c)));
+        }));
     }
     if mine.rows.is_empty() {
         mine.rows.push(note("Nenhum dispositivo emparelhado."));
@@ -464,6 +468,7 @@ pub fn bluetooth() -> Page {
         let s = std::env::var("SystemRoot").unwrap_or("C:\\Windows".into());
         shell_open(&format!("{s}\\System32\\DevicePairingWizard.exe"), None);
     }, "")], "Dispositivos Próximos", ""));
+    p.groups.push(crate::w_rede::grupo_bt());
     p.groups.push(plain(buttons(vec![("Avançado…", f0(|| open_uri("ms-settings:bluetooth")))])));
     p
 }
@@ -482,15 +487,16 @@ pub fn rede() -> Page {
         let (n1, up) = (n.clone(), n.up);
         let gl = if n.kind == "Ethernet" { 0xE839 } else { 0xE701 };
         ifs.rows.push(link_v(&n.name, move || {
-            let n2 = n1.clone();
-            push(&n1.name, Rc::new(move || rede_detalhe(&n2)));
+            let n2 = n1.name.clone();
+            push(&n1.name, Rc::new(move || crate::w_rede::detalhe(&n2)));
         }, gl, C_BLUE, move || if up { "Conectado".into() } else { "Não conectado".into() }));
     }
     if ifs.rows.is_empty() {
         ifs.rows.push(note("Nenhum adaptador de rede encontrado."));
     }
     p.groups.push(ifs);
-    p.groups.push(g(vec![uri("Firewall", "windowsdefender://network", 0xE83D, C_RED), uri("VPN", "ms-settings:network-vpn", 0xE705, C_BLUE), uri("Proxies", "ms-settings:network-proxy", 0xE774, C_GRAY)], "Outros Serviços", ""));
+    p.groups.push(g(vec![uri("Firewall", "windowsdefender://network", 0xE83D, C_RED), uri("VPN", "ms-settings:network-vpn", 0xE705, C_BLUE)], "Outros Serviços", ""));
+    p.groups.push(crate::w_rede::grupo_rede());
     p
 }
 
@@ -514,6 +520,7 @@ pub fn energia() -> Page {
     // Modo Jogo do Mac (shell\jogo.cpp): jogo na frente → o Shell desliga o que mais pesa até o jogo fechar
     let (a, b) = set_toggle("modo_jogo", "1");
     p.groups.push(g0(vec![toggle("Modo Jogo", a, b, "Quando um jogo vem para a frente, o WacOS desliga o vidro real, os efeitos que acompanham o mouse e os Cantos Ativos e passa a usar menos processador, até o jogo fechar. Jogos que não forem reconhecidos podem ser postos em jogos.txt, na pasta de ajustes.")]));
+    p.groups.extend(crate::w_energia::grupos()); // tampa, botão de ligar, hibernar e Economia de Bateria
     p.groups.push(plain(buttons(vec![("Opções de Energia…", f0(|| open_uri("ms-settings:powersleep")))])));
     p
 }
@@ -957,7 +964,11 @@ pub fn geral() -> Page {
         p.groups.push(g0(vec![hero]));
     }
     p.groups.push(g0(vec![link("Sobre", || push_page("Sobre", sobre), 0xE7F4, C_GRAY), link("Atualização de Software", || push_page("Atualização de Software", atualizacao), 0xE895, C_GRAY), link("Novidades desta versão", abrir_novidades, 0xE734, C_ORANGE)]));
-    p.groups.push(g0(vec![link("Armazenamento", crate::storage::open, 0xEDA2, C_GRAY)]));
+    p.groups.push(g0(vec![
+        link("Armazenamento", crate::storage::open, 0xEDA2, C_GRAY),
+        link("Aplicativos", || push_page("Aplicativos", crate::w_apps::pagina), 0xE71D, C_BLUE),
+        link("Windows Update", || push_page("Windows Update", crate::w_update::pagina), 0xE895, C_GRAY),
+    ]));
     p.groups.push(g0(vec![uri("Compartilhamento por Proximidade", "ms-settings:crossdevice", 0xE72D, C_BLUE), link("Itens de Início", || push_page("Itens de Início", inicio), 0xE8FD, C_GRAY)]));
     // Idioma do WacOS (idioma=<código> no ajustes.txt): o Shell troca na hora; este app também; os outros ao abrir
     let langs: Vec<String> = idioma::MENU_ORDER.iter().map(|&l| idioma::INFO[l].native.to_string()).collect();
@@ -977,7 +988,7 @@ pub fn geral() -> Page {
     lang.icon = 0xE774;
     lang.icon_color = C_BLUE;
     p.groups.push(g(vec![lang, note("O Shell muda na hora. Os apps abertos (Finder, Notas, Terminal…) mudam ao serem reabertos.")], "Idioma do WacOS", ""));
-    p.groups.push(g0(vec![uri("Idioma e Região", "ms-settings:regionlanguage", 0xE774, C_BLUE), link("Data e Hora", || push_page("Data e Hora", data_hora), 0xE787, C_BLUE)]));
+    p.groups.push(g0(vec![link("Idioma e Região", || push_page("Idioma e Região", crate::w_hora::idioma_regiao), 0xE774, C_BLUE), link("Data e Hora", || push_page("Data e Hora", crate::w_hora::data_hora), 0xE787, C_BLUE)]));
     p.groups.push(g0(vec![uri("Compartilhamento", "ms-settings:sharedexperiences", 0xE72D, C_GRAY), uri("Histórico de Arquivos", "control.exe /name Microsoft.FileHistory", 0xE81C, C_GREEN), uri("Transferir ou Redefinir", "ms-settings:recovery", 0xE777, C_GRAY)]));
     p.groups.push(g(vec![
         toggle("Abrir ao entrar no Windows", shell_auto_start_cached, set_shell_auto_start_async, ""),

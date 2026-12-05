@@ -436,8 +436,8 @@ pub fn telas() -> Page {
             sys::set_refresh_rate(rates[k as usize]);
         })]));
     }
-    p.groups.push(g0(vec![link_v("Escala", || open_uri("ms-settings:display"), 0, 0, || cf!(tr("%d%%"), (sys::scale_factor() * 100.0).round() as i32))]));
-    p.groups.push(plain(buttons(vec![("Avançado…", f0(|| open_uri("ms-settings:display-advanced"))), ("Night Shift…", f0(|| open_uri("ms-settings:nightlight")))])));
+    // escala, rotação, HDR e Night Shift (antes só no Configurações do Windows): w_tela.rs
+    p.groups.extend(crate::w_tela::linhas());
     p
 }
 
@@ -793,7 +793,7 @@ pub fn notificacoes() -> Page {
             let _ = RegSetKeyValueW(HKEY_CURRENT_USER, pc(&k), w!("ToastEnabled"), REG_DWORD.0, Some(&v as *const u32 as *const c_void), 4);
         }
     }, "Desligado, os aplicativos não mostram avisos (pode ser preciso reiniciar a sessão).")]));
-    p.groups.push(g(vec![uri("Notificações por Aplicativo", "ms-settings:notifications", 0xEA8F, C_RED)], "Notificações dos Aplicativos", ""));
+    p.groups.extend(crate::w_notif::grupos()); // cada app, tela bloqueada, sons e dicas do Windows
     // banners e Central de Notificações do WacOS (notificacoes.cpp)
     let dur = def(slider("Tempo do banner na tela", 2.0, 30.0, || num_setting("notif_duracao", 5.0), set_num("notif_duracao"), "2 s", "30 s"), 5.0);
     p.groups.push(g(vec![
@@ -848,6 +848,7 @@ pub fn som() -> Page {
         io.rows.push(slider("Volume de entrada", 0.0, 1.0, || sys::input_volume().max(0.0), sys::set_input_volume, &g1(0xE720), &g1(0xE720)));
     }
     p.groups.push(io);
+    p.groups.push(crate::w_som::grupo()); // o Mixer de Volume do Windows
     p.groups.push(plain(buttons(vec![("Mais Ajustes de Som…", f0(|| open_uri("ms-settings:sound")))])));
     p
 }
@@ -875,20 +876,7 @@ pub fn tela_bloqueada() -> Page {
     p
 }
 pub fn privacidade() -> Page {
-    let mut p = Page::default();
-    p.groups.push(g(vec![
-        uri("Serviços de Localização", "ms-settings:privacy-location", 0xE707, C_BLUE),
-        uri("Câmera", "ms-settings:privacy-webcam", 0xE722, C_GRAY),
-        uri("Microfone", "ms-settings:privacy-microphone", 0xE720, C_ORANGE),
-        uri("Contatos", "ms-settings:privacy-contacts", 0xE77B, C_GRAY),
-        uri("Calendários", "ms-settings:privacy-calendar", 0xE787, C_RED),
-        uri("Fotos", "ms-settings:privacy-pictures", 0xE8B9, C_PINK),
-        uri("Arquivos e Pastas", "ms-settings:privacy-documents", 0xE8B7, C_BLUE),
-        uri("Acesso Total ao Disco", "ms-settings:privacy-broadfilesystemaccess", 0xEDA2, C_GRAY),
-    ], "Privacidade", ""));
-    p.groups.push(g0(vec![uri("Análise e Melhorias", "ms-settings:privacy-feedback", 0xE9D9, C_BLUE), uri("Publicidade", "ms-settings:privacy-general", 0xE789, C_BLUE)]));
-    p.groups.push(g(vec![uri("Segurança do Windows", "windowsdefender:", 0xE83D, C_BLUE), uri("Encontrar Meu Dispositivo", "ms-settings:findmydevice", 0xE707, C_GREEN)], "Segurança", ""));
-    p
+    crate::w_priv::pagina() // cada permissão com a lista de apps, como no Mac
 }
 pub fn senha() -> Page {
     let mut p = Page::default();
@@ -1002,7 +990,8 @@ pub fn teclado() -> Page {
         slider("Repetição de tecla", 0.0, 31.0, || sys::key_repeat() as f32, |v| sys::set_key_repeat(v.round() as i32), "Lenta", "Rápida"),
         slider("Atraso até repetir", 0.0, 3.0, || (3 - sys::key_delay()) as f32, |v| sys::set_key_delay(3 - v.round() as i32), "Longo", "Curto"),
     ]));
-    p.groups.push(g(vec![uri("Fontes de Entrada", "ms-settings:keyboard", 0xE765, C_GRAY), uri("Ditado", "ms-settings:speech", 0xE720, C_GRAY), uri("Digitação", "ms-settings:typing", 0xE765, C_GRAY)], "Entrada de Texto", ""));
+    p.groups.extend(crate::w_hora::grupo_teclado()); // fontes de entrada e digitação
+    p.groups.push(g0(vec![uri("Ditado", "ms-settings:speech", 0xE720, C_GRAY)]));
     p.groups.push(g(vec![
         flag1("Atalhos do Mac para apps", "atalhos_mac", "1"),
         flag("Alt+Tab: seletor de apps do Mac", "seletor_mac", "1", ""),
@@ -1251,6 +1240,10 @@ pub fn experimental() -> Page {
     direita.detail = "Para quem vem do Windows: minimizar, ampliar e fechar ficam no canto direito da barra de título, com o fechar na ponta. Não vale nos apps com barra própria.".into();
     // pedido no Discord (IggY): escolher os apps que ficam sem os botões do Mac (janelas-excluidas.txt)
     p.groups.push(g(vec![tit, propria, direita, crate::excluidas::linha()], "Janelas", ""));
+    // o Configurações do Windows trazido para cá (w_*.rs): os links ms-settings: e a janela dele viram este Ajustes
+    let mut no_lugar = flag1("Abrir este Ajustes no lugar das Configurações do Windows", "ajustes_no_lugar_windows", "0");
+    no_lugar.detail = "Os links para as Configurações do Windows (de apps, do Spotlight, do menu da área de trabalho) abrem a página equivalente daqui. O que só o Windows muda continua abrindo nele pelo botão \"Abrir no Windows…\".".into();
+    p.groups.push(g(vec![no_lugar], "Configurações do Windows", ""));
     let shell_win = toggle("Abrir no lugar da área de trabalho do Windows", crate::paginas::shell_do_windows, |on| {
         crate::paginas::set_shell_do_windows(on);
         rebuild();
@@ -1404,29 +1397,29 @@ pub fn sidebar_items() -> &'static mut Vec<SideItem> {
         it("Bluetooth", 0xE702, C_BLUE, bluetooth, 0, "fone mouse teclado dispositivos", "bluetooth"),
         it("Rede", 0xE774, C_BLUE, rede, 0, "ethernet internet ip firewall vpn proxy", "rede"),
         it(if battery { "Bateria" } else { "Energia" }, if battery { 0xE83F } else { 0xE945 }, C_GREEN, energia, 0, "energia bateria repouso suspender modo desempenho", "energia"),
-        it("Geral", 0xE713, C_GRAY, geral, 1, "sobre atualização armazenamento data hora idioma início", "geral"),
+        it("Geral", 0xE713, C_GRAY, geral, 1, "sobre atualização armazenamento data hora idioma início aplicativos apps instalados desinstalar windows update fuso horário região formato", "geral"),
         it("Acessibilidade", 0xE776, C_BLUE, acessibilidade, 1, "narrador lupa legendas", "acessibilidade"),
         it("Aparência", 1, 0x1C1C1E, aparencia, 1, "tema escuro claro destaque cor", "aparencia"),
         it("Apple Intelligence e Siri", 0xE720, C_PURPLE, inteligencia, 1, "copilot fala voz assistente", "inteligencia"),
         it("Central de Controle", 0xE9E9, C_GRAY, central_controle, 1, "barra de menus relógio ícones microfone câmera", "central"),
         it("Ilha Dinâmica", 0xE7F4, 0x1C1C1E, ilha_dinamica, 1, "notch ilha dinâmica música timer copiado estante", "ilha"),
         it("Mesa e Dock", 0xE7F4, 0x1C1C1E, mesa_dock, 1, "dock tamanho ampliação ocultar janelas", "dock"),
-        it("Telas", 0xE706, C_BLUE, telas, 1, "monitor brilho resolução escala night shift", "telas"),
+        it("Telas", 0xE706, C_BLUE, telas, 1, "monitor brilho resolução escala night shift luz noturna hdr rotação orientação display", "telas"),
         it("Protetor de Tela", 0xE8B9, C_CYAN, protetor, 1, "proteção de tela", "protetor"),
         it("Spotlight", 0xE721, C_GRAY, spotlight, 1, "pesquisa busca índice", "spotlight"),
         it("Imagem de Fundo", 0xE771, C_TEAL, fundo, 1, "papel de parede wallpaper", "fundo"),
-        it("Notificações", 0xEA8F, C_RED, notificacoes, 2, "avisos alertas", "notificacoes"),
-        it("Som", 0xE767, C_PINK, som, 2, "volume saída entrada alto-falante microfone", "som"),
+        it("Notificações", 0xEA8F, C_RED, notificacoes, 2, "avisos alertas notificações dos apps tela bloqueada dicas", "notificacoes"),
+        it("Som", 0xE767, C_PINK, som, 2, "volume saída entrada alto-falante microfone mixer volume por app", "som"),
         it("Foco", 0xE708, C_INDIGO, foco, 2, "não incomodar", "foco"),
         it("Tempo de Uso", 0xE916, C_INDIGO, tempo_uso, 2, "família limites", "tempo"),
         it("Tela Bloqueada", 0xE72E, 0x1C1C1E, tela_bloqueada, 3, "bloqueio senha protetor", "bloqueio"),
-        it("Privacidade e Segurança", 0xE8D7, C_BLUE, privacidade, 3, "localização câmera microfone permissões segurança", "privacidade"),
+        it("Privacidade e Segurança", 0xE8D7, C_BLUE, privacidade, 3, "localização câmera microfone permissões segurança contatos calendário fotos documentos anúncios publicidade diagnóstico", "privacidade"),
         it("Touch ID e Senha", 0xE928, C_PINK, senha, 3, "windows hello digital pin senha", "senha"),
         it("Usuários e Grupos", 0xE716, C_BLUE, usuarios, 3, "contas usuários", "usuarios"),
         it("Contas de Internet", '@' as u16, C_BLUE, contas_internet, 4, "email e-mail contas", "contas"),
         it("Game Center", 0xE7FC, C_GREEN, jogos, 4, "jogos xbox", "jogos"),
         it("iCloud", 0xE753, C_CYAN, nuvem, 4, "onedrive nuvem backup", "nuvem"),
-        it("Teclado", 0xE765, C_GRAY, teclado, 5, "repetição teclas digitação", "teclado"),
+        it("Teclado", 0xE765, C_GRAY, teclado, 5, "repetição teclas digitação fontes de entrada idioma do teclado layout correção ortográfica sugestões", "teclado"),
         it("Mouse", 0xE962, C_GRAY, crate::mouse::page, 5, "rastreamento clique rolagem", "mouse"),
         it("Trackpad", 0xEFA5, C_GRAY, trackpad, 5, "touchpad gestos", "trackpad"),
         it("Impressoras e Scanners", 0xE749, C_GRAY, impressoras, 5, "imprimir scanner", "impressoras"),
@@ -1472,6 +1465,12 @@ pub fn symbol_for(label: &str) -> String {
         ("Contas de Trabalho ou Escola", "briefcase.fill"), ("Barra de Jogo", "gamecontroller.fill"), ("Capturas", "record.circle.fill"),
         ("Modo de Jogo", "bolt.fill"), ("Fontes de Entrada", "keyboard.fill"), ("Ditado", "microphone.fill"), ("Digitação", "keyboard"),
         ("Toque e Gestos", "rectangle.and.hand.point.up.left.fill"),
+        // vindos do Configurações do Windows (w_*.rs)
+        ("Aplicativos", "square.grid.2x2.fill"), ("Aplicativos Instalados", "square.grid.2x2.fill"), ("Windows Update", "gear.badge"),
+        ("Histórico de Atualizações", "clock.arrow.trianglehead.counterclockwise.rotate.90"), ("Notificações", "bell.badge.fill"),
+        ("Informações da Conta", "person.crop.circle.fill"), ("Chamadas", "person.wave.2.fill"), ("Histórico de Chamadas", "clock.arrow.trianglehead.counterclockwise.rotate.90"),
+        ("E-mail", "envelope.fill"), ("Mensagens", "note.text"), ("Rádios", "antenna.radiowaves.left.and.right"), ("Outros Dispositivos", "cable.connector"),
+        ("Documentos", "folder.fill"), ("Vídeos", "play.fill"), ("Música", "music.note"), ("Gravação de Tela", "record.circle.fill"), ("Movimento", "location.circle.fill"),
     ];
     M.iter().find(|(k, _)| *k == label).map(|(_, v)| v.to_string()).unwrap_or_default()
 }
@@ -1481,23 +1480,9 @@ pub fn open_update_page() {
 }
 pub fn sidebar_index_for(id_or_uri: &str) -> i32 {
     let mut id = id_or_uri.to_string();
-    // links ms-settings: → página equivalente
-    const URIS: &[(&str, &str)] = &[
-        ("ms-settings:network-wifi", "wifi"), ("ms-settings:bluetooth", "bluetooth"), ("ms-settings:network", "rede"),
-        ("ms-settings:powersleep", "energia"), ("ms-settings:batterysaver", "energia"), ("ms-settings:about", "geral"),
-        ("ms-settings:easeofaccess", "acessibilidade"), ("ms-settings:colors", "aparencia"), ("ms-settings:personalization-colors", "aparencia"),
-        ("ms-settings:taskbar", "dock"), ("ms-settings:display", "telas"), ("ms-settings:lockscreen", "bloqueio"),
-        ("ms-settings:personalization-background", "fundo"), ("ms-settings:personalization", "fundo"), ("ms-settings:notifications", "notificacoes"),
-        ("ms-settings:sound", "som"), ("ms-settings:quiethours", "foco"), ("ms-settings:privacy", "privacidade"),
-        ("ms-settings:signinoptions", "senha"), ("ms-settings:otherusers", "usuarios"), ("ms-settings:yourinfo", "conta"),
-        ("ms-settings:emailandaccounts", "contas"), ("ms-settings:gaming", "jogos"), ("ms-settings:typing", "teclado"),
-        ("ms-settings:keyboard", "teclado"), ("ms-settings:mousetouchpad", "mouse"), ("ms-settings:devices-touchpad", "trackpad"),
-        ("ms-settings:printers", "impressoras"), ("ms-settings:dateandtime", "geral"), ("ms-settings:windowsupdate", "geral"),
-        ("ms-settings:storagesense", "geral"), ("ms-settings:search", "spotlight"),
-    ];
-    if id.starts_with("ms-settings:") {
-        let best = URIS.iter().filter(|(u, _)| id.starts_with(u)).max_by_key(|(u, _)| u.len()).map(|(_, p)| *p);
-        id = best.unwrap_or("geral").to_string();
+    // links ms-settings: e ids de subpáginas → o painel equivalente (o mapa inteiro está em w_mapa.rs)
+    if let Some(lado) = crate::w_mapa::lado(&id) {
+        id = lado.to_string();
     }
     sidebar_items().iter().position(|i| i.id == id).map(|x| x as i32).unwrap_or(-1)
 }

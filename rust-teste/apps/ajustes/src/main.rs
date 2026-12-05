@@ -20,6 +20,18 @@ mod sistema;
 mod storage;
 mod storage_cache;
 mod storage_scan;
+mod w_apps;
+mod w_comum;
+mod w_energia;
+mod w_hora;
+mod w_mapa;
+mod w_notif;
+mod w_priv;
+mod w_rede;
+mod w_som;
+mod w_tela;
+mod w_teste;
+mod w_update;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::c_void;
@@ -391,6 +403,13 @@ pub fn open_uri(u: &str) {
         return;
     }
     if u.starts_with("ms-settings:") {
+        // o Shell deixa este Configurações do Windows aberto (com "ajustes_no_lugar_windows" ligado, ele trocaria
+        // pelo nosso Ajustes): foi pedido daqui, de propósito
+        if let Some(sh) = paginas2::shell_msg_window() {
+            unsafe {
+                let _ = PostMessageW(sh, reg_msg("WacOSConfiguracoesDoWindows"), WPARAM(0), LPARAM(0));
+            }
+        }
         unsafe {
             let ok = (|| -> Result<()> {
                 let am: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)?;
@@ -977,6 +996,10 @@ fn select_side(i: usize) {
     set_setting("ajustes_pagina", &id);
     invalidate();
 }
+/// volta uma página (o botão ‹ da barra)
+pub fn go_back() {
+    go(-1);
+}
 fn go(delta: i32) {
     let to = a().hist_at + delta;
     if to < 0 || to as usize >= a().hist.len() {
@@ -1067,7 +1090,8 @@ fn row_height(r: &Row, w_: f32) -> f32 {
     if !r.detail.is_empty() {
         let tw = w_ - 20.0 - if r.icon != 0 { 34.0 } else { 0.0 } - match r.kind {
             Kind::Toggle => 50.0,
-            Kind::Button => 120.0,
+            // o botão de verdade (o "Abrir no Windows…" é mais largo que os 120 de antes: a explicação estourava a caixa)
+            Kind::Button => (text_width(&r.button, &a().f.center) + 28.0).max(60.0) + 22.0,
             _ => 0.0,
         };
         h = h.max(12.0 + 17.0 + text_height(&r.detail, &a().f.small, tw) + 9.0);
@@ -3345,6 +3369,7 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     let id = String::from_utf16_lossy(std::slice::from_raw_parts(cd.lpData as *const u16, cd.cbData as usize / 2));
                     let i = sidebar_index_for(&id);
                     if pedido_renomear(&id) {
+                    } else if w_mapa::abrir(&id) {
                     } else if id == "armazenamento" {
                         select_side_id("geral");
                         storage::open();
@@ -3442,6 +3467,9 @@ fn foto(pasta: &str, so: Option<String>) {
         a().scroll = 0.0;
         a().scroll_target = 0.0;
         show_page();
+        if so.is_some() {
+            w_mapa::abre_sub(id);
+        }
         let nome = format!("{:02}-{id}", n + 1);
         println!("{nome}: {:?}", shot(&nome));
         if rolar {
@@ -3517,6 +3545,12 @@ fn instala_panico() {
 fn main() {
     instala_panico();
     let args: Vec<String> = std::env::args().collect();
+    if let Some(out) = args.iter().find_map(|x| x.strip_prefix("--teste-ajustes=")) {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        std::process::exit(w_teste::rodar(out));
+    }
     let foto_dir = args.iter().position(|x| x == "--foto").and_then(|i| args.get(i + 1).cloned());
     let new_window = args.iter().any(|arg| arg == "--nova-janela");
     FOTO.store(foto_dir.is_some(), Ordering::Relaxed);
@@ -3631,6 +3665,8 @@ fn main() {
     }
     if page == "atualizacao" {
         open_update_page();
+    } else if !page.is_empty() {
+        w_mapa::abre_sub(&page); // ms-settings:... e ids como "apps": a subpágina equivalente
     }
     pedido_renomear(&page);
     unsafe {
