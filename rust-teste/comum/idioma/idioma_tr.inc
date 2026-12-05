@@ -1023,3 +1023,4 @@
 { L"Hoje às 15:00 · Sala 2", L"Bugün 15:00 · Salon 2" },
 { L"Qual a capital da Austrália?", L"Avustralya'nın başkenti neresi?" },
 { L"A capital da Austrália é Camberra.", L"Avustralya'nın başkenti Canberra'dır." },
+{ L"Criar Atalho", L"Kısayol Yarat" },

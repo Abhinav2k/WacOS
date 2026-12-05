@@ -952,3 +952,4 @@
 { L"Desligada, a barra de menus não aparece e as janelas usam o topo da tela.", L"关闭后，菜单栏不显示，窗口会使用屏幕顶部。" },
 { L"Desligado, o Dock não aparece e não reserva espaço na tela (para usar outro, como o MyDockFinder).", L"关闭后，程序坞不显示，也不占用屏幕空间（用于改用其他程序坞，如 MyDockFinder）。" },
 { L"Opções dos Ícones", L"图标选项" },
+{ L"Criar Atalho", L"制作替身" },

@@ -787,3 +787,4 @@
 { L"Em destaque", L"추천" },
 { L"Desligada, a barra de menus não aparece e as janelas usam o topo da tela.", L"끄면 메뉴 막대가 나타나지 않고 윈도우가 화면 위쪽까지 사용합니다." },
 { L"Desligado, o Dock não aparece e não reserva espaço na tela (para usar outro, como o MyDockFinder).", L"끄면 Dock이 나타나지 않고 화면 공간도 차지하지 않습니다(MyDockFinder 같은 다른 Dock을 사용할 때)." },
+{ L"Criar Atalho", L"가상본 만들기" },

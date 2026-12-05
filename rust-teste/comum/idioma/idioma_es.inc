@@ -787,3 +787,4 @@
 { L"Em destaque", L"Destacado" },
 { L"Desligada, a barra de menus não aparece e as janelas usam o topo da tela.", L"Desactivada, la barra de menús no aparece y las ventanas usan la parte superior de la pantalla." },
 { L"Desligado, o Dock não aparece e não reserva espaço na tela (para usar outro, como o MyDockFinder).", L"Desactivado, el Dock no aparece ni reserva espacio en la pantalla (para usar otro, como MyDockFinder)." },
+{ L"Criar Atalho", L"Crear alias" },

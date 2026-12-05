@@ -787,3 +787,4 @@
 { L"Em destaque", L"Highlights" },
 { L"Desligada, a barra de menus não aparece e as janelas usam o topo da tela.", L"Wenn aus, wird die Menüleiste ausgeblendet und Fenster nutzen den oberen Bildschirmrand." },
 { L"Desligado, o Dock não aparece e não reserva espaço na tela (para usar outro, como o MyDockFinder).", L"Wenn aus, wird das Dock ausgeblendet und belegt keinen Platz (um ein anderes wie MyDockFinder zu nutzen)." },
+{ L"Criar Atalho", L"Alias erzeugen" },

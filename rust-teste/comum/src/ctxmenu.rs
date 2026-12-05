@@ -769,6 +769,11 @@ fn organize(raw: &[MItem]) -> Vec<MItem> {
         if !it.sub.is_empty() {
             it.sub = flatten(&it.sub);
         }
+        // os rótulos do Mac no lugar dos do Windows ("Kısayol oluştur"): o verbo é o mesmo, só o nome muda. O "delete" fica
+        // com o rótulo do Windows: na Lixeira, num pendrive ou com Shift ele apaga de vez, e "Mover para o Lixo" mentiria
+        if it.verb == "link" {
+            it.label = tr("Criar Atalho");
+        }
         let (g, rank) = classify(&it);
         rs.push((it, g, rank));
     }
