@@ -1284,6 +1284,34 @@ pub fn trocar_grupo(k: usize) {
     invalidar();
 }
 
+/// o último tema aplicado (visual, grafite, escuro)
+static TEMA_VISTO: Global<(Tema, bool, bool)> = Global::new((Tema::Sequoia, false, false));
+/// troca o visual na hora quando o WacOS muda de tema (os Ajustes nem sempre avisam as janelas)
+fn conferir_tema() {
+    let agora = (tema_atual(), semaforo::grafite(), escuro());
+    let antes = *TEMA_VISTO.get();
+    if agora == antes {
+        return;
+    }
+    *TEMA_VISTO.get() = agora;
+    a().tema = agora.0;
+    if agora.2 != antes.2 {
+        // claro/escuro: a moldura do Windows e as páginas (prefers-color-scheme)
+        unsafe {
+            let d = BOOL::from(agora.2);
+            let _ = DwmSetWindowAttribute(a().hwnd, DWMWINDOWATTRIBUTE(20), &d as *const _ as _, 4);
+        }
+        web::esquema_de_cor(agora.2);
+        a().bitmaps.clear();
+    }
+    aplicar_cantos();
+    ui::vidro_tema();
+    ui::vidro_dos_menus();
+    reconstruir_menu();
+    posicionar();
+    invalidar();
+}
+
 fn salvar_fixadas() {
     if a().privado {
         return;
@@ -2259,13 +2287,9 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             WM_SETTINGCHANGE | WM_THEMECHANGED => {
-                let t = tema_atual();
-                if t != a().tema && !app2d::modo_foto() {
-                    a().tema = t;
-                    aplicar_cantos();
-                    ui::vidro_tema();
-                    ui::vidro_dos_menus();
-                    posicionar();
+                if !app2d::modo_foto() {
+                    semaforo::ler(true);
+                    conferir_tema();
                 }
                 invalidar();
             }
@@ -2343,6 +2367,9 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 if w_.0 == 9 {
                     // o cursor do campo pisca
                     invalidar();
+                }
+                if w_.0 == 10 {
+                    conferir_tema();
                 }
                 if w_.0 == 7 {
                     let _ = KillTimer(h, 7);
@@ -2539,7 +2566,7 @@ fn main() {
     }
     if app2d::modo_foto() {
         if let Some(e) = arg_valor("--estilo") {
-            semaforo::forcar(semaforo::Estado { liquid: e == "tahoe" || e == "golden", aqua: e == "golden", ..Default::default() });
+            semaforo::forcar(semaforo::Estado { liquid: e == "tahoe" || e == "golden", aqua: e == "golden", grafite: tem_arg("--grafite"), ..Default::default() });
         }
     }
     // teste: só lê os perfis do Chrome e conta o que daria para importar (não grava nada no Safari)
@@ -2752,6 +2779,13 @@ fn main() {
     }
     medir("antes de mostrar");
     app2d::show(h, SW_SHOWNORMAL);
+    // o tema do WacOS (visual, cor de destaque, claro/escuro) muda com a janela aberta: confere a cada segundo
+    if !app2d::modo_foto() {
+        *TEMA_VISTO.get() = (a().tema, semaforo::grafite(), escuro());
+        unsafe {
+            SetTimer(h, 10, 1000, None);
+        }
+    }
     medir("janela na tela");
     posicionar();
     // perfil vinculado a um perfil do Chrome: puxa o que é novo lá (depois de a janela aparecer)

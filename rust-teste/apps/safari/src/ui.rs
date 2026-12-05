@@ -214,8 +214,13 @@ fn cinza_c() -> Cor {
         rgb(110, 110, 115, 1.0)
     }
 }
-fn azul() -> Cor {
-    rgb(0, 122, 255, 1.0)
+/// a cor de destaque do WacOS: azul do macOS ou grafite (Ajustes > Aparência)
+pub fn azul() -> Cor {
+    if semaforo::grafite() {
+        rgb(118, 126, 140, 1.0)
+    } else {
+        rgb(0, 122, 255, 1.0)
+    }
 }
 /// "rgb(36, 56, 74)" / "#24384a" -> cor
 pub fn cor_css(s: &str) -> Option<Cor> {
@@ -2891,7 +2896,13 @@ fn desenhar_campo_aberto(cor_texto: Cor) {
     let cy = (r.top + r.bottom) / 2.0;
     if i != j {
         let (x0, x1) = (r.left + larg(i) - c.rol, r.left + larg(j) - c.rol);
-        fill(rf(x0, cy - 9.0, x1, cy + 9.0), if crate::escuro() { rgb(63, 99, 139, 1.0) } else { rgb(179, 215, 255, 1.0) }, 3.0);
+        let cor_sel = match (semaforo::grafite(), crate::escuro()) {
+            (true, true) => rgb(88, 92, 100, 1.0),
+            (true, false) => rgb(208, 211, 216, 1.0),
+            (false, true) => rgb(63, 99, 139, 1.0),
+            (false, false) => rgb(179, 215, 255, 1.0),
+        };
+        fill(rf(x0, cy - 9.0, x1, cy + 9.0), cor_sel, 3.0);
     }
     let s: String = c.txt.iter().collect();
     text(&s, f, rf(r.left - c.rol, r.top, r.left - c.rol + 4000.0, r.bottom), cor_texto);

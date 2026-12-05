@@ -923,3 +923,23 @@ pub fn limpar_senhas(senhas: bool) {
         }
     }
 }
+
+/// claro/escuro mudou: as páginas recebem o novo prefers-color-scheme
+pub fn esquema_de_cor(escuro: bool) {
+    for t in &a().abas {
+        let Some(wv) = &t.wv else { continue };
+        unsafe {
+            if let Ok(p) = wv.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) {
+                let _ = p.SetPreferredColorScheme(if escuro { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK } else { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT });
+            }
+        }
+        if let Some(c) = &t.ctl {
+            if let Ok(c2) = c.cast::<ICoreWebView2Controller2>() {
+                let bg = crate::ui::fundo_pagina();
+                unsafe {
+                    let _ = c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: (bg.r * 255.0) as u8, G: (bg.g * 255.0) as u8, B: (bg.b * 255.0) as u8 });
+                }
+            }
+        }
+    }
+}
