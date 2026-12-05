@@ -109,7 +109,8 @@ fn main() {
         // e os arquivos de cada assunto (ajustes-windows_<l>.inc: o Configurações do Windows no Ajustes), à parte para
         // várias sessões não mexerem no mesmo arquivo
         let pasta = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("idioma");
-        for extra in [pasta.join(format!("idioma_{l}.inc")), pasta.join(format!("ajustes-windows_{l}.inc"))] {
+        // instalador_<l>.inc: os textos do WacOSSetup, com a chave "pt|en" (lida pelo tr_pick)
+        for extra in [pasta.join(format!("idioma_{l}.inc")), pasta.join(format!("ajustes-windows_{l}.inc")), pasta.join(format!("instalador_{l}.inc"))] {
             println!("cargo:rerun-if-changed={}", extra.display());
             if let Ok(x) = std::fs::read_to_string(&extra) {
                 let novos = pares(x.trim_start_matches('\u{feff}'));
