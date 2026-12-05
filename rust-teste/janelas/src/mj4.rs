@@ -232,7 +232,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     // sem os três botões do app medidos, a faixa da direita cobriria uma largura chutada: também recusa
     let mut recusa = i.patch_r <= 0.0;
     let mut porque: i32 = if recusa { 1 } else { 0 }; // 1 botões do app não medidos, 2 desenho do app debaixo dos botões do Mac
-    if G_LP_SLOT.load(Ordering::SeqCst) != 0 {
+    if gancho_vivo() {
         medir_seta(i, at, &dist3, bg, x0, x1, y0, ya, yb, sc);
     } else {
         // só numa faixa de ±10 pt em volta do centro dos botões
@@ -296,6 +296,10 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         let pl = x1.min(x0 + lights);
         let sw = pl - (x0 + 2);
         let (mut px1, mut py1, mut sobra) = (0, 0, false);
+        // várias linhas cheias seguidas não são traço: é um bloco do app (a 1ª aba do Brave maximizado, Mahdi: os botões
+        // do Mac ficavam em cima dela, e só restaurada a janela recusava). Uma faixa que atravessa a barra inteira
+        // (degradê, fundo de outra cor) continua não contando
+        let (mut cheias, bloco) = (0, ((4.0 * sc) as i32).max(3));
         let mut y = ya;
         while y < yb && !sobra && sw > 0 {
             let (mut n, mut fora) = (0, 0);
@@ -314,6 +318,23 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             }
             if fora > 0 && n * 10 < sw * 8 {
                 sobra = true;
+            } else if fora > 0 && i.chunk_w == 0 {
+                // linha cheia debaixo dos botões: atravessa a barra toda (faixa de fundo) ou só este pedaço (bloco)?
+                let (mut tot, mut tinta) = (0, 0);
+                let mut x = x0;
+                while x < x1 {
+                    tot += 1;
+                    if dist3(at(x, y), bg) > 40 {
+                        tinta += 1;
+                    }
+                    x += 4;
+                }
+                cheias = if tinta * 10 < tot * 8 { cheias + 1 } else { 0 };
+                if cheias >= bloco {
+                    sobra = true;
+                }
+            } else {
+                cheias = 0;
             }
             y += 1;
         }
@@ -416,7 +437,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         img_mudou |= copia(&mut i.img_seta, x0 + i.seta_x, y0 + i.seta_y, i.seta_w, i.seta_h);
         img_mudou |= copia(&mut i.img_grupo_r, x0 + i.gr_src, y0 + i.gr_top, i.gr_w, i.gr_h);
     }
-    if G_LP_SLOT.load(Ordering::SeqCst) != 0 {
+    if gancho_vivo() {
         recusa = false; // Chrome com o gancho: o espaço é aberto pelo próprio Chrome
         porque = 0;
     }
@@ -462,14 +483,25 @@ struct GanchoChromium {
     func: u32,
     sig: [u8; 16],
 }
-const G_GANCHOS: [GanchoChromium; 2] = [
+const G_GANCHOS: [GanchoChromium; 3] = [
     // Chrome 157.0.8103.79 (chrome.dll.pdb 57DD8BAFFD89996F4C4C44205044422E1): vftable 0x100845a0, slot 123
     GanchoChromium { dll: "chrome.dll", vt: 0x100845a0, slot: 123, func: 0x371cb40, sig: [0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10] },
     // Chrome 158.0.8127.37, medido sem o .pdb (27/11/2026): a única função do chrome.dll com os 16 bytes da 157 está em
     // 0x3706430 e o único ponteiro para ela fica numa tabela de 144 entradas que começa em 0x103506d8, no slot 123 (o
     // mesmo da 157)
     GanchoChromium { dll: "chrome.dll", vt: 0x103506d8, slot: 123, func: 0x3706430, sig: [0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10] },
+    // Chrome 158.0.8127.108 (05/12/2026, o do PC: sem a linha a faixa recusava e voltavam os botões do Windows), medido
+    // como a 158.0.8127.37 no arquivo do disco: uma única função com os 16 bytes (0x363ce60) e um único ponteiro para
+    // ela (0x1054c218), precedido de 123 ponteiros de código: slot 123 da tabela que começa em 0x1054be40
+    GanchoChromium { dll: "chrome.dll", vt: 0x1054be40, slot: 123, func: 0x363ce60, sig: [0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10] },
 ];
+/// o Chrome já chamou a função trocada (o gancho funciona de verdade nesta versão): só então a faixa deixa de recusar
+/// e a medida das abas passa a valer. Se a linha da tabela apontasse para uma função que o Chrome não usa, a faixa
+/// cobriria a 1ª aba sem recusar (as regressões da build-63)
+pub static G_LP_CHAMADO: AtomicBool = AtomicBool::new(false);
+pub fn gancho_vivo() -> bool {
+    G_LP_SLOT.load(Ordering::SeqCst) != 0 && G_LP_CHAMADO.load(Ordering::SeqCst)
+}
 #[cfg(target_arch = "x86_64")]
 type LayoutParamsFn = unsafe extern "system" fn(*mut core::ffi::c_void, *mut core::ffi::c_void) -> *mut core::ffi::c_void;
 #[cfg(target_arch = "x86")]
@@ -480,6 +512,7 @@ static G_LP_ORIG: AtomicIsize = AtomicIsize::new(0);
 unsafe fn layout_params_corpo(self_: *mut core::ffi::c_void, out: *mut core::ffi::c_void) -> *mut core::ffi::c_void {
     let orig: LayoutParamsFn = std::mem::transmute(G_LP_ORIG.load(Ordering::SeqCst));
     let r = orig(self_, out);
+    G_LP_CHAMADO.store(true, Ordering::SeqCst);
     let need = lead_w_get();
     if !out.is_null() && need > 0.0 {
         let p = out as *mut f32;

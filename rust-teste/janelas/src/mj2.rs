@@ -15,6 +15,18 @@ pub fn apply_region(i: &mut Info) {
             }
             return;
         }
+        if fundo_dwm(h) && !fullscreen(h) {
+            // Mica/Acrylic do DWM: sem recorte e com o quadro do DWM (senão o fundo some), cantos redondos do DWM
+            if i.rgn.cx != 0 {
+                i.rgn = SIZE::default();
+                let _ = SetWindowRgn(h, None, true);
+            }
+            let on = DWMNCRP_USEWINDOWSTYLE;
+            let _ = DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &on as *const _ as *const _, 4);
+            let round: u32 = if zoomed(h) { 1 } else if leopard::on() { 3 } else { 2 };
+            let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &round as *const _ as *const _, 4);
+            return;
+        }
         if zoomed(h) || iconic(h) || fullscreen(h) {
             // maximizada de verdade ou tela cheia: sem cantos
             if i.rgn.cx != 0 {

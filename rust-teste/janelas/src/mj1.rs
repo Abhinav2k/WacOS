@@ -530,9 +530,20 @@ pub fn frame_rect(h: HWND) -> RECT {
         }
     }
 }
+/// a janela pediu ao DWM um fundo de sistema (DWMWA_SYSTEMBACKDROP_TYPE: 2 Mica, 3 Acrylic, 4 Mica com abas). O
+/// recorte e o quadro do DWM desligado (o caminho das janelas comuns) apagavam esse fundo: a janela perdia a
+/// transparência e ficava com uma borda escura (Yagämi, valenve). Nelas os cantos e a borda são os do DWM, como na barra
+/// própria
+pub fn fundo_dwm(h: HWND) -> bool {
+    let mut v = 0i32;
+    unsafe { DwmGetWindowAttribute(h, DWMWINDOWATTRIBUTE(38), &mut v as *mut _ as *mut _, 4) }.is_ok() && (2..=4).contains(&v)
+}
 /// GTK (GIMP 3, Inkscape) e quem desenha pela placa de vídeo (Windows Terminal, WinUI): a barra que o PaintNC pinta com
 /// GDI não aparece; a faixa pinta a cor dela (issues #20 e #26)
 pub fn pinta_barra_na_faixa(h: HWND) -> bool {
+    if fundo_dwm(h) {
+        return false; // a barra é a Mica/Acrylic que o DWM desenha: a faixa põe só os botões e o título
+    }
     if get_ex(h) as u32 & WS_EX_NOREDIRECTIONBITMAP.0 != 0 {
         return true;
     }

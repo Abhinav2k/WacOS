@@ -201,8 +201,13 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                         SetCapture(h);
                         return LRESULT(0);
                     }
-                    if repassa_grupo(i, p, WM_LBUTTONDOWN) {
-                        i.press = 100;
+                    if alvo == 1 || alvo == 3 {
+                        // o grupo movido (setas do Discord) e o levado para a direita (caixa de entrada e ajuda do
+                        // Discord, sinawwaf): o clique inteiro vai quando o botão solta, como no ˅. Apertar repassado na
+                        // hora fazia o Chromium prender o mouse, e o soltar de verdade caía no ponto da cópia, longe do
+                        // botão: o app nunca via um clique completo e os ícones do canto não respondiam
+                        i.press = 102 + alvo;
+                        SetCapture(h);
                         return LRESULT(0);
                     }
                     i.press = hit_light(i, p);
@@ -236,9 +241,14 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                 let _ = ReleaseCapture();
                 let Some(i) = inf else { return LRESULT(0) };
                 let p = pt_l;
-                if i.press == 100 {
-                    repassa_grupo(i, p, WM_LBUTTONUP);
+                if i.press == 103 || i.press == 105 {
+                    // soltou no mesmo grupo em que apertou: mover, apertar e soltar de uma vez no botão de verdade
+                    let alvo = i.press - 102;
                     i.press = -1;
+                    if alvo_movido(i, p).0 == alvo {
+                        repassa_grupo(i, p, WM_LBUTTONDOWN);
+                        repassa_grupo(i, p, WM_LBUTTONUP);
+                    }
                     return LRESULT(0);
                 }
                 if i.press == 101 {
@@ -343,6 +353,18 @@ fn luma_escura(c: u32) -> bool {
 pub fn apply_colors(i: &mut Info) {
     if i.custom {
         return; // barra própria: a cor, a borda e o escuro são do app
+    }
+    if fundo_dwm(i.owner) {
+        // Mica/Acrylic: a barra é o fundo do DWM (sem a cor por cima) e o claro/escuro é o que o app escolheu
+        let mut dk = 0i32;
+        unsafe {
+            let _ = DwmGetWindowAttribute(i.owner, DWMWINDOWATTRIBUTE(20), &mut dk as *mut _ as *mut _, 4);
+            let def = 0xFFFF_FFFFu32; // DWMWA_COLOR_DEFAULT
+            let _ = DwmSetWindowAttribute(i.owner, DWMWINDOWATTRIBUTE(35), &def as *const _ as *const _, 4);
+            let _ = DwmSetWindowAttribute(i.owner, DWMWINDOWATTRIBUTE(34), &def as *const _ as *const _, 4);
+        }
+        i.dark = dk != 0;
+        return;
     }
     let mut cap = i.cap;
     if cap == CLR_INVALID {
