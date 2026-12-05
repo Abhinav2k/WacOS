@@ -63,6 +63,9 @@ struct S {
     mapa: usize,
     ev: HWINEVENTHOOK,
     ev_create: HWINEVENTHOOK,
+    /// a janela que vem para a frente ou deixa de estar escondida pelo DWM (apps da bandeja que voltam sem um novo
+    /// "mostrar": o Proton VPN ficava sem a barra até o app ser fechado e aberto de novo)
+    ev_frente: [HWINEVENTHOOK; 2],
     /// thread -> gancho (64 bits)
     hooks: HashMap<u32, HHOOK>,
     /// threads entregues ao host de 32 bits
@@ -773,6 +776,10 @@ pub fn start() {
         }
         st.ev = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         st.ev_create = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_CREATE, None, Some(on_create), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        st.ev_frente = [
+            SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS),
+            SetWinEventHook(EVENT_OBJECT_UNCLOAKED, EVENT_OBJECT_UNCLOAKED, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS),
+        ];
         let _ = EnumWindows(Some(consider_cb), LPARAM(0));
     }
 }
@@ -856,6 +863,12 @@ pub fn stop() {
         if !st.ev_create.is_invalid() {
             let _ = UnhookWinEvent(st.ev_create);
             st.ev_create = HWINEVENTHOOK::default();
+        }
+        for e in st.ev_frente.iter_mut() {
+            if !e.is_invalid() {
+                let _ = UnhookWinEvent(*e);
+                *e = HWINEVENTHOOK::default();
+            }
         }
     }
     // Reiniciando (ShellReiniciar): a DLL fica carregada nos apps e continua cuidando das janelas; o Shell novo assume
