@@ -93,6 +93,9 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             return LRESULT(0);
                         }
                         sample_bar(i);
+                        if !i.cromo {
+                            botoes_winui(i.owner, !i.recusa);
+                        }
                         // a faixa filha no topo das filhas do app (o Chromium cria as dele depois e elas ficavam por cima)
                         if i.filho && visible(i.overlay) && GetWindow(i.owner, GW_CHILD).unwrap_or_default() != i.overlay {
                             let _ = SetWindowPos(i.overlay, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

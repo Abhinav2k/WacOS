@@ -162,6 +162,8 @@ pub struct Info {
     /// então nada de grupo movido; com o lado esquerdo ocupado pelo app, os botões vão para a direita (direita)
     pub cromo: bool,
     pub direita: bool,
+    /// a última medida achou à esquerda algo que não anda (só para o shell.log não repetir)
+    pub sobra_avisada: bool,
     /// tamanho com que o recorte arredondado foi feito (0 = sem recorte)
     pub rgn: SIZE,
     pub il: i32,
@@ -264,6 +266,7 @@ impl Info {
             cor_foto_ativa: -1,
             cromo: false,
             direita: false,
+            sobra_avisada: false,
             rgn: SIZE::default(),
             il: -1,
             it: 0,

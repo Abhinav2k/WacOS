@@ -446,15 +446,18 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
                 }
             }
         }
-        // fora do Chromium os botões ficam à esquerda como no Mac, com o que o app desenha ali (ícone e título do
-        // WhatsApp) levado para depois deles; só quando não há como levar (uma fileira de abas longa) eles vão para a
-        // faixa da direita, no lugar dos do Windows, em vez de a janela ficar sem os botões do Mac
+        // fora do Chromium os botões ficam sempre à esquerda como no Mac (pedido do usuário, 05/12: nunca à direita),
+        // com o que o app desenha ali (ícone e título do WhatsApp) levado para depois deles; quando não há como levar,
+        // a faixa da esquerda cobre o que estiver por baixo em vez de a janela ficar sem os botões do Mac
         if !i.cromo && !recusa {
-            if sobra != i.direita {
-                conta(h, if sobra { "botões à direita (o que está à esquerda não anda)" } else { "botões à esquerda" });
-                i.direita = sobra;
+            if i.direita {
+                i.direita = false;
                 place_overlay(i);
             }
+            if sobra && !i.sobra_avisada {
+                conta(h, "o que está à esquerda não anda: coberto pelos botões");
+            }
+            i.sobra_avisada = sobra;
             sobra = false;
         }
         if sobra && !recusa {
@@ -697,6 +700,26 @@ pub fn filha_classe(h: HWND, classe: &str) -> Option<HWND> {
         let _ = EnumChildWindows(h, Some(cb), LPARAM(&mut b as *mut _ as isize));
     }
     (!b.achou.0.is_null()).then_some(b.achou)
+}
+
+/// WinUI 3 (WhatsApp): os botões do Windows são uma filha que o WinUI compõe por cima da faixa filha em alguns
+/// momentos (depois de ampliar, ao arrastar, sem foco), mesmo com a faixa no topo das filhas. Com uma região vazia ela
+/// não aparece nem pega o clique (o clique vai para a faixa); `esconder` false devolve (recusa, soltar).
+pub unsafe fn botoes_winui(h: HWND, esconder: bool) {
+    let Some(c) = filha_classe(h, "ReunionWindowingCaptionControls") else {
+        return;
+    };
+    let rg = CreateRectRgn(0, 0, 0, 0);
+    let tem = GetWindowRgn(c, rg) != GDI_REGION_TYPE(0);
+    if esconder && !tem {
+        // (a região passa a ser do Windows: não apagar a rg)
+        let _ = SetWindowRgn(c, rg, true);
+        return;
+    }
+    if !esconder && tem {
+        let _ = SetWindowRgn(c, None, true);
+    }
+    let _ = DeleteObject(rg);
 }
 
 /// a primeira e a última linha com desenho do grupo nas colunas [x0, x1], de `ya` até `yb` (inclusive). O grupo acaba
