@@ -1009,6 +1009,11 @@ pub fn teclado() -> Page {
         popup("Win+H", &["Ocultar o app", "Digitação por voz do Windows"], || (setting("atalho_win_h", "ocultar") == "voz") as i32, |i| set_setting("atalho_win_h", if i == 1 { "voz" } else { "ocultar" })),
         note("Win+Q encerra o app, Win+H oculta o app e Win+W fecha a janela, como Command no Mac. Desligado, esses atalhos voltam ao Windows."),
     ], "Atalhos", ""));
+    // pedido do Discord (JovanPlayzz): o histórico da área de transferência no Win+V, no visual do Spotlight
+    p.groups.push(g(vec![
+        flag1("Win+V abre o histórico do WacOS", "historico_copiar", "0"),
+        note("Guarda os textos e as imagens que você copia (até 100) e mostra no Win+V, no visual do Spotlight. Enter cola no app da frente, Ctrl+Enter só copia e Del apaga. Desligar apaga o histórico."),
+    ], "Histórico da Área de Transferência", ""));
     // issue #568: qualquer tecla para o Launchpad, o Spotlight e os outros recursos (pedido de 02/12/2026)
     {
         let mut rows = vec![popup("Tecla Windows sozinha", &["Launchpad", "Spotlight", "Mission Control", "Siri", "Assistente da Ilha", "Central de Controle", "Central de Notificações", "Nada", "Menu Iniciar do Windows"], || {

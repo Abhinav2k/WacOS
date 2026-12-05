@@ -514,6 +514,15 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         crate::ilha::assistente(); // Win+J: a IA da Ilha ouve (pedido de 01/12/2026, "estilo Jarvis"); de novo enquanto ouve, desiste
         return LRESULT(1);
     }
+    if st.win_down && down && vk == 'V' as u32 && !shift && !ctrl && !alt && crate::copiados::ligado() {
+        // Win+V: o histórico da área de transferência do WacOS (pedido do Discord; historico_copiar=1). A repetição da
+        // tecla segurada também fica aqui: passando, abriria o histórico do Windows junto
+        if !st.win_combo {
+            crate::copiados::pedir();
+        }
+        eat(st);
+        return LRESULT(1);
+    }
     if st.win_down && down && !st.win_combo && vk == 'I' as u32 {
         eat(st);
         post(WM_APP_SETTINGS, 0, 0); // Win+I: o nosso Ajustes do Sistema
@@ -1602,6 +1611,7 @@ fn ajustes_mudaram() {
     jogo::reload();
     palco::sync();
     gestos::sync();
+    crate::copiados::sync();
     if !shell::so_dock() && !jogo::ativo() {
         revelar::start();
     }
@@ -2200,6 +2210,7 @@ pub fn rodar(args: &[String]) -> i32 {
         }
         notificacoes::create(hi);
         ilha::create(hi);
+        crate::copiados::create(hi);
         if !so_dock {
             notarapida::create(hi);
             progresso::create(hi);

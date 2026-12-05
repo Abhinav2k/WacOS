@@ -12,6 +12,7 @@ mod apps;
 mod atalhos;
 mod bloqueio;
 mod atualizacao;
+mod copiados; // histórico da área de transferência no Win+V (pedido do Discord), historico_copiar
 mod dashboard;
 mod dica;
 mod dialogs;
