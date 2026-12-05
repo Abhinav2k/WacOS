@@ -117,7 +117,6 @@ pub fn personalizar_dock() -> Page {
         ind,
         // issue #444: o ponto do Mac é pequeno demais para alguns
         popup("Tamanho do indicador", &["Normal", "Grande"], || (setting("dock_indicador_tamanho", "normal") == "grande") as i32, |i| set_setting("dock_indicador_tamanho", if i == 1 { "grande" } else { "normal" })),
-        flag("Mostrar indicadores de aplicativos abertos", "indicadores", "1", ""),
         flag("Animar aplicativos ao abrir", "animar_abertura", "1", ""),
         flag("Pular quando chega uma notificação", "pulo_notificacao", "1", ""),
     ], "Itens e Animações", ""));

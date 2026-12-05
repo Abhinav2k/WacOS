@@ -2281,14 +2281,15 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
                         col(0.05, 0.07, 0.20, 0.85)
                     }
                 } else if dark {
-                    col(1.0, 1.0, 1.0, 0.55)
+                    col(1.0, 1.0, 1.0, 0.70) // Sequoia: açık cinza no escuro, como no Mac
                 } else {
-                    col(0.0, 0.0, 0.0, 0.50)
+                    col(0.0, 0.0, 0.0, 0.55)
                 });
                 // issue #444: "Grande" (dock_indicador_tamanho) para quem não enxerga o ponto do Mac
                 let grande = if st.indicador_grande { 1.7 } else { 1.0 };
-                let dr = (tile * if th { 0.028 } else { 0.034 }).max(1.25) * grande;
-                let dyy = bg.bottom - tile * if th { 0.088 } else { 0.068 };
+                // como no Mac: o ponto um pouco maior e mais perto da borda de baixo do Dock (48 pt: ~4 pt de diâmetro)
+                let dr = (tile * if th { 0.038 } else { 0.042 }).max(1.5) * grande;
+                let dyy = bg.bottom - tile * if th { 0.12 } else { 0.10 };
                 if st.indicador == 1 {
                     let hw = tile * 0.16;
                     rt.FillRoundedRectangle(&comum::rr(rf(it.cx - hw, dyy - dr * 0.8, it.cx + hw, dyy + dr * 0.8), dr * 0.8, dr * 0.8), &br);
