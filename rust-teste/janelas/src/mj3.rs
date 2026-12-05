@@ -111,8 +111,15 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                         // onde ficam os botões: logo ao pegar a janela, depois de mudar de tamanho/ativar, e a cada 8 s ativa
                         // fora do Chromium a foto é da janela inteira (WinUI, UWP, Office): a barra deles quase não muda,
                         // então a cada 30 s em vez de 8 s (a foto custava um engasgo no app)
-                        let cada = if i.cromo { 8000 } else { 30000 };
-                        if i.layout_at == 0 || (i.active && tick().wrapping_sub(i.layout_at) > cada) {
+                        // recusada: confere de novo logo, mesmo sem foco (o Claude voltando ao tamanho grande ficava 18 s
+                        // sem os botões do Mac porque a 2ª medida pegou o app no meio do redesenho)
+                        let cada = match (i.recusa, i.cromo) {
+                            (true, true) => 3000,
+                            (true, false) => 10000,
+                            (false, true) => 8000,
+                            (false, false) => 30000,
+                        };
+                        if i.layout_at == 0 || ((i.active || i.recusa) && tick().wrapping_sub(i.layout_at) > cada) {
                             medir_barra(i);
                         }
                     } else {
