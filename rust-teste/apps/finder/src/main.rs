@@ -21,6 +21,7 @@ mod abrircom; // Sempre Abrir Com (issue #478)
 mod acoes;
 mod base;
 mod busca;
+mod conflito; // GitLab #6: o alerta de nome repetido do Finder
 mod cover;
 mod desenho;
 mod drop;
@@ -2474,6 +2475,18 @@ fn resolve_start(l: &mut Launch) -> bool {
     }
     if st.is_empty() {
         *st = known_folder(&FOLDERID_Profile);
+    }
+    let p = std::path::PathBuf::from(&*st);
+    if p.is_file() && l.abrir && !modo_foto() && acoes::is_zip(st) {
+        // GitLab #6: "Abrir com > Finder" num .zip expande ao lado (pasta com o nome do zip) e abre o resultado, como o
+        // Finder do C++ (build-65 e antes); o porte em Rust mandava para o Explorador
+        if let Some(d) = acoes::expand_one(st) {
+            *st = d;
+            if std::path::Path::new(&*st).is_dir() {
+                return true;
+            }
+            l.abrir = false; // o zip tinha um arquivo só: abre a pasta com ele selecionado
+        }
     }
     let p = std::path::PathBuf::from(&*st);
     if p.is_file() {
