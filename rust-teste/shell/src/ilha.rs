@@ -1809,6 +1809,8 @@ fn size_of(m: Mode) -> Size {
         Mode::Hidden | Mode::Ia => sz(90.0, 14.0, 7.0, 7.0),
     }
 }
+/// o período armado do TM_IA (0 = desligado)
+static RITMO_IA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 fn update_timers() {
     let st = s();
     if st.foto.is_some() {
@@ -1844,11 +1846,18 @@ fn update_timers() {
         // o painel: a memória viva, o anel do timer correndo, a resposta letra a letra e o Início (o mascote respira)
         // o painel: o fundo de manchas anda em todas as páginas (ilha_fundo_animado); sem ele, só a memória viva, o anel do
         // timer correndo, a resposta letra a letra e o Início (o mascote e o tempo animados)
-        tick = tick || (st.shown && st.mode == Mode::Open && a.grande && (px_fundo_animado() || (st.tab == TAB_IA && matches!(a.sub, SUB_MEMORIA | SUB_INICIO | 0)) || (st.tab == TAB_TIMER && st.t_run && !st.t_paused)));
+        tick = tick || (st.shown && st.mode == Mode::Open && a.grande && ((st.tab == TAB_IA && matches!(a.sub, SUB_MEMORIA | SUB_INICIO | 0)) || (st.tab == TAB_TIMER && st.t_run && !st.t_paused)));
+        // só o fundo de manchas anda (~0,1 rad/s): 15 quadros por segundo bastam, metade do trabalho de repintar o painel
+        let so_fundo = !tick && st.shown && st.mode == Mode::Open && a.grande && px_fundo_animado();
         crate::espectro::liga(st.shown && st.mode == Mode::Open && a.grande && (st.tab == TAB_HOME || (st.tab == TAB_IA && a.sub == SUB_INICIO)) && st.m.has && st.m.playing);
-        if tick && !crate::leve::tela_apagada() {
-            SetTimer(st.wnd, TM_IA, if crate::leve::economia() { 66 } else { 33 }, None);
+        // re-armar a cada chamada (o TM_EQ chama a 33 ms) adiaria um relógio mais lento para sempre: só quando muda
+        if (tick || so_fundo) && !crate::leve::tela_apagada() {
+            let ms = if so_fundo { if crate::leve::economia() { 132 } else { 66 } } else if crate::leve::economia() { 66 } else { 33 };
+            if RITMO_IA.swap(ms, Ordering::Relaxed) != ms {
+                SetTimer(st.wnd, TM_IA, ms, None);
+            }
         } else {
+            RITMO_IA.store(0, Ordering::Relaxed);
             let _ = KillTimer(st.wnd, TM_IA);
         }
     }
@@ -2239,6 +2248,7 @@ fn ia_fecha() {
     }
     unsafe {
         let _ = KillTimer(s().wnd, TM_IA);
+        RITMO_IA.store(0, Ordering::Relaxed);
         let _ = KillTimer(s().wnd, TM_IAFIM);
     }
     log!("ilha: IA fechou");
