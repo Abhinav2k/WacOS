@@ -678,8 +678,10 @@ pub fn sample_bar(i: &mut Info) {
             // medida: a faixa ficou na cor certa já no quadro da troca, ou quanto tempo levou
             if !i.cor_conferida {
                 i.cor_conferida = true;
+                // até a faixa mudar para a cor certa (a conferência em si só vem depois de o app assentar, 250 ms+)
                 let ms = tick().wrapping_sub(i.ativou_at);
-                if lc == i.left_color && rc == i.right_color {
+                let ms = if i.cor_mudou_at != 0 && (i.cor_mudou_at.wrapping_sub(i.ativou_at) as i32) >= 0 { i.cor_mudou_at.wrapping_sub(i.ativou_at) } else { ms };
+                if lc == i.left_color && rc == i.right_color && !(i.cor_mudou_at != 0 && (i.cor_mudou_at.wrapping_sub(i.ativou_at) as i32) > 0) {
                     conta(i.owner, &format!("cor certa já ao {} (lembrada)", if i.active { "ativar" } else { "desativar" }));
                 } else {
                     conta(i.owner, &format!("cor errada ao {}: certa {} ms depois", if i.active { "ativar" } else { "desativar" }, ms));
@@ -693,6 +695,7 @@ pub fn sample_bar(i: &mut Info) {
             i.layout_at = 0; // outra altura de barra: mede de novo onde ficam os botões
         }
         i.n_cor += 1;
+        i.cor_mudou_at = tick() | 1;
         i.cor_ult = format!("esq {:06X}->{:06X} dir {:06X}->{:06X} altura {}->{}", i.left_color, lc, i.right_color, rc, i.bar_h, bar_h);
         i.left_color = lc;
         i.right_color = rc;

@@ -184,6 +184,7 @@ pub struct Info {
     pub cores_mem: [(u32, u32); 2],
     pub cores_ok: [bool; 2],
     pub ativou_at: u32,
+    pub cor_mudou_at: u32,
     pub cor_conferida: bool,
     /// tamanho com que o recorte arredondado foi feito (0 = sem recorte)
     pub rgn: SIZE,
@@ -302,6 +303,7 @@ impl Info {
             cores_mem: [(0, 0); 2],
             cores_ok: [false; 2],
             ativou_at: 0,
+            cor_mudou_at: 0,
             cor_conferida: true,
             rgn: SIZE::default(),
             il: -1,

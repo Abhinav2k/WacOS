@@ -476,6 +476,7 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                     // a cor lembrada do novo estado já neste quadro (antes ficava a do estado anterior até a leitura)
                     cores_do_estado(i, i.active);
                     i.ativou_at = tick() | 1;
+                    i.cor_mudou_at = 0;
                     i.cor_conferida = false;
                 }
                 paint(i);
