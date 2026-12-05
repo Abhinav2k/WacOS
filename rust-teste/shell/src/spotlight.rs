@@ -910,8 +910,10 @@ fn load_apps() {
             continue;
         }
         let le = exe.to_lowercase();
-        found.retain(|a| a.parsing.to_lowercase() != le);
         let nm = tr(name);
+        // o app do Windows com o mesmo nome (Relógio, Terminal) sai: ficava duas vezes no Apps (Discord, Saar)
+        let ln = fold(&nm);
+        found.retain(|a| a.parsing.to_lowercase() != le && a.lower != ln);
         found.push(LApp { lower: fold(&nm), name: nm, parsing: exe, words: fold(&format!("{words} {name}")), ..Default::default() });
     }
     let selfp = format!("{dir}\\{}", nomes::EXE_SHELL).to_lowercase();
