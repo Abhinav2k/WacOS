@@ -168,8 +168,10 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             paint(i);
                         }
                     }
-                    // o realce do app na cópia: só liga o relógio se ainda não está correndo (o SetTimer o reiniciava)
-                    if i.filho && alvo != 0 {
+                    // o realce do app na cópia: só liga o relógio se ainda não está correndo (o SetTimer o reiniciava).
+                    // Só no Chromium: fora dele a foto é da janela inteira (PrintWindow com o conteúdo do DWM) e, a cada
+                    // 250 ms com o mouse no ícone/título do WhatsApp ou no menu do Proton VPN, a janela piscava
+                    if i.filho && i.cromo && alvo != 0 {
                         i.recap_ate = tick().wrapping_add(400);
                         if !i.recap_on {
                             i.recap_on = true;
