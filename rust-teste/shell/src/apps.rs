@@ -178,11 +178,30 @@ fn exe_of_window(h: HWND) -> String {
     if !d.exe.is_empty() || d.pid == 0 {
         return d.exe;
     }
-    let exe = exe_of_process(d.pid);
+    let mut exe = exe_of_process(d.pid);
+    if let Some(s) = steam_de_helper(&exe) {
+        exe = s;
+    }
     if !exe.is_empty() {
         guarda(h, &d, |g| g.exe = exe.clone());
     }
     exe
+}
+/// Discord (Kappo, "Steam apps won't run from dock"): as janelas da Steam são do steamwebhelper.exe (Steam\bin\cef\...),
+/// e o Dock guardava ele ("Steam Client WebHelper"), que aberto sozinho não faz nada. Conta como o steam.exe da pasta da Steam.
+fn steam_de_helper(exe: &str) -> Option<String> {
+    if !exe.to_lowercase().ends_with("\\steamwebhelper.exe") {
+        return None;
+    }
+    let mut p = std::path::Path::new(exe).parent();
+    while let Some(d) = p {
+        let s = d.join("steam.exe");
+        if s.is_file() {
+            return Some(s.to_string_lossy().into_owned());
+        }
+        p = d.parent();
+    }
+    None
 }
 fn aumid_of_window(h: HWND) -> String {
     let d = guardado(h);
@@ -1800,9 +1819,18 @@ fn launch_now(mut a: App, args: &str) {
         log!("dock: abrindo {}", a.name);
         return;
     }
-    let (lw2, aw) = (wz(&a.launch), wz(args));
+    // fixado antes desta build pelo steamwebhelper.exe: abre a Steam de verdade
+    let alvo = steam_de_helper(&a.launch).unwrap_or_else(|| a.launch.clone());
+    // Discord (Kappo): jogos fixados pelo .exe abriam com a pasta do Shell como pasta atual e muitos não iniciam
+    // (procuram os arquivos ao lado). Um .exe abre na pasta dele, como o atalho do Windows faz.
+    let pasta = if alvo.to_lowercase().ends_with(".exe") && alvo.contains('\\') {
+        alvo[..alvo.rfind('\\').unwrap_or(0)].to_string()
+    } else {
+        String::new()
+    };
+    let (lw2, aw, dw) = (wz(&alvo), wz(args), wz(&pasta));
     unsafe {
-        ShellExecuteW(None, w!("open"), pc(&lw2), if args.is_empty() { PCWSTR::null() } else { pc(&aw) }, PCWSTR::null(), SW_SHOWNORMAL);
+        ShellExecuteW(None, w!("open"), pc(&lw2), if args.is_empty() { PCWSTR::null() } else { pc(&aw) }, if pasta.is_empty() { PCWSTR::null() } else { pc(&dw) }, SW_SHOWNORMAL);
     }
     log!("dock: abrindo {}", a.name);
 }

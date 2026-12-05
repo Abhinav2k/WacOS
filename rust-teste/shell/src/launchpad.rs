@@ -1026,7 +1026,12 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
         };
         let c = col(1.0, 1.0, 1.0, if st.query.is_empty() { 0.50 } else { 0.92 });
         txt("\u{E721}", &tf_icon, rf(tx, sr.top, tx + gw, sr.bottom), c);
-        txt(&shown, &tf_search, rf(tx + gw, sr.top, sr.right - 8.0, sr.bottom), c);
+        // Discord ("Overtyped"): busca longa passava da caixa. Fica recortada nela, rolada para mostrar o fim (onde se digita).
+        let (x0, x1) = (tx + gw, sr.right - 10.0 * g.k);
+        let sobra = (tw - (x1 - x0)).max(0.0);
+        dc.PushAxisAlignedClip(&rf(x0, sr.top, x1, sr.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
+        txt(&shown, &tf_search, rf(x0 - sobra, sr.top, x1 + 2.0, sr.bottom), c);
+        dc.PopAxisAlignedClip();
     }
     let ready = LISTA.lock().unwrap().ready || !st.all.is_empty();
     if !ready {
@@ -1939,6 +1944,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
                 if let Some(pa) = pn().aberta.and_then(|k| dados().pastas.get_mut(k)) {
                     if wp.0 == 8 {
                         pa.nome.pop();
+                    } else if wp.0 == 127 {
+                        let t = pa.nome.trim_end().to_string();
+                        pa.nome = t.rsplit_once(' ').map(|x| format!("{} ", x.0)).unwrap_or_default();
                     } else if wp.0 >= 32 && pa.nome.chars().count() < 40 {
                         if let Some(c) = char::from_u32(wp.0 as u32) {
                             pa.nome.push(c);
@@ -1948,7 +1956,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
                 paint();
                 return LRESULT(0);
             }
-            if wp.0 >= 32 {
+            if wp.0 >= 32 && wp.0 != 127 {
                 fechar_pasta();
                 if let Some(c) = char::from_u32(wp.0 as u32) {
                     st.query.push(c);
@@ -1960,6 +1968,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
         WM_CHAR => {
             if wp.0 == 8 {
                 st.query.pop();
+            } else if wp.0 == 127 {
+                // Discord ("ctrl + backspace"): Ctrl+Backspace chega como o caractere 127 e entrava na busca como um
+                // quadrado; apaga a palavra, como no Spotlight
+                let t = st.query.trim_end().to_string();
+                st.query = t.rsplit_once(' ').map(|x| format!("{} ", x.0)).unwrap_or_default();
             } else if wp.0 >= 32 {
                 if let Some(c) = char::from_u32(wp.0 as u32) {
                     st.query.push(c);
