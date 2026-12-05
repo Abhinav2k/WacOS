@@ -1239,16 +1239,29 @@ fn check_github() {
         // edição em Rust: as releases do GitHub são do C++; instala só do pacote local (build-rust.ps1)
         return;
     }
-    let j = String::from_utf8_lossy(&// 04/12/2026: a conta do GitHub foi suspensa; a versão mais nova vem do atualizacao.json do GitLab (mesmo formato
-    // da API de releases do GitHub: tag_name, published_at, body e assets[].browser_download_url/digest/size)
-    http_get("gitlab.com", "/renzyx/WacOS/-/raw/main/atualizacao.json", "application/json", None, &|_, _| {})).to_string();
+    // 05/12/2026: duas fontes, nesta ordem: a release mais nova do GitHub (renzyxreal/WacOS) e, se o GitHub não
+    // responder ou não tiver release, o atualizacao.json do GitLab (mesmo formato da API de releases do GitHub:
+    // tag_name, published_at, body e assets[].browser_download_url/digest/size). Cada fonte só pode mandar baixar
+    // do próprio projeto (GitLab #3: a conta antiga renzyxx foi suspensa e nunca é usada).
+    const FONTES: [(&str, &str, &str); 2] = [
+        ("api.github.com", "/repos/renzyxreal/WacOS/releases/latest", "https://github.com/renzyxreal/WacOS/releases/download/"),
+        ("gitlab.com", "/renzyx/WacOS/-/raw/main/atualizacao.json", "https://gitlab.com/renzyx/WacOS/"),
+    ];
+    let mut j = String::new();
+    let mut origem = "";
+    for (host, path, orig) in FONTES {
+        let b = String::from_utf8_lossy(&http_get(host, path, "application/json", None, &|_, _| {})).to_string();
+        if json_str(&b, "tag_name", 0).is_some_and(|x| !x.0.is_empty()) {
+            j = b;
+            origem = orig;
+            break;
+        }
+    }
     let mut r = Release::default();
     let mut err = String::new();
     if j.is_empty() {
-        // GitLab #3 (04/12/2026): sem o GitLab, nada de voltar para a página de releases do GitHub (a conta renzyxx foi
-        // suspensa; se o nome um dia ficar livre, quem o pegar publicaria "atualizações" para todo mundo)
         let api = HTTP_CODE.load(Ordering::SeqCst);
-        err = if api > 0 { cf!(t("O GitLab recusou a consulta (HTTP %lu). Tente de novo em alguns minutos.", "GitLab refused the request (HTTP %lu). Try again in a few minutes."), api as i32) } else { t("Não deu para falar com o GitLab. Confira a internet e tente de novo.", "Couldn't reach GitLab. Check your connection and try again.") };
+        err = if api > 0 { cf!(t("O GitHub e o GitLab recusaram a consulta (HTTP %lu). Tente de novo em alguns minutos.", "GitHub and GitLab refused the request (HTTP %lu). Try again in a few minutes."), api as i32) } else { t("Não deu para falar com o GitHub nem com o GitLab. Confira a internet e tente de novo.", "Couldn't reach GitHub or GitLab. Check your connection and try again.") };
         *REL.lock().unwrap() = Some((r, err));
         return;
     }
@@ -1282,12 +1295,12 @@ fn check_github() {
         }
         p_ = at + 1;
     }
-    // o pacote só do próprio projeto no GitLab (GitLab #3): o atualizacao.json não pode mandar baixar de outro lugar
-    if !r.url.starts_with("https://gitlab.com/renzyx/WacOS/") {
+    // o pacote só do próprio projeto (GitLab #3): a fonte não pode mandar baixar de outro lugar
+    if !r.url.starts_with(origem) {
         r.url.clear();
     }
     if r.tag.is_empty() || r.url.is_empty() {
-        err = t("A versão mais nova no GitLab não tem o pacote .zip.", "The latest release on GitLab has no .zip package.");
+        err = t("A versão mais nova não tem o pacote .zip.", "The latest release has no .zip package.");
     }
     *REL.lock().unwrap() = Some((r, err));
 }
