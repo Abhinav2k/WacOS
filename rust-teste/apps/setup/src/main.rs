@@ -199,6 +199,8 @@ fn run_wait(exe: &str, args: &str, ms: u32, hide: bool) -> u32 {
 }
 // numa thread: com o antivírus olhando o .exe recém-instalado, o ShellExecute levava segundos (issue #8)
 static ABRINDO: AtomicI32 = AtomicI32::new(0);
+/// a tela final já está fechando (pelo botão ou pelo X): o WM_CLOSE seguinte só destrói a janela
+static FECHANDO: AtomicBool = AtomicBool::new(false);
 fn launch(exe: &str, args: &str) {
     ABRINDO.fetch_add(1, Ordering::SeqCst);
     let (exe, args) = (exe.to_string(), args.to_string());
@@ -2093,6 +2095,7 @@ fn next() {
         }
         Page::Uninst => start_work(do_uninstall),
         Page::Done => {
+            FECHANDO.store(true, Ordering::SeqCst); // o WM_CLOSE que vem daqui não repete a tela final
             let (ok, flow, mode) = (WORK_OK.load(Ordering::SeqCst), a().flow, a().ch.mode);
             if ok && flow != Flow::Uninstall && a().ch.launch {
                 if mode == Mode::Full || flow == Flow::Update {
@@ -2297,6 +2300,12 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             }
             WM_CLOSE => {
                 if !busy {
+                    // fechar pelo X na tela final = o botão Fechar: reabre o WacOS se a caixa estiver marcada
+                    // (antes o X saía sem abrir o Shell, e a pessoa ficava sem barra e sem Dock depois de atualizar)
+                    if a().page == Page::Done && !FECHANDO.swap(true, Ordering::SeqCst) {
+                        next();
+                        return LRESULT(0);
+                    }
                     let _ = DestroyWindow(h);
                 }
             }
@@ -2513,6 +2522,8 @@ fn main() {
         }
         let mut r = format!("acao={acao}\r\norigem={}\r\nautostart={}\r\nassoc={}\r\ncursor={}\r\nmodo={}\r\n", p().src, ch.autostart as i32, ch.assoc as i32, ch.cursor as i32, MODE_ID[mode_idx(ch.mode)]);
         let t0 = std::time::Instant::now();
+        // o WacOS estava aberto: depois de instalar/atualizar ele volta, como na tela final da janela normal
+        let shell_antes = running("WacOSShell.exe");
         match acao.as_str() {
             "atualizar" => {
                 check_github();
@@ -2533,6 +2544,20 @@ fn main() {
             _ => {}
         }
         let (st, er) = STATUS.lock().unwrap().clone();
+        let shell = format!("{dest}\\bin\\WacOSShell.exe");
+        let modo_completo = lines(&read_text(&format!("{dest}\\modo.txt"))).first().map(|m| m.trim() == "completo").unwrap_or(true);
+        let mut reaberto = false;
+        if shell_antes && acao != "desinstalar" && WORK_OK.load(Ordering::SeqCst) && modo_completo && exists(&shell) && !running("WacOSShell.exe") {
+            launch(&shell, "");
+            for _ in 0..300 {
+                if ABRINDO.load(Ordering::SeqCst) <= 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            reaberto = true;
+        }
+        r += &format!("shell_antes={}\r\nshell_reaberto={}\r\n", shell_antes as i32, reaberto as i32);
         r += &format!("ok={}\r\nstatus={st}\r\nerro={er}\r\nsegundos={}\r\n", WORK_OK.load(Ordering::SeqCst) as i32, t0.elapsed().as_secs());
         if !out.is_empty() {
             write_text(&out, &r);
