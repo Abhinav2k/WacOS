@@ -579,7 +579,6 @@
 { L"Mostrar Barra Lateral", L"Afficher la barre latérale" },
 { L"Fixar", L"Épingler" },
 { L"Salvar", L"Enregistrer" },
-{ L"Copiar Link", L"Copier le lien" },
 { L"IQA", L"IQA" },
 { L"Fixe um lugar no cartão dele para vê-lo aqui.", L"Épinglez un lieu depuis sa fiche pour le voir ici." },
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Enregistrez un lieu depuis sa fiche pour le voir ici." },

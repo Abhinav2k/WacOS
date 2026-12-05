@@ -579,7 +579,6 @@
 { L"Mostrar Barra Lateral", L"Pokaż pasek boczny" },
 { L"Fixar", L"Przypnij" },
 { L"Salvar", L"Zapisz" },
-{ L"Copiar Link", L"Kopiuj link" },
 { L"IQA", L"AQI" },
 { L"Fixe um lugar no cartão dele para vê-lo aqui.", L"Przypnij miejsce na jego karcie, aby zobaczyć je tutaj." },
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Zapisz miejsce na jego karcie, aby zobaczyć je tutaj." },

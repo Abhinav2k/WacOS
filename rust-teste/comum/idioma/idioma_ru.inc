@@ -579,7 +579,6 @@
 { L"Mostrar Barra Lateral", L"Показать боковое меню" },
 { L"Fixar", L"Закрепить" },
 { L"Salvar", L"Сохранить" },
-{ L"Copiar Link", L"Скопировать ссылку" },
 { L"IQA", L"ИКВ" },
 { L"Fixe um lugar no cartão dele para vê-lo aqui.", L"Закрепите место в его карточке, чтобы видеть его здесь." },
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Сохраните место в его карточке, чтобы видеть его здесь." },

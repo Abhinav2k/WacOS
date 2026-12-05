@@ -579,7 +579,6 @@
 { L"Mostrar Barra Lateral", L"사이드바 보기" },
 { L"Fixar", L"고정" },
 { L"Salvar", L"저장" },
-{ L"Copiar Link", L"링크 복사" },
 { L"IQA", L"AQI" },
 { L"Fixe um lugar no cartão dele para vê-lo aqui.", L"장소 카드에서 고정하면 여기에 표시됩니다." },
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"장소 카드에서 저장하면 여기에 표시됩니다." },

@@ -579,7 +579,6 @@
 { L"Mostrar Barra Lateral", L"Kenar Çubuğunu Göster" },
 { L"Fixar", L"İğnele" },
 { L"Salvar", L"Kaydet" },
-{ L"Copiar Link", L"Bağlantıyı Kopyala" },
 { L"IQA", L"HKİ" },
 { L"Fixe um lugar no cartão dele para vê-lo aqui.", L"Burada görmek için bir yeri kartından iğneleyin." },
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Burada görmek için bir yeri kartından kaydedin." },

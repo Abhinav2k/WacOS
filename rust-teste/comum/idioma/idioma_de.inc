@@ -579,7 +579,6 @@
 { L"Mostrar Barra Lateral", L"Seitenleiste einblenden" },
 { L"Fixar", L"Anheften" },
 { L"Salvar", L"Sichern" },
-{ L"Copiar Link", L"Link kopieren" },
 { L"IQA", L"LQI" },
 { L"Fixe um lugar no cartão dele para vê-lo aqui.", L"Hefte einen Ort über seine Karte an, um ihn hier zu sehen." },
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Sichere einen Ort über seine Karte, um ihn hier zu sehen." },

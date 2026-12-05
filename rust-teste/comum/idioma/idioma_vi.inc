@@ -647,7 +647,6 @@
 { L"Mostrar Barra Lateral", L"Hiện thanh bên" },
 { L"Fixar", L"Ghim" },
 { L"Salvar", L"Lưu" },
-{ L"Copiar Link", L"Sao chép liên kết" },
 { L"IQA", L"AQI" },
 { L"Fixe um lugar no cartão dele para vê-lo aqui.", L"Ghim một địa điểm từ thẻ của nó để xem tại đây." },
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Lưu một địa điểm từ thẻ của nó để xem tại đây." },

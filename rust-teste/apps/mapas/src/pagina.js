@@ -22,6 +22,10 @@
             --w-field: rgba(118,118,128,.24); --w-hover: rgba(255,255,255,.06); --w-sel: rgba(255,255,255,.10);
             --w-shadow: 0 0 0 .5px rgba(255,255,255,.14), 0 10px 32px rgba(0,0,0,.45); }
   }
+  /* satélite e híbrido: a Apple deixa a página escura (body.mw-dark) mesmo no claro; a lateral acompanha */
+  body.mw-dark { --w-fg: #f5f5f7; --w-fg2: rgba(235,235,245,.6); --w-glass: rgba(44,44,48,.66); --w-line: rgba(255,255,255,.10);
+          --w-field: rgba(118,118,128,.24); --w-hover: rgba(255,255,255,.06); --w-sel: rgba(255,255,255,.10);
+          --w-shadow: 0 0 0 .5px rgba(255,255,255,.14), 0 10px 32px rgba(0,0,0,.45); }
   html.wacos-golden { --w-gap: 0px; --w-card-gap: 8px; }
   html.wacos-golden #wacos-side .w-topo { height: 42px; }
   html.wacos-plano #wacos-side .w-topo { height: 44px; }
@@ -38,7 +42,7 @@
   /* o cartão do site flutua ao lado da lateral, arredondado (macOS 27) */
   #shell-tray-card-container {
     left: calc(var(--w-gap) + var(--w-side) + var(--w-card-gap)) !important; top: var(--w-card-gap) !important;
-    height: calc(100% - 2 * var(--w-card-gap)) !important; width: 380px !important; transition: left .25s ease;
+    height: calc(100% - 2 * var(--w-card-gap)) !important; width: 420px !important; transition: left .25s ease;
   }
   html.wacos-sem-lateral #shell-tray-card-container { left: var(--w-card-gap) !important; top: calc(52px + var(--w-card-gap)) !important;
     height: calc(100% - 52px - 2 * var(--w-card-gap)) !important; }
@@ -101,11 +105,14 @@
   #wacos-arrasto { position: fixed; z-index: 29; top: 0; left: 0; right: 60px; height: 44px; display: none; -webkit-app-region: drag; app-region: drag; }
   html.wacos-sem-lateral #wacos-arrasto { display: ${C.luzes ? 'block' : 'none'}; }
 
-  #wacos-card { position: fixed; z-index: 31; left: calc(var(--w-gap) + var(--w-side) + var(--w-card-gap)); top: var(--w-card-gap); bottom: var(--w-card-gap); width: 340px;
+  #wacos-card { position: fixed; z-index: 1000; left: calc(var(--w-gap) + var(--w-side) + var(--w-card-gap)); top: var(--w-card-gap); bottom: var(--w-card-gap); width: 420px;
     border-radius: 18px; display: none; flex-direction: column; overflow: hidden; }
   #wacos-card.w-aberto { display: flex; }
+  /* com a nossa lista aberta, o cartão do site sai de trás dela */
+  html.wacos-lista #shell-tray-card-container { visibility: hidden !important; }
   #wacos-card h2 { font-size: 22px; font-weight: 700; margin: 18px 52px 10px 18px; }
-  #wacos-card .w-fechar { position: absolute; right: 14px; top: 14px; width: 30px; height: 30px; border-radius: 15px; background: var(--w-field); color: var(--w-fg); }
+  #wacos-card .w-fechar { position: absolute; right: 16px; top: 16px; width: 30px; height: 30px; border-radius: 15px; background: var(--w-field); color: var(--w-fg); }
+  #wacos-card .w-fechar .wacos-sym { width: 12px; height: 12px; }
   #wacos-card .w-rolagem { padding: 0 10px 14px; }
 
   #wacos-acoes { position: absolute; z-index: 5; left: 50%; bottom: 14px; transform: translateX(-50%); display: none; gap: 4px; padding: 4px; border-radius: 22px; }
@@ -120,7 +127,7 @@
   #wacos-tempo .w-aqi { font-size: 10px; font-weight: 600; color: var(--w-fg2); display: flex; align-items: center; gap: 4px; }
   #wacos-tempo .w-aqi i { width: 6px; height: 6px; border-radius: 3px; display: inline-block; }
 
-  #wacos-menu { position: fixed; z-index: 40; min-width: 150px; padding: 5px; border-radius: 10px; display: none; }
+  #wacos-menu { position: fixed; z-index: 1001; min-width: 150px; padding: 5px; border-radius: 10px; display: none; }
   #wacos-menu.w-aberto { display: block; }
   #wacos-menu div { padding: 4px 10px; border-radius: 5px; cursor: default; }
   #wacos-menu div:hover { background: var(--w-acc); color: #fff; }
@@ -154,8 +161,8 @@
     const item = (icone, txt, fn) => { const i = el('div', 'w-item', sym(icone) + `<span class="w-txt">${esc(txt)}</span>`); i.onclick = fn; rolagem.append(i); return i; };
     item('pin', T('Fixados', 'Pinned'), () => abrirLista('fixados'));
     item('mappin-and-ellipse', T('Lugares Salvos', 'Saved Places'), () => abrirLista('salvos'));
-    item('book', T('Guias', 'Guides'), () => { fecharCartao(); clicar('.guides-button'); });
-    item('point-fill-topleft-down-curvedto-point-fill-bottomright-up', T('Rotas', 'Routes'), () => { fecharCartao(); clicar('.directions-button'); });
+    item('book', T('Guias', 'Guides'), () => { fecharCartao(); clicar('.guides-button'); }).dataset.rota = 'guides';
+    item('point-fill-topleft-down-curvedto-point-fill-bottomright-up', T('Rotas', 'Routes'), () => { fecharCartao(); clicar('.directions-button'); }).dataset.rota = 'directions';
     if (d.recentes.length) {
       rolagem.append(el('div', 'w-secao', esc(T('Recentes', 'Recents'))));
       for (const r of d.recentes.slice(0, 8)) {
@@ -186,8 +193,9 @@
     }
     cartao.append(r);
     cartao.classList.add('w-aberto');
+    document.documentElement.classList.add('wacos-lista');
   };
-  const fecharCartao = () => cartao && cartao.classList.remove('w-aberto');
+  const fecharCartao = () => { if (cartao) cartao.classList.remove('w-aberto'); document.documentElement.classList.remove('wacos-lista'); };
   const clicar = (s) => { const b = q(s); if (b) b.click(); };
 
   const lateral = (on) => {
@@ -228,10 +236,10 @@
       if (e.key === 'Enter') { e.preventDefault(); buscar(inp.value.trim()); }
       if (e.key === 'Escape') { inp.value = ''; busca.classList.remove('w-tem'); inp.blur(); }
     });
-    busca.querySelector('.w-limpar').onclick = () => { inp.value = ''; busca.classList.remove('w-tem'); clicar('.mw-card .mw-close'); inp.focus(); };
+    busca.querySelector('.w-limpar').onclick = () => { inp.value = ''; busca.classList.remove('w-tem'); if (/^\/search/.test(location.pathname)) clicar('.mw-card .mw-close'); inp.focus(); };
     rolagem = el('div', 'w-rolagem');
     const rod = el('div', 'w-rodape', esc(T('Termos e Condições', 'Terms & Conditions')) + ' ›');
-    rod.onclick = (e) => abrirMenu(e.clientX, e.clientY - 120);
+    rod.onclick = () => { const r = rod.getBoundingClientRect(); abrirMenu(r.left + 18, r.top); };
     lado.append(topo, busca, rolagem, rod);
 
     const mini = el('div', 'wacos-vidro'); mini.id = 'wacos-mini'; mini.style.borderRadius = '18px';
@@ -250,15 +258,19 @@
   // links legais do site (escondidos), no menu do rodapé
   const abrirMenu = (x, y) => {
     menu.innerHTML = '';
+    const vistos = new Set();
     for (const a of document.querySelectorAll('.mw-legal-links a')) {
-      const d = el('div', '', esc(a.textContent.trim()));
+      const nome = a.textContent.trim();
+      if (!nome || vistos.has(nome)) continue;
+      vistos.add(nome);
+      const d = el('div', '', esc(nome));
       d.onclick = () => { menu.classList.remove('w-aberto'); a.click(); };
       menu.append(d);
     }
     if (!menu.children.length) return;
-    menu.style.left = Math.max(8, x - 20) + 'px';
-    menu.style.top = Math.max(8, y) + 'px';
     menu.classList.add('w-aberto');
+    menu.style.left = Math.max(8, x - 20) + 'px';
+    menu.style.top = Math.max(8, y - menu.offsetHeight - 8) + 'px';
   };
 
   // fixar / salvar / compartilhar no cartão de um lugar (o "+ ☆ ⋯" do Mac)
@@ -273,11 +285,9 @@
       const b = (n, k, titulo) => { const x = el('button', 'w-botao', sym(n)); x.dataset.k = k; x.title = titulo; acoes.append(x); return x; };
       b('pin', 'fixados', T('Fixar', 'Pin'));
       b('star', 'salvos', T('Salvar', 'Save'));
-      b('square-and-arrow-up', 'link', T('Copiar Link', 'Copy Link'));
       acoes.onclick = (e) => {
         const x = e.target.closest('button'); if (!x) return;
         const lp = lugarAtual(); if (!lp) return;
-        if (x.dataset.k === 'link') { navigator.clipboard && navigator.clipboard.writeText(location.origin + lp.u); return; }
         const d = ler(); const l = d[x.dataset.k];
         const i = l.findIndex((v) => v.n === lp.n);
         if (i >= 0) l.splice(i, 1); else l.unshift(lp);
@@ -292,10 +302,10 @@
     const p = lugarAtual(); if (!acoes || !p) return;
     const d = ler();
     for (const x of acoes.querySelectorAll('button')) {
-      const k = x.dataset.k; if (k === 'link') continue;
+      const k = x.dataset.k;
       const on = d[k].some((v) => v.n === p.n);
       x.classList.toggle('w-ligado', on);
-      const u = symUrl(k === 'fixados' ? (on ? 'pin-slash' : 'pin') : (on ? 'star-fill' : 'star'));
+      const u = symUrl(k === 'fixados' ? 'pin' : (on ? 'star-fill' : 'star'));
       const m = x.querySelector('.wacos-sym'); m.style.webkitMaskImage = u; m.style.maskImage = u;
     }
   };
@@ -317,6 +327,8 @@
     }
     acoesDoLugar();
     tempoDoMapa();
+    // o item da página aberta fica marcado (Guias, Rotas), como a seleção da lateral do Mac
+    if (rolagem) for (const i of rolagem.querySelectorAll('[data-rota]')) i.classList.toggle('w-sel', location.pathname.startsWith('/' + i.dataset.rota));
     // a busca da lateral mostra o que está buscado no site (busca aberta por link, voltar)
     const si = q('form.mw-search-header input'), mi = busca && busca.querySelector('input');
     if (mi && document.activeElement !== mi) {

@@ -743,7 +743,6 @@
 { L"Mostrar Barra Lateral", L"显示边栏" },
 { L"Fixar", L"固定" },
 { L"Salvar", L"存储" },
-{ L"Copiar Link", L"拷贝链接" },
 { L"IQA", L"AQI" },
 { L"Fixe um lugar no cartão dele para vê-lo aqui.", L"从地点卡片固定地点即可在此查看。" },
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"从地点卡片存储地点即可在此查看。" },

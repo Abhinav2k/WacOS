@@ -778,7 +778,6 @@
 { L"Mostrar Barra Lateral", L"Show Sidebar" },
 { L"Fixar", L"Pin" },
 { L"Salvar", L"Save" },
-{ L"Copiar Link", L"Copy Link" },
 { L"IQA", L"AQI" },
 { L"Fixe um lugar no cartão dele para vê-lo aqui.", L"Pin a place from its card to see it here." },
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"Save a place from its card to see it here." },

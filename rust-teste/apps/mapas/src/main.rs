@@ -77,7 +77,7 @@ fn config() -> String {
     };
     let textos = [
         "Lugares", "Fixados", "Lugares Salvos", "Guias", "Rotas", "Recentes", "Limpar Recentes", "Termos e Condições", "Buscar no Mapas",
-        "Ocultar Barra Lateral", "Mostrar Barra Lateral", "Fixar", "Salvar", "Copiar Link", "IQA",
+        "Ocultar Barra Lateral", "Mostrar Barra Lateral", "Fixar", "Salvar", "IQA",
         "Fixe um lugar no cartão dele para vê-lo aqui.", "Salve um lugar no cartão dele para vê-lo aqui.",
     ];
     let t: Vec<String> = textos.iter().map(|k| format!("{}:{}", js_str(k), js_str(&tr(k)))).collect();

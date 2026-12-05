@@ -579,7 +579,6 @@
 { L"Mostrar Barra Lateral", L"サイドバーを表示" },
 { L"Fixar", L"ピン" },
 { L"Salvar", L"保存" },
-{ L"Copiar Link", L"リンクをコピー" },
 { L"IQA", L"AQI" },
 { L"Fixe um lugar no cartão dele para vê-lo aqui.", L"場所のカードからピンを付けると、ここに表示されます。" },
 { L"Salve um lugar no cartão dele para vê-lo aqui.", L"場所のカードから保存すると、ここに表示されます。" },
