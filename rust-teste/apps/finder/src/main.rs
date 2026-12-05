@@ -2535,6 +2535,11 @@ fn apply_launch(l: &Launch) {
         if !s().pick.owner.0.is_null() && !modo_foto() {
             unsafe {
                 SetWindowLongPtrW(s().hwnd, GWLP_HWNDPARENT, s().pick.owner.0 as isize); // fica na frente do programa
+                // Discord (Flying pig, recorte do QQ): quem pede é uma janela "sempre na frente" em tela cheia; sem
+                // isso o Salvar abria atrás dela e o programa parecia não reagir ao botão
+                if GetWindowLongW(s().pick.owner, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 {
+                    let _ = SetWindowPos(s().hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
             }
         }
         if s().pick.mode == 1 {
