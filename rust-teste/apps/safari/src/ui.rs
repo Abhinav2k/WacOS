@@ -1212,7 +1212,7 @@ fn barra_busca(l: &Layout) {
 fn lateral(l: &Layout) {
     let r = l.lateral;
     if r.right <= r.left {
-        if vidro_ativo() {
+        if GFX.get().is_some() {
             comum::tahoe::set_panel(a().hwnd, rf(0.0, 0.0, 0.0, 0.0), 0.0);
         }
         return;
@@ -1224,6 +1224,9 @@ fn lateral(l: &Layout) {
         tinted(if e { rgb(40, 40, 42, 1.0) } else { rgb(232, 232, 232, 1.0) })
     };
     let vidro = vidro_ativo();
+    if !vidro && GFX.get().is_some() {
+        comum::tahoe::set_panel(a().hwnd, rf(0.0, 0.0, 0.0, 0.0), 0.0);
+    }
     if vidro {
         // o painel de vidro de baixo (tahoe::frame) aparece pelo furo, no mesmo canto
         let rad = if liquid() { 18.0 } else { 0.0 };
@@ -2386,11 +2389,14 @@ fn borda_janela(l: &Layout) {
 // como no Finder e nos Ajustes. Golden Gate: a barra lateral é quase chapada (macOS 27), sem vidro.
 static GFX: Global<Option<comum::tahoe::Gfx>> = Global::new(None);
 static VIDRO_FALHOU: Global<bool> = Global::new(false);
+/// a janela desenha sempre pela Composição (em todos os temas): trocar de caminho ao mudar de tema deixava a
+/// imagem velha da Composição por cima e a barra "travava" ao voltar para o Golden Gate
 fn quer_vidro() -> bool {
-    !app2d::modo_foto() && a().tema != Tema::Golden && !*VIDRO_FALHOU.get()
+    !app2d::modo_foto() && !*VIDRO_FALHOU.get()
 }
+/// o vidro de verdade na barra lateral: Tahoe e Sequoia (no Golden Gate ela é quase chapada)
 pub fn vidro_ativo() -> bool {
-    GFX.get().is_some() && quer_vidro()
+    GFX.get().is_some() && quer_vidro() && a().tema != Tema::Golden
 }
 /// o tamanho da swap chain segue a janela (WM_SIZE)
 pub fn vidro_tamanho() {
@@ -2407,13 +2413,12 @@ pub fn vidro_tamanho() {
 /// tema mudou: liga/desliga o vidro
 pub fn vidro_tema() {
     let h = a().hwnd;
-    if quer_vidro() {
-        if GFX.get().is_some() {
-            comum::tahoe::frame(h, true);
-            comum::tahoe::size(h, crate::escuro(), false);
+    if GFX.get().is_some() {
+        comum::tahoe::frame(h, true);
+        comum::tahoe::size(h, crate::escuro(), false);
+        if !vidro_ativo() {
+            comum::tahoe::set_panel(h, rf(0.0, 0.0, 0.0, 0.0), 0.0);
         }
-    } else if GFX.get().is_some() {
-        comum::tahoe::frame(h, false);
     }
 }
 /// apaga (deixa transparente) uma área já pintada: ali aparece o vidro de baixo

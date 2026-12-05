@@ -2369,6 +2369,18 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     invalidar();
                 }
                 if w_.0 == 10 {
+                    // teste: --testar-temas passa por Golden Gate, Tahoe, Sequoia e volta ao Golden Gate (1 por segundo)
+                    if tem_arg("--testar-temas") {
+                        static PASSO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                        let k = PASSO.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let (liquid, aqua) = match k {
+                            0 => (true, true),
+                            1 => (true, false),
+                            2 => (false, false),
+                            _ => (true, true),
+                        };
+                        semaforo::forcar(semaforo::Estado { liquid, aqua, ..Default::default() });
+                    }
                     conferir_tema();
                 }
                 if w_.0 == 7 {
