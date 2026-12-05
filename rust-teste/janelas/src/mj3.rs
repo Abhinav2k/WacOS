@@ -520,6 +520,26 @@ fn mais_comum(v: &[u32]) -> Option<u32> {
     }
     best.map(|b| b.0)
 }
+/// os dois pontos onde a cor da barra é lida (à esquerda depois dos botões do Mac e à direita antes da faixa) estão à
+/// mostra? A janela da frente está sempre
+pub fn pontos_a_mostra(i: &Info) -> (bool, bool) {
+    unsafe {
+        if GetForegroundWindow() == i.owner {
+            return (true, true);
+        }
+        let f = frame_rect(i.owner);
+        let sc = scale(i.owner);
+        let mostra = |p: POINT| {
+            let at = WindowFromPoint(p);
+            let root = if at.0.is_null() { HWND::default() } else { GetAncestor(at, GA_ROOT) };
+            root == i.owner || root == i.overlay
+        };
+        (
+            mostra(POINT { x: f.left + ((patch_left(i) + 12.0) * sc) as i32, y: f.top + (5.0 * sc) as i32 }),
+            mostra(POINT { x: f.right - ((patch_r(i) + 12.0) * sc) as i32, y: f.top + (5.0 * sc) as i32 }),
+        )
+    }
+}
 /// modo barra própria: lê a cor da barra do app ao lado dos botões dele e na esquerda, e a altura da barra
 pub fn sample_bar(i: &mut Info) {
     if iconic(i.owner) || !visible(i.owner) || i.transit {
@@ -535,15 +555,11 @@ pub fn sample_bar(i: &mut Info) {
         // mostra. Coberto (o Claude ao lado do Chrome maximizado): a cor vem da foto do próprio app (medir_barra), que
         // não depende do que está por cima. Antes desistia dos dois lados e a faixa ficava na cor inicial (#202020),
         // um retângulo escuro atrás dos botões até o app ser ativado de novo
-        let (mut ver_esq, mut ver_dir) = (true, true);
-        if GetForegroundWindow() != i.owner {
-            let mostra = |p: POINT| {
-                let at = WindowFromPoint(p);
-                let root = if at.0.is_null() { HWND::default() } else { GetAncestor(at, GA_ROOT) };
-                root == i.owner || root == i.overlay
-            };
-            ver_dir = mostra(POINT { x: f.right - ((patch_r(i) + 12.0) * sc) as i32, y: f.top + (5.0 * sc) as i32 });
-            ver_esq = mostra(POINT { x: f.left + ((patch_left(i) + 12.0) * sc) as i32, y: f.top + (5.0 * sc) as i32 });
+        let (ver_esq, ver_dir) = pontos_a_mostra(i);
+        // toda coberta (o ChatGPT atrás do Chrome maximizado): o Chromium nem desenha, a foto do app sai cinza; ficam
+        // as cores da última vez em que ela estava à mostra
+        if !ver_esq && !ver_dir {
+            return;
         }
         if !(ver_esq && ver_dir) {
             let estado = i.active as i32;

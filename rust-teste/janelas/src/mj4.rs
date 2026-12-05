@@ -75,6 +75,11 @@ pub fn medir_barra(i: &mut Info) {
     if !visible(h) || iconic(h) || fullscreen(h) || i.moving || i.transit {
         return;
     }
+    // barra própria toda coberta por outras janelas: o Chromium para de desenhar e a foto viria cinza (medida e cores
+    // erradas); mede quando ela aparecer (o relógio tenta de novo)
+    if i.custom && pontos_a_mostra(i) == (false, false) {
+        return;
+    }
     let wr = win_rect(h);
     let f = frame_rect(h);
     let sc = scale(h);
@@ -247,7 +252,10 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         let xr = x1 - ((patch_r(i) + 4.0) * sc) as i32;
         let esq = comum_em(lx, lx + (24.0 * sc) as i32);
         let dir = comum_em(xr - (30.0 * sc) as i32, xr);
-        let (lc, rc) = (esq.map(bgr_to_cor).unwrap_or(i.left_color), dir.map(bgr_to_cor).unwrap_or(i.right_color));
+        // o lado à mostra fica com a leitura da tela (sample_bar), que é a cor de agora
+        let (ve, vd) = pontos_a_mostra(i);
+        let lc = if ve { i.left_color } else { esq.map(bgr_to_cor).unwrap_or(i.left_color) };
+        let rc = if vd { i.right_color } else { dir.map(bgr_to_cor).unwrap_or(i.right_color) };
         if lc != i.left_color || rc != i.right_color {
             i.left_color = lc;
             i.right_color = rc;
