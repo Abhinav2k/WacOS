@@ -153,6 +153,8 @@ pub struct Info {
     pub bar_h: i32,
     pub left_color: u32,
     pub right_color: u32,
+    /// estado (ativa 1, inativa 0) em que a cor da barra foi pedida à foto do app (-1: nenhum); a tela estava coberta
+    pub cor_foto_ativa: i32,
     /// tamanho com que o recorte arredondado foi feito (0 = sem recorte)
     pub rgn: SIZE,
     pub il: i32,
@@ -250,6 +252,7 @@ impl Info {
             bar_h: 0,
             left_color: rgb(32, 32, 32),
             right_color: rgb(32, 32, 32),
+            cor_foto_ativa: -1,
             rgn: SIZE::default(),
             il: -1,
             it: 0,
@@ -1121,8 +1124,23 @@ pub fn paint(i: &mut Info) {
             return;
         };
         let old = SelectObject(mem, bmp);
-        let props = D2D1_RENDER_TARGET_PROPERTIES { r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT, pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0 * sc, dpiY: 96.0 * sc, ..Default::default() };
-        if let Ok(dcrt) = f.d2d.CreateDCRenderTarget(&props) {
+        // o alvo de desenho é reaproveitado (um por thread e escala): criar um a cada pintura custava mais que o desenho
+        thread_local! {
+            static ALVO: std::cell::RefCell<Option<(u32, ID2D1DCRenderTarget)>> = const { std::cell::RefCell::new(None) };
+        }
+        let alvo = ALVO.with(|a| {
+            let mut a = a.borrow_mut();
+            if let Some((k, t)) = a.as_ref() {
+                if *k == sc.to_bits() {
+                    return Some(t.clone());
+                }
+            }
+            let props = D2D1_RENDER_TARGET_PROPERTIES { r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT, pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0 * sc, dpiY: 96.0 * sc, ..Default::default() };
+            let t = f.d2d.CreateDCRenderTarget(&props).ok()?;
+            *a = Some((sc.to_bits(), t.clone()));
+            Some(t)
+        });
+        if let Some(dcrt) = alvo {
             let brc = RECT { left: 0, top: 0, right: w_, bottom: h };
             let _ = dcrt.BindDC(mem, &brc);
             let rt: ID2D1RenderTarget = dcrt.cast().unwrap();
@@ -1131,7 +1149,9 @@ pub fn paint(i: &mut Info) {
             if let Ok(b) = rt.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 1.0), None) {
                 paint_conteudo(i, &rt, &b, &r, w_ as f32 / sc, h as f32 / sc, sc);
             }
-            let _ = rt.EndDraw(None, None);
+            if rt.EndDraw(None, None).is_err() {
+                ALVO.with(|a| *a.borrow_mut() = None); // (alvo perdido: outro na próxima pintura)
+            }
         }
         let (dst, src, sz) = (POINT { x: r.left, y: r.top }, POINT { x: 0, y: 0 }, SIZE { cx: w_, cy: h });
         let bf = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 };

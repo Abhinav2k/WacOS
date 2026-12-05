@@ -222,6 +222,30 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         *G_ULTIMO_PATCH.get() = pr;
         place_overlay(i);
     }
+    // as cores das duas faixas pela foto do próprio app (vale mesmo com outra janela por cima, ver sample_bar): os mesmos
+    // pontos que a leitura da tela usa, 5 pt abaixo do topo
+    {
+        let yy = (y0 + (5.0 * sc) as i32).clamp(0, hh - 1);
+        let comum_em = |a: i32, b: i32| -> Option<u32> {
+            let (a, b) = (a.clamp(0, ww - 1), b.clamp(0, ww - 1));
+            if b <= a {
+                return None;
+            }
+            let v: Vec<u32> = (a..b).map(|x| px[(yy * ww + x) as usize] & 0xFFFFFF).collect();
+            mais_comum(&v)
+        };
+        let lx = x0 + (patch_left(i) * sc) as i32 + 4;
+        let xr = x1 - ((patch_r(i) + 4.0) * sc) as i32;
+        let esq = comum_em(lx, lx + (24.0 * sc) as i32);
+        let dir = comum_em(xr - (30.0 * sc) as i32, xr);
+        let (lc, rc) = (esq.map(bgr_to_cor).unwrap_or(i.left_color), dir.map(bgr_to_cor).unwrap_or(i.right_color));
+        if lc != i.left_color || rc != i.right_color {
+            i.left_color = lc;
+            i.right_color = rc;
+            i.dark = luma_escura(lc);
+            place_overlay(i);
+        }
+    }
     // (3) sem o gancho (a barra é a página do app): o grupo de ícones que começa debaixo dos botões do Mac e termina num
     // vão de 24 pt anda para depois deles, se lá estiver vazio
     let (old_w, old_dst, old_src) = (i.chunk_w, i.chunk_dst, i.chunk_src);

@@ -524,15 +524,30 @@ pub fn sample_bar(i: &mut Info) {
     let f = frame_rect(i.owner);
     let sc = scale(i.owner);
     unsafe {
-        // inativa também (o Chrome clareia a barra ao perder o foco): só lê se os pontos lidos estão à mostra
+        // inativa também (o Chrome clareia a barra ao perder o foco): cada lado só é lido da tela se o ponto dele está à
+        // mostra. Coberto (o Claude ao lado do Chrome maximizado): a cor vem da foto do próprio app (medir_barra), que
+        // não depende do que está por cima. Antes desistia dos dois lados e a faixa ficava na cor inicial (#202020),
+        // um retângulo escuro atrás dos botões até o app ser ativado de novo
+        let (mut ver_esq, mut ver_dir) = (true, true);
         if GetForegroundWindow() != i.owner {
-            let pts = [POINT { x: f.right - ((patch_r(i) + 12.0) * sc) as i32, y: f.top + (5.0 * sc) as i32 }, POINT { x: f.left + ((PATCH_L + 12.0) * sc) as i32, y: f.top + (5.0 * sc) as i32 }];
-            for p in pts {
+            let mostra = |p: POINT| {
                 let at = WindowFromPoint(p);
                 let root = if at.0.is_null() { HWND::default() } else { GetAncestor(at, GA_ROOT) };
-                if root != i.owner && root != i.overlay {
-                    return;
-                }
+                root == i.owner || root == i.overlay
+            };
+            ver_dir = mostra(POINT { x: f.right - ((patch_r(i) + 12.0) * sc) as i32, y: f.top + (5.0 * sc) as i32 });
+            ver_esq = mostra(POINT { x: f.left + ((patch_left(i) + 12.0) * sc) as i32, y: f.top + (5.0 * sc) as i32 });
+        }
+        if !(ver_esq && ver_dir) {
+            let estado = i.active as i32;
+            // (200 ms depois de ativar/desativar: o app ainda repinta a barra na cor nova)
+            let desde = tick().wrapping_sub(i.fast_until.wrapping_sub(700));
+            if i.cor_foto_ativa != estado && i.layout_at != 0 && desde > 200 {
+                i.cor_foto_ativa = estado;
+                i.layout_at = 0; // a próxima volta do relógio mede pela foto do app, e as cores vêm junto
+            }
+            if !ver_esq && !ver_dir {
+                return;
             }
         }
         let (w_, h) = (f.right - f.left, ((64.0 * sc) as i32).min(f.bottom - f.top));
@@ -583,11 +598,15 @@ pub fn sample_bar(i: &mut Info) {
         ReleaseDC(None, screen);
         let left = mais_comum(&linha).unwrap_or(right);
         bar_h = bar_h.clamp((30.0 * sc) as i32, (48.0 * sc) as i32); // mínimo 30 pt (o Discord media 20)
+        if !ver_dir {
+            bar_h = if i.bar_cor > 0 { i.bar_cor } else { (32.0 * sc) as i32 }; // medida do lado direito: coberto, fica a de antes
+        }
         i.bar_cor = bar_h;
         if i.bar_glyph != 0 {
             bar_h = i.bar_glyph; // a medida pelos botões do app vale mais (medir_barra)
         }
-        let (lc, rc) = (bgr_to_cor(left), bgr_to_cor(right));
+        let lc = if ver_esq { bgr_to_cor(left) } else { i.left_color };
+        let rc = if ver_dir { bgr_to_cor(right) } else { i.right_color };
         if lc == i.left_color && rc == i.right_color && bar_h == i.bar_h {
             return;
         }
