@@ -46,6 +46,23 @@ Mac (x, y em px da barra). Recusada, a janela fica com a barra do próprio app (
 - **Desfoque nas laterais** (Nile, Calendário e Terminal do WacOS): esperando print; os dois apps não usam o fundo do
   DWM. A sombra do Mac (MacJanelaSombra) pode ser o que ele viu.
 
+## Teste ao vivo com rust-3d346f7 instalado (05/12, 03:10–03:25)
+
+- Chrome 158.0.8127.108: gancho das abas ligado (MacJanelaAbas, sem recusa); botões do Mac antes dos grupos de abas.
+  Achado e corrigido (6314a4d): com o Chrome inativo e o Claude cobrindo um dos pontos lidos, a cor atrás dos botões
+  ficava na inicial (#202020), um retângulo escuro (a foto do usuário). Agora cada lado é lido à parte e o lado coberto
+  vem da foto do próprio app. Fotos tb-chrome-zoom.png (antes) e tb-chrome-zoom2.png (depois).
+- Discord: botões do Mac, setas depois deles, caixa de entrada e ajuda na borda direita (tb-discord.png). Clique por
+  mensagem direto na janela do Discord (apertar+soltar juntos) abre a caixa de entrada (tb-discord-direto.png); o
+  mesmo clique mandado à faixa não abriu com a janela coberta pelo Chrome e inativa, e os cliques seguintes também
+  não, até a janela ficar à mostra: o Chromium não processa a entrada como numa janela visível. Com a janela à mostra e
+  clique de verdade não foi possível conferir sem simular o mouse.
+- Claude: ok (tb-claude.png).
+- ChatGPT: recusava (grupo da esquerda seguido dos menus File/Edit/View/Help). 3d346f7 deixa o grupo levar o grupo
+  seguinte junto; não conferido ao vivo (a janela estava minimizada pelo usuário).
+- Cada instalação deixa mais uma cópia da DLL carregada nos apps abertos (o Discord tinha 12, ~650 KB de código cada);
+  só uma está ativa. Some quando o app reabre.
+
 ## Falta testar com a DLL instalada
 
 Chrome 158.0.8127.108 (abas depois dos botões, MacJanelaRecusa some), Discord (clique na caixa de entrada pela faixa),
