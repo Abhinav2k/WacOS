@@ -872,6 +872,7 @@ const OWN: &[(&str, &str, &str)] = &[
     (nomes::EXE_TEXTEDIT, "TextEdit", "editor de texto bloco de notas notepad wordpad rtf documento"),
     (nomes::EXE_CLOCK, "Relógio", "clock alarme alarm cronometro stopwatch timer temporizador relogio mundial"),
     (nomes::EXE_WEATHER, "Clima", "weather tempo previsao temperatura chuva"),
+    (nomes::EXE_MAPS, "Mapas", "maps apple maps mapa rotas direcoes endereco gps satelite navegacao trajeto"),
     (nomes::EXE_CONTACTS, "Contatos", "contacts agenda telefones pessoas vcard"),
     (nomes::EXE_PHOTOS, "Fotos", "photos imagens galeria fotografias"),
     (nomes::EXE_QUICKTIME, "QuickTime Player", "quicktime video filme player assistir mp4 mov"),

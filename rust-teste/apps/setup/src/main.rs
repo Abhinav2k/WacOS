@@ -410,9 +410,9 @@ struct AppInfo {
     name: &'static str,
     on: bool,
 }
-const OUR_PROCS: [&str; 21] = [
+const OUR_PROCS: [&str; 22] = [
     "WacOSFinder.exe", "WacOSSettings.exe", "WacOSActivityMonitor.exe", "WacOSTerminal.exe", "WacOSCalculator.exe", "WacOSNotes.exe", "WacOSScreenshot.exe", "WacOSWindow32Host.exe", "WacOSPreview.exe", "WacOSArchiveUtility.exe", "WacOSReminders.exe", "WacOSCalendar.exe", "WacOSTextEdit.exe", "WacOSClock.exe",
-    "WacOSWeather.exe", "WacOSContacts.exe", "WacOSPhotos.exe", "WacOSTimeMachine.exe", "WacOSMusic.exe", "WacOSQuickTime.exe", "WacOSForceQuit.exe",
+    "WacOSWeather.exe", "WacOSMaps.exe", "WacOSContacts.exe", "WacOSPhotos.exe", "WacOSTimeMachine.exe", "WacOSMusic.exe", "WacOSQuickTime.exe", "WacOSForceQuit.exe",
 ];
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
@@ -2446,6 +2446,7 @@ fn main() {
             ("WacOSTextEdit", "TextEdit"),
             ("WacOSClock", "Clock"),
             ("WacOSWeather", "Weather"),
+            ("WacOSMaps", "Maps"),
             ("WacOSContacts", "Contacts"),
             ("WacOSPhotos", "Photos"),
             ("WacOSTimeMachine", "Time Machine"),
