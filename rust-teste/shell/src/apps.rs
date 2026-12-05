@@ -253,8 +253,21 @@ pub fn our_name(exe: &str) -> String {
         ("wacosmusic.exe", "Música", "Music"),
         ("wacosquicktime.exe", "QuickTime Player", "QuickTime Player"),
         ("wacosforcequit.exe", "Forçar Encerrar Aplicativos", "Force Quit Applications"),
+        ("wacosarchiveutility.exe", "Utilitário de Arquivamento", "Archive Utility"),
     ];
     NAMES.iter().find(|n| n.0 == f).map(|n| tr_pick(n.1, n.2)).unwrap_or_default()
+}
+/// o nome de um dos nossos apps pelo nome em inglês do atalho do Menu Iniciar (o WacOSSetup cria "Activity Monitor" e
+/// assim por diante): no Launchpad ele aparecia em inglês em qualquer idioma. Vazio: não é um dos nossos
+pub fn our_name_label(nome: &str) -> String {
+    const EXES: &[(&str, &str)] = &[
+        ("System Settings", "WacOSSettings.exe"), ("Activity Monitor", "WacOSActivityMonitor.exe"), ("Calculator", "WacOSCalculator.exe"),
+        ("Notes", "WacOSNotes.exe"), ("Screenshot", "WacOSScreenshot.exe"), ("Preview", "WacOSPreview.exe"), ("Reminders", "WacOSReminders.exe"),
+        ("Archive Utility", "WacOSArchiveUtility.exe"), ("Calendar", "WacOSCalendar.exe"), ("Clock", "WacOSClock.exe"), ("Weather", "WacOSWeather.exe"),
+        ("Maps", "WacOSMaps.exe"), ("Contacts", "WacOSContacts.exe"), ("Photos", "WacOSPhotos.exe"), ("Music", "WacOSMusic.exe"),
+        ("Force Quit Applications", "WacOSForceQuit.exe"),
+    ];
+    EXES.iter().find(|e| e.0.eq_ignore_ascii_case(nome.trim())).map(|e| our_name(e.1)).unwrap_or_default()
 }
 /// nomes dos nossos apps no idioma escolhido
 pub fn relabel() {
