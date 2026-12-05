@@ -906,3 +906,5 @@
 { L"Executar…", L"Run…" },
 { L"Desligar ou Encerrar Sessão", L"Shut Down or Log Out" },
 { L"Encerrar Sessão…", L"Log Out…" },
+{ L"Somente a Tela do PC", L"PC Screen Only" },
+{ L"Somente a Segunda Tela", L"Second Screen Only" },

@@ -630,6 +630,11 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_WINKEY, vk as usize, 0); // Win+X: o menu do Mac (winx.rs, winx_mac=1)
         return LRESULT(1);
     }
+    if st.win_down && down && !st.win_combo && vk == 'P' as u32 && !shift && !ctrl && !alt && crate::projetar::ligado() {
+        eat(st);
+        post(WM_APP_WINKEY, vk as usize, 0); // Win+P: projetar no menu do Mac (projetar.rs, projetar_mac=1)
+        return LRESULT(1);
+    }
     if st.win_down && down && !st.win_combo && mesa::standalone() && vk == 'R' as u32 {
         eat(st);
         post(WM_APP_WINKEY, vk as usize, 0); // sem o Explorador ninguém trata o Win+R
@@ -2080,6 +2085,10 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         WM_APP_WINKEY => {
             if w_.0 == 'X' as usize {
                 crate::winx::abrir();
+                return LRESULT(0);
+            }
+            if w_.0 == 'P' as usize {
+                crate::projetar::abrir();
                 return LRESULT(0);
             }
             mesa::win_key(w_.0 as u16);

@@ -148,6 +148,14 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::missioncontrol::foto(w, h, extra == "aberta");
         } else if nome == "bloqueio" {
             crate::bloqueio::foto(w, h, extra);
+        } else if nome == "projetar" {
+            // o Win+P no menu do Mac (projetar.rs), no canto da Central de Controle, com "Estender" marcado
+            let k = ui::foto_scale();
+            let mut s = ui::GpuSurface { foto_pos: ((w - 250.0) * k, 26.0 * k), ..Default::default() };
+            if let Some(dc) = ui::gpu_begin(&mut s, (260.0 * k) as i32, (160.0 * k) as i32, k) {
+                unsafe { comum::ctxmenu::draw_on(&dc.cast().unwrap(), 0.0, 0.0, &crate::projetar::itens(Some(2), true), ui::dark(), 1, 1.0) };
+                ui::gpu_end(&mut s);
+            }
         } else if nome == "winx" {
             // o Win+X no menu do Mac (winx.rs), abaixo da Apple, com o submenu de Desligar aberto em --painel=winx:desligar
             let itens = crate::winx::itens();
