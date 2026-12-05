@@ -188,6 +188,12 @@ fn poll() {
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(hm, &mut mi);
         let m = mi.rcMonitor;
+        // o canto da Nota Rápida desligado (o padrão, issue #439): só confere o ajuste a cada 1 s
+        if !st.on && !enabled() {
+            st.corner_since = 0;
+            ritmo(1000);
+            return;
+        }
         ritmo(if st.on || (p.x >= m.right - 240 && p.y >= m.bottom - 240) {
             30
         } else if crate::leve::economia() {
