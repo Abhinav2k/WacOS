@@ -84,6 +84,14 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                     return LRESULT(0);
                 }
                 if let Some(i) = inf {
+                    // o Shell fechou (ou caiu) e não voltou em 20 s: a janela volta a ser do Windows (os botões do Mac
+                    // ficavam depois de fechar o WacOS; Austin, Discord). Reiniciando, o Shell novo volta antes disso
+                    let undo = G_MSG_UNDO.load(Ordering::SeqCst);
+                    if undo != 0 && !G_PROPRIO.load(Ordering::SeqCst) && shell_sumiu() {
+                        let _ = KillTimer(h, 1);
+                        let _ = PostMessageW(i.owner, undo, WPARAM(0), LPARAM(0));
+                        return LRESULT(0);
+                    }
                     if i.custom {
                         // barra_mac_propria desligado com a janela já pega: solta (o modo leve volta na próxima varredura)
                         let undo = G_MSG_UNDO.load(Ordering::SeqCst);
@@ -324,6 +332,11 @@ pub fn keep_above(i: &Info) {
                 continue;
             }
             let prev = GetWindow(h, GW_HWNDPREV).unwrap_or_default();
+            // logo abaixo de uma janela "sempre por cima" (o Dock, uma janela fixada) a camada viraria "sempre por cima"
+            // também, e com ela o app (Discord: Brave, WhatsApp e ChatGPT presos por cima de tudo, às vezes até depois de
+            // fechar o WacOS). A janela é a de cima da faixa normal: HWND_TOP põe a camada logo acima dela
+            let topo = |x: HWND| GetWindowLongW(x, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+            let prev = if !prev.0.is_null() && topo(prev) && !topo(h) { HWND::default() } else { prev };
             let _ = SetWindowPos(o, if prev.0.is_null() { HWND_TOP } else { prev }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         }
     }
@@ -726,4 +739,22 @@ pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32,
         i.remedir = true; // mede de novo depois de o Chrome refazer a linha
         refaz_barra(i.owner);
     }
+}
+/// sem o Shell (ShellMensagens) e sem o WacOSTitleBars (WacOSBarrasDeTitulo) há mais de 20 s? Confere no máximo a cada
+/// 2 s, para o processo todo
+pub fn shell_sumiu() -> bool {
+    static VISTO_AT: AtomicU32 = AtomicU32::new(0);
+    static SEM_DESDE: AtomicU32 = AtomicU32::new(0);
+    let agora = tick() | 1;
+    let v = VISTO_AT.load(Ordering::Relaxed);
+    if v == 0 || agora.wrapping_sub(v) >= 2000 {
+        VISTO_AT.store(agora, Ordering::Relaxed);
+        if find_window("ShellMensagens").is_some() || find_window("WacOSBarrasDeTitulo").is_some() {
+            SEM_DESDE.store(0, Ordering::Relaxed);
+        } else if SEM_DESDE.load(Ordering::Relaxed) == 0 {
+            SEM_DESDE.store(agora, Ordering::Relaxed);
+        }
+    }
+    let s = SEM_DESDE.load(Ordering::Relaxed);
+    s != 0 && agora.wrapping_sub(s) > 20_000
 }
