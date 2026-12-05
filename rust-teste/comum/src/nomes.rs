@@ -17,6 +17,7 @@ pub const EXE_TEXTEDIT: &str = "WacOSTextEdit.exe";
 pub const EXE_CLOCK: &str = "WacOSClock.exe";
 pub const EXE_WEATHER: &str = "WacOSWeather.exe";
 pub const EXE_MAPS: &str = "WacOSMaps.exe";
+pub const EXE_APPSTORE: &str = "WacOSAppStore.exe";
 pub const EXE_SAFARI: &str = "WacOSSafari.exe";
 pub const EXE_CONTACTS: &str = "WacOSContacts.exe";
 pub const EXE_PHOTOS: &str = "WacOSPhotos.exe";

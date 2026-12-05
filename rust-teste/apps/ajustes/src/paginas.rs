@@ -986,6 +986,8 @@ pub fn geral() -> Page {
             // numa thread: o Finder grava no Registro e o Ajustes esperava até 15 s parado
             std::thread::spawn(move || run_hidden(&format!("\"{}\\WacOSFinder.exe\" --quieto --padrao {}", bin_dir(), if on { "on" } else { "off" }), 15000));
         }, "Downloads do navegador, \"Mostrar na pasta\" e o Win+E também"),
+        // App Store do WacOS no lugar da Microsoft Store (a janela da Store é trocada pela nossa; desligado de fábrica)
+        toggle("Abrir a App Store no lugar da Microsoft Store", || setting("appstore_padrao", "0") == "1", |on| set_setting("appstore_padrao", if on { "1" } else { "0" }), "A Microsoft Store e os links ms-windows-store: abrem na App Store do WacOS."),
         // pedido no Discord (04/12): cada pasta abre na visão em que foi deixada (o Finder lê na hora)
         toggle("Lembrar a visão de cada pasta no Finder", || setting("finder_vista_por_pasta", "0") == "1", |on| set_setting("finder_vista_por_pasta", if on { "1" } else { "0" }), "Ícones, lista, colunas ou galeria, por pasta. As pastas sem escolha abrem na visão padrão."),
         // Só o Dock e a barra de menus (modo=dock): o resto fica com o Windows. Reinicia o Shell.

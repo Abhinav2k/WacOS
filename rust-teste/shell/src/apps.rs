@@ -246,6 +246,7 @@ pub fn our_name(exe: &str) -> String {
         ("wacosclock.exe", "Relógio", "Clock"),
         ("wacosweather.exe", "Clima", "Weather"),
         ("wacosmaps.exe", "Mapas", "Maps"),
+        ("wacosappstore.exe", "App Store", "App Store"),
         ("wacossafari.exe", "Safari", "Safari"),
         ("wacoscontacts.exe", "Contatos", "Contacts"),
         ("wacosphotos.exe", "Fotos", "Photos"),

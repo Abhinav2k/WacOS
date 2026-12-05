@@ -2019,7 +2019,7 @@ fn logo_menu() -> Vec<Item> {
         it(&tr("Novidades do WacOS"), 110),
         sep(),
         it(&tr("Ajustes do Sistema…"), 101),
-        it(&tr("Microsoft Store…"), 102),
+        it(&if app_store().is_some() { tr("App Store…") } else { tr("Microsoft Store…") }, 102),
         sep(),
         it(&tr("Itens Recentes"), 0).sub(recent),
         sep(),
@@ -2059,6 +2059,11 @@ fn open(what: &str, args: &str) {
     }
     shell::abrir(Some("open"), what, args, "", SW_SHOWNORMAL);
 }
+/// a App Store do WacOS, quando o ajuste appstore_padrao manda usá-la no lugar da Microsoft Store
+fn app_store() -> Option<String> {
+    let a = std::path::Path::new(&shell::dir()).join(comum::nomes::EXE_APPSTORE);
+    (shell::setting("appstore_padrao", "0") == "1" && a.exists()).then(|| a.to_string_lossy().into_owned())
+}
 fn open_finder(args: &str) {
     if let Some(a) = apps::list().iter().find(|a| a.finder) {
         shell::abrir(Some("open"), &a.launch, args, "", SW_SHOWNORMAL);
@@ -2092,7 +2097,10 @@ fn run(id: i32, app: Option<&mut App>) {
             100 => sobre::show(),
             110 => crate::novidades::show(),
             101 => shell::open_settings(""),
-            102 => open("ms-windows-store:", ""),
+            102 => match app_store() {
+                Some(a) => open(&a, ""),
+                None => open("ms-windows-store:", ""),
+            },
             103 => shell::open_force_quit(false),
             104 => {
                 let _ = SetSuspendState(false, false, false);

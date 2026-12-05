@@ -823,6 +823,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wacos-appstore"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "wacos-comum",
+]
+
+[[package]]
 name = "wacos-arquivador"
 version = "0.1.0"
 dependencies = [
