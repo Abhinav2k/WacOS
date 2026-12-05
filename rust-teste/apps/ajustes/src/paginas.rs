@@ -404,6 +404,7 @@ pub fn wifi() -> Page {
             rebuild();
         }, "")]));
     }
+    p.groups.push(g0(vec![crate::w_rede::linha_redes_conhecidas()])); // esquecer redes salvas (WlanDeleteProfile)
     p.groups.push(plain(buttons(vec![("Avançado…", f0(|| open_uri("ms-settings:network-wifisettings")))])));
     p
 }

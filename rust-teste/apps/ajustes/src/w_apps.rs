@@ -21,6 +21,8 @@ pub struct App {
     pub tamanho_kb: u64,
     pub desinstalar: String,
     pub instalado: String,
+    /// app da Store: o PackageFullName (desinstala pelo Remove-AppxPackage, sem administrador)
+    pub pacote: String,
 }
 static LISTA: Mutex<Option<Vec<App>>> = Mutex::new(None);
 static LENDO: Mutex<bool> = Mutex::new(false);
@@ -46,6 +48,7 @@ fn le_raiz(root: HKEY, base: &str, r: &mut Vec<App>) {
             tamanho_kb: wc::dword_or(root, &p, "EstimatedSize", 0) as u64,
             desinstalar: des,
             instalado: wc::sz(root, &p, "InstallDate").unwrap_or_default(),
+            pacote: String::new(),
         });
     }
 }
@@ -56,8 +59,31 @@ pub fn le_agora() -> Vec<App> {
     le_raiz(HKEY_LOCAL_MACHINE, U, &mut r);
     le_raiz(HKEY_LOCAL_MACHINE, U32, &mut r);
     le_raiz(HKEY_CURRENT_USER, U, &mut r);
+    for a in le_loja() {
+        if !r.iter().any(|x| x.nome.eq_ignore_ascii_case(&a.nome)) {
+            r.push(a);
+        }
+    }
     r.sort_by_key(|a| a.nome.to_lowercase());
     r
+}
+/// os apps da Store que dá para desinstalar: o pacote (Get-AppxPackage, sem os do sistema) com o nome do Iniciar
+/// (Get-StartApps, o mesmo nome que o Windows mostra)
+const LOJA: &str = r#"
+$p=@{}; Get-AppxPackage -PackageTypeFilter Main | Where-Object { -not $_.NonRemovable -and $_.SignatureKind -eq 'Store' } | ForEach-Object { $p[$_.PackageFamilyName]=$_ }
+$v=@{}; Get-StartApps | Where-Object { $_.AppID -like '*!*' } | ForEach-Object { $f=$_.AppID.Split('!')[0]; if($p.ContainsKey($f) -and -not $v.ContainsKey($f)){ $v[$f]=1; $x=$p[$f]; 'S'+[char]9+$_.Name+[char]9+$x.PackageFullName+[char]9+$x.Version } }
+"#;
+fn le_loja() -> Vec<App> {
+    let out = wc::ps_saida(LOJA, 60000).unwrap_or_default();
+    out.lines()
+        .filter_map(|l| {
+            let c: Vec<&str> = l.split('\t').collect();
+            if c.len() < 4 || c[0] != "S" || c[1].trim().is_empty() {
+                return None;
+            }
+            Some(App { nome: c[1].trim().into(), editora: "Microsoft Store".into(), versao: c[3].trim().into(), tamanho_kb: 0, desinstalar: String::new(), instalado: String::new(), pacote: c[2].trim().into() })
+        })
+        .collect()
 }
 /// a lista guardada; a primeira vez lê numa thread e refaz a página quando chega
 pub fn lista() -> Option<Vec<App>> {
@@ -96,7 +122,16 @@ fn tamanho(kb: u64) -> String {
     }
 }
 fn desinstala(a: &App) {
-    if !wc::confirma("Desinstalar?", &format!("{}\n\n{}", a.nome, tr("O desinstalador do programa vai abrir. Pode ser preciso permitir como administrador."))) {
+    if !wc::confirma("Desinstalar?", &format!("{}\n\n{}", a.nome, tr(if a.pacote.is_empty() { "O desinstalador do programa vai abrir. Pode ser preciso permitir como administrador." } else { "O app e os dados dele neste usuário serão apagados." }))) {
+        return;
+    }
+    if !a.pacote.is_empty() {
+        let pk = a.pacote.replace('\'', "''");
+        std::thread::spawn(move || {
+            wc::ps_saida(&format!("Remove-AppxPackage -Package '{pk}'"), 120000);
+            esquece();
+            rebuild();
+        });
         return;
     }
     let cmd = a.desinstalar.clone();
@@ -165,7 +200,7 @@ pub fn instalados() -> Page {
             p.groups.push(gr);
         }
     }
-    p.groups.push(g(vec![wc::so_windows("Apps da Microsoft Store e do sistema", "ms-settings:appsfeatures", "Os apps da Store só podem ser desinstalados pelo Windows")], "", ""));
+    p.groups.push(g(vec![wc::so_windows("Reparar ou redefinir apps da Store", "ms-settings:appsfeatures", "E os apps do sistema, que só o Windows desinstala")], "", ""));
     p
 }
 /// Geral > Aplicativos

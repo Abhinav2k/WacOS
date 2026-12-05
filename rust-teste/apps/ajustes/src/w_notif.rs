@@ -84,6 +84,55 @@ fn reg_flag(label: &str, key: &'static str, name: &'static str, def: u32, detail
         wc::set_dword(HKEY_CURRENT_USER, key, name, on as u32);
     }, detail)
 }
+/// "Banners, Central" / "Desligado", embaixo do nome na lista
+fn resumo(aumid: &str) -> String {
+    let k = format!("{NS}\\{aumid}");
+    if wc::dword_or(HKEY_CURRENT_USER, &k, "Enabled", 1) == 0 {
+        return tr("Desligado");
+    }
+    let mut v = Vec::new();
+    if wc::dword_or(HKEY_CURRENT_USER, &k, "ShowBanner", 1) != 0 {
+        v.push(tr("Banners"));
+    }
+    if wc::dword_or(HKEY_CURRENT_USER, &k, "ShowInActionCenter", 1) != 0 {
+        v.push(tr("Central"));
+    }
+    if v.is_empty() {
+        tr("Ligado")
+    } else {
+        v.join(", ")
+    }
+}
+/// a página de um app: permitir, banners, mostrar na Central e prioridade (Rank 0/99/1000 do Windows)
+fn app(aumid: String) -> Page {
+    let mut p = Page::default();
+    let k = format!("{NS}\\{aumid}");
+    let flag = |label: &str, nome: &'static str, detail: &str| {
+        let (k1, k2) = (k.clone(), k.clone());
+        toggle(label, move || wc::dword_or(HKEY_CURRENT_USER, &k1, nome, 1) != 0, move |on| {
+            wc::set_dword(HKEY_CURRENT_USER, &k2, nome, on as u32);
+            crate::rebuild();
+        }, detail)
+    };
+    let ligado = wc::dword_or(HKEY_CURRENT_USER, &k, "Enabled", 1) != 0;
+    p.groups.push(g0(vec![flag("Permitir notificações", "Enabled", "")]));
+    if ligado {
+        let (k1, k2) = (k.clone(), k.clone());
+        const RANK: [u32; 3] = [0, 99, 1000];
+        p.groups.push(g0(vec![
+            flag("Mostrar banners", "ShowBanner", "Os avisos aparecem no canto da tela"),
+            flag("Mostrar na Central de Notificações", "ShowInActionCenter", ""),
+            popup("Prioridade", &["Normal", "Alta", "Máxima"], move || {
+                let r = wc::dword_or(HKEY_CURRENT_USER, &k1, "Rank", 0);
+                RANK.iter().position(|x| *x == r).unwrap_or(0) as i32
+            }, move |i| {
+                wc::set_dword(HKEY_CURRENT_USER, &k2, "Rank", RANK[i.clamp(0, 2) as usize]);
+            }),
+        ]));
+    }
+    p.groups.push(g0(vec![wc::so_windows("Som e mais", "ms-settings:notifications", "O som de cada app e mostrar o conteúdo na tela bloqueada")]));
+    p
+}
 /// os grupos novos da página Notificações
 pub fn grupos() -> Vec<Group> {
     let mut gs = Vec::new();
@@ -96,11 +145,13 @@ pub fn grupos() -> Vec<Group> {
     match apps() {
         None => gr.rows.push(note("Lendo os aplicativos…")),
         Some(l) => {
+            // como no Mac: a lista diz o estado e cada app abre a página dele
             for (aumid, nome) in l {
-                let (a1, a2) = (aumid.clone(), aumid.clone());
-                let mut r = toggle(&nome, move || wc::dword_or(HKEY_CURRENT_USER, &format!("{NS}\\{a1}"), "Enabled", 1) != 0, move |on| {
-                    wc::set_dword(HKEY_CURRENT_USER, &format!("{NS}\\{a2}"), "Enabled", on as u32);
-                }, "");
+                let (a1, a2, n2) = (aumid.clone(), aumid.clone(), nome.clone());
+                let mut r = link_v(&nome, move || {
+                    let (a, n) = (a2.clone(), n2.clone());
+                    crate::push(&n.clone(), std::rc::Rc::new(move || app(a.clone())));
+                }, 0, 0, move || resumo(&a1));
                 r.literal_value = true;
                 gr.rows.push(r);
             }

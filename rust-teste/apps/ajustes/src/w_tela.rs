@@ -14,34 +14,62 @@ use crate::paginas::*;
 use crate::w_comum as wc;
 use crate::{rebuild, set_setting, setting};
 
-/// o caminho da tela principal: (adaptador, fonte) e (adaptador, alvo)
-fn principal() -> Option<(LUID, u32, LUID, u32)> {
+/// os caminhos ativos (adaptador, fonte, adaptador, alvo), a principal (a que está em (0,0)) primeiro
+fn caminhos() -> Vec<(LUID, u32, LUID, u32)> {
+    let mut r = Vec::new();
     unsafe {
         let (mut np, mut nm) = (0u32, 0u32);
         if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm).is_err() {
-            return None;
+            return r;
         }
         let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
         let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
         if QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None).is_err() {
-            return None;
+            return r;
         }
         paths.truncate(np as usize);
-        // a principal é a que está em (0,0); sem modo, a primeira
-        let mut melhor = None;
         for p in &paths {
             let mi = p.sourceInfo.Anonymous.modeInfoIdx as usize;
             let em_zero = modes.get(mi).map(|m| m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE && m.Anonymous.sourceMode.position.x == 0 && m.Anonymous.sourceMode.position.y == 0).unwrap_or(false);
             let v = (p.sourceInfo.adapterId, p.sourceInfo.id, p.targetInfo.adapterId, p.targetInfo.id);
             if em_zero {
-                return Some(v);
-            }
-            if melhor.is_none() {
-                melhor = Some(v);
+                r.insert(0, v);
+            } else {
+                r.push(v);
             }
         }
-        melhor
     }
+    r
+}
+/// a tela escolhida no popup "Tela" (com mais de um monitor); 0 = a principal
+static TELA: Global<usize> = Global::new(0);
+fn principal() -> Option<(LUID, u32, LUID, u32)> {
+    let c = caminhos();
+    c.get(*TELA.get()).or(c.first()).copied()
+}
+/// o nome do monitor (EDID) de um caminho
+fn nome_monitor(ad: LUID, id: u32) -> String {
+    unsafe {
+        let mut t = DISPLAYCONFIG_TARGET_DEVICE_NAME { header: DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, size: std::mem::size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32, adapterId: ad, id }, ..Default::default() };
+        if DisplayConfigGetDeviceInfo(&mut t.header) == 0 {
+            let n = from_w(&t.monitorFriendlyDeviceName);
+            if !n.is_empty() {
+                return n;
+            }
+        }
+    }
+    tr("Tela")
+}
+/// o nome GDI (\.\DISPLAY1) da fonte escolhida, para a rotação
+fn gdi_escolhida() -> Vec<u16> {
+    let Some((ad, id, _, _)) = principal() else { return Vec::new() };
+    unsafe {
+        let mut s = DISPLAYCONFIG_SOURCE_DEVICE_NAME { header: DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, size: std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32, adapterId: ad, id }, ..Default::default() };
+        if DisplayConfigGetDeviceInfo(&mut s.header) == 0 {
+            return s.viewGdiDeviceName.to_vec();
+        }
+    }
+    Vec::new()
 }
 
 // ---- escala
@@ -145,11 +173,11 @@ pub fn set_luz_noturna(on: bool) -> bool {
 
 // ---- rotação
 fn dm_atual() -> (Vec<u16>, DEVMODEW) {
-    let mut nome = Vec::new();
+    let mut nome = gdi_escolhida();
     unsafe {
         let mut dd = DISPLAY_DEVICEW { cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
         let mut k = 0;
-        while EnumDisplayDevicesW(PCWSTR::null(), k, &mut dd, 0).as_bool() {
+        while nome.is_empty() && EnumDisplayDevicesW(PCWSTR::null(), k, &mut dd, 0).as_bool() {
             k += 1;
             if dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE != 0 {
                 nome = dd.DeviceName.to_vec();
@@ -188,6 +216,17 @@ pub fn set_rotacao(r: i32) -> bool {
 pub fn linhas() -> Vec<Group> {
     let mut gs = Vec::new();
     let mut rows = Vec::new();
+    let cs = caminhos();
+    if cs.len() > 1 {
+        // mais de um monitor: a escala, a rotação, o HDR valem para a tela escolhida aqui
+        let nomes: Vec<String> = cs.iter().enumerate().map(|(i, c)| format!("{}{}", nome_monitor(c.2, c.3), if i == 0 { tr(" (principal)") } else { String::new() })).collect();
+        let mut t = popup_v("Tela", nomes, || *TELA.get() as i32, |i| {
+            *TELA.get() = i.max(0) as usize;
+            rebuild();
+        });
+        t.literal_value = true;
+        rows.push(t);
+    }
     if let Some((_, rec, max)) = escala() {
         let opts: Vec<String> = ESCALAS[..=max].iter().enumerate().map(|(i, v)| if i == rec { cf!(tr("%d%% (recomendado)"), *v) } else { format!("{v}%") }).collect();
         rows.push(popup_v("Escala", opts, || escala().map(|x| x.0 as i32).unwrap_or(0), |i| {
@@ -228,9 +267,94 @@ pub fn linhas() -> Vec<Group> {
     }
     gs.push(g(vec![
         wc::so_windows("Várias telas e organização", "ms-settings:display", "Duplicar, estender ou organizar as telas"),
-        wc::so_windows("Gráficos", "ms-settings:display-advancedgraphics", "Placa de vídeo por app, HDR automático, otimizações para jogos em janela"),
+        link("Gráficos", || crate::paginas::push_page("Gráficos", graficos), 0xE7F4, C_GRAY),
         wc::so_windows("Perfil de cor", "ms-settings:display-advanced", "Informações da tela e perfil de cor"),
     ], "Avançado", ""));
     let _ = (setting, set_setting);
     gs
+}
+
+// ---- Gráficos: a placa de vídeo de cada app (HKCU\Software\Microsoft\DirectX\UserGpuPreferences, "GpuPreference=N;")
+const GPU: &str = "Software\\Microsoft\\DirectX\\UserGpuPreferences";
+fn gpu_valores() -> Vec<(String, String)> {
+    use comum::windows::Win32::System::Registry::*;
+    let mut r = Vec::new();
+    unsafe {
+        let mut h = HKEY::default();
+        let k = wz(GPU);
+        if RegOpenKeyExW(HKEY_CURRENT_USER, pc(&k), 0, KEY_READ, &mut h).is_err() {
+            return r;
+        }
+        let mut i = 0;
+        loop {
+            let mut nome = [0u16; 1024];
+            let mut nn = nome.len() as u32;
+            let mut dado = [0u16; 512];
+            let mut nd = (dado.len() * 2) as u32;
+            let mut tipo = 0u32;
+            if RegEnumValueW(h, i, PWSTR(nome.as_mut_ptr()), &mut nn, None, Some(&mut tipo), Some(dado.as_mut_ptr() as *mut u8), Some(&mut nd)).is_err() {
+                break;
+            }
+            i += 1;
+            if tipo == REG_SZ.0 {
+                r.push((String::from_utf16_lossy(&nome[..nn as usize]), from_w(&dado)));
+            }
+        }
+        let _ = RegCloseKey(h);
+    }
+    r
+}
+/// 0 deixar o Windows decidir, 1 economia de energia, 2 alto desempenho
+fn gpu_pref(dado: &str) -> i32 {
+    dado.split(';').find_map(|p| p.trim().strip_prefix("GpuPreference=")).and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+fn set_gpu_pref(exe: &str, v: i32) {
+    let atual = gpu_valores().into_iter().find(|(n, _)| n.eq_ignore_ascii_case(exe)).map(|x| x.1).unwrap_or_default();
+    let mut partes: Vec<String> = atual.split(';').map(|p| p.trim().to_string()).filter(|p| !p.is_empty() && !p.starts_with("GpuPreference=")).collect();
+    partes.insert(0, format!("GpuPreference={v}"));
+    wc::set_sz(comum::windows::Win32::System::Registry::HKEY_CURRENT_USER, GPU, exe, &format!("{};", partes.join(";")));
+}
+fn escolhe_exe() -> Option<String> {
+    use comum::windows::Win32::System::Com::*;
+    use comum::windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use comum::windows::Win32::UI::Shell::*;
+    unsafe {
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let (n, f) = (wz(&tr("Aplicativos")), wz("*.exe"));
+        let _ = d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: pc(&n), pszSpec: pc(&f) }]);
+        d.Show(crate::window()).ok()?;
+        let p = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let s = from_w(p.as_wide());
+        CoTaskMemFree(Some(p.0 as *const std::ffi::c_void));
+        Some(s)
+    }
+}
+pub fn graficos() -> Page {
+    let mut p = Page::default();
+    const OPC: [&str; 3] = ["Deixar o Windows decidir", "Economia de energia", "Alto desempenho"];
+    let mut gr = g(vec![], "Placa de vídeo por aplicativo", "Alto desempenho usa a placa de vídeo dedicada, quando houver. Vale na próxima vez que o app abrir.");
+    let mut lista = gpu_valores();
+    lista.sort_by_key(|(n, _)| crate::w_comum::nome_exe(n).to_lowercase());
+    for (exe, _) in lista {
+        let (e1, e2) = (exe.clone(), exe.clone());
+        let mut r = popup(&crate::w_comum::nome_exe(&exe), &OPC, move || gpu_valores().into_iter().find(|(n, _)| *n == e1).map(|x| gpu_pref(&x.1)).unwrap_or(0), move |i| {
+            set_gpu_pref(&e2, i.clamp(0, 2));
+            rebuild();
+        });
+        r.detail = String::new(); // o Mac mostra só o nome (o caminho inteiro estourava a linha)
+        r.literal_value = true;
+        gr.rows.push(r);
+    }
+    if gr.rows.is_empty() {
+        gr.rows.push(note("Nenhum aplicativo com preferência."));
+    }
+    gr.rows.push(button("Adicionar um aplicativo", "Escolher…", || {
+        if let Some(exe) = escolhe_exe() {
+            set_gpu_pref(&exe, 2);
+            rebuild();
+        }
+    }, ""));
+    p.groups.push(gr);
+    p.groups.push(g0(vec![wc::so_windows("HDR automático e jogos em janela", "ms-settings:display-advancedgraphics", "Otimizações para jogos em janela, HDR automático e a placa padrão")]));
+    p
 }

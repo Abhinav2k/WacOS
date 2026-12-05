@@ -46,10 +46,13 @@ pub fn tabela() -> Vec<(&'static str, &'static str, Sub)> {
         ("microfone", "privacidade", Privacidade("microphone")),
         ("localizacao", "privacidade", Privacidade("location")),
         ("historicowu", "geral", HistoricoWU),
+        ("graficos", "telas", Pagina("Gráficos", crate::w_tela::graficos)),
+        ("redesconhecidas", "wifi", Pagina("Redes Conhecidas", crate::w_rede::redes_conhecidas)),
         // Sistema
         ("ms-settings:display", "telas", Nada),
         ("ms-settings:screenrotation", "telas", Nada),
         ("ms-settings:nightlight", "telas", Nada),
+        ("ms-settings:display-advancedgraphics", "telas", Pagina("Gráficos", crate::w_tela::graficos)),
         ("ms-settings:project", "telas", Nada),
         ("ms-settings:sound", "som", Nada),
         ("ms-settings:apps-volume", "som", Nada),

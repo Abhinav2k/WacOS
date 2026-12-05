@@ -197,10 +197,29 @@ pub fn pagina() -> Page {
         reg_flag("Sugestões no Configurações", HKEY_CURRENT_USER, CDM, "SubscribedContent-338393Enabled", 1, false, ""),
         reg_flag("Experiências personalizadas", HKEY_CURRENT_USER, PRIV, "TailoredExperiencesWithDiagnosticDataEnabled", 1, false, "Dicas e ofertas da Microsoft a partir dos dados de diagnóstico"),
     ], "Análise e Publicidade", ""));
+    // Pesquisa (Privacidade e segurança > Permissões da pesquisa) e fala/escrita (Fala, Personalização de escrita)
+    const SS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings";
+    const IP: &str = "Software\\Microsoft\\InputPersonalization";
+    p.groups.push(g(vec![
+        popup("SafeSearch", &["Desligado", "Moderado", "Rigoroso"], || wc::dword_or(HKEY_CURRENT_USER, SS, "SafeSearchMode", 1).min(2) as i32, |i| {
+            wc::set_dword(HKEY_CURRENT_USER, SS, "SafeSearchMode", i.clamp(0, 2) as u32);
+        }),
+        reg_flag("Pesquisar na conta Microsoft", HKEY_CURRENT_USER, SS, "IsMSACloudSearchEnabled", 1, false, "A pesquisa do Windows mostra resultados do OneDrive, do Outlook e do Bing"),
+        reg_flag("Pesquisar na conta de trabalho ou escola", HKEY_CURRENT_USER, SS, "IsAADCloudSearchEnabled", 1, false, ""),
+        reg_flag("Histórico de pesquisa neste dispositivo", HKEY_CURRENT_USER, SS, "IsDeviceSearchHistoryEnabled", 1, false, ""),
+        reg_flag("Destaques da pesquisa", HKEY_CURRENT_USER, SS, "IsDynamicSearchBoxEnabled", 1, false, "Datas e conteúdo do dia na caixa de pesquisa do Windows"),
+        reg_flag("Reconhecimento de fala online", HKEY_CURRENT_USER, "Software\\Microsoft\\Speech_OneCore\\Settings\\OnlineSpeechPrivacy", "HasAccepted", 0, false, "O ditado e os apps da Microsoft usam o reconhecimento de fala na nuvem"),
+        toggle("Dicionário pessoal de escrita", || wc::dword_or(HKEY_CURRENT_USER, IP, "RestrictImplicitTextCollection", 1) == 0, |on| {
+            let r = (!on) as u32;
+            wc::set_dword(HKEY_CURRENT_USER, IP, "RestrictImplicitTextCollection", r);
+            wc::set_dword(HKEY_CURRENT_USER, IP, "RestrictImplicitInkCollection", r);
+            wc::set_dword(HKEY_CURRENT_USER, "Software\\Microsoft\\InputPersonalization\\TrainedDataStore", "HarvestContacts", on as u32);
+            wc::set_dword(HKEY_CURRENT_USER, "Software\\Microsoft\\Personalization\\Settings", "AcceptedPrivacyPolicy", on as u32);
+        }, "O Windows aprende as suas palavras para sugerir e reconhecer melhor o que você digita e escreve à mão"),
+    ], "Pesquisa e Fala", ""));
     p.groups.push(g(vec![
         wc::so_windows("Dados de Diagnóstico", "ms-settings:privacy-feedback", "O que o Windows envia para a Microsoft"),
         wc::so_windows("Histórico de Atividades", "ms-settings:privacy-activityhistory", ""),
-        wc::so_windows("Permissões da Pesquisa", "ms-settings:search-permissions", "SafeSearch e a pesquisa na nuvem"),
         wc::so_windows("Ativação por Voz", "ms-settings:privacy-voiceactivation", ""),
     ], "Do Windows", ""));
     p.groups.push(g(vec![
