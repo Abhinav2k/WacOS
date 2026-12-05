@@ -948,8 +948,19 @@ pub unsafe fn foto_vidro(dc: &ID2D1DeviceContext, r: RectF, radius: f32, tint: C
     }
     fill_tint(dc, r, radius, tint);
 }
+/// a foto de um painel com Piece::piso (alertas, Executar, Cores/Fontes): a tinta não desce abaixo da do painel, como
+/// ao vivo
+pub unsafe fn foto_vidro_piso(dc: &ID2D1DeviceContext, r: RectF, radius: f32, tint: Cor) {
+    PISO_FOTO.with(|p| p.set(tint.a));
+    foto_vidro(dc, r, radius, tint);
+    PISO_FOTO.with(|p| p.set(0.0));
+}
+thread_local! {
+    static PISO_FOTO: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+}
 unsafe fn fill_tint(dc: &ID2D1DeviceContext, r: RectF, radius: f32, tint: Cor) {
-    let t = adjust_tint(tint);
+    let mut t = adjust_tint(tint);
+    t.a = t.a.max(PISO_FOTO.with(|p| p.get()));
     if let Ok(b) = dc.CreateSolidColorBrush(&t, None) {
         dc.FillRoundedRectangle(&comum::rr(r, radius, radius), &b);
     }
