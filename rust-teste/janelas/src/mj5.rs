@@ -673,6 +673,9 @@ pub fn attach(h: HWND, mode: i32) {
             let ativa = GetForegroundWindow() == h;
             cores_do_estado(i, ativa);
         }
+        if i.custom {
+            vigia_ordem_das_filhas();
+        }
         if !i.custom {
             // sem título, ícone e botões do Windows (a barra fica só com a cor)
             let flags = WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON | WTNCA_NOSYSMENU;
@@ -1203,4 +1206,33 @@ unsafe fn outra_com_abas(h: HWND) -> bool {
     let mut b = B { h, pid: GetCurrentProcessId(), achou: false };
     let _ = EnumWindows(Some(cb), LPARAM(&mut b as *mut B as isize));
     b.achou
+}
+/// o WinUI (WhatsApp, Proton VPN) põe uma filha dele por cima das outras ao ativar a janela: a faixa filha ficava
+/// embaixo e o título/ícone do app apareciam por cima dos botões do Mac até a próxima volta do relógio (o pisca). O
+/// aviso de "filhas reordenadas" chega na mesma hora, nesta thread: a faixa volta ao topo antes do próximo quadro
+pub fn vigia_ordem_das_filhas() {
+    thread_local! {
+        static POSTO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if POSTO.with(|p| p.replace(true)) {
+        return;
+    }
+    unsafe {
+        let _ = SetWinEventHook(EVENT_OBJECT_REORDER, EVENT_OBJECT_REORDER, g_mod(), Some(filhas_reordenadas), GetCurrentProcessId(), GetCurrentThreadId(), WINEVENT_INCONTEXT);
+    }
+}
+unsafe extern "system" fn filhas_reordenadas(_: HWINEVENTHOOK, _: u32, h: HWND, _: i32, _: i32, _: u32, _: u32) {
+    crate::guarda((), || {
+        if h.0.is_null() {
+            return;
+        }
+        let Some(i) = info_of(h) else { return };
+        if i.owner != h || !i.custom || !i.filho || i.overlay.0.is_null() || !visible(i.overlay) {
+            return;
+        }
+        if GetWindow(h, GW_CHILD).unwrap_or_default() != i.overlay {
+            i.n_topo += 1;
+            let _ = SetWindowPos(i.overlay, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    })
 }
