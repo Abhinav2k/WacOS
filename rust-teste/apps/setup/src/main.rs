@@ -640,7 +640,7 @@ fn register_uninstall() {
     reg_set_str(hk, UNINST_KEY, Some("Publisher"), "WacOS");
     reg_set_str(hk, UNINST_KEY, Some("DisplayIcon"), &format!("{setup},0"));
     reg_set_str(hk, UNINST_KEY, Some("InstallLocation"), &dest);
-    reg_set_str(hk, UNINST_KEY, Some("URLInfoAbout"), "https://gitlab.com/renzyx/WacOS");
+    reg_set_str(hk, UNINST_KEY, Some("URLInfoAbout"), "https://github.com/renzyxreal/WacOS");
     reg_set_str(hk, UNINST_KEY, Some("UninstallString"), &format!("\"{setup}\" --desinstalar"));
     reg_set_str(hk, UNINST_KEY, Some("ModifyPath"), &format!("\"{setup}\""));
     reg_set_dword(hk, UNINST_KEY, "NoRepair", 1);
@@ -2127,7 +2127,7 @@ fn next() {
             return;
         }
         Page::Error => {
-            shell_open("https://gitlab.com/renzyx/WacOS", None);
+            shell_open("https://github.com/renzyxreal/WacOS", None);
             unsafe {
                 let _ = PostMessageW(a().hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
             }

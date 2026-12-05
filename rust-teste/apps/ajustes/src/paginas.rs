@@ -728,7 +728,7 @@ pub fn atualizacao() -> Page {
             let setup = format!("{}\\WacOSSetup.exe", upd_root());
             if !std::path::Path::new(&upd_script()).exists() {
                 // issue #326: sem a instalação normal, a página da versão nova (o WacOS-Rust.zip está nela)
-                shell_open("https://gitlab.com/renzyx/WacOS", None);
+                shell_open("https://github.com/renzyxreal/WacOS", None);
                 return;
             }
             if std::path::Path::new(&setup).exists() {

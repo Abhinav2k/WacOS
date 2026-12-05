@@ -95,7 +95,7 @@ pub fn favoritos() -> Vec<Link> {
             ("Apple", "https://www.apple.com/"),
             ("Wikipedia", "https://www.wikipedia.org/"),
             ("YouTube", "https://www.youtube.com/"),
-            ("GitLab", "https://gitlab.com/renzyx/WacOS"),
+            ("GitHub", "https://github.com/renzyxreal/WacOS"),
             ("Google Maps", "https://maps.google.com/"),
             ("News", "https://news.google.com/"),
             ("Weather", "https://weather.com/"),

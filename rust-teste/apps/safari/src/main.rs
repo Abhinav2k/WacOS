@@ -2747,7 +2747,7 @@ fn main() {
     match arg_valor("--vista").as_deref() {
         Some("abas") => {
             // a Visão Geral com algumas abas de exemplo (as miniaturas chegam pelo motor)
-            for u in ["https://www.apple.com/", "https://www.wikipedia.org/", "https://gitlab.com/renzyx/WacOS"] {
+            for u in ["https://www.apple.com/", "https://www.wikipedia.org/", "https://github.com/renzyxreal/WacOS"] {
                 nova_aba(Some(u), false);
             }
             nova_aba(None, false);
