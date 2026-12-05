@@ -273,8 +273,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         let (ba, bb) = (ya.max(cy - (10.0 * sc) as i32), yb.min(cy + (10.0 * sc) as i32));
         let ink = |x: i32| (ba..bb).any(|y| dist3(at(x, y), bg) > 40);
         let lights = (patch_l(i) * sc) as i32;
-        // (o grupo movido recebe o mouse repassado por mensagem: só o Chromium aceita)
-        let s0 = if i.cromo { (x0 + 1..x1.min(x0 + lights)).find(|&x| ink(x)).unwrap_or(-1) } else { -1 };
+        let s0 = (x0 + 1..x1.min(x0 + lights)).find(|&x| ink(x)).unwrap_or(-1);
         if s0 >= 0 {
             let need = (24.0 * sc) as i32;
             // o fim de um grupo que começa em `de`: o último ponto com desenho antes de um vão de 24 pt (e o vão achado)
@@ -446,12 +445,12 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
                 }
             }
         }
-        if sobra && !i.cromo && !recusa {
-            // o app desenha debaixo dos botões do Mac (ícone e título do WhatsApp, abas do Terminal e do Bloco de Notas,
-            // a barra de acesso rápido do Office): os botões vão para a faixa da direita, no lugar dos do Windows. Fica
-            // assim para esta janela (sem ir e voltar a cada medida)
-            if !i.direita {
-                i.direita = true;
+        // fora do Chromium os botões ficam à esquerda como no Mac, com o que o app desenha ali (ícone e título do
+        // WhatsApp) levado para depois deles; só quando não há como levar (uma fileira de abas longa) eles vão para a
+        // faixa da direita, no lugar dos do Windows, em vez de a janela ficar sem os botões do Mac
+        if !i.cromo && !recusa {
+            if sobra != i.direita {
+                i.direita = sobra;
                 place_overlay(i);
             }
             sobra = false;

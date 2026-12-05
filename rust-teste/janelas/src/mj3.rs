@@ -197,7 +197,12 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                 let _ = KillTimer(h, 7);
                 if let Some(i) = inf {
                     let p = pt_l;
-                    let (alvo, _) = alvo_movido(i, p);
+                    let (mut alvo, _) = alvo_movido(i, p);
+                    // WinUI 3 e UWP: o que anda para depois dos botões é o ícone e o título do app; o clique ali é da
+                    // barra (arrastar, duplo clique)
+                    if alvo == 1 && !i.cromo && matches!(class_name(i.owner).as_str(), "WinUIDesktopWin32WindowClass" | "ApplicationFrameWindow") {
+                        alvo = 0;
+                    }
                     if alvo == 2 {
                         i.press = 101; // o ˅: o clique inteiro vai quando o botão solta
                         SetCapture(h);
