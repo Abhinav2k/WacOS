@@ -908,3 +908,4 @@
 { L"Encerrar Sessão…", L"Log Out…" },
 { L"Somente a Tela do PC", L"PC Screen Only" },
 { L"Somente a Segunda Tela", L"Second Screen Only" },
+{ L"Estender as Telas", L"Extend" },

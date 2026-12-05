@@ -42,7 +42,7 @@ fn monitores() -> i32 {
     unsafe { GetSystemMetrics(SM_CMONITORS) }
 }
 pub fn itens(atual: Option<usize>, dois: bool) -> Vec<Item> {
-    let nomes = [tr("Somente a Tela do PC"), tr("Duplicar"), tr("Estender"), tr("Somente a Segunda Tela")];
+    let nomes = [tr("Somente a Tela do PC"), tr("Duplicar"), tr("Estender as Telas"), tr("Somente a Segunda Tela")];
     nomes.into_iter().enumerate().map(|(i, n)| Item::new(n, i as i32 + 1).checked(atual == Some(i)).disabled(!dois && i != 0)).collect()
 }
 pub fn abrir() {
