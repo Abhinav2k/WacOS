@@ -931,7 +931,7 @@ fn pergunta_do_mac(sn: &WinSnap) -> bool {
     let titulo = if nome.is_empty() { tr("Já existe um item com este nome neste local.") } else { format!("{}{nome}{}", tr("Já existe um item chamado “"), tr("” neste local.")) };
     let info = if mover { tr("Deseja substituí-lo pelo que você está movendo?") } else { tr("Deseja substituí-lo pelo que você está copiando?") };
     let (win, tile, ch) = (t.win, t.id.clone(), chave.clone());
-    let ok = alertas::escolher(
+    let ok = alertas::escolher_largo(
         &titulo,
         &info,
         &tr("Substituir"),
@@ -941,7 +941,7 @@ fn pergunta_do_mac(sn: &WinSnap) -> bool {
             perguntados().insert(ch, unsafe { GetTickCount() }.max(1));
             command(win, &tile, if r == 1 { "IdTileKeepSource" } else if r == 2 { "IdTileKeepDest" } else { "eltCancelButton" });
         }),
-        "pack:Finder",
+        &format!("doc:{nome}"),
     );
     if !ok {
         return false;
