@@ -100,3 +100,18 @@ para a faixa da direita, no lugar dos do Windows, na ordem do semaforos_direita 
   tirada (a janela foi fechada antes).
 - Windows Terminal: o gancho entrou (shell.log), sem janela à mostra para foto.
 - Office e Firefox: não instalados/abertos aqui; sem teste.
+
+## Botões sempre à esquerda (057a11d, cae0dcf; instalado rust-cae0dcf, 05/12 03:50)
+
+Pedido do usuário: os botões do Mac sempre à esquerda. Fora do Chromium, o que o app desenha debaixo deles (ícone e
+título do WhatsApp) agora anda para depois deles, como as setas do Discord; o clique na cópia vai para a filha do app
+naquele ponto (em WinUI 3 e UWP, onde a cópia é o ícone e o título, age como a barra: arrastar, duplo clique). A
+faixa da direita só fica com os botões quando o que está à esquerda não tem como andar (fileira de abas longa).
+
+- WhatsApp: botões à esquerda, ícone e título depois deles (tb-whatsapp5.png).
+- ChatGPT: botões à esquerda, barra lateral/setas/File/Edit/View/Help depois deles, fundo igual à barra
+  (tb-chatgpt4-esq.png). Antes de cae0dcf o fundo saía #7F7F7F: o ChatGPT estava todo coberto pelo Chrome, o Chromium
+  para de desenhar e a foto do app vinha cinza. Agora janela toda coberta não é medida nem tem a cor trocada.
+- Achado no teste: o tb-barra.ps1 deixava a janela "sempre por cima" ao devolvê-la para baixo do Dock; o Shell
+  reiniciado então via "tela cheia/apresentação" e não punha o gancho em nada novo até trocar de janela. Script
+  corrigido; o WhatsApp foi devolvido ao normal.
