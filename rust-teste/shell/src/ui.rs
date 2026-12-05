@@ -997,9 +997,28 @@ pub fn accent() -> Cor {
     let c = ACCENTS.iter().find(|(n, _)| *n == d).map(|x| x.1).unwrap_or(0x007AFF);
     col(((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0, 1.0)
 }
-/// estilo + cor de destaque (para os caches: trocar a cor refaz os ícones Tingidos)
+/// icon_style e icon_style_key memorizados por (geração dos ajustes, modo escuro): eram 2 a 4 leituras de ajuste e um
+/// format! por ícone por quadro no Dock, no Launchpad e no Spotlight
+fn estilo_memo() -> (String, String) {
+    // o Liquid Glass vem do estilo do backdrop (relido depois do ajuste): entra na chave também
+    static M: Mutex<Option<(u64, bool, bool, String, String)>> = Mutex::new(None);
+    let (g, d, lq) = (shell::geracao(), dark(), crate::liquid::on());
+    if let Some(m) = M.lock().unwrap().as_ref().filter(|m| m.0 == g && m.1 == d && m.2 == lq) {
+        return (m.3.clone(), m.4.clone());
+    }
+    let (st, k) = (icon_style_calc(), icon_style_key_calc());
+    *M.lock().unwrap() = Some((g, d, lq, st.clone(), k.clone()));
+    (st, k)
+}
 pub fn icon_style_key() -> String {
-    let st = icon_style();
+    estilo_memo().1
+}
+pub fn icon_style() -> String {
+    estilo_memo().0
+}
+/// estilo + cor de destaque (para os caches: trocar a cor refaz os ícones Tingidos)
+fn icon_style_key_calc() -> String {
+    let st = icon_style_calc();
     if st == "padrao" {
         st
     } else {
@@ -1007,7 +1026,7 @@ pub fn icon_style_key() -> String {
     }
 }
 /// padrao | escuro | transparente | tingido (só com o Liquid Glass)
-pub fn icon_style() -> String {
+fn icon_style_calc() -> String {
     if !crate::liquid::on() {
         return "padrao".into();
     }
