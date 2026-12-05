@@ -891,4 +891,7 @@
 { L"Ajuda da App Store", L"App Store Help" },
 { L"Abrir a App Store no lugar da Microsoft Store", L"Open App Store instead of Microsoft Store" },
 { L"A Microsoft Store e os links ms-windows-store: abrem na App Store do WacOS.", L"Microsoft Store and ms-windows-store: links open in the WacOS App Store." },
+{ L"Cores", L"Colors" },
+{ L"Fontes", L"Fonts" },
+{ L"A rápida raposa marrom pula", L"The quick brown fox jumps" },
 { L"Em destaque", L"Featured" },

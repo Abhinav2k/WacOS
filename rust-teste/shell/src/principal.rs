@@ -1131,6 +1131,7 @@ fn restore() {
     sombras::stop();
     alertas::stop();
     crate::executar::stop();
+    crate::paineis::stop();
     progresso::stop();
     bloqueio::stop();
     mesa::stop(!CRASHED.load(Ordering::Relaxed) && !SESSION_ENDING.load(Ordering::Relaxed)); // sem Explorador: ele volta
@@ -2190,6 +2191,9 @@ pub fn rodar(args: &[String]) -> i32 {
         }
         if !crate::executar::create(hi) {
             log!("executar: janela não criada");
+        }
+        if !crate::paineis::create(hi) {
+            log!("paineis: janela não criada");
         }
         if !crate::novidades::create(hi) {
             log!("novidades: janela não criada");

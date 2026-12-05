@@ -10,6 +10,7 @@ mod ajudante;
 mod alertas;
 mod desligar; // o Desligar do Windows (Alt+F4 na área de trabalho) no alerta do Mac (desligar_mac=1)
 mod propriedades; // Propriedades do Windows -> Obter Informações do Finder (propriedades_mac=1)
+mod paineis; // Cor e Fonte do Windows -> Painel de Cores e de Fontes do Mac (cores_mac=1, fontes_mac=1)
 mod executar; // a Executar (Win+R) do Windows no visual do Mac (executar_mac=1)
 mod apps;
 mod atalhos;

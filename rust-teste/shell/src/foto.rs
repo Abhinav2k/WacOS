@@ -148,6 +148,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::missioncontrol::foto(w, h, extra == "aberta");
         } else if nome == "bloqueio" {
             crate::bloqueio::foto(w, h, extra);
+        } else if nome == "cores" || nome == "fontes" {
+            crate::paineis::foto(w, h, nome == "fontes"); // Painel de Cores / de Fontes do Mac
         } else if nome == "executar" {
             crate::executar::foto(w, h, extra); // --painel=executar[:<texto digitado>]
         } else if nome == "alerta" {
