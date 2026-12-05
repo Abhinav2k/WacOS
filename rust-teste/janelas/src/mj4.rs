@@ -285,7 +285,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         if s0 >= 0 {
             let need = (24.0 * sc) as i32;
             // o fim de um grupo que começa em `de`: o último ponto com desenho antes de um vão de 24 pt (e o vão achado)
-            let fim = |de: i32, ate: i32| -> (i32, i32) {
+            let fim_n = |de: i32, ate: i32, need: i32| -> (i32, i32) {
                 let (mut e, mut gap) = (de, 0);
                 let mut x = de;
                 while x < x1.min(ate) {
@@ -302,6 +302,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
                 }
                 (e, gap)
             };
+            let fim = |de: i32, ate: i32| fim_n(de, ate, need);
             let (lx0, lp, lr) = lights_layout(i);
             let src = x0.max(s0 - (2.0 * sc) as i32);
             // como no Mac (medido no Chrome do Mac): o 1º item da barra ~16 pt depois do verde
@@ -333,6 +334,18 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
                 }
                 e0 = e;
                 gap = g;
+            }
+            // Chromium estreito (Claude com ~600 px): o título encosta nas setas e não há vão de 24 pt. Em vez de recusar
+            // (os botões do Mac sumiam), o grupo acaba no primeiro vão de 8 pt e anda assim mesmo: a cópia do DWM é
+            // opaca e cobre o começo do título
+            if !livre && gap < need && i.cromo {
+                let (e2, g2) = fim_n(s0, x0 + (220.0 * sc) as i32, (8.0 * sc) as i32);
+                let cw2 = e2 - s0 + 1 + (4.0 * sc) as i32;
+                if g2 >= (8.0 * sc) as i32 && dst + cw2 + ((8.0 * sc) as i32) < x1 - (i.patch_r * sc) as i32 {
+                    e0 = e2;
+                    cw = cw2;
+                    livre = true;
+                }
             }
             // a altura de verdade do grupo dentro da barra; e ele tem de acabar dentro da barra (o sino do TeamSpeak)
             let (gt, gb) = altura_do_grupo(&|xx: i32, yy: i32| dist3(at(xx, yy), bg) > 40, s0, e0, ya, yb.min(hh - 1), sc);
