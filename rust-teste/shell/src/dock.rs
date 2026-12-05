@@ -3082,7 +3082,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             if st.dragging {
                 st.drag_out = y < st.bg.top - st.tile * 1.2;
                 st.mouse_x = x;
-                paint();
+                ui::frame_clock(st.icons, WM_DOCKFRAME, true); // arrastando, o relógio está ligado: pinta no quadro
                 return LRESULT(0);
             }
             // acima dos ícones (fora da ampliação) já é fora do Dock: solta a faixa na hora
@@ -3112,8 +3112,10 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 atualiza_previa(hv);
             }
             if hv != st.hover || st.magnify {
+                // no próximo quadro da tela, não a cada movimento: um mouse de 1000 Hz pintava o Dock várias vezes por
+                // quadro (e o relógio pintava de novo). O quadro pinta e desliga o relógio se nada mais anima
                 st.hover = hv;
-                paint();
+                ui::frame_clock(st.icons, WM_DOCKFRAME, true);
             }
             return LRESULT(0);
         }
