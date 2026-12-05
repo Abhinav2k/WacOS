@@ -148,6 +148,15 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::missioncontrol::foto(w, h, extra == "aberta");
         } else if nome == "bloqueio" {
             crate::bloqueio::foto(w, h, extra);
+        } else if nome == "winx" {
+            // o Win+X no menu do Mac (winx.rs), abaixo da Apple, com o submenu de Desligar aberto em --painel=winx:desligar
+            let itens = crate::winx::itens();
+            let k = ui::foto_scale();
+            let mut s = ui::GpuSurface { foto_pos: (8.0 * k, 26.0 * k), ..Default::default() };
+            if let Some(dc) = ui::gpu_begin(&mut s, (320.0 * k) as i32, (560.0 * k) as i32, k) {
+                unsafe { comum::ctxmenu::draw_on(&dc.cast().unwrap(), 0.0, 0.0, &itens, ui::dark(), if extra == "desligar" { 17 } else { 11 }, 1.0) };
+                ui::gpu_end(&mut s);
+            }
         } else if nome == "cores" || nome == "fontes" {
             crate::paineis::foto(w, h, nome == "fontes"); // Painel de Cores / de Fontes do Mac
         } else if nome == "executar" {

@@ -1,0 +1,85 @@
+//! Win+X (o menu "Quick Link" do Windows, com Gerenciador de Dispositivos, Terminal, Desligar...) no menu do Mac:
+//! os mesmos itens no menu de vidro do WacOS (comum::ctxmenu), abaixo da Apple, e cada um abre o nosso quando existe
+//! (Monitor de Atividade, Ajustes do Sistema, Finder, Spotlight, Terminal). `winx_mac=1` liga; desligado por padrão;
+//! fora do Leopard. Só com o gancho completo do teclado (o mesmo do Win+E/Win+D); desligado, o Win+X segue para o
+//! Windows como sempre.
+use comum::ctxmenu::{self, Item};
+use comum::windows::Win32::Foundation::*;
+use comum::windows::Win32::Graphics::Gdi::*;
+use comum::windows::Win32::UI::WindowsAndMessaging::*;
+use comum::*;
+
+use crate::{liquid, log, menubar, mesa, shell};
+
+pub fn ligado() -> bool {
+    shell::setting("winx_mac", "0") == "1" && !liquid::leopard()
+}
+/// os itens, na ordem do Win+X do Windows 11 (ids: 1..=99 ações daqui; 100+ o menu da Apple)
+pub fn itens() -> Vec<Item> {
+    vec![
+        Item::new(tr("Aplicativos Instalados"), 1),
+        Item::new(tr("Opções de Energia"), 2),
+        Item::new(tr("Visualizador de Eventos"), 3),
+        Item::new(tr("Sistema"), 4),
+        Item::new(tr("Gerenciador de Dispositivos"), 5),
+        Item::new(tr("Conexões de Rede"), 6),
+        Item::new(tr("Gerenciamento de Disco"), 7),
+        Item::new(tr("Gerenciamento do Computador"), 8),
+        Item::new(tr("Terminal"), 9),
+        Item::new(tr("Terminal (Administrador)"), 10),
+        Item::sep(),
+        Item::new(tr("Monitor de Atividade"), 11).shortcut("Ctrl+Shift+Esc"),
+        Item::new(tr("Ajustes do Sistema"), 12),
+        Item::new(tr("Finder"), 13).shortcut("Win+E"),
+        Item::new(tr("Spotlight"), 14).shortcut(tr("Win+Espaço")),
+        Item::new(tr("Executar…"), 15).shortcut("Win+R"),
+        Item::sep(),
+        Item::new(tr("Desligar ou Encerrar Sessão"), 16).sub(vec![
+            Item::new(tr("Repousar"), 104),
+            Item::new(tr("Reiniciar…"), 105),
+            Item::new(tr("Desligar…"), 106),
+            Item::sep(),
+            Item::new(tr("Bloquear Tela"), 107),
+            Item::new(tr("Encerrar Sessão…"), 108),
+        ]),
+        Item::new(tr("Mesa"), 17).shortcut("Win+D"),
+    ]
+}
+fn abre(arquivo: &str, args: &str) {
+    shell::abrir(Some("open"), arquivo, args, "", SW_SHOWNORMAL);
+}
+/// abre o menu abaixo da Apple, no monitor do ponteiro (o Mac não tem Win+X; o lugar dele é o menu da Apple)
+pub fn abrir() {
+    let p = unsafe {
+        let mut c = POINT::default();
+        let _ = GetCursorPos(&mut c);
+        let mon = MonitorFromPoint(c, MONITOR_DEFAULTTOPRIMARY);
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(mon, &mut mi);
+        let k = crate::ui::scale_mon(mon);
+        POINT { x: mi.rcMonitor.left + (8.0 * k) as i32, y: mi.rcMonitor.top + menubar::height_on(mon) }
+    };
+    log!("winx: menu do Mac no lugar do Win+X");
+    let id = ctxmenu::show_items(shell::msg_wnd(), p, &itens());
+    match id {
+        1 => shell::open_settings("ms-settings:appsfeatures"),
+        2 => shell::open_settings("ms-settings:powersleep"),
+        3 => abre("eventvwr.msc", ""),
+        4 => shell::open_settings("ms-settings:about"),
+        5 => abre("devmgmt.msc", ""),
+        6 => shell::open_settings("ms-settings:network"),
+        7 => abre("diskmgmt.msc", ""),
+        8 => abre("compmgmt.msc", ""),
+        9 => abre(&format!("{}\\{}", shell::dir(), nomes::EXE_TERMINAL), ""),
+        10 => shell::abrir(Some("runas"), "powershell.exe", "-NoExit", "", SW_SHOWNORMAL), // o UAC pergunta
+        11 => shell::open_monitor(),
+        12 => shell::open_settings(""),
+        13 => mesa::win_key('E' as u16),
+        14 => crate::spotlight::toggle(),
+        // num processo à parte: a Executar do Mac (executar_mac) pega essa também
+        15 => abre("rundll32.exe", "shell32.dll,#61"),
+        17 => mesa::win_key('D' as u16),
+        104..=108 => menubar::acao_da_apple(id),
+        _ => {}
+    }
+}

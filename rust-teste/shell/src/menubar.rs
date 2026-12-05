@@ -2076,6 +2076,10 @@ pub(crate) fn icone_pc() -> &'static str {
         "sym:pc"
     }
 }
+/// uma ação do menu da Apple vinda de fora (o Win+X do Mac: Repouso, Reiniciar…, Desligar…, Bloquear, Encerrar Sessão…)
+pub(crate) fn acao_da_apple(id: i32) {
+    run(id, None);
+}
 fn run(id: i32, app: Option<&mut App>) {
     if let Some(k) = KEY_CMDS.iter().find(|k| k.id == id) {
         // atalho de teclado para o app ativo
