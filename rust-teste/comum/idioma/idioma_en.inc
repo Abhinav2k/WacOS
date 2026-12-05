@@ -931,3 +931,5 @@
 { L"Usado:", L"Used:" },
 { L"Original:", L"Original:" },
 { L" bytes", L" bytes" },
+{ L"Desligada, a barra de menus não aparece e as janelas usam o topo da tela.", L"When off, the menu bar is hidden and windows use the top of the screen." },
+{ L"Desligado, o Dock não aparece e não reserva espaço na tela (para usar outro, como o MyDockFinder).", L"When off, the Dock is hidden and reserves no space on screen (to use another one, like MyDockFinder)." },
