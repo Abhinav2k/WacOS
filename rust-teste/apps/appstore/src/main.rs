@@ -1112,11 +1112,9 @@ fn paint_lateral(h: f32) {
     if tela() == Tela::Conta {
         fill(r, if d { rgb(255, 255, 255, 0.10) } else { rgb(0, 0, 0, 0.07) }, rad);
     }
-    // como no topo da lateral do Ajustes: foto, nome completo e "Conta do Windows"
-    avatar(pt(r.left + 20.0, cy), 15.0);
-    text(&usuario(), tf("nome"), rf(r.left + 42.0, cy - 16.0, r.right - 6.0, cy + 1.0), c.texto);
-    let sub = if comum::ajustes::setting("ocultar_windows", "0") == "1" { tr("Conta") } else { tr("Conta do Windows") };
-    text(&sub, tf("sub"), rf(r.left + 42.0, cy, r.right - 6.0, cy + 16.0), c.cinza);
+    // como no rodapé da lateral da App Store do Mac: só a foto da conta e o nome
+    avatar(pt(r.left + 18.0, cy), 13.0);
+    text(&usuario(), tf("side"), rf(r.left + 38.0, r.top, r.right - 6.0, r.bottom), c.texto);
     hit(K::Conta, "", r);
 }
 
