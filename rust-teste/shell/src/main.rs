@@ -8,6 +8,7 @@ mod ampliar;
 mod verde;
 mod ajudante;
 mod alertas;
+mod executar; // a Executar (Win+R) do Windows no visual do Mac (executar_mac=1)
 mod apps;
 mod atalhos;
 mod bloqueio;

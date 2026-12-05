@@ -620,15 +620,19 @@ unsafe extern "system" fn def_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
 /// seguindo o canto arredondado do cartão
 fn shadow_show(x: i32, y: i32, w_: i32, h: i32, k: f32, radius: f32) {
     let st = g();
+    sombra(&mut st.shadow, st.back, x, y, w_, h, k, radius);
+}
+/// a mesma sombra para outro painel (a Executar do Mac): `slot` guarda a janela da sombra, que fica logo abaixo de `abaixo`
+pub fn sombra(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k: f32, radius: f32) {
     unsafe {
-        if st.shadow.0.is_null() {
+        if slot.0.is_null() {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(def_proc), hInstance: shell::inst(), lpszClassName: w!("ShellAlertaSombra"), ..Default::default() });
-            st.shadow = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, w!("ShellAlertaSombra"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, shell::inst(), None).unwrap_or_default();
-            if !st.shadow.0.is_null() {
-                apps::ours().push(st.shadow);
+            *slot = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, w!("ShellAlertaSombra"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, shell::inst(), None).unwrap_or_default();
+            if !slot.0.is_null() {
+                apps::ours().push(*slot);
             }
         }
-        if st.shadow.0.is_null() {
+        if slot.0.is_null() {
             return;
         }
         let (sigma, dy, amount, r) = (22.0 * k, 12.0 * k, if ui::dark() { 0.55 } else { 0.30 }, radius * k);
@@ -668,8 +672,8 @@ fn shadow_show(x: i32, y: i32, w_: i32, h: i32, k: f32, radius: f32) {
         let zero = POINT::default();
         let size = SIZE { cx: ww, cy: hh };
         let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-        let _ = UpdateLayeredWindow(st.shadow, None, Some(&pos), Some(&size), mem, Some(&zero), COLORREF(0), Some(&bf), ULW_ALPHA);
-        let _ = SetWindowPos(st.shadow, st.back, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        let _ = UpdateLayeredWindow(*slot, None, Some(&pos), Some(&size), mem, Some(&zero), COLORREF(0), Some(&bf), ULW_ALPHA);
+        let _ = SetWindowPos(*slot, abaixo, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         SelectObject(mem, old);
         let _ = DeleteObject(dib);
         let _ = DeleteDC(mem);

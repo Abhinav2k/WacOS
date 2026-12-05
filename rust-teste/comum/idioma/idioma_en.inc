@@ -785,3 +785,8 @@
 { L"Rotas", L"Routes" },
 { L"Relatar um Problema", L"Report an Issue" },
 { L"Conta", L"Account" },
+{ L"Digite o nome de um programa, pasta, documento ou site para abrir.", L"Type the name of a program, folder, document, or website to open." },
+{ L"Procurar…", L"Browse…" },
+{ L"Procurar", L"Browse" },
+{ L"Programa, pasta, documento ou endereço", L"Program, folder, document, or address" },
+{ L"Todos os arquivos", L"All Files" },
