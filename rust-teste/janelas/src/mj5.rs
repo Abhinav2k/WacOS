@@ -346,7 +346,16 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 }
                 if i.custom {
                     i.layout_at = 0; // a barra do app se rearruma no tamanho novo: mede de novo
-                    i.size_at = tick() | 1; // a cor da barra só é lida de novo quando a janela assentar
+                    i.size_at = tick() | 1;
+                    i.fast_until = tick().wrapping_add(900);
+                    if w_.0 as u32 == SIZE_RESTORED {
+                        // !28: só ao restaurar zera as recusas; em todo WM_SIZE anulava a trava anti-pisca (recusa_pausa_ate)
+                        i.recusa_n = 0;
+                        i.recusa_trocas = 0;
+                    }
+                    if !i.overlay.0.is_null() {
+                        SetTimer(i.overlay, 1, RELE_COR_MS, None);
+                    }
                     return r; // faixa e sombra: o WM_WINDOWPOSCHANGED já refaz
                 }
                 apply_region(i);
