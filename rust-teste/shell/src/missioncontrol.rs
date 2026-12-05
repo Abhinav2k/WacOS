@@ -1762,6 +1762,7 @@ pub fn toggle_app(app_id: &str, app_name: &str) {
 /// o botão esquerdo desceu nesta janela (um "subir" vindo de fora não é clique, issue #99)
 static L_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn toggle() {
+    let _m = crate::desempenho::Abrir::new("missioncontrol");
     let st = s();
     if st.open {
         if !st.closing {

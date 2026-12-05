@@ -2019,6 +2019,7 @@ pub fn warm() {
     comp_backdrop(r.right - r.left, r.bottom - r.top);
 }
 pub fn toggle() {
+    let _m = crate::desempenho::Abrir::new("launchpad");
     let st = s();
     // Tahoe: o Launchpad virou "Apps", o Spotlight no modo Aplicativos
     if liquid::on() && !st.open {

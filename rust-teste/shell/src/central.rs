@@ -1541,16 +1541,11 @@ fn motion() -> anim::Panel {
         return anim::Panel::default();
     }
     let now = anim::now();
+    // fechar no meio da abertura sai de onde estava, sem voltar a opaco
     if tahoe() {
-        if c().open {
-            anim::cc_in(now - c().open_at)
-        } else {
-            anim::cc_out(now - c().close_at)
-        }
-    } else if c().open {
-        anim::panel_in(now - c().open_at)
+        anim::painel_cc(c().open, c().open_at, c().close_at, now)
     } else {
-        anim::panel_out(now - c().close_at)
+        anim::painel(c().open, c().open_at, c().close_at, now)
     }
 }
 fn push_opacity(dc: &ID2D1DeviceContext, op: f32, clip: Option<RectF>) {
@@ -3875,6 +3870,7 @@ pub fn ilha_escuro() {
     set_tema_escuro(!ui::dark());
 }
 pub fn toggle() {
+    let _m = crate::desempenho::Abrir::new("central");
     let cs = c();
     if cs.open {
         close();

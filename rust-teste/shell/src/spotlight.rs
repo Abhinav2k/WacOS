@@ -2264,7 +2264,7 @@ fn transition() -> (f32, f32) {
         return (1.0, 1.0);
     }
     let now = anim::now();
-    let p = if st.open { anim::panel_in(now - st.open_at) } else { anim::panel_out(now - st.close_at) };
+    let p = anim::painel(st.open, st.open_at, st.close_at, now); // fechar no meio da abertura: sai de onde estava
     (p.fade, p.scale)
 }
 fn push_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<&ID2D1Brush>) {
@@ -4411,6 +4411,7 @@ pub fn open_mode(mode: i32) {
     open_with(mode);
 }
 fn open_with(mode: i32) {
+    let _m = crate::desempenho::Abrir::new("spotlight");
     let st = s();
     st.open = true;
     menubar::sound_changed(false);
@@ -4465,6 +4466,8 @@ fn open_with(mode: i32) {
         GEN.fetch_add(1, Ordering::Relaxed);
         unsafe { SetTimer(st.wnd, T_SEARCH, 10, None) };
     }
+    // o relógio da abertura começa agora, depois de medir e montar a lista: antes o 1º quadro já saía no meio da mola
+    st.open_at = anim::now();
     place();
     animate();
     paint();

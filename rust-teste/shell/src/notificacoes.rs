@@ -2903,6 +2903,7 @@ pub fn banner_visible() -> bool {
     ban_any_in()
 }
 pub fn toggle() {
+    let _m = crate::desempenho::Abrir::new("notificacoes");
     let st = n();
     if st.open {
         close("clique no relógio / canto ativo");
@@ -2928,6 +2929,7 @@ pub fn toggle() {
     wake();
     place();
     mede_fundo();
+    st.slide_at = anim::now(); // o deslize começa depois de montar e medir o fundo, não antes
     paint();
     unsafe {
         let _ = ShowWindow(st.wnd, SW_SHOWNOACTIVATE);

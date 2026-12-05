@@ -263,7 +263,7 @@ fn motion() {
     }
     let k = sc();
     let (wpx, hpx) = ((pw() * k).round() as i32, (ph() * k).round() as i32);
-    let mo = if st.closing { anim::panel_out(anim::now() - st.close_at) } else { anim::panel_in(anim::now() - st.open_at) };
+    let mo = anim::painel(!st.closing, st.open_at, st.close_at, anim::now());
     let (cx, cy) = (grow_x(wpx, k), grow_y(hpx));
     if st.in_glass {
         backdrop::fade(st.back, mo.fade, mo.scale, cx, cy); // o desenho está dentro do vidro: vão juntos

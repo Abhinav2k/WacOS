@@ -784,7 +784,7 @@ fn motion() {
     }
     let k = sc();
     let (wpx, hpx) = ((ww() * k).round() as f32, (panel_h() * k).round() as f32);
-    let mo = if st.closing { anim::panel_out(anim::now() - st.close_at) } else { anim::panel_in(anim::now() - st.open_at) };
+    let mo = anim::painel(!st.closing, st.open_at, st.close_at, anim::now());
     if st.in_glass {
         backdrop::fade(st.back, mo.fade, mo.scale, wpx / 2.0, hpx / 2.0);
     } else {
