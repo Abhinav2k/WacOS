@@ -449,13 +449,13 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 // nosso painel na frente e o painel fechando no soltar abria também o Iniciar. Com o painel aberto, o Win
                 // inteiro fica com o Shell (o Windows não o vê, então não tem Iniciar para abrir)
                 let painel = crate::launchpad::is_open() || crate::spotlight::is_open();
-                *st = Kb { win_down: true, win_combo: mods(), win_vk: vk, win_at: k.time, cap_key: st.cap_key, mac_key_vk: st.mac_key_vk, spot_segura: st.spot_segura, finder_held: st.finder_held, win_engolido: painel, ..Default::default() };
+                *st = Kb { win_down: true, win_combo: mods(), win_vk: vk, win_at: k.time, cap_key: st.cap_key, mac_key_vk: st.mac_key_vk, spot_segura: st.spot_segura, finder_held: st.finder_held, win_engolido: painel, win_segurado: !painel && mesa::is_desk_window(GetForegroundWindow()), ..Default::default() };
             }
             if st.win_engolido {
                 return LRESULT(1);
             }
-            if k.vkCode == 0x7C {
-                st.win_segurado = true; // o F13 não vai ao Windows; vira Win só se vier uma combinação do Windows
+            if k.vkCode == 0x7C || st.win_segurado {
+                st.win_segurado = true;
                 return LRESULT(1);
             }
             return next();
@@ -466,7 +466,8 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 // o Windows nunca viu este Win: basta engolir o soltar (sem Iniciar, sem a tecla muda)
                 st.win_segurado = false;
                 let ja_fechou = GetTickCount().wrapping_sub(crate::shell::FECHADO_PELO_WIN.load(Ordering::Relaxed)) < 700;
-                if !ja_fechou && !st.win_combo && k.time.wrapping_sub(st.win_at) <= 1000 {
+                let toque = k.time.wrapping_sub(st.win_at) <= 1000 || mesa::is_desk_window(GetForegroundWindow());
+                if !ja_fechou && !st.win_combo && toque {
                     dispara_acao(crate::teclas::win_sozinha());
                 }
                 return LRESULT(1);
