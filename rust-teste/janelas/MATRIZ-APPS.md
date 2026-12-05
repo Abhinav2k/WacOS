@@ -67,3 +67,22 @@ Mac (x, y em px da barra). Recusada, a janela fica com a barra do próprio app (
 
 Chrome 158.0.8127.108 (abas depois dos botões, MacJanelaRecusa some), Discord (clique na caixa de entrada pela faixa),
 arrastar maximizada sem Snap (Chrome e uma janela comum maximizada) e dois monitores (o PC tem um).
+
+## O que falta para todas as janelas (mapeamento de 05/12)
+
+Hoje a barra do Mac entra em dois casos: janela com a barra padrão do Windows (modo 1) e Chromium/Electron com barra
+própria (modo 2). O resto fica com os botões do Windows. Medido nas janelas abertas:
+
+| Família | Como a barra é feita | Exemplos | Dá para fazer? | Como |
+|---|---|---|---|---|
+| WinUI 3 (WinUIDesktopWin32WindowClass) | botões do Windows numa filha `ReunionWindowingCaptionControls` (3×46 px, canto direito); arrastar pela filha `InputNonClientPointerSource` | WhatsApp, Fotos, Paint novo, Ferramenta de Captura, apps do Windows App SDK | sim, o mais fácil | modo 2 com o lugar dos botões lido da filha (sem medir pixels); esconder a filha dos botões; o ícone+título da esquerda anda para depois dos semáforos (grupo movido) |
+| UWP (ApplicationFrameWindow) | barra numa filha `ApplicationFrameTitleBarWindow` do ApplicationFrameHost (mesmo processo da DLL) | Ajustes do Windows, Calculadora/Loja antigas, apps da Loja | sim | faixa filha por cima da filha da barra; botões pela medida; o conteúdo é de outro processo, a barra não |
+| XAML Islands com barra própria | janela Win32 + barra desenhada pelo app | Windows Terminal (CASCADIA_HOSTING_WINDOW_CLASS), Bloco de Notas novo | sim, com medida | modo 2 genérico (medir_desenho já acha os três botões pelo desenho) |
+| Office | moldura própria (OpusApp, XLMAIN, PPTFrameClass) | Word, Excel, PowerPoint, Outlook | parcial | modo 2 genérico; a faixa da esquerda tem a barra de acesso rápido: grupo movido ou recusa |
+| Firefox / Zen com abas na barra | MozillaWindowClass, barra desenhada pelo Gecko | Firefox, Zen | parcial | modo 2 genérico; sem gancho de abas, recusa se houver aba embaixo |
+| Qt/Java/GTK com barra própria | frameless | Spotify antigo, alguns players | caso a caso | modo 2 genérico, com recusa |
+| WebView2 embutido | Chrome_WidgetWin_1 dentro de outro app (msedgewebview2) | a área do WhatsApp | não precisa | é filha/popup, a janela de fora é que recebe |
+| Jogos e tela cheia | — | Roblox, Steam (SDL) | não | ficam de fora de propósito |
+
+Ordem sugerida: (1) WinUI 3, (2) UWP, (3) modo 2 genérico para qualquer janela redimensionável sem a barra do Windows
+(Terminal, Bloco de Notas, Office, Firefox), sempre com a recusa ligada (se não couber, fica a barra do app).
