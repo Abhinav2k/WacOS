@@ -2010,7 +2010,8 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 changed();
                 if w_.0 as u32 & 0x7FFF == HSHELL_REDRAW && w_.0 & 0x8000 != 0 {
                     // HSHELL_FLASH: app pedindo atenção
-                    apps::refresh();
+                    let mudou = apps::refresh();
+                    let mut atualizou = false;
                     // issue #361: o pulo segue "Pular quando chega uma notificação" (pulo_notificacao) e vale uma vez por
                     // pedido. O app que pisca repete o HSHELL_FLASH até ir para a frente; cada um recomeçava o pulo, e
                     // enquanto pula a faixa inteira do Dock fica com o mouse
@@ -2019,7 +2020,11 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                         if shell::setting("pulo_notificacao", "1") == "1" && (a.attention_at == 0 || agora.wrapping_sub(a.attention_at) > 30000) {
                             a.attention_at = agora;
                             dock::update();
+                            atualizou = true;
                         }
+                    }
+                    if mudou && !atualizou {
+                        dock::update();
                     }
                 }
             }
@@ -2127,7 +2132,9 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         WM_APP_EXPOSE => {
             let fg = GetForegroundWindow();
             let root = if fg.0.is_null() { HWND::default() } else { GetAncestor(fg, GA_ROOTOWNER) };
-            apps::refresh();
+            if apps::refresh() {
+                dock::update();
+            }
             let a = if !root.0.is_null() && !apps::is_shell_window(root) { apps::of_window(root) } else { None };
             match a {
                 Some(a) => {
@@ -2153,14 +2160,20 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 let _ = PostMessageW(root, WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
                 return LRESULT(0);
             }
-            apps::refresh();
+            let mudou = apps::refresh();
             let a = apps::of_window(GetAncestor(root, GA_ROOTOWNER)).or_else(|| apps::of_window(root));
             let Some(a) = a else {
+                if mudou {
+                    dock::update();
+                }
                 log!("atalho Win+{}: janela da frente sem app no Dock", w_.0 as u8 as char);
                 return LRESULT(0);
             };
             if w_.0 == 'Q' as usize {
                 if a.finder {
+                    if mudou {
+                        dock::update();
+                    }
                     return LRESULT(0); // como no Mac: o Finder não se encerra
                 }
                 log!("atalho Win+Q: encerrando {}", a.name);
