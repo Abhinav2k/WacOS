@@ -41,9 +41,15 @@ fn atual() -> Option<usize> {
 fn monitores() -> i32 {
     unsafe { GetSystemMetrics(SM_CMONITORS) }
 }
+/// como o "Espelhar Tela" da Central de Controle do Mac: os modos com o símbolo da tela e o visto no atual, e
+/// "Ajustes de Tela…" no fim
 pub fn itens(atual: Option<usize>, dois: bool) -> Vec<Item> {
     let nomes = [tr("Somente a Tela do PC"), tr("Duplicar"), tr("Estender as Telas"), tr("Somente a Segunda Tela")];
-    nomes.into_iter().enumerate().map(|(i, n)| Item::new(n, i as i32 + 1).checked(atual == Some(i)).disabled(!dois && i != 0)).collect()
+    let simbolos = [0xE7F8u16, 0xE8C8, 0xE7F4, 0xE7F4];
+    let mut v: Vec<Item> = nomes.into_iter().enumerate().map(|(i, n)| Item::new(n, i as i32 + 1).icon(simbolos[i]).checked(atual == Some(i)).disabled(!dois && i != 0)).collect();
+    v.push(Item::sep());
+    v.push(Item::new(tr("Ajustes de Tela…"), 9).icon(0xE713));
+    v
 }
 pub fn abrir() {
     let p = unsafe {
@@ -59,6 +65,9 @@ pub fn abrir() {
     let dono = crate::winx::dono_na_frente(p);
     let id = ctxmenu::show_items(dono, p, &itens(atual(), monitores() > 1 || atual().is_some_and(|a| a != 0)));
     crate::winx::esconde_dono(dono);
+    if id == 9 {
+        shell::open_settings("ms-settings:display");
+    }
     if (1..=4).contains(&id) {
         let r = unsafe { SetDisplayConfig(None, None, TOPOLOGIAS[id as usize - 1] | SDC_APPLY) };
         log!("projetar: modo {} pelo menu do Mac (resultado {r})", id - 1);

@@ -14,35 +14,36 @@ use crate::{liquid, log, menubar, mesa, shell};
 pub fn ligado() -> bool {
     shell::setting("winx_mac", "0") == "1" && !liquid::leopard()
 }
-/// os itens, na ordem do Win+X do Windows 11 (ids: 1..=99 ações daqui; 100+ o menu da Apple)
+/// os itens, na ordem do Win+X do Windows 11 (ids: 1..=99 ações daqui; 100+ o menu da Apple), cada um com o seu
+/// símbolo como no menu da Apple do macOS 26 (o Sequoia não mostra os símbolos; o menu de vidro decide pelo tema)
 pub fn itens() -> Vec<Item> {
     vec![
-        Item::new(tr("Aplicativos Instalados"), 1),
-        Item::new(tr("Opções de Energia"), 2),
-        Item::new(tr("Visualizador de Eventos"), 3),
-        Item::new(tr("Sistema"), 4),
-        Item::new(tr("Gerenciador de Dispositivos"), 5),
-        Item::new(tr("Conexões de Rede"), 6),
-        Item::new(tr("Gerenciamento de Disco"), 7),
-        Item::new(tr("Gerenciamento do Computador"), 8),
-        Item::new(tr("Terminal"), 9),
-        Item::new(tr("Terminal (Administrador)"), 10),
+        Item::new(tr("Aplicativos Instalados"), 1).icon(0xE71D),
+        Item::new(tr("Opções de Energia"), 2).icon(0xE7E8),
+        Item::new(tr("Visualizador de Eventos"), 3).icon(0xE81C),
+        Item::new(tr("Sistema"), 4).icon(0xE7F8),
+        Item::new(tr("Gerenciador de Dispositivos"), 5).icon(0xE772),
+        Item::new(tr("Conexões de Rede"), 6).icon(0xE839),
+        Item::new(tr("Gerenciamento de Disco"), 7).icon(0xEDA2),
+        Item::new(tr("Gerenciamento do Computador"), 8).icon(0xE977),
+        Item::new(tr("Terminal"), 9).icon(0xE756),
+        Item::new(tr("Terminal (Administrador)"), 10).icon(0xE7EF),
         Item::sep(),
-        Item::new(tr("Monitor de Atividade"), 11).shortcut("Ctrl+Shift+Esc"),
-        Item::new(tr("Ajustes do Sistema"), 12),
-        Item::new(tr("Finder"), 13).shortcut("Win+E"),
-        Item::new(tr("Spotlight"), 14).shortcut(tr("Win+Espaço")),
-        Item::new(tr("Executar…"), 15).shortcut("Win+R"),
+        Item::new(tr("Monitor de Atividade"), 11).icon(0xE9D9).shortcut("Ctrl+Shift+Esc"),
+        Item::new(tr("Ajustes do Sistema"), 12).icon(0xE713),
+        Item::new(tr("Finder"), 13).icon(0xE8B7).shortcut("Win+E"),
+        Item::new(tr("Spotlight"), 14).icon(0xE721).shortcut(tr("Win+Espaço")),
+        Item::new(tr("Executar…"), 15).icon(0xE768).shortcut("Win+R"),
         Item::sep(),
-        Item::new(tr("Desligar ou Encerrar Sessão"), 16).sub(vec![
-            Item::new(tr("Repousar"), 104),
-            Item::new(tr("Reiniciar…"), 105),
-            Item::new(tr("Desligar…"), 106),
+        Item::new(tr("Desligar ou Encerrar Sessão"), 16).icon(0xE7E8).sub(vec![
+            Item::new(tr("Repousar"), 104).icon(0xE708),
+            Item::new(tr("Reiniciar…"), 105).icon(0xE777),
+            Item::new(tr("Desligar…"), 106).icon(0xE7E8),
             Item::sep(),
-            Item::new(tr("Bloquear Tela"), 107),
-            Item::new(tr("Encerrar Sessão…"), 108),
+            Item::new(tr("Bloquear Tela"), 107).icon(0xE72E),
+            Item::new(tr("Encerrar Sessão…"), 108).icon(0xE748),
         ]),
-        Item::new(tr("Mesa"), 17).shortcut("Win+D"),
+        Item::new(tr("Mesa"), 17).icon(0xE7F4).shortcut("Win+D"),
     ]
 }
 unsafe extern "system" fn dono_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
