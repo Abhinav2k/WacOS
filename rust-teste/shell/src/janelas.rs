@@ -112,6 +112,9 @@ const EXCLUDED_EXE: &[&str] = &[
     // fechar da barra paravam), VLC (issue #220: barra quebrada, duplo clique sem tela cheia), GeForce NOW (issues #195 e
     // #197: botões do Windows na barra e o jogo numa janela pequena)
     "adobe premiere pro.exe", "vlc.exe", "geforcenow.exe",
+    // InDesign e Illustrator (GitLab #13, 05/12/2026): com a DLL, as ferramentas da barra da esquerda não respondiam ao
+    // clique (o mesmo quadro do Premiere e do SolidWorks)
+    "indesign.exe", "illustrator.exe",
     // PeaZip (issue #281, Lazarus/LCL): fechava com a barra do Mac
     "peazip.exe", "pea.exe",
     // SolidWorks (issue #369): com a DLL, o painel de propriedades da esquerda não aparecia ao usar uma ferramenta
