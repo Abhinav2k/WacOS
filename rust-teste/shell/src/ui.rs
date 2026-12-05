@@ -478,6 +478,33 @@ pub fn gpu_begin(s: &mut GpuSurface, w: i32, h: i32, scale: f32) -> Option<ID2D1
         Some(g.dc.clone())
     }
 }
+/// gpu_end avisando o DWM de que só `sujo` (px do buffer) mudou: o quadro inteiro foi desenhado (o buffer continua
+/// válido), mas a composição refaz só esse pedaço. None = o quadro inteiro
+pub fn gpu_end_sujo(s: &mut GpuSurface, sujo: Option<RECT>) {
+    let Some(mut r) = sujo else { return gpu_end(s) };
+    r.left = r.left.max(0);
+    r.top = r.top.max(0);
+    r.right = r.right.min(s.w);
+    r.bottom = r.bottom.min(s.h);
+    if r.right <= r.left || r.bottom <= r.top || foto().is_some() {
+        return gpu_end(s);
+    }
+    unsafe {
+        let Some(g) = GPU.get().as_ref() else { return };
+        if let Err(e) = g.dc.EndDraw(None, None) {
+            log!("erro: EndDraw {:08X}", e.code().0 as u32);
+        }
+        if let Some(sw) = &s.swap {
+            let p = DXGI_PRESENT_PARAMETERS { DirtyRectsCount: 1, pDirtyRects: &mut r, pScrollRect: std::ptr::null_mut(), pScrollOffset: std::ptr::null_mut() };
+            if sw.Present1(0, DXGI_PRESENT(0), &p).is_err() {
+                let _ = sw.Present(0, DXGI_PRESENT(0));
+            }
+        }
+        g.dc.SetTarget(None);
+        ULTIMO_DESENHO.store(GetTickCount() | 1, Ordering::Relaxed);
+        diag::quadro_termina(s.hwnd);
+    }
+}
 /// EndDraw + Present (sem esperar a tela: o ritmo vem do FrameClock)
 pub fn gpu_end(s: &mut GpuSurface) {
     unsafe {

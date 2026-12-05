@@ -433,6 +433,9 @@ struct S {
     a: Spr,
     running: bool,
     rgn: RECT,
+    /// tamanho do buffer no último quadro apresentado (mudou: apresenta inteiro)
+    ultimo_w: i32,
+    ultimo_h: i32,
     fonts: Option<Fonts>,
     tf_ola: Option<IDWriteTextFormat>,
     open_on: bool,
@@ -529,6 +532,8 @@ fn s() -> &'static mut S {
         a: Spr::default(),
         running: false,
         rgn: RECT::default(),
+        ultimo_w: 0,
+        ultimo_h: 0,
         fonts: None,
         tf_ola: None,
         open_on: false,
@@ -6655,18 +6660,24 @@ fn shape_rect() -> RectF {
     let (w, h, top) = (st.w.x.max(1.0), st.h.x.max(1.0), top_off());
     rf((wmax() - w) / 2.0, top, (wmax() + w) / 2.0, top + h)
 }
+/// o recorte da janela para a forma atual (px da janela)
+fn rgn_alvo() -> RECT {
+    let st = s();
+    let k = sc();
+    let p = shape_rect();
+    let m = if notch() && st.theme != Theme::Leopard { 1.0 } else { 4.0 };
+    let r = RECT { left: ((p.left - m) * k).floor() as i32, top: ((p.top - m).max(0.0) * k).floor() as i32, right: ((p.right + m) * k).ceil() as i32, bottom: ((p.bottom + m) * k).ceil() as i32 };
+    if st.a.x < 0.05 && st.a.t == 0.0 {
+        return RECT::default(); // sumindo: o clique já passa
+    }
+    r
+}
 fn set_region() {
     let st = s();
     if st.foto.is_some() {
         return;
     }
-    let k = sc();
-    let p = shape_rect();
-    let m = if notch() && st.theme != Theme::Leopard { 1.0 } else { 4.0 };
-    let mut r = RECT { left: ((p.left - m) * k).floor() as i32, top: ((p.top - m).max(0.0) * k).floor() as i32, right: ((p.right + m) * k).ceil() as i32, bottom: ((p.bottom + m) * k).ceil() as i32 };
-    if st.a.x < 0.05 && st.a.t == 0.0 {
-        r = RECT::default(); // sumindo: o clique já passa
-    }
+    let r = rgn_alvo();
     if r == st.rgn {
         return;
     }
@@ -6690,7 +6701,18 @@ fn paint() {
         st.art = if st.m.art.is_empty() { None } else { ui::bitmap(&dc.cast().unwrap(), st.m.aw, st.m.ah, &st.m.art) };
     }
     unsafe { paint_on(&dc) };
-    ui::gpu_end(&mut st.s);
+    // o buffer tem o tamanho máximo da Ilha (~1000x650 px), mas só a forma aparece: com a forma parada (o equalizador e
+    // o relógio repintam ~20x/s com música), o DWM recompõe só ela e uma folga para a sombra, não o buffer inteiro
+    let alvo = rgn_alvo();
+    let sujo = if alvo == st.rgn && alvo.right > alvo.left && st.s.w == st.ultimo_w && st.s.h == st.ultimo_h {
+        let f = (24.0 * k).round() as i32;
+        Some(RECT { left: alvo.left - f, top: alvo.top - f, right: alvo.right + f, bottom: alvo.bottom + f })
+    } else {
+        None
+    };
+    st.ultimo_w = st.s.w;
+    st.ultimo_h = st.s.h;
+    ui::gpu_end_sujo(&mut st.s, sujo);
     set_region();
     vidro_pinta();
 }
