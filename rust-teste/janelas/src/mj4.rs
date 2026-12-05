@@ -335,13 +335,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
                 gap = g;
             }
             // a altura de verdade do grupo dentro da barra; e ele tem de acabar dentro da barra (o sino do TeamSpeak)
-            let (mut gt, mut gb) = (i32::MAX, -1);
-            for yy in ya..=yb.min(hh - 1) {
-                if (s0..=e0).any(|xx| dist3(at(xx, yy), bg) > 40) {
-                    gt = gt.min(yy);
-                    gb = yy;
-                }
-            }
+            let (gt, gb) = altura_do_grupo(&|xx: i32, yy: i32| dist3(at(xx, yy), bg) > 40, s0, e0, ya, yb.min(hh - 1), sc);
             if gb < 0 || gb >= yb {
                 livre = false;
             }
@@ -363,8 +357,12 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         // do Mac ficavam em cima dela, e só restaurada a janela recusava). Uma faixa que atravessa a barra inteira
         // (degradê, fundo de outra cor) continua não contando
         let (mut cheias, bloco) = (0, ((4.0 * sc) as i32).max(3));
+        // só até o fim do desenho da barra (o primeiro vão de linhas vazias): o que começa depois, embaixo, já é o
+        // conteúdo do app (o ícone da página inicial do Discord)
+        let (_, fim_l) = altura_do_grupo(&|xx: i32, yy: i32| dist3(at(xx, yy), bg) > 40, x0 + 2, (pl - 1).max(x0 + 2), ya, yb.min(hh - 1), sc);
+        let yb_s = if fim_l >= 0 { yb.min(fim_l + 1) } else { yb };
         let mut y = ya;
-        while y < yb && !sobra && sw > 0 {
+        while y < yb_s && !sobra && sw > 0 {
             let (mut n, mut fora) = (0, 0);
             for x in x0 + 2..pl {
                 if dist3(at(x, y), bg) > 40 {
@@ -433,12 +431,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
                 let mut ok = gap >= need && e1 - s1 < (200.0 * sc) as i32 && (i.chunk_w == 0 || s1 > x0 + i.chunk_src + i.chunk_w + need);
                 let (mut gt, mut gb) = (i32::MAX, -1);
                 if ok {
-                    for yy in ya..=yb.min(hh - 1) {
-                        if (s1..=e1).any(|xx| dist3(at(xx, yy), bg) > 40) {
-                            gt = gt.min(yy);
-                            gb = yy;
-                        }
-                    }
+                    (gt, gb) = altura_do_grupo(&|xx: i32, yy: i32| dist3(at(xx, yy), bg) > 40, s1, e1, ya, yb.min(hh - 1), sc);
                 }
                 if gb < 0 || gb >= yb {
                     ok = false;
@@ -704,4 +697,26 @@ pub fn filha_classe(h: HWND, classe: &str) -> Option<HWND> {
         let _ = EnumChildWindows(h, Some(cb), LPARAM(&mut b as *mut _ as isize));
     }
     (!b.achou.0.is_null()).then_some(b.achou)
+}
+
+/// a primeira e a última linha com desenho do grupo nas colunas [x0, x1], de `ya` até `yb` (inclusive). O grupo acaba
+/// no primeiro vão de 3 pt sem desenho: o que vem depois é outra coisa (o ícone da página inicial do Discord logo
+/// abaixo das setas, que fazia o grupo "atravessar" a barra e a faixa recusar). Sem vão até `yb`, devolve `yb`: o grupo
+/// atravessa de verdade (o sino do TeamSpeak)
+fn altura_do_grupo(tinta: &dyn Fn(i32, i32) -> bool, x0: i32, x1: i32, ya: i32, yb: i32, sc: f32) -> (i32, i32) {
+    let vao = ((3.0 * sc) as i32).max(2);
+    let (mut gt, mut gb, mut vazias) = (i32::MAX, -1, 0);
+    for yy in ya..=yb {
+        if (x0..=x1).any(|xx| tinta(xx, yy)) {
+            gt = gt.min(yy);
+            gb = yy;
+            vazias = 0;
+        } else if gb >= 0 {
+            vazias += 1;
+            if vazias >= vao {
+                return (gt, gb);
+            }
+        }
+    }
+    (gt, gb)
 }
