@@ -391,7 +391,34 @@ fn estado_botao(p: &Produto) -> EstadoBotao {
     }
     EstadoBotao::Obter
 }
-/// o botão "Obter"/"Abrir"/preço; com operação em andamento vira a barra de progresso
+/// arco de a0 a a1 (radianos, 0 = no alto, sentido do relógio), pontas redondas; volta inteira = círculo
+fn arco(c: Ponto, r: f32, a0: f32, a1: f32, cor: Cor, larg: f32) {
+    unsafe {
+        br().SetColor(&cor);
+        let tau = std::f32::consts::TAU;
+        if a1 - a0 >= tau - 0.001 {
+            app2d::rt().DrawEllipse(&ell(c, r, r), br(), larg, None);
+            return;
+        }
+        let p = |a: f32| pt(c.x + r * a.sin(), c.y - r * a.cos());
+        let Ok(g) = d2d().CreatePathGeometry() else { return };
+        let Ok(s) = g.Open() else { return };
+        s.BeginFigure(p(a0), comum::windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_HOLLOW);
+        s.AddArc(&D2D1_ARC_SEGMENT {
+            point: p(a1),
+            size: comum::windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_F { width: r, height: r },
+            rotationAngle: 0.0,
+            sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+            arcSize: if a1 - a0 > std::f32::consts::PI { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL },
+        });
+        s.EndFigure(comum::windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_OPEN);
+        let _ = s.Close();
+        let props = D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, ..Default::default() };
+        let ss = d2d().CreateStrokeStyle(&props, None).ok();
+        app2d::rt().DrawGeometry(&g, br(), larg, ss.as_ref());
+    }
+}
+/// o botão "Obter"/"Abrir"/preço; com operação em andamento vira o anel de progresso
 fn botao_app(p: &Produto, r: RectF, grande: bool) {
     let c = cores();
     let v = visual();
@@ -407,34 +434,29 @@ fn botao_app(p: &Produto, r: RectF, grande: bool) {
         EstadoBotao::Progresso(_) => String::new(),
     };
     let f = if grande { "btng" } else { "btn" };
-    if let EstadoBotao::Progresso(fr) = e {
-        // a barra no lugar do botão: trilho cinza, o preenchido na cor de destaque
-        fill(r, c.botao, rad);
-        let fase = a().ops.get(&p.id.to_uppercase()).map(|x| x.1.clone()).unwrap_or_default();
+    if matches!(e, EstadoBotao::Progresso(_) | EstadoBotao::Fila) {
+        // como na App Store do Mac: o botão some e no lugar fica um anel. Esperando (fila, preparando, removendo):
+        // um arco curto girando. Baixando/instalando com número: trilho cinza, arco na cor de destaque enchendo no
+        // sentido do relógio a partir do alto e o quadradinho de parar no meio
+        let fr = if let EstadoBotao::Progresso(f) = e { f } else { -1.0 };
+        let d = (r.bottom - r.top).min(if grande { 28.0 } else { 24.0 });
+        let cx = (r.left + r.right) / 2.0;
+        let cy = (r.top + r.bottom) / 2.0;
+        let raio = d / 2.0 - 1.25;
+        let trilho = if dark() { rgb(255, 255, 255, 0.16) } else { rgb(0, 0, 0, 0.12) };
+        let tau = std::f32::consts::TAU;
         if fr >= 0.0 {
-            let x = r.left + (r.right - r.left) * fr.max(0.04);
-            push_clip(rf(r.left, r.top, x, r.bottom));
-            fill(r, c.azul, rad);
-            pop_clip();
-            let t = format!("{}%", (fr * 100.0).round() as i32);
-            text(&t, tf(f), r, if fr > 0.55 { rgb(255, 255, 255, 1.0) } else { c.texto });
+            arco(pt(cx, cy), raio, 0.0, tau, trilho, 2.5);
+            if fr > 0.0 {
+                arco(pt(cx, cy), raio, 0.0, tau * fr.min(1.0), c.azul, 2.5);
+            }
+            let q = d * 0.3;
+            fill(rf(cx - q / 2.0, cy - q / 2.0, cx + q / 2.0, cy + q / 2.0), c.azul, 1.5);
         } else {
-            // sem número ainda: um pedaço que anda (como a barra indeterminada do Mac)
-            let wv = (r.right - r.left) * 0.35;
-            let t = (a().tick % 60) as f32 / 60.0;
-            let x = r.left - wv + (r.right - r.left + wv) * t;
-            push_clip(r);
-            fill(rf(x.max(r.left), r.top, (x + wv).min(r.right), r.bottom), rgb((c.azul.r * 255.0) as i32, (c.azul.g * 255.0) as i32, (c.azul.b * 255.0) as i32, 0.55), rad);
-            pop_clip();
-            let l = match fase.as_str() {
-                "baixar" => tr("Baixando"),
-                "remover" => tr("Removendo"),
-                "instalar" => tr("Instalando"),
-                _ => "…".into(),
-            };
-            text(&l, tf(if grande { "btng_n" } else { "mini_c" }), r, c.texto);
+            let giro = (a().tick % 30) as f32 / 30.0 * tau;
+            arco(pt(cx, cy), raio, giro, giro + tau * 0.28, c.cinza, 2.0);
         }
-        hit(K::Botao, &p.id, r);
+        hit(K::Botao, &p.id, rf(cx - d / 2.0, cy - d / 2.0, cx + d / 2.0, cy + d / 2.0));
         return;
     }
     let primario = grande && matches!(e, EstadoBotao::Obter | EstadoBotao::Preco(_) | EstadoBotao::Atualizar);
@@ -519,7 +541,9 @@ fn destaques(itens: &[Produto], x: f32, y: f32, larg: f32, rotulo: &str) -> f32 
         hit(K::Produto, &p.id, r);
         // o botão por cima (branco, como no Mac)
         let e = estado_botao(p);
-        if matches!(e, EstadoBotao::Progresso(_)) {
+        if matches!(e, EstadoBotao::Progresso(_) | EstadoBotao::Fila) {
+            // o anel sobre a captura: num disco branco (o lugar do botão branco)
+            circle(pt((br_.left + br_.right) / 2.0, (br_.top + br_.bottom) / 2.0), 16.0, rgb(255, 255, 255, 0.95), true, 1.0);
             botao_app(p, br_, false);
         } else {
             fill(br_, rgb(255, 255, 255, if quente(K::Botao, &p.id) { 0.85 } else { 0.95 }), 12.0);
@@ -1471,7 +1495,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     if a().ops.is_empty() && winget::na_fila().is_empty() {
                         let _ = KillTimer(h, 2);
                     }
-                    if a().ops.values().any(|o| o.0 < 0.0) {
+                    if a().ops.values().any(|o| o.0 < 0.0) || !winget::na_fila().is_empty() {
                         invalidate();
                     }
                 }
