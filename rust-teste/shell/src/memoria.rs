@@ -455,13 +455,10 @@ fn scan_windows() -> WindowSnapshot {
     let proc_exes = collect_proc_exes(&sc.any);
     WindowSnapshot { any: sc.any, visible: sc.visible, foreground, proc_exes }
 }
+/// 4 s entre as leituras, num sono só (antes eram 40 de 100 ms: ~20 despertares por segundo com o Shell parado). O
+/// `stop` só vem no fim do Shell, que não espera estas threads.
 fn wait_worker(stop: &AtomicBool) -> bool {
-    for _ in 0..40 {
-        if stop.load(Ordering::Relaxed) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    std::thread::sleep(Duration::from_secs(4));
     stop.load(Ordering::Relaxed)
 }
 fn start_nap_workers(st: &mut S) {
@@ -477,7 +474,9 @@ fn start_nap_workers(st: &mut S) {
     let scan_tx = tx.clone();
     std::thread::spawn(move || {
         while !scan_stop.load(Ordering::Relaxed) {
-            let _ = scan_tx.try_send(NapUpdate::Windows(scan_windows()));
+            if nap_on() {
+                let _ = scan_tx.try_send(NapUpdate::Windows(scan_windows())); // app_nap=0: nada a varrer
+            }
             if wait_worker(&scan_stop) {
                 break;
             }
@@ -492,7 +491,9 @@ fn start_nap_workers(st: &mut S) {
         }
         let mut probe = AudioProbe::default();
         while !audio_stop.load(Ordering::Relaxed) {
-            let _ = tx.try_send(NapUpdate::Audio(probe.pids(unsafe { GetTickCount() })));
+            if nap_on() {
+                let _ = tx.try_send(NapUpdate::Audio(probe.pids(unsafe { GetTickCount() })));
+            }
             if wait_worker(&audio_stop) {
                 break;
             }
