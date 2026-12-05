@@ -267,33 +267,55 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         let s0 = (x0 + 1..x1.min(x0 + lights)).find(|&x| ink(x)).unwrap_or(-1);
         if s0 >= 0 {
             let need = (24.0 * sc) as i32;
-            let (mut e0, mut gap) = (s0, 0);
-            let mut x = s0;
-            while x < x1.min(x0 + (220.0 * sc) as i32) {
-                if ink(x) {
-                    e0 = x;
-                    gap = 0;
-                } else {
-                    gap += 1;
-                    if gap >= need {
-                        break;
+            // o fim de um grupo que começa em `de`: o último ponto com desenho antes de um vão de 24 pt (e o vão achado)
+            let fim = |de: i32, ate: i32| -> (i32, i32) {
+                let (mut e, mut gap) = (de, 0);
+                let mut x = de;
+                while x < x1.min(ate) {
+                    if ink(x) {
+                        e = x;
+                        gap = 0;
+                    } else {
+                        gap += 1;
+                        if gap >= need {
+                            break;
+                        }
                     }
+                    x += 1;
                 }
-                x += 1;
-            }
-            let cw = e0 - s0 + 1 + (4.0 * sc) as i32; // com uma folga em volta
-            // como no Mac (medido no Chrome do Mac): o 1º item da barra ~16 pt depois do verde
+                (e, gap)
+            };
             let (lx0, lp, lr) = lights_layout(i);
             let src = x0.max(s0 - (2.0 * sc) as i32);
+            // como no Mac (medido no Chrome do Mac): o 1º item da barra ~16 pt depois do verde
             let dst = x0 + ((lx0 + 2.0 * lp + lr + 16.0) * sc) as i32 - (s0 - src);
-            // vazio só precisa estar o que fica além do fim do grupo
-            let mut livre = gap >= need && dst + cw + need / 2 < x1;
-            let mut xx = dst.max(e0 + 1);
-            while livre && xx < dst + cw + need / 2 {
-                if ink(xx) {
-                    livre = false;
+            let (mut e0, mut gap) = fim(s0, x0 + (220.0 * sc) as i32);
+            let mut livre;
+            let mut cw;
+            loop {
+                cw = e0 - s0 + 1 + (4.0 * sc) as i32; // com uma folga em volta
+                // vazio só precisa estar o que fica além do fim do grupo
+                livre = gap >= need && dst + cw + need / 2 < x1;
+                let mut xx = dst.max(e0 + 1);
+                while livre && xx < dst + cw + need / 2 {
+                    if ink(xx) {
+                        livre = false;
+                    }
+                    xx += 1;
                 }
-                xx += 1;
+                // sem espaço logo depois: o grupo leva junto o grupo seguinte (ChatGPT: barra lateral e setas, e logo
+                // depois os menus File/Edit/View/Help), até 420 pt; o conjunto anda inteiro se depois dele há vão
+                if livre || gap < need {
+                    break;
+                }
+                let prox = (e0 + 1..x1.min(x0 + (420.0 * sc) as i32)).find(|&x| ink(x));
+                let Some(p) = prox else { break };
+                let (e, g) = fim(p, x0 + (420.0 * sc) as i32);
+                if g < need {
+                    break; // o conjunto não acaba antes dos 420 pt
+                }
+                e0 = e;
+                gap = g;
             }
             // a altura de verdade do grupo dentro da barra; e ele tem de acabar dentro da barra (o sino do TeamSpeak)
             let (mut gt, mut gb) = (i32::MAX, -1);
