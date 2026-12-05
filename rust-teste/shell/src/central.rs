@@ -151,7 +151,13 @@ fn with_st<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 fn snapshot() -> State {
     with_st(|s| {
-        let c = s.clone();
+        // a capa (centenas de KB) só vai junto quando é nova: era copiada a cada quadro da animação
+        let art = std::mem::take(&mut s.art);
+        let mut c = s.clone();
+        if s.art_new {
+            c.art = art.clone();
+        }
+        s.art = art;
         s.art_new = false;
         c
     })
