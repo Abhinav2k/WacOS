@@ -135,6 +135,9 @@ pub struct Info {
     pub recusa_n: u8,
     /// quantas vezes a recusa já trocou nesta janela
     pub recusa_trocas: u8,
+    /// quando foi a última troca confirmada (as trocas zeram 2 min depois) e até quando a faixa fica recusada depois de 4
+    pub recusa_troca_at: u32,
+    pub recusa_pausa_ate: u32,
     /// último desenho da barra por mudança de título (WM_SETTEXT)
     pub titulo_at: u32,
     pub capas_vis: RECT,
@@ -242,6 +245,8 @@ impl Info {
             recusa: false,
             recusa_n: 0,
             recusa_trocas: 0,
+            recusa_troca_at: 0,
+            recusa_pausa_ate: 0,
             titulo_at: 0,
             capas_vis: RECT::default(),
             capas_at: 0,
@@ -1945,4 +1950,16 @@ pub fn update_shadow(i: &mut Info) {
     }
     i.shadow.update(i.active, Some(vis));
     update_corners(i, vis);
+}
+
+/// diagnóstico: conta ao Shell (shell.log, linhas "barra:") uma mudança da barra nesta janela. Só em mudanças de estado
+/// (pegar, soltar, recusar, lado, animação presa), por WM_COPYDATA com 50 ms de limite: nada de disco aqui
+pub fn conta(h: HWND, t: &str) {
+    let Some(sh) = find_window("ShellMensagens") else { return };
+    let s = format!("{} {:x} [{}] {}", exe_name(), h.0 as usize, class_name(h), t);
+    let w: Vec<u16> = s.encode_utf16().chain(std::iter::once(0)).collect();
+    let cd = COPYDATASTRUCT { dwData: 0x474F_4C4A, cbData: (w.len() * 2) as u32, lpData: w.as_ptr() as *mut _ }; // 'JLOG'
+    unsafe {
+        let _ = SendMessageTimeoutW(sh, WM_COPYDATA, WPARAM(0), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 50, None);
+    }
 }

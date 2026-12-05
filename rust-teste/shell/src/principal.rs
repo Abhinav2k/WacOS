@@ -1772,6 +1772,13 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     if m == WM_COPYDATA && l.0 != 0 {
         let cd = &*(l.0 as *const COPYDATASTRUCT);
         match cd.dwData {
+            0x474F_4C4A => {
+                // 'JLOG': a WacOSWindow.dll conta uma mudança da barra do Mac numa janela (aceita/recusa, lado, motivo)
+                if let Some(t) = copydata_text(cd, 1024) {
+                    log!("barra: {}", t.chars().filter(|c| !c.is_control()).collect::<String>());
+                }
+                return LRESULT(1);
+            }
             0x4C50_4150 => {
                 // 'PAPL': o Ajustes escolheu o papel de parede
                 return match copydata_text(cd, 4096) {

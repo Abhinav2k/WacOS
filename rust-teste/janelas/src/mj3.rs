@@ -98,7 +98,10 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             let _ = SetWindowPos(i.overlay, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                         }
                         // onde ficam os botões: logo ao pegar a janela, depois de mudar de tamanho/ativar, e a cada 8 s ativa
-                        if i.layout_at == 0 || (i.active && tick().wrapping_sub(i.layout_at) > 8000) {
+                        // fora do Chromium a foto é da janela inteira (WinUI, UWP, Office): a barra deles quase não muda,
+                        // então a cada 30 s em vez de 8 s (a foto custava um engasgo no app)
+                        let cada = if i.cromo { 8000 } else { 30000 };
+                        if i.layout_at == 0 || (i.active && tick().wrapping_sub(i.layout_at) > cada) {
                             medir_barra(i);
                         }
                     } else {

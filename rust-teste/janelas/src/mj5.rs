@@ -725,6 +725,7 @@ pub fn attach(h: HWND, mode: i32) {
         if zoom != 0 {
             let _ = PostMessageW(h, zoom, WPARAM(if zoomed(h) && i.style as u32 & WS_MAXIMIZEBOX.0 != 0 { 1 } else { 2 }), LPARAM(0));
         }
+        conta(h, &format!("pegou (modo {mode}{})", if i.custom && !i.cromo { ", barra própria fora do Chromium" } else { "" }));
     }
 }
 /// todos os itens de cima do menu têm texto (o "ícone" do documento das janelas MDI maximizadas, só imagem, conta)
@@ -747,6 +748,7 @@ unsafe fn menu_com_texto(m: HMENU) -> bool {
 }
 pub unsafe fn detach(h: HWND, ip: *mut Info) {
     let i = &mut *ip;
+    conta(h, "soltou");
     controles::unstyle(h);
     for th in [&mut i.th_grupo, &mut i.th_seta] {
         if *th != 0 {

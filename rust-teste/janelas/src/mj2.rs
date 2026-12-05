@@ -278,6 +278,7 @@ pub fn zoom_show(h: HWND) {
 unsafe extern "system" fn zoom_safety(h: HWND, _: u32, _: usize, _: u32) {
     // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
     crate::guarda((), || {
+        conta(h, "ampliar: o Shell não respondeu em 1,5 s, a janela volta sozinha");
         zoom_show(h);
     })
 }

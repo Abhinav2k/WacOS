@@ -458,6 +458,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         // faixa da direita, no lugar dos do Windows, em vez de a janela ficar sem os botões do Mac
         if !i.cromo && !recusa {
             if sobra != i.direita {
+                conta(h, if sobra { "botões à direita (o que está à esquerda não anda)" } else { "botões à esquerda" });
                 i.direita = sobra;
                 place_overlay(i);
             }
@@ -516,10 +517,22 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     }
     // (issue #497) trocar de aba, passar o mouse num ícone ou um quadro do app no meio do desenho mudava a medida por um
     // instante e a faixa sumia e voltava (os botões do Windows piscando no Discord e no Spotify). A mudança só vale
-    // repetida numa segunda medida ~1,5 s depois; e uma janela que já trocou 4 vezes fica com a barra do app.
+    // repetida numa segunda medida ~1,5 s depois; e uma janela que já trocou 4 vezes fica 30 s com a barra do app.
+    // (Antes ficava para sempre: abrir e fechar uns painéis no Discord e os botões do Mac sumiam até fechar a janela.)
+    let agora = tick();
+    if i.recusa_trocas > 0 && i.recusa_troca_at != 0 && agora.wrapping_sub(i.recusa_troca_at) > 120_000 {
+        i.recusa_trocas = 0; // sem trocar há 2 min: conta de novo
+    }
+    if i.recusa_trocas >= 4 && i.recusa_pausa_ate != 0 && (agora.wrapping_sub(i.recusa_pausa_ate) as i32) >= 0 {
+        i.recusa_trocas = 0;
+        i.recusa_pausa_ate = 0;
+    }
     if i.layout_at != 0 && recusa != i.recusa {
         if i.recusa_trocas >= 4 {
             recusa = true;
+            if i.recusa_pausa_ate == 0 {
+                i.recusa_pausa_ate = agora.wrapping_add(30_000) | 1;
+            }
         } else if i.recusa_n == 0 {
             i.recusa_n = 1;
             recusa = i.recusa;
@@ -527,6 +540,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         } else {
             i.recusa_n = 0;
             i.recusa_trocas = i.recusa_trocas.saturating_add(1);
+            i.recusa_troca_at = agora | 1;
         }
     } else {
         i.recusa_n = 0;
@@ -540,6 +554,9 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         let _ = SetPropW(h, w!("MacJanelaRecusa"), HANDLE(if recusa { porque as isize } else { 0 } as *mut _));
     }
     let mudou_recusa = recusa != i.recusa;
+    if mudou_recusa {
+        conta(h, &if recusa { format!("recusa (motivo {}, x {} y {}, trocas {})", porque & 15, (porque >> 4) & 4095, (porque >> 16) & 4095, i.recusa_trocas) } else { "aceita".to_string() });
+    }
     i.recusa = recusa;
     if i.chunk_w != old_w || i.chunk_dst != old_dst || i.chunk_src != old_src || [i.seta_x, i.seta_y, i.seta_w, i.seta_h] != old_seta || mudou_recusa || img_mudou || [i.gr_w, i.gr_src] != old_gr {
         place_overlay(i);

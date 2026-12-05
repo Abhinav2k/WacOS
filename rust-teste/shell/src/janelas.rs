@@ -479,8 +479,15 @@ fn consider(h: HWND) {
         }
         return;
     }
-    if tela_cheia_exclusiva() || st.cheio {
-        return; // jogo/apresentação em tela cheia, ou tabela de ganchos cheia: nada novo agora
+    if st.cheio {
+        return; // tabela de ganchos cheia: nada novo agora
+    }
+    if tela_cheia_exclusiva() {
+        // jogo/apresentação em tela cheia (ou o Windows dizendo "ocupado" por causa de uma janela sempre por cima): a
+        // janela fica numa fila e é tentada de novo a cada 3 s. Antes ela só ganhava a barra quando recebia o foco: o
+        // Shell reiniciado nessa hora deixava todos os apps sem a barra do Mac (a barra "sumia")
+        adiar(h);
+        return;
     }
     let mut is32 = false;
     let pm = allowed(h, pid, &mut is32);
@@ -488,6 +495,31 @@ fn consider(h: HWND) {
         return;
     }
     hook(h, tid, is32, "ao mostrar");
+}
+static ADIADAS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+static ADIADAS_TIMER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn adiar(h: HWND) {
+    let mut v = ADIADAS.lock().unwrap_or_else(|e| e.into_inner());
+    if !v.contains(&(h.0 as isize)) && v.len() < 256 {
+        v.push(h.0 as isize);
+    }
+    if ADIADAS_TIMER.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        let t = unsafe { SetTimer(None, 0, 3000, Some(adiadas_tick)) };
+        ADIADAS_TIMER.store(t, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+unsafe extern "system" fn adiadas_tick(_: HWND, _: u32, _: usize, _: u32) {
+    if tela_cheia_exclusiva() {
+        return; // ainda ocupado: a fila espera
+    }
+    let t = ADIADAS_TIMER.swap(0, std::sync::atomic::Ordering::Relaxed);
+    if t != 0 {
+        let _ = KillTimer(None, t);
+    }
+    let v = std::mem::take(&mut *ADIADAS.lock().unwrap_or_else(|e| e.into_inner()));
+    for h in v {
+        consider(HWND(h as *mut _));
+    }
 }
 /// pode pôr o gancho: barra do Windows (tipo 1) no programa permitido; barra própria (tipo 2) no Chromium ou nas classes
 /// de jogos::classe_barra_propria. O ApplicationFrameHost (quadro de todos os apps UWP) fica fora da DLL por padrão e
