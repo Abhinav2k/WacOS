@@ -353,6 +353,11 @@ fn imagem(url: &str, lado: u32) -> Option<(u32, u32, Vec<u8>)> {
     let arq = pasta().join("img").join(format!("{}-{lado}", hash(url)));
     // "file:<caminho>": o ícone de um programa instalado (as atualizações do winget que não são da Store)
     if let Some(f) = url.strip_prefix("file:") {
+        // uma imagem (a foto da conta): o próprio arquivo, não o ícone dele
+        let x = f.rsplit('.').next().unwrap_or("").to_lowercase();
+        if matches!(x.as_str(), "jpg" | "jpeg" | "png" | "bmp" | "gif" | "webp") {
+            return std::fs::read(f).ok().and_then(|b| unsafe { decodificar(&b, lado) });
+        }
         use comum::windows::Win32::UI::Shell::{SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY};
         return comum::shell_thumbnail(f, lado as i32, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK);
     }

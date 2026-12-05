@@ -733,21 +733,79 @@ fn tela_atualizacoes(x: f32, mut y: f32, larg: f32) -> f32 {
     }
     y
 }
+/// o nome completo da conta (como no Ajustes: GetUserNameEx NameDisplay; sem ele, o nome de login)
 fn usuario() -> String {
-    let mut b = [0u16; 128];
-    let mut n = 128u32;
-    unsafe {
+    static N: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    N.get_or_init(|| unsafe {
+        let mut b = [0u16; 256];
+        let mut n = 256u32;
+        if comum::windows::Win32::Security::Authentication::Identity::GetUserNameExW(comum::windows::Win32::Security::Authentication::Identity::NameDisplay, PWSTR(b.as_mut_ptr()), &mut n).as_bool() && b[0] != 0 {
+            return from_w(&b);
+        }
+        let mut b = [0u16; 128];
+        let mut n = 128u32;
         let _ = comum::windows::Win32::System::WindowsProgramming::GetUserNameW(PWSTR(b.as_mut_ptr()), &mut n);
+        from_w(&b)
+    })
+    .clone()
+}
+/// a foto da conta do Windows (a mesma do Ajustes: HKLM\...\AccountPicture\Users\<SID>\Image448...); vazio se não houver
+fn foto_conta() -> String {
+    use comum::windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use comum::windows::Win32::Security::*;
+    use comum::windows::Win32::System::Registry::*;
+    use comum::windows::Win32::System::Threading::*;
+    static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    P.get_or_init(|| unsafe {
+        let mut tok = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok).is_err() {
+            return String::new();
+        }
+        let mut buf = [0u8; 256];
+        let mut n = 0u32;
+        let mut path = String::new();
+        if GetTokenInformation(tok, TokenUser, Some(buf.as_mut_ptr() as *mut _), 256, &mut n).is_ok() {
+            let tu = &*(buf.as_ptr() as *const TOKEN_USER);
+            let mut sid = PWSTR::null();
+            if ConvertSidToStringSidW(tu.User.Sid, &mut sid).is_ok() {
+                let key = wz(&format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AccountPicture\\Users\\{}", sid.to_string().unwrap_or_default()));
+                for img in ["Image448", "Image240", "Image192", "Image208"] {
+                    let v = wz(img);
+                    let mut b = [0u16; 520];
+                    let mut tam = (b.len() * 2) as u32;
+                    if RegGetValueW(HKEY_LOCAL_MACHINE, pc(&key), pc(&v), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as *mut _), Some(&mut tam)).is_ok() {
+                        let p = from_w(&b);
+                        if !p.is_empty() && std::path::Path::new(&p).exists() {
+                            path = p;
+                            break;
+                        }
+                    }
+                }
+                let _ = LocalFree(HLOCAL(sid.0 as *mut _));
+            }
+        }
+        let _ = CloseHandle(tok);
+        path
+    })
+    .clone()
+}
+/// a foto num círculo (sem foto: o círculo cinza com o símbolo de pessoa, como no Ajustes)
+fn avatar(c: Ponto, r: f32) {
+    let f = foto_conta();
+    let b = if f.is_empty() { None } else { img(&format!("file:{f}"), if r > 20.0 { 256 } else { 96 }) };
+    match b {
+        Some((b, _)) => draw_bitmap_round(&b, rf(c.x - r, c.y - r, c.x + r, c.y + r), r, true),
+        None => {
+            circle(c, r, if dark() { col(0.55, 0.55, 0.58, 1.0) } else { col(0.62, 0.62, 0.65, 1.0) }, true, 1.0);
+            text("\u{E77B}", tf(if r > 20.0 { "ini_g" } else { "icon" }), rf(c.x - r, c.y - r, c.x + r, c.y + r), rgb(255, 255, 255, 1.0));
+        }
     }
-    from_w(&b)
 }
 fn tela_conta(x: f32, mut y: f32, larg: f32) -> f32 {
     let c = cores();
     y = titulo_tela(&tr("Conta"), x, y, larg);
     let nome = usuario();
-    circle(pt(x + 32.0, y + 32.0), 32.0, c.placa, true, 1.0);
-    let ini = nome.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-    text(&ini, tf("ini_g"), rf(x, y, x + 64.0, y + 64.0), c.cinza);
+    avatar(pt(x + 32.0, y + 32.0), 32.0);
     text(&nome, tf("ptitulo"), rf(x + 84.0, y + 2.0, x + larg, y + 34.0), c.texto);
     text(&tr("Sem conta: os apps grátis são instalados pelo winget. Os pagos abrem na Microsoft Store."), tf("sub"), rf(x + 84.0, y + 36.0, x + larg, y + 56.0), c.cinza);
     y += 84.0;
@@ -1054,8 +1112,11 @@ fn paint_lateral(h: f32) {
     if tela() == Tela::Conta {
         fill(r, if d { rgb(255, 255, 255, 0.10) } else { rgb(0, 0, 0, 0.07) }, rad);
     }
-    simbolo("person.crop.circle.fill", "\u{E77B}", rf(r.left + 6.0, cy - 13.0, r.left + 32.0, cy + 13.0), c.cinza, "icon");
-    text(&usuario(), tf("side"), rf(r.left + 40.0, r.top, r.right - 6.0, r.bottom), c.texto);
+    // como no topo da lateral do Ajustes: foto, nome completo e "Conta do Windows"
+    avatar(pt(r.left + 20.0, cy), 15.0);
+    text(&usuario(), tf("nome"), rf(r.left + 42.0, cy - 16.0, r.right - 6.0, cy + 1.0), c.texto);
+    let sub = if comum::ajustes::setting("ocultar_windows", "0") == "1" { tr("Conta") } else { tr("Conta do Windows") };
+    text(&sub, tf("sub"), rf(r.left + 42.0, cy, r.right - 6.0, cy + 16.0), c.cinza);
     hit(K::Conta, "", r);
 }
 
