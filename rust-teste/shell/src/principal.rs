@@ -1768,6 +1768,13 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     if let Some(r) = menus::vidro_msg(m, w_, l) {
         return r; // menu de contexto de um app nosso pedindo o vidro
     }
+    // PBT_APMRESUMEAUTOMATIC (0x12) e PBT_APMRESUMESUSPEND (7)
+    if m == WM_POWERBROADCAST && (w_.0 == 0x12 || w_.0 == 0x7) {
+        // acordou: o Windows reposiciona as janelas contra a tela inteira antes da barra de menus voltar a reservar o
+        // espaço dela; elas sobem para debaixo da barra (Huli_Reece). A área volta e as janelas são conferidas
+        apply_work_area();
+        crate::limites::reconferir_todas();
+    }
     if m == WM_SETTINGCHANGE && w_.0 == SPI_SETWORKAREA.0 as usize && !QUITTING.load(Ordering::Relaxed) {
         // outro programa devolveu a área de trabalho para a tela inteira: reaplica a nossa NA HORA (issue #1), no
         // máximo 8 por segundo; a briga (3 ou mais em 1 s) desliga o ocultar automático da barra do Windows (issue #62)
@@ -1781,6 +1788,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         let n = N.fetch_add(1, Ordering::Relaxed) + 1;
         if n <= 8 {
             apply_work_area();
+            crate::limites::reconferir_todas(); // as janelas que o Windows pôs debaixo da barra nessa hora voltam
         }
         if n == 3 {
             ocultar_automatico_off();
