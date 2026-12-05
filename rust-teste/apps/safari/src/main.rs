@@ -230,6 +230,11 @@ pub fn mostrar_aba(i: usize) {
     if i >= a().abas.len() {
         return;
     }
+    if let Some(t) = a().abas.get(a().atual) {
+        if let (Some(wv), false) = (t.wv.clone(), t.inicio) {
+            web::capturar(t.id, &wv);
+        }
+    }
     a().atual = i;
     a().vista = Vista::Pagina;
     a().busca = None;
@@ -295,7 +300,7 @@ pub fn posicionar() {
     let atual = a().atual;
     for (i, t) in a().abas.iter().enumerate() {
         let Some(c) = &t.ctl else { continue };
-        let vis = mostra_web && i == atual && !t.inicio;
+        let vis = (mostra_web && i == atual && !t.inicio) || (app2d::modo_foto() && !t.inicio);
         unsafe {
             if vis {
                 let r = RECT {
@@ -1361,7 +1366,7 @@ fn main() {
     }
     // a URL vinda do Windows (navegador padrão) ou da linha de comando
     let mut pula = false;
-    let mut url: Option<String> = None;
+    let mut urls: Vec<String> = Vec::new();
     for x in &args {
         if pula {
             pula = false;
@@ -1374,7 +1379,7 @@ fn main() {
         if x.starts_with("--") {
             continue;
         }
-        url = Some(x.clone());
+        urls.push(x.clone());
     }
     let ajustes = dados::ajustes();
     let perfil = arg_valor("--perfil").unwrap_or_else(|| "Personal".into());
@@ -1415,12 +1420,33 @@ fn main() {
     ui::vidro_dos_menus();
     let Some(h) = criar_janela() else { std::process::exit(1) };
     a().hwnd = h;
+    let url = urls.first().cloned();
+    match &url {
+        Some(u) => {
+            // a 1ª URL na aba ativa; as outras em abas ao lado (o Windows manda uma por vez, os testes mandam várias)
+            nova_aba(None, true);
+            ir_para(u);
+            for (k, o) in urls.iter().enumerate().skip(1) {
+                a().atual = k - 1;
+                nova_aba(Some(o), false);
+            }
+            a().atual = 0;
+        }
+        None => {
+            if a().abas.is_empty() {
+                nova_aba(None, true);
+            } else {
+                a().atual = 0;
+            }
+        }
+    }
     match arg_valor("--vista").as_deref() {
         Some("abas") => {
             // a Visão Geral com algumas abas de exemplo (as miniaturas chegam pelo motor)
             for u in ["https://www.apple.com/", "https://www.wikipedia.org/", "https://gitlab.com/renzyx/WacOS"] {
                 nova_aba(Some(u), false);
             }
+            nova_aba(None, false);
             a().vista = Vista::VisaoAbas;
         }
         Some("ajustes") => a().vista = Vista::Ajustes,
@@ -1436,23 +1462,6 @@ fn main() {
             a().busca = Some(Busca { texto: "Safari".into(), total: 3, atual: 1 });
         }
         _ => {}
-    }
-    match &url {
-        Some(u) => {
-            nova_aba(None, true);
-            ir_para(u);
-        }
-        None => {
-            if a().abas.is_empty() {
-                nova_aba(None, true);
-            } else {
-                a().atual = 0;
-            }
-        }
-    }
-    if arg_valor("--vista").as_deref() == Some("abas") {
-        nova_aba(None, false);
-        a().atual = 1;
     }
     reconstruir_menu();
     if web::tem_runtime() {

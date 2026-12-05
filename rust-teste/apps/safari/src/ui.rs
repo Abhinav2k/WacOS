@@ -512,13 +512,15 @@ fn barra(l: &Layout) {
         } else {
             x = r.left + 8.0;
         }
-        let c1 = rf(x, 8.0, x + 63.0, 44.0);
-        capsula(c1, fundo);
-        botao(rf(c1.left + 2.0, 8.0, c1.left + 40.0, 44.0), Acao::Lateral, "", "i16", fundo, true);
-        icone_lateral(rf(c1.left + 2.0, 8.0, c1.left + 40.0, 44.0), tc);
-        botao(rf(c1.left + 38.0, 8.0, c1.right - 2.0, 44.0), Acao::Grupos, "", "i12", fundo, true);
-        chevron(rf(c1.left + 38.0, 8.0, c1.right - 4.0, 44.0), tc, 2, 1.0);
-        x = c1.right + 8.5;
+        if !lat_aberta {
+            let c1 = rf(x, 8.0, x + 63.0, 44.0);
+            capsula(c1, fundo);
+            botao(rf(c1.left + 2.0, 8.0, c1.left + 40.0, 44.0), Acao::Lateral, "", "i16", fundo, true);
+            icone_lateral(rf(c1.left + 2.0, 8.0, c1.left + 40.0, 44.0), tc);
+            botao(rf(c1.left + 38.0, 8.0, c1.right - 2.0, 44.0), Acao::Grupos, "", "i12", fundo, true);
+            chevron(rf(c1.left + 38.0, 8.0, c1.right - 4.0, 44.0), tc, 2, 1.0);
+            x = c1.right + 8.5;
+        }
         let c2 = rf(x, 8.0, x + 72.5, 44.0);
         capsula(c2, fundo);
         let (bv, ba) = (rf(c2.left + 2.0, 8.0, c2.left + 36.0, 44.0), rf(c2.left + 36.5, 8.0, c2.right - 2.0, 44.0));
@@ -1004,7 +1006,7 @@ fn lateral(l: &Layout) {
     chevron(rf(pr.right - 22.0, pr.top, pr.right - 4.0, pr.bottom), cinza_c(), 2, 0.7);
     hit(pr, Acao::Perfil);
     y += linha_h + 10.0;
-    let secoes = [(Secao::Abas, format!("{} {}", a().abas.len(), t("Tabs")), "\u{E8A5}"), (Secao::Favoritos, t("Bookmarks"), "\u{E8A4}"), (Secao::Leitura, t("Reading List"), "\u{E7BC}"), (Secao::Historico, t("History"), "\u{E81C}")];
+    let secoes = [(Secao::Abas, if a().abas.len() == 1 { t("1 Tab") } else { format!("{} {}", a().abas.len(), t("Tabs")) }, "\u{E8A5}"), (Secao::Favoritos, t("Bookmarks"), "\u{E8A4}"), (Secao::Leitura, t("Reading List"), "\u{E7BC}"), (Secao::Historico, t("History"), "\u{E81C}")];
     for (s, nome, g) in secoes {
         let rr_ = rf(x0, y, x1, y + linha_h);
         let ativa = a().secao == s;
@@ -1749,7 +1751,7 @@ pub fn menu_downloads() {
 pub fn menu_grupos(r: RectF) {
     let n = a().abas.len();
     let mut itens = vec![
-        Item::new(format!("{n} {}", t("Tabs")), 0).checked(!a().privado),
+        Item::new(if n == 1 { t("1 Tab") } else { format!("{n} {}", t("Tabs")) }, 0).checked(!a().privado),
         Item::new(t("Private"), 1).checked(a().privado),
         Item::sep(),
     ];

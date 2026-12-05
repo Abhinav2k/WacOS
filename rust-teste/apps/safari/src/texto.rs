@@ -78,6 +78,7 @@ const T: &[L] = &[
 ("Done", ["OK","OK","OK","Fertig","Fine","完了","完成","완료","Готово","Gotowe","Bitti","Xong"]),
 ("Not Found", ["Não Encontrado","No encontrado","Introuvable","Nicht gefunden","Non trovato","見つかりません","未找到","찾을 수 없음","Не найдено","Nie znaleziono","Bulunamadı","Không tìm thấy"]),
 ("of", ["de","de","sur","von","di","/","/","/","из","z","/","trên"]),
+("1 Tab", ["1 Aba","1 pestaña","1 onglet","1 Tab","1 pannello","1個のタブ","1 个标签页","탭 1개","1 вкладка","1 karta","1 Sekme","1 tab"]),
 ("Tabs", ["Abas","Pestañas","Onglets","Tabs","Pannelli","タブ","标签页","탭","Вкладки","Karty","Sekme","Tab"]),
 ("Reading List", ["Lista de Leitura","Lista de lectura","Liste de lecture","Leseliste","Elenco lettura","リーディングリスト","阅读列表","읽기 목록","Список для чтения","Czytelnia","Okuma Listesi","Danh sách đọc"]),
 ("No Items", ["Nenhum Item","Ningún ítem","Aucun élément","Keine Objekte","Nessun elemento","項目なし","无项目","항목 없음","Нет объектов","Brak rzeczy","Öğe Yok","Không có mục"]),
