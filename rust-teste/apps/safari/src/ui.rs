@@ -35,6 +35,8 @@ pub struct Layout {
     pub abas: RectF,
     pub favs: RectF,
     pub busca: RectF,
+    /// faixa "Adicionar ao Safari" numa página de extensão da Chrome Web Store
+    pub loja: RectF,
     pub pagina: RectF,
 }
 
@@ -80,8 +82,11 @@ fn layout_base() -> Layout {
     let bh = if a().busca.is_some() && a().vista == Vista::Pagina { 34.0 } else { 0.0 };
     let busca = rf(x0, y, w, y + bh);
     y += bh;
+    let lh = if a().vista == Vista::Pagina && !a().privado && !a().abas.is_empty() && !a().cur().inicio && crate::extensoes::id_da_loja(&a().cur().url).is_some() { 44.0 } else { 0.0 };
+    let loja = rf(x0, y, w, y + lh);
+    y += lh;
     let pagina = rf(if lat && liquid() { lateral.right + 8.0 } else { x0 }, y, w, h);
-    Layout { w, h, lateral, barra, abas, favs, busca, pagina }
+    Layout { w, h, lateral, barra, abas, favs, busca, loja, pagina }
 }
 
 // ------------------------------------------------------------------ cores
@@ -488,6 +493,9 @@ fn texto_do_campo() -> (String, bool) {
     if let Some(q) = dados::termo_da_busca(&tb.url) {
         return (q, false);
     }
+    if a().ajustes.endereco_completo {
+        return (tb.url.clone(), false);
+    }
     let d = dados::dominio(&tb.url);
     (if d.is_empty() { tb.url.clone() } else { d }, false)
 }
@@ -630,6 +638,31 @@ fn barra(l: &Layout) {
         } else {
             bs.left
         };
+    }
+    // --- extensões ligadas: ícones numa cápsula (Tahoe/Golden) ou soltos (Sequoia), à esquerda dos botões da direita
+    let mut dir_ini = dir_ini;
+    let exts: Vec<usize> = if a().privado { Vec::new() } else { (0..a().extensoes.len()).filter(|i| a().extensoes[*i].ativa).take(6).collect() };
+    if !exts.is_empty() && l.w > 760.0 {
+        let passo = if liquid() { 34.0 } else { 32.0 };
+        let largura = exts.len() as f32 * passo + if liquid() { 6.0 } else { 0.0 };
+        let cap = if liquid() { rf(dir_ini - 8.0 - largura, 8.0, dir_ini - 8.0, 44.0) } else { rf(dir_ini - 6.0 - largura, 12.0, dir_ini - 6.0, 40.0) };
+        if liquid() {
+            capsula(cap, fundo);
+        }
+        for (k, i) in exts.iter().enumerate() {
+            let x0 = cap.left + if liquid() { 3.0 } else { 0.0 } + k as f32 * passo;
+            let b = rf(x0, cap.top + if liquid() { 2.0 } else { 0.0 }, x0 + passo, cap.bottom - if liquid() { 2.0 } else { 0.0 });
+            botao(b, Acao::Extensao(*i), "", "i14", fundo, true);
+            let e = &a().extensoes[*i];
+            let (id, png) = (e.id.clone(), e.icone.clone());
+            let c = centro(&b);
+            let ic = rf(c.x - 9.0, c.y - 9.0, c.x + 9.0, c.y + 9.0);
+            match png.and_then(|p| bitmap((chave_dom(&id), 2), &p)) {
+                Some(bm) => desenha_bmp(&bm, ic, 1.0),
+                None => glifo("\u{EA86}", "i14", b, tc),
+            }
+        }
+        dir_ini = cap.left;
     }
     // --- campo de endereço (ou, no layout compacto, as abas com o campo na ativa)
     let esq = x + if liquid() { 12.0 } else { 14.0 };
@@ -984,6 +1017,40 @@ fn barra_favoritos(l: &Layout) {
         text(&f.titulo, tf("aba"), b, tinta(fundo));
         hit(b, Acao::Link(4, i));
         x += tw + 4.0;
+    }
+}
+
+/// numa página de extensão da Chrome Web Store: "Esta extensão funciona no Safari. [Adicionar ao Safari]"
+fn faixa_loja(l: &Layout) {
+    let r = l.loja;
+    if r.bottom <= r.top {
+        return;
+    }
+    let fundo = cor_barra();
+    let e = luminancia(fundo) < 0.5;
+    fill(r, if e { rgb(40, 52, 72, 1.0) } else { rgb(232, 241, 254, 1.0) }, 0.0);
+    fill(rf(r.left, r.bottom - 0.5, r.right, r.bottom), col(0.0, 0.0, 0.0, 0.14), 0.0);
+    let id = crate::extensoes::id_da_loja(&a().cur().url).unwrap_or_default();
+    let instalada = crate::extensoes::ids_instalados().contains(&id);
+    let baixando = a().instalando.contains(&id);
+    let tc = texto_c();
+    glifo("\u{EA86}", "i16", rf(r.left + 14.0, r.top, r.left + 40.0, r.bottom), azul());
+    let msg = if !a().aviso_ext.is_empty() {
+        a().aviso_ext.clone()
+    } else if instalada {
+        t("This extension is installed in Safari.")
+    } else {
+        t("This Chrome extension also works in Safari.")
+    };
+    text(&msg, tf("corpo"), rf(r.left + 46.0, r.top, r.right - 200.0, r.bottom), tc);
+    let rot = if baixando { t("Adding…") } else if instalada { t("Manage…") } else { t("Add to Safari") };
+    let tw = text_w(tf("corpoC"), &rot) + 28.0;
+    let b = rf(r.right - 14.0 - tw, r.top + 8.0, r.right - 14.0, r.bottom - 8.0);
+    let rad = if liquid() { (b.bottom - b.top) / 2.0 } else { 6.0 };
+    fill(b, if baixando { col(0.0, 0.0, 0.0, 0.15) } else if instalada { if e { rgb(70, 70, 74, 1.0) } else { rgb(255, 255, 255, 1.0) } } else { azul() }, rad);
+    text(&rot, tf("corpoC"), b, if instalada || baixando { tc } else { rgb(255, 255, 255, 1.0) });
+    if !baixando {
+        hit(b, if instalada { Acao::Ajuste(27) } else { Acao::InstalarExt });
     }
 }
 
@@ -1351,78 +1418,263 @@ fn visao_abas(p: RectF) {
 }
 
 // ------------------------------------------------------------------ Ajustes do Safari
+/// uma linha de caixa dos Ajustes: rótulo, texto menor, ícone e controles da direita para a esquerda
+/// (valor "0"/"1" = interruptor; "!texto" = botão simples; outro texto = botão de menu)
+struct Linha {
+    rot: String,
+    sub: String,
+    icone: Option<(u32, Vec<u8>)>,
+    ctls: Vec<(String, u8)>,
+}
+fn ln(rot: String, valor: String, id: u8) -> Linha {
+    Linha { rot, sub: String::new(), icone: None, ctls: if valor.is_empty() { Vec::new() } else { vec![(valor, id)] } }
+}
+
+const PAINEIS: [(&str, &str); 8] = [
+    ("\u{E713}", "General"),
+    ("\u{E8A9}", "Tabs"),
+    ("\u{E721}", "Search"),
+    ("\u{E72E}", "Privacy"),
+    ("\u{E77B}", "Profiles"),
+    ("\u{EA86}", "Extensions"),
+    ("\u{E895}", "Sync"),
+    ("\u{E90F}", "Advanced"),
+];
+
 fn ajustes(p: RectF) {
     let e = crate::escuro();
     fill(p, fundo_pagina(), 0.0);
-    push_clip(p);
-    let w_ = (p.right - p.left - 60.0).min(620.0);
-    let x0 = (p.left + p.right) / 2.0 - w_ / 2.0;
-    let mut y = p.top + 28.0 - a().rolagem;
+    // as abas no alto (como a barra de ícones da janela de Ajustes do Safari)
+    let n = PAINEIS.len() as f32;
+    let bw = 74.0;
+    let x_ini = (p.left + p.right) / 2.0 - n * bw / 2.0;
+    let topo = rf(p.left, p.top, p.right, p.top + 70.0);
+    fill(topo, mistura(fundo_pagina(), cor_barra(), 0.5), 0.0);
+    fill(rf(p.left, topo.bottom - 0.5, p.right, topo.bottom), col(0.0, 0.0, 0.0, if e { 0.5 } else { 0.1 }), 0.0);
+    for (k, (g, rot)) in PAINEIS.iter().enumerate() {
+        let b = rf(x_ini + k as f32 * bw, topo.top + 8.0, x_ini + (k as f32 + 1.0) * bw - 4.0, topo.bottom - 8.0);
+        let sel = a().painel == k as u8;
+        if sel {
+            fill(b, if e { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.07) }, 8.0);
+        } else if quente(&b) {
+            fill(b, if e { col(1.0, 1.0, 1.0, 0.06) } else { col(0.0, 0.0, 0.0, 0.035) }, 8.0);
+        }
+        let c = if sel { azul() } else { cinza_c() };
+        glifo(g, "i16", rf(b.left, b.top + 2.0, b.right, b.top + 28.0), c);
+        text(&t(rot), tf("peqC"), rf(b.left - 4.0, b.top + 28.0, b.right + 4.0, b.bottom), if sel { azul() } else { texto_c() });
+        hit(b, Acao::PainelAjustes(k as u8));
+    }
+    let corpo = rf(p.left, topo.bottom, p.right, p.bottom);
+    push_clip(corpo);
+    let w_ = (corpo.right - corpo.left - 60.0).min(640.0);
+    let x0 = (corpo.left + corpo.right) / 2.0 - w_ / 2.0;
+    let mut y = corpo.top + 24.0 - a().rolagem;
     let y_ini = y;
-    text(&t("Safari Settings"), tf("titulo"), rf(x0, y, x0 + w_, y + 32.0), texto_c());
-    y += 50.0;
     let rad = if liquid() { 12.0 } else { 9.0 };
-    let caixa = |y: &mut f32, titulo: &str, linhas: &[(String, String, u8)]| {
-        text(titulo, tf("corpoB"), rf(x0 + 4.0, *y, x0 + w_, *y + 20.0), texto_c());
-        *y += 26.0;
-        let h = linhas.len() as f32 * 40.0;
+    let caixa = |y: &mut f32, titulo: &str, linhas: &[Linha]| {
+        if !titulo.is_empty() {
+            text(titulo, tf("corpoB"), rf(x0 + 4.0, *y, x0 + w_, *y + 20.0), texto_c());
+            *y += 26.0;
+        }
+        let alt = |l: &Linha| if l.sub.is_empty() { 40.0 } else { 50.0 };
+        let h: f32 = linhas.iter().map(alt).sum();
         let c = rf(x0, *y, x0 + w_, *y + h);
         fill(c, if e { rgb(44, 44, 46, 1.0) } else { rgb(255, 255, 255, 1.0) }, rad);
         stroke_rect(c, col(0.0, 0.0, 0.0, if e { 0.3 } else { 0.07 }), rad, 0.5);
-        for (k, (rot, valor, id)) in linhas.iter().enumerate() {
-            let lr = rf(c.left, c.top + k as f32 * 40.0, c.right, c.top + k as f32 * 40.0 + 40.0);
+        let mut ly = c.top;
+        for (k, l) in linhas.iter().enumerate() {
+            let lr = rf(c.left, ly, c.right, ly + alt(l));
+            ly = lr.bottom;
             if k > 0 {
                 fill(rf(lr.left + 14.0, lr.top, lr.right - 14.0, lr.top + 0.5), col(0.0, 0.0, 0.0, if e { 0.4 } else { 0.08 }), 0.0);
             }
-            text(rot, tf("corpo"), rf(lr.left + 14.0, lr.top, lr.right - 200.0, lr.bottom), texto_c());
-            let ctl = rf(lr.right - 190.0, lr.top + 8.0, lr.right - 12.0, lr.bottom - 8.0);
-            if valor == "0" || valor == "1" {
-                // interruptor
-                let on = valor == "1";
-                let sw = rf(ctl.right - 38.0, ctl.top + 1.0, ctl.right, ctl.bottom - 1.0);
-                let sr = (sw.bottom - sw.top) / 2.0;
-                fill(sw, if on { azul() } else if e { rgb(80, 80, 84, 1.0) } else { rgb(225, 225, 228, 1.0) }, sr);
-                let cx = if on { sw.right - sr } else { sw.left + sr };
-                circle(pt(cx, (sw.top + sw.bottom) / 2.0), sr - 2.0, rgb(255, 255, 255, 1.0), true, 0.0);
-                hit(sw, Acao::Ajuste(*id));
-            } else if !valor.is_empty() {
-                // botão de menu ou de ação
-                let tw = text_w(tf("corpo"), valor) + 34.0;
-                let b = rf(ctl.right - tw, ctl.top, ctl.right, ctl.bottom);
-                fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(244, 244, 246, 1.0) }, if liquid() { (b.bottom - b.top) / 2.0 } else { 6.0 });
-                stroke_rect(b, col(0.0, 0.0, 0.0, 0.1), if liquid() { (b.bottom - b.top) / 2.0 } else { 6.0 }, 0.5);
-                text(valor, tf("corpo"), rf(b.left + 10.0, b.top, b.right - 20.0, b.bottom), texto_c());
-                chevron(rf(b.right - 20.0, b.top, b.right - 6.0, b.bottom), cinza_c(), 2, 0.6);
-                hit(b, Acao::Ajuste(*id));
+            let mut tx = lr.left + 14.0;
+            if let Some((chave, png)) = &l.icone {
+                let ic = rf(tx, (lr.top + lr.bottom) / 2.0 - 12.0, tx + 24.0, (lr.top + lr.bottom) / 2.0 + 12.0);
+                match bitmap((*chave, 2), png) {
+                    Some(b) => desenha_bmp(&b, ic, 1.0),
+                    None => glifo("\u{EA86}", "i16", ic, cinza_c()),
+                }
+                tx += 34.0;
+            }
+            // controles da direita para a esquerda
+            let mut cx = lr.right - 12.0;
+            for (valor, id) in &l.ctls {
+                let ctl_t = lr.top + (alt(l) - 24.0) / 2.0;
+                if valor == "0" || valor == "1" {
+                    let on = valor == "1";
+                    let sw = rf(cx - 38.0, ctl_t + 1.0, cx, ctl_t + 23.0);
+                    let sr = (sw.bottom - sw.top) / 2.0;
+                    fill(sw, if on { azul() } else if e { rgb(80, 80, 84, 1.0) } else { rgb(225, 225, 228, 1.0) }, sr);
+                    let ccx = if on { sw.right - sr } else { sw.left + sr };
+                    circle(pt(ccx, (sw.top + sw.bottom) / 2.0), sr - 2.0, rgb(255, 255, 255, 1.0), true, 0.0);
+                    hit(sw, Acao::Ajuste(*id));
+                    cx = sw.left - 12.0;
+                } else {
+                    let simples = valor.starts_with('!');
+                    let rot = valor.trim_start_matches('!');
+                    let tw = text_w(tf("corpo"), rot) + if simples { 24.0 } else { 34.0 };
+                    let b = rf(cx - tw, ctl_t, cx, ctl_t + 24.0);
+                    let rb = if liquid() { 12.0 } else { 6.0 };
+                    fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(244, 244, 246, 1.0) }, rb);
+                    stroke_rect(b, col(0.0, 0.0, 0.0, 0.1), rb, 0.5);
+                    if quente(&b) {
+                        fill(b, col(0.0, 0.0, 0.0, 0.05), rb);
+                    }
+                    if simples {
+                        text(rot, tf("corpoC"), b, texto_c());
+                    } else {
+                        text(rot, tf("corpo"), rf(b.left + 10.0, b.top, b.right - 20.0, b.bottom), texto_c());
+                        chevron(rf(b.right - 20.0, b.top, b.right - 6.0, b.bottom), cinza_c(), 2, 0.6);
+                    }
+                    hit(b, Acao::Ajuste(*id));
+                    cx = b.left - 8.0;
+                }
+            }
+            if l.sub.is_empty() {
+                text(&l.rot, tf("corpo"), rf(tx, lr.top, cx - 8.0, lr.bottom), texto_c());
+            } else {
+                text(&l.rot, tf("corpo"), rf(tx, lr.top + 7.0, cx - 8.0, lr.top + 27.0), texto_c());
+                text(&l.sub, tf("peq"), rf(tx, lr.top + 26.0, cx - 8.0, lr.bottom - 6.0), cinza_c());
             }
         }
         *y += h + 26.0;
     };
+    let nota = |y: &mut f32, s: &str| {
+        let alt = 18.0 * ((text_w(tf("wrap"), s) / (w_ - 8.0)).ceil().max(1.0));
+        text(s, tf("wrap"), rf(x0 + 4.0, *y - 16.0, x0 + w_ - 4.0, *y - 16.0 + alt), cinza_c());
+        *y += alt;
+    };
     let aj = a().ajustes.clone();
     let b = |x: bool| if x { "1".to_string() } else { "0".to_string() };
-    let padrao_txt = if crate::padrao::eh_padrao() { t("Safari is your default web browser.") } else { t("Safari is not your default web browser.") };
-    caixa(
-        &mut y,
-        &t("General"),
-        &[
-            (padrao_txt, if crate::padrao::eh_padrao() { String::new() } else { t("Set Default…") }, 10),
-            (t("Search engine"), dados::nome_motor(&aj.motor).to_string(), 0),
-            (t("Profile"), a().perfil.clone(), 11),
-        ],
-    );
-    caixa(
-        &mut y,
-        &t("Tabs"),
-        &[
-            (t("Tab layout"), if aj.layout == "compacto" { t("Compact") } else { t("Separate") }, 1),
-            (t("Always show tab bar"), b(aj.sempre_barra_abas), 2),
-            (t("Show color in tab bar"), b(aj.cor_na_barra), 3),
-            (t("Show Favorites Bar"), b(aj.barra_favoritos), 5),
-        ],
-    );
-    caixa(&mut y, &t("Start Page"), &[(t("Frequently Visited"), b(aj.inicial_frequentes), 6), (t("Privacy Report"), b(aj.inicial_privacidade), 7), (t("Reading List"), b(aj.inicial_leitura), 8)]);
-    caixa(&mut y, &t("Privacy"), &[(t("Prevent cross-site tracking"), b(aj.bloquear_rastreadores), 4), (t("Clear History and Website Data"), t("Clear History…"), 12)]);
-    a().rolagem_total = (y - y_ini + 40.0 - (p.bottom - p.top)).max(0.0);
+    match a().painel {
+        0 => {
+            let padrao_txt = if crate::padrao::eh_padrao() { t("Safari is your default web browser.") } else { t("Safari is not your default web browser.") };
+            caixa(
+                &mut y,
+                &t("General"),
+                &[
+                    ln(padrao_txt, if crate::padrao::eh_padrao() { String::new() } else { t("Set Default…") }, 10),
+                    ln(t("Safari opens with"), if aj.abrir_com == "sessao" { t("All windows from last session") } else { t("A new window") }, 13),
+                    ln(t("Profile"), a().perfil.clone(), 11),
+                ],
+            );
+        }
+        1 => {
+            caixa(
+                &mut y,
+                &t("Tabs"),
+                &[
+                    ln(t("Tab layout"), if aj.layout == "compacto" { t("Compact") } else { t("Separate") }, 1),
+                    ln(t("Always show tab bar"), b(aj.sempre_barra_abas), 2),
+                    ln(t("Show color in tab bar"), b(aj.cor_na_barra), 3),
+                    ln(t("Show Favorites Bar"), b(aj.barra_favoritos), 5),
+                ],
+            );
+            caixa(&mut y, &t("Start Page"), &[ln(t("Frequently Visited"), b(aj.inicial_frequentes), 6), ln(t("Privacy Report"), b(aj.inicial_privacidade), 7), ln(t("Reading List"), b(aj.inicial_leitura), 8)]);
+        }
+        2 => {
+            caixa(&mut y, &t("Search"), &[ln(t("Search engine"), dados::nome_motor(&aj.motor).to_string(), 0), ln(t("Show suggestions while typing"), b(aj.sugestoes), 14)]);
+        }
+        3 => {
+            caixa(&mut y, &t("Privacy"), &[ln(t("Prevent cross-site tracking"), b(aj.bloquear_rastreadores), 4), ln(t("Clear History and Website Data"), t("Clear History…"), 12)]);
+        }
+        4 => {
+            let perfis = dados::perfis();
+            let mut v: Vec<Linha> = perfis
+                .iter()
+                .enumerate()
+                .take(20)
+                .map(|(i, nome)| {
+                    let atual = *nome == a().perfil;
+                    Linha { rot: nome.clone(), sub: if atual { t("This window") } else { String::new() }, icone: None, ctls: if atual { Vec::new() } else { vec![(format!("!{}", t("Open")), 200 + i as u8)] } }
+                })
+                .collect();
+            v.push(ln(t("New Profile"), format!("!{}", t("New Profile…")), 15));
+            caixa(&mut y, &t("Profiles"), &v);
+            // importar do Chrome: cada perfil dele vira um perfil do Safari (ou entra neste)
+            let cp = a().chrome_perfis.clone();
+            let linhas: Vec<Linha> = if !crate::chrome::instalado() {
+                vec![ln(t("Google Chrome isn't installed on this PC."), String::new(), 0)]
+            } else if cp.is_empty() {
+                vec![ln(t("No Chrome profiles found."), String::new(), 0)]
+            } else {
+                cp.iter().enumerate().take(19).map(|(i, c)| Linha { rot: c.nome.clone(), sub: c.email.clone(), icone: None, ctls: vec![(t("Import…"), 180 + i as u8)] }).collect()
+            };
+            caixa(&mut y, &t("Import from Google Chrome"), &linhas);
+            if !a().aviso_import.is_empty() {
+                let s_ = format!("{} {}", t("Imported:"), a().aviso_import);
+                nota(&mut y, &s_);
+            }
+            nota(&mut y, &t("Bookmarks, history and extensions come over. Passwords and cookies stay in Chrome: Chrome encrypts them so that only Chrome can read them."));
+        }
+        5 => {
+            let mut v: Vec<Linha> = a()
+                .extensoes
+                .iter()
+                .enumerate()
+                .take(40)
+                .map(|(i, x)| Linha {
+                    rot: x.nome.clone(),
+                    sub: if x.versao.is_empty() { String::new() } else { format!("{} {}", t("Version"), x.versao) },
+                    icone: Some((chave_dom(&x.id), x.icone.clone().unwrap_or_default())),
+                    ctls: vec![(if x.ativa { "1".into() } else { "0".into() }, 100 + i as u8), (format!("!{}", t("Remove")), 140 + i as u8)],
+                })
+                .collect();
+            if v.is_empty() {
+                v.push(ln(if a().privado { t("Extensions are off in Private Browsing.") } else { t("No extensions installed.") }, String::new(), 0));
+            }
+            caixa(&mut y, &t("Extensions"), &v);
+            if !a().aviso_ext.is_empty() {
+                let s_ = a().aviso_ext.clone();
+                nota(&mut y, &s_);
+            }
+            caixa(
+                &mut y,
+                "",
+                &[
+                    ln(t("Get extensions from the Chrome Web Store"), format!("!{}", t("Open Store")), 16),
+                    ln(t("Import extensions from Google Chrome"), format!("!{}", t("Import…")), 18),
+                    ln(t("Load an extension from a folder"), format!("!{}", t("Load Unpacked…")), 17),
+                ],
+            );
+            nota(&mut y, &t("Open an extension's page in the Chrome Web Store and click Add to Safari. Extensions with a button show it in the toolbar, next to the address field."));
+        }
+        6 => {
+            let vin = dados::vinculo();
+            let ligado = !vin.pasta.is_empty();
+            let quando = if vin.ultimo > 0 { format!("{} {}", t("Last synced:"), data_de(vin.ultimo)) } else { String::new() };
+            caixa(
+                &mut y,
+                &t("Sync with Google Chrome"),
+                &[
+                    Linha { rot: t("Chrome profile"), sub: quando, icone: None, ctls: vec![(if ligado { vin.nome.clone() } else { t("None") }, 19)] },
+                    ln(t("Bookmarks"), b(vin.favoritos), 20),
+                    ln(t("History"), b(vin.historico), 21),
+                    ln(t("Extensions"), b(vin.extensoes), 22),
+                    ln(t("Sync now"), if ligado { format!("!{}", t("Sync Now")) } else { String::new() }, 23),
+                ],
+            );
+            if !a().aviso_import.is_empty() {
+                let s_ = format!("{} {}", t("Synced:"), a().aviso_import);
+                nota(&mut y, &s_);
+            }
+            nota(&mut y, &t("Safari brings what's new in the linked Chrome profile every time it opens: bookmarks, sites visited and extensions. Nothing is deleted and nothing is sent back to Chrome. Passwords and cookies stay in Chrome."));
+        }
+        _ => {
+            let zoom = format!("{}%", (aj.zoom * 100.0).round() as i32);
+            caixa(
+                &mut y,
+                &t("Advanced"),
+                &[
+                    ln(t("Show full website address"), b(aj.endereco_completo), 24),
+                    ln(t("Default page zoom"), zoom, 25),
+                    ln(t("Show features for web developers"), b(aj.menu_develop), 26),
+                ],
+            );
+        }
+    }
+    a().rolagem_total = (y - y_ini + 40.0 - (corpo.bottom - corpo.top)).max(0.0);
     pop_clip();
 }
 
@@ -1454,6 +1706,98 @@ pub fn mudar_ajuste(k: u8, r: RectF) {
         10 => crate::padrao::tornar_padrao(),
         11 => menu_perfis(r),
         12 => crate::comando(cmd::LIMPAR_HIST),
+        13 => {
+            let s_ = aj.abrir_com == "sessao";
+            let id = menu_em(r, &[Item::new(t("A new window"), 1).checked(!s_), Item::new(t("All windows from last session"), 2).checked(s_)]);
+            if id > 0 {
+                a().ajustes.abrir_com = if id == 2 { "sessao".into() } else { "nova".into() };
+            }
+        }
+        14 => aj.sugestoes = !aj.sugestoes,
+        15 => abrir_perfil(&novo_perfil(None)),
+        16 => {
+            a().vista = Vista::Pagina;
+            crate::nova_aba(Some("https://chromewebstore.google.com/category/extensions"), true);
+        }
+        17 => crate::extensoes::carregar_de_pasta(),
+        18 => {
+            a().painel = 4;
+            a().chrome_perfis = crate::chrome::perfis();
+        }
+        19 => {
+            let cp = crate::chrome::perfis();
+            let vin = dados::vinculo();
+            let mut itens = vec![Item::new(t("None"), 1).checked(vin.pasta.is_empty()), Item::sep()];
+            for (i, c) in cp.iter().enumerate() {
+                itens.push(Item::new(c.nome.clone(), 10 + i as i32).checked(c.pasta == vin.pasta));
+            }
+            let id = menu_em(r, &itens);
+            let mut v = vin.clone();
+            if id == 1 {
+                v.pasta.clear();
+                v.nome.clear();
+                dados::salvar_vinculo(&v);
+            } else if id >= 10 {
+                if let Some(c) = cp.get((id - 10) as usize) {
+                    v.pasta = c.pasta.clone();
+                    v.nome = c.nome.clone();
+                    v.ultimo = 0;
+                    dados::salvar_vinculo(&v);
+                    crate::comando(cmd::SINCRONIZAR);
+                }
+            }
+        }
+        20 | 21 | 22 => {
+            let mut v = dados::vinculo();
+            match k {
+                20 => v.favoritos = !v.favoritos,
+                21 => v.historico = !v.historico,
+                _ => v.extensoes = !v.extensoes,
+            }
+            dados::salvar_vinculo(&v);
+        }
+        23 => crate::comando(cmd::SINCRONIZAR),
+        24 => aj.endereco_completo = !aj.endereco_completo,
+        25 => {
+            const Z: [f64; 9] = [0.5, 0.75, 0.85, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75];
+            let atual = aj.zoom;
+            let itens: Vec<Item> = Z.iter().enumerate().map(|(i, z)| Item::new(format!("{}%", (z * 100.0).round() as i32), i as i32 + 1).checked((z - atual).abs() < 0.01)).collect();
+            let id = menu_em(r, &itens);
+            if id > 0 {
+                let z = Z[(id - 1) as usize];
+                a().ajustes.zoom = z;
+                for tb in a().abas.iter_mut() {
+                    tb.zoom = z;
+                    if let Some(c) = &tb.ctl {
+                        unsafe {
+                            let _ = c.SetZoomFactor(z);
+                        }
+                    }
+                }
+            }
+        }
+        26 => aj.menu_develop = !aj.menu_develop,
+        27 => {
+            a().vista = Vista::Ajustes;
+            a().painel = 5;
+        }
+        100..=139 => crate::extensoes::ativar((k - 100) as usize),
+        140..=179 => {
+            let i = (k - 140) as usize;
+            if let Some(x) = a().extensoes.get(i) {
+                let q = format!("{} “{}”?", t("Remove the extension"), x.nome);
+                if message_box(&q, "Safari", MB_OKCANCEL | MB_ICONQUESTION) == IDOK {
+                    crate::extensoes::remover(i);
+                }
+            }
+        }
+        180..=199 => importar_chrome((k - 180) as usize, r),
+        200..=219 => {
+            if let Some(p) = dados::perfis().get((k - 200) as usize) {
+                let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+                shell_open(&exe, Some(&format!("--perfil \"{p}\"")));
+            }
+        }
         _ => {}
     }
     dados::salvar_ajustes(&a().ajustes);
@@ -1589,6 +1933,7 @@ pub fn pintar() {
         }
     }
     barra_busca(&l);
+    faixa_loja(&l);
     barra_favoritos(&l);
     barra_abas(&l);
     barra(&l);
@@ -1699,6 +2044,10 @@ pub fn endereco_mudou() {
         a().sugestoes.clear();
         crate::posicionar();
         crate::invalidar();
+        return;
+    }
+    if !a().ajustes.sugestoes {
+        a().sugestoes.clear();
         return;
     }
     let links = dados::sugestoes(&q, &a().favoritos, &a().historico, 7);
@@ -2037,6 +2386,76 @@ pub fn menu_grupos(r: RectF) {
                 }
             }
         }
+        _ => {}
+    }
+}
+
+/// cria um perfil (nome dado ou "Profile N") e abre a janela dele; devolve o nome
+fn novo_perfil(nome: Option<&str>) -> String {
+    let mut v = dados::perfis();
+    let base = nome.map(str::to_string).unwrap_or_else(|| t("Profile"));
+    let mut nome_ = if nome.is_some() && !v.contains(&base) { base.clone() } else { String::new() };
+    let mut k = v.len() + 1;
+    while nome_.is_empty() || v.contains(&nome_) {
+        nome_ = format!("{base} {k}");
+        k += 1;
+    }
+    v.push(nome_.clone());
+    dados::salvar_perfis(&v);
+    nome_
+}
+fn abrir_perfil(p: &str) {
+    let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    shell_open(&exe, Some(&format!("--perfil \"{p}\"")));
+}
+
+/// Ajustes > Perfis > Importar…: para este perfil ou como um perfil novo do Safari
+fn importar_chrome(i: usize, r: RectF) {
+    let Some(c) = a().chrome_perfis.get(i).cloned() else { return };
+    let itens = [
+        Item::new(format!("{} “{}”", t("Import into This Profile"), a().perfil), 1),
+        Item::new(format!("{} “{}”", t("Import as a New Profile"), c.nome), 2),
+    ];
+    let id = menu_em(r, &itens);
+    if id <= 0 {
+        return;
+    }
+    let cursor = unsafe { SetCursor(LoadCursorW(None, IDC_WAIT).unwrap_or_default()) };
+    if id == 1 {
+        let destino = a().perfil.clone();
+        let res = crate::chrome::importar(&c, &destino, true, true, true);
+        a().favoritos = dados::favoritos();
+        a().historico = dados::historico();
+        crate::extensoes::instalar_pendentes();
+        a().aviso_import = crate::resumo_import(&res);
+    } else {
+        let destino = novo_perfil(Some(&c.nome));
+        let res = crate::chrome::importar(&c, &destino, true, true, true);
+        a().aviso_import = format!("{} — {}", crate::resumo_import(&res), destino);
+        abrir_perfil(&destino);
+    }
+    unsafe {
+        SetCursor(cursor);
+    }
+    crate::reconstruir_menu();
+}
+
+pub fn menu_extensao(i: usize, r: RectF) {
+    let Some(x) = a().extensoes.get(i).cloned() else { return };
+    let itens = [
+        Item::new(x.nome.clone(), 0).disabled(true),
+        Item::sep(),
+        Item::new(t("Options…"), 1).disabled(x.opcoes.is_none()),
+        Item::new(t("Turn Off"), 2),
+        Item::new(t("Remove"), 3),
+        Item::sep(),
+        Item::new(t("Manage Extensions…"), 4),
+    ];
+    match menu_em(r, &itens) {
+        1 => crate::extensoes::abrir_opcoes(i),
+        2 => crate::extensoes::ativar(i),
+        3 => mudar_ajuste(140 + i as u8, r),
+        4 => crate::comando(cmd::EXTENSOES),
         _ => {}
     }
 }

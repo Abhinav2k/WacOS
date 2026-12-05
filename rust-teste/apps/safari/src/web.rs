@@ -34,6 +34,8 @@ pub enum Ev {
     TelaCheia(u32, bool),
     /// PDF exportado (caminho, deu certo)
     Pdf(String, bool),
+    /// extensão baixada da loja (id da loja, pasta, deu certo)
+    ExtBaixada(String, String, bool),
 }
 
 pub fn postar(e: Ev) {
@@ -83,6 +85,8 @@ pub fn iniciar() {
     unsafe {
         opts.set_language(comum::idioma::locale().to_string());
         opts.set_enable_tracking_prevention(true);
+        // extensões do Chrome (Manifest V3): instaladas por perfil (extensoes.rs)
+        opts.set_are_browser_extensions_enabled(true);
         // barras de rolagem finas que somem, como as do macOS
         opts.set_scroll_bar_style(COREWEBVIEW2_SCROLLBAR_STYLE_FLUENT_OVERLAY);
         opts.set_additional_browser_arguments("--disable-features=msSmartScreenProtection,msEdgeShoppingUI".into());
@@ -379,6 +383,8 @@ fn configurar(id: u32, ctl: ICoreWebView2Controller) {
     if let Some(Some(u)) = pend {
         navegar_wv(&wv, &u);
     }
+    // o perfil do motor existe: as extensões (as da fila e a lista)
+    crate::extensoes::carregar();
     postar(Ev::Pronto);
 }
 fn a_zoom() -> f64 {

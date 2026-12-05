@@ -6,7 +6,9 @@
 //! Teste: WacOSSafari.exe --foto saida.png --estilo sequoia|tahoe|golden --tema claro|escuro [--vista inicio|abas|ajustes|historico|lateral] [url]
 #![windows_subsystem = "windows"]
 
+mod chrome;
 mod dados;
+mod extensoes;
 mod padrao;
 mod texto;
 mod ui;
@@ -127,6 +129,12 @@ pub enum Acao {
     Perfil,
     PadraoNavegador,
     LimparHistorico,
+    /// a aba dos Ajustes (Geral, Abas, Busca...)
+    PainelAjustes(u8),
+    /// botão de extensão na barra (índice em a().extensoes)
+    Extensao(usize),
+    /// faixa da Chrome Web Store: instalar a extensão da página
+    InstalarExt,
     Som(usize),
     Sugestao(usize),
     Nada,
@@ -176,6 +184,18 @@ pub struct App {
     /// arrastando uma aba (índice atual dela)
     pub arrastando: Option<usize>,
     pub fechadas_titulos: Vec<String>,
+    /// extensões do perfil (o motor diz quais; o resto vem do manifest)
+    pub extensoes: Vec<extensoes::Ext>,
+    pub ext_carregadas: bool,
+    /// ids da loja sendo baixados e o último erro
+    pub instalando: Vec<String>,
+    pub aviso_ext: String,
+    /// a aba dos Ajustes: 0 Geral, 1 Abas, 2 Busca, 3 Privacidade, 4 Perfis, 5 Extensões, 6 Sincronização, 7 Avançado
+    pub painel: u8,
+    pub chrome_perfis: Vec<chrome::PerfilChrome>,
+    pub aviso_import: String,
+    /// até quando (GetTickCount) ignorar abas novas pedidas logo depois de instalar extensões importadas
+    pub silencio_ate: u32,
 }
 static A: Global<Option<App>> = Global::new(None);
 pub fn a() -> &'static mut App {
@@ -404,6 +424,9 @@ pub mod cmd {
     pub const INSPETOR: u16 = 810;
     pub const LIMPAR_CACHE: u16 = 811;
     pub const SESSAO: u16 = 820;
+    pub const IMPORTAR_CHROME: u16 = 821;
+    pub const SINCRONIZAR: u16 = 822;
+    pub const EXTENSOES: u16 = 823;
     pub const FECHADA_ITEM: u16 = 830; // 830..849
 }
 
@@ -577,6 +600,24 @@ pub fn comando(c: u16) {
             }
         }
         LIMPAR_CACHE => web::limpar_cache(),
+        IMPORTAR_CHROME | EXTENSOES => {
+            a().vista = Vista::Ajustes;
+            a().painel = if c == EXTENSOES { 5 } else { 4 };
+            a().chrome_perfis = chrome::perfis();
+            a().rolagem = 0.0;
+            posicionar();
+            invalidar();
+        }
+        SINCRONIZAR => {
+            if let Some(r) = chrome::sincronizar() {
+                a().favoritos = dados::favoritos();
+                a().historico = dados::historico();
+                extensoes::instalar_pendentes();
+                a().aviso_import = resumo_import(&r);
+                reconstruir_menu();
+                invalidar();
+            }
+        }
         SESSAO => {
             for u in dados::sessao() {
                 nova_aba(Some(&u), true);
@@ -810,6 +851,7 @@ pub fn comando(c: u16) {
             nova_aba(Some("https://support.apple.com/guide/safari/welcome/mac"), true);
         }
         AJUSTES => {
+            a().chrome_perfis = chrome::perfis();
             a().vista = if a().vista == Vista::Ajustes { Vista::Pagina } else { Vista::Ajustes };
             a().rolagem = 0.0;
             posicionar();
@@ -949,6 +991,15 @@ fn arrastar_aba_para(x: f32, y: f32) {
     invalidar();
 }
 
+pub fn tick() -> u32 {
+    unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount() }
+}
+
+/// "12 bookmarks, 300 history items and 2 extensions imported."
+pub fn resumo_import(r: &chrome::Resumo) -> String {
+    format!("{} {}, {} {}, {} {}.", r.favoritos, t("bookmarks"), r.historico, t("history items"), r.extensoes, t("extensions"))
+}
+
 fn buscar_de_novo(voltar: bool, novo: bool) {
     let Some(b) = &a().busca else { return };
     let termo = b.texto.clone();
@@ -1010,6 +1061,8 @@ pub fn reconstruir_menu() {
             item(m, NOVA_ABA, &t("New Tab"), "Ctrl+T");
             item(m, ABRIR_ARQUIVO, &t("Open File…"), "Ctrl+O");
             item(m, ABRIR_LOCAL, &t("Open Location…"), "Ctrl+L");
+            sep(m);
+            append_menu(m, MF_STRING | if chrome::instalado() { MF_ENABLED } else { MF_GRAYED }, IMPORTAR_CHROME as usize, &t("Import From Google Chrome…"));
             sep(m);
             item(m, FECHAR_JANELA, &t("Close Window"), "Ctrl+Shift+W");
             item(m, FECHAR_ABA, &t("Close Tab"), "Ctrl+W");
@@ -1086,12 +1139,14 @@ pub fn reconstruir_menu() {
                 item(m, FAV_ITEM + k as u16, &f.titulo.replace('&', "&&"), "");
             }
         });
+        if a().ajustes.menu_develop {
         sub(bar, &t("Develop"), |m| {
             item(m, INSPETOR, &t("Show Web Inspector"), "Ctrl+Alt+I");
             item(m, CODIGO, &t("Show Page Source"), "Ctrl+Alt+U");
             sep(m);
             item(m, LIMPAR_CACHE, &t("Empty Caches"), "Ctrl+Alt+E");
         });
+        }
         sub(bar, &t("Window"), |m| {
             item(m, MINIMIZAR, &t("Minimize"), "Ctrl+M");
             item(m, AMPLIAR, &t("Zoom"), "");
@@ -1114,6 +1169,7 @@ pub fn reconstruir_menu() {
         sub(bar, &t("Help"), |m| {
             item(m, AJUDA, &t("Safari Help"), "");
             item(m, AJUSTES, &t("Settings…"), "Ctrl+,");
+            item(m, EXTENSOES, &t("Extensions…"), "");
             item(m, PADRAO, &t("Set Safari as Default Browser"), "");
         });
         let velho = a().hmenu;
@@ -1208,7 +1264,10 @@ fn ao_evento(e: web::Ev) {
             invalidar();
         }
         Ev::NovaJanela(u) => {
-            nova_aba(Some(&u), true);
+            // extensões vindas do Chrome abrem a página de boas-vindas ao instalar: lá já foram vistas
+            if tick() >= a().silencio_ate {
+                nova_aba(Some(&u), true);
+            }
         }
         Ev::Busca(n, i) => {
             if let Some(b) = &mut a().busca {
@@ -1251,6 +1310,15 @@ fn ao_evento(e: web::Ev) {
                 posicionar();
                 invalidar();
             }
+        }
+        Ev::ExtBaixada(id, pasta, ok) => {
+            if ok {
+                extensoes::adicionar_pasta(&pasta);
+            } else {
+                a().instalando.retain(|x| *x != id);
+                a().aviso_ext = t("The extension couldn't be downloaded from the Chrome Web Store.");
+            }
+            invalidar();
         }
         Ev::Pdf(caminho, ok) => {
             if !ok {
@@ -1417,6 +1485,33 @@ fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
             Acao::VisaoAbas => comando(cmd::VISAO_ABAS),
             Acao::Downloads => ui::menu_downloads(),
             Acao::Som(i) => alternar_mudo(i),
+            Acao::PainelAjustes(k) => {
+                a().painel = k;
+                a().rolagem = 0.0;
+                if k == 4 || k == 6 {
+                    a().chrome_perfis = chrome::perfis();
+                }
+                if k == 5 {
+                    extensoes::listar();
+                }
+                invalidar();
+            }
+            Acao::Extensao(i) => {
+                let s_ = sc();
+                let p = to_screen(h, (r.left * s_) as i32, (r.bottom * s_) as i32);
+                let dir = to_screen(h, (r.right * s_) as i32, 0).x;
+                let tem_popup = a().extensoes.get(i).is_some_and(|e| e.popup.is_some());
+                if direito || !tem_popup {
+                    ui::menu_extensao(i, r);
+                } else {
+                    extensoes::abrir_popup(i, p.x, p.y, dir);
+                }
+            }
+            Acao::InstalarExt => {
+                if let Some(id) = extensoes::id_da_loja(&a().cur().url.clone()) {
+                    extensoes::instalar_da_loja(&id);
+                }
+            }
             Acao::Sugestao(k) => {
                 if let Some(sg) = a().sugestoes.get(k).cloned() {
                     a().sugestoes.clear();
@@ -1709,6 +1804,15 @@ fn main() {
             semaforo::forcar(semaforo::Estado { liquid: e == "tahoe" || e == "golden", aqua: e == "golden", ..Default::default() });
         }
     }
+    // teste: só lê os perfis do Chrome e conta o que daria para importar (não grava nada no Safari)
+    if let Some(saida) = arg_valor("--checar-chrome") {
+        let mut o = String::new();
+        for p in chrome::perfis() {
+            o.push_str(&format!("{} | {} | favoritos={} historico={} extensoes={}\r\n", p.pasta, p.nome, chrome::favoritos(&p).len(), chrome::historico(&p, 0).len(), chrome::extensoes(&p).iter().map(|x| x.0.clone()).collect::<Vec<_>>().join(",")));
+        }
+        let _ = std::fs::write(saida, o);
+        return;
+    }
     if !app2d::init() {
         std::process::exit(1);
     }
@@ -1720,7 +1824,7 @@ fn main() {
             pula = false;
             continue;
         }
-        if ["--foto", "--estilo", "--tema", "--vista", "--perfil", "--foto-espera", "--largura", "--altura"].contains(&x.as_str()) {
+        if ["--foto", "--estilo", "--tema", "--vista", "--perfil", "--foto-espera", "--largura", "--altura", "--painel", "--instalar-ext", "--checar-chrome", "--importar-chrome"].contains(&x.as_str()) {
             pula = true;
             continue;
         }
@@ -1731,6 +1835,8 @@ fn main() {
     }
     let ajustes = dados::ajustes();
     let perfil = arg_valor("--perfil").unwrap_or_else(|| "Personal".into());
+    // favoritos, histórico e o resto são de cada perfil
+    dados::usar_perfil(&perfil);
     *A.get() = Some(App {
         hwnd: HWND::default(),
         tema: tema_atual(),
@@ -1771,6 +1877,14 @@ fn main() {
         sug_sel: -1,
         arrastando: None,
         fechadas_titulos: Vec::new(),
+        extensoes: Vec::new(),
+        ext_carregadas: false,
+        instalando: Vec::new(),
+        aviso_ext: String::new(),
+        painel: 0,
+        chrome_perfis: Vec::new(),
+        aviso_import: String::new(),
+        silencio_ate: 0,
     });
     ui::fontes();
     ui::carregar_icones();
@@ -1798,8 +1912,18 @@ fn main() {
             a().atual = base;
         }
         None => {
-            // a janela nova abre na Página Inicial, depois das fixadas
-            nova_aba(None, true);
+            // Ajustes > Geral > "O Safari abre com": as janelas da última sessão ou uma janela nova
+            let sessao = if a().ajustes.abrir_com == "sessao" && !a().privado && !app2d::modo_foto() { dados::sessao() } else { Vec::new() };
+            if sessao.is_empty() {
+                nova_aba(None, true);
+            } else {
+                let base = a().abas.len();
+                for u in &sessao {
+                    nova_aba(Some(u), false);
+                    a().atual = a().abas.len() - 1;
+                }
+                a().atual = base;
+            }
         }
     }
     match arg_valor("--vista").as_deref() {
@@ -1811,7 +1935,11 @@ fn main() {
             nova_aba(None, false);
             a().vista = Vista::VisaoAbas;
         }
-        Some("ajustes") => a().vista = Vista::Ajustes,
+        Some("ajustes") => {
+            a().vista = Vista::Ajustes;
+            a().painel = arg_valor("--painel").and_then(|v| v.parse().ok()).unwrap_or(0);
+            a().chrome_perfis = chrome::perfis();
+        }
         Some("historico") => {
             a().historico = dados::historico();
             a().vista = Vista::Historico;
@@ -1857,6 +1985,17 @@ fn main() {
         }
         _ => {}
     }
+    // teste: importa um perfil do Chrome (a pasta dele) para o perfil desta janela
+    if let Some(pc_) = arg_valor("--importar-chrome") {
+        if let Some(c) = chrome::perfis().into_iter().find(|x| x.pasta == pc_) {
+            let r = chrome::importar(&c, &a().perfil.clone(), true, true, true);
+            a().aviso_import = resumo_import(&r);
+            a().favoritos = dados::favoritos();
+        }
+    }
+    if let Some(id) = arg_valor("--instalar-ext") {
+        extensoes::instalar_da_loja(&id);
+    }
     reconstruir_menu();
     if web::tem_runtime() {
         web::iniciar();
@@ -1865,7 +2004,13 @@ fn main() {
     }
     app2d::show(h, SW_SHOWNORMAL);
     posicionar();
-    if url.is_none() && !app2d::modo_foto() && a().vista == Vista::Pagina {
+    // perfil vinculado a um perfil do Chrome: puxa o que é novo lá (depois de a janela aparecer)
+    if !a().privado && !app2d::modo_foto() && !dados::vinculo().pasta.is_empty() {
+        unsafe {
+            let _ = PostMessageW(h, WM_CMD, WPARAM(cmd::SINCRONIZAR as usize), LPARAM(0));
+        }
+    }
+    if url.is_none() && !app2d::modo_foto() && a().vista == Vista::Pagina && a().cur().inicio {
         editar_endereco();
     }
     std::process::exit(run());

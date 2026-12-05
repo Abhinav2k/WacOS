@@ -9,8 +9,51 @@ pub fn pasta() -> PathBuf {
     let _ = std::fs::create_dir_all(&p);
     p
 }
+/// o perfil em uso: favoritos, histórico, Lista de Leitura, abas fixadas, sessão, privacidade e o vínculo com o
+/// Chrome são de cada perfil (o "Personal" fica na raiz, como antes; os outros em perfis\<nome>)
+static PERFIL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+const DO_PERFIL: &[&str] = &["favoritos.txt", "leitura.txt", "historico.txt", "fixadas.txt", "sessao.txt", "privacidade.txt", "chrome.txt", "extensoes.txt", "extensoes_pendentes.txt"];
+
+pub fn usar_perfil(p: &str) {
+    *PERFIL.lock().unwrap() = p.to_string();
+}
+pub fn perfil_atual() -> String {
+    PERFIL.lock().unwrap().clone()
+}
+/// roda `f` com outro perfil (importar para um perfil que não é o desta janela)
+pub fn com_perfil<T>(p: &str, f: impl FnOnce() -> T) -> T {
+    let antes = perfil_atual();
+    usar_perfil(p);
+    let r = f();
+    usar_perfil(&antes);
+    r
+}
+/// o nome do perfil sem caracteres que não cabem em nome de pasta
+pub fn nome_seguro(p: &str) -> String {
+    let s: String = p.chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect();
+    let s = s.trim().to_string();
+    if s.is_empty() {
+        "Perfil".into()
+    } else {
+        s
+    }
+}
+pub fn pasta_do_perfil() -> PathBuf {
+    let p = perfil_atual();
+    if p.is_empty() || p == "Personal" {
+        pasta()
+    } else {
+        let d = pasta().join("perfis").join(nome_seguro(&p));
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }
+}
 fn arq(n: &str) -> PathBuf {
-    pasta().join(n)
+    if DO_PERFIL.contains(&n) {
+        pasta_do_perfil().join(n)
+    } else {
+        pasta().join(n)
+    }
 }
 fn ler(n: &str) -> Vec<String> {
     std::fs::read_to_string(arq(n)).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default()
@@ -122,6 +165,109 @@ pub fn anotar_visita(titulo: &str, url: &str) {
         gravar("historico.txt", &l[n.saturating_sub(5000)..]);
     }
 }
+/// junta visitas importadas (do Chrome) ao histórico, em ordem de data, sem repetir a mesma visita
+pub fn juntar_historico(novos: &[Link]) -> usize {
+    let mut todos: Vec<(i64, String, String)> = ler("historico.txt")
+        .iter()
+        .filter_map(|x| {
+            let mut p = x.splitn(3, '\t');
+            let q = p.next()?.parse().ok()?;
+            Some((q, p.next()?.to_string(), p.next()?.to_string()))
+        })
+        .collect();
+    let mut vistos: std::collections::HashSet<(i64, String)> = todos.iter().map(|x| (x.0, x.2.clone())).collect();
+    let mut n = 0;
+    for l in novos {
+        if l.url.is_empty() || !vistos.insert((l.quando, l.url.clone())) {
+            continue;
+        }
+        todos.push((l.quando, limpa(&l.titulo), limpa(&l.url)));
+        n += 1;
+    }
+    todos.sort_by_key(|x| x.0);
+    let k = todos.len().saturating_sub(8000);
+    gravar("historico.txt", &todos[k..].iter().map(|x| format!("{}\t{}\t{}", x.0, x.1, x.2)).collect::<Vec<_>>());
+    n
+}
+/// favoritos importados: entram no fim, sem repetir endereço
+pub fn juntar_favoritos(novos: &[Link]) -> usize {
+    let mut v = favoritos();
+    let mut n = 0;
+    for l in novos {
+        if l.url.is_empty() || v.iter().any(|f| f.url == l.url) {
+            continue;
+        }
+        v.push(l.clone());
+        n += 1;
+    }
+    if n > 0 {
+        salvar_favoritos(&v);
+    }
+    n
+}
+
+// ---------------------------------------------------------------- vínculo com o Chrome (sincronização)
+#[derive(Clone, Default, Debug)]
+pub struct Vinculo {
+    /// a pasta do perfil do Chrome ("Default", "Profile 1"...); vazio = sem vínculo
+    pub pasta: String,
+    pub nome: String,
+    pub ultimo: i64,
+    pub favoritos: bool,
+    pub historico: bool,
+    pub extensoes: bool,
+}
+pub fn vinculo() -> Vinculo {
+    let mut v = Vinculo { favoritos: true, historico: true, extensoes: true, ..Default::default() };
+    for l in ler("chrome.txt") {
+        let Some((k, x)) = l.split_once('=') else { continue };
+        match k {
+            "pasta" => v.pasta = x.to_string(),
+            "nome" => v.nome = x.to_string(),
+            "ultimo" => v.ultimo = x.parse().unwrap_or(0),
+            "favoritos" => v.favoritos = x == "1",
+            "historico" => v.historico = x == "1",
+            "extensoes" => v.extensoes = x == "1",
+            _ => {}
+        }
+    }
+    v
+}
+pub fn salvar_vinculo(v: &Vinculo) {
+    let b = |x: bool| if x { "1" } else { "0" };
+    gravar(
+        "chrome.txt",
+        &[
+            format!("pasta={}", limpa(&v.pasta)),
+            format!("nome={}", limpa(&v.nome)),
+            format!("ultimo={}", v.ultimo),
+            format!("favoritos={}", b(v.favoritos)),
+            format!("historico={}", b(v.historico)),
+            format!("extensoes={}", b(v.extensoes)),
+        ],
+    );
+}
+
+// ---------------------------------------------------------------- extensões
+/// id da extensão no motor -> a pasta dela (o motor não diz onde está; o ícone e o popup vêm do manifest)
+pub fn extensoes_pastas() -> Vec<(String, String)> {
+    ler("extensoes.txt").iter().filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string()))).collect()
+}
+pub fn salvar_extensoes_pastas(v: &[(String, String)]) {
+    gravar("extensoes.txt", &v.iter().map(|(a, b)| format!("{a}\t{b}")).collect::<Vec<_>>());
+}
+/// extensões copiadas para um perfil que ainda não abriu (o motor só instala com o perfil aberto)
+pub fn extensoes_pendentes() -> Vec<String> {
+    ler("extensoes_pendentes.txt").into_iter().filter(|x| !x.trim().is_empty()).collect()
+}
+pub fn salvar_extensoes_pendentes(v: &[String]) {
+    if v.is_empty() {
+        let _ = std::fs::remove_file(arq("extensoes_pendentes.txt"));
+    } else {
+        gravar("extensoes_pendentes.txt", v);
+    }
+}
+
 pub fn limpar_historico() {
     let _ = std::fs::remove_file(arq("historico.txt"));
     let _ = std::fs::remove_file(arq("privacidade.txt"));
@@ -168,6 +314,11 @@ pub struct Ajustes {
     pub inicial_leitura: bool,
     pub bloquear_rastreadores: bool,
     pub zoom: f64,
+    /// nova | sessao (o Safari abre com uma janela nova ou com as janelas da última sessão)
+    pub abrir_com: String,
+    pub endereco_completo: bool,
+    pub sugestoes: bool,
+    pub menu_develop: bool,
 }
 impl Default for Ajustes {
     fn default() -> Self {
@@ -184,6 +335,10 @@ impl Default for Ajustes {
             inicial_leitura: true,
             bloquear_rastreadores: true,
             zoom: 1.0,
+            abrir_com: "nova".into(),
+            endereco_completo: false,
+            sugestoes: true,
+            menu_develop: true,
         }
     }
 }
@@ -205,6 +360,10 @@ pub fn ajustes() -> Ajustes {
             "inicial_leitura" => a.inicial_leitura = b,
             "bloquear_rastreadores" => a.bloquear_rastreadores = b,
             "zoom" => a.zoom = v.trim().parse().unwrap_or(1.0),
+            "abrir_com" => a.abrir_com = v.trim().into(),
+            "endereco_completo" => a.endereco_completo = b,
+            "sugestoes" => a.sugestoes = b,
+            "menu_develop" => a.menu_develop = b,
             _ => {}
         }
     }
@@ -227,6 +386,10 @@ pub fn salvar_ajustes(a: &Ajustes) {
             format!("inicial_leitura={}", b(a.inicial_leitura)),
             format!("bloquear_rastreadores={}", b(a.bloquear_rastreadores)),
             format!("zoom={}", a.zoom),
+            format!("abrir_com={}", a.abrir_com),
+            format!("endereco_completo={}", b(a.endereco_completo)),
+            format!("sugestoes={}", b(a.sugestoes)),
+            format!("menu_develop={}", b(a.menu_develop)),
         ],
     );
 }
