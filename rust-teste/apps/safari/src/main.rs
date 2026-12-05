@@ -1149,6 +1149,15 @@ pub fn medir(etapa: &str) {
     }
 }
 
+fn teste_log(s: &str) {
+    use std::io::Write;
+    if tem_arg("--testar-sugestao") {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("safari-teste.log")) {
+            let _ = writeln!(f, "{s}");
+        }
+    }
+}
+
 pub fn tick() -> u32 {
     unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount() }
 }
@@ -1503,6 +1512,20 @@ fn ao_evento(e: web::Ev) {
         }
         Ev::Concluido(id, _ok) => {
             medir("página carregada");
+            // teste: --testar-sugestao abre o campo, escreve "git" e clica na 1ª sugestão (timer 7)
+            if tem_arg("--testar-sugestao") {
+                static FEITO2: std::sync::Once = std::sync::Once::new();
+                FEITO2.call_once(|| unsafe {
+                    editar_endereco();
+                    let f = app2d::s().field.h;
+                    teste_log(&format!("campo aberto: {}", !f.0.is_null()));
+                    if !f.0.is_null() {
+                        let w_ = wz("git");
+                        let _ = SetWindowTextW(f, pc(&w_));
+                    }
+                    SetTimer(a().hwnd, 7, 900, None);
+                });
+            }
             // teste: --rolar N rola a página (para ver o efeito da borda de rolagem na foto)
             if let Some(n) = arg_valor("--rolar") {
                 if let Some(wv) = a().aba(id).and_then(|t| t.wv.clone()) {
@@ -1827,7 +1850,9 @@ fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
                 }
             }
             Acao::Sugestao(k) => {
+                teste_log(&format!("clique na sugestão {k} de {}", a().sugestoes.len()));
                 if let Some(sg) = a().sugestoes.get(k).cloned() {
+                    teste_log(&format!("indo para {}", sg.url));
                     a().sugestoes.clear();
                     ir_para(&sg.url);
                 }
@@ -2009,6 +2034,15 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 }
                 if w_.0 == 6 {
                     ui::vigiar_menu();
+                }
+                if w_.0 == 7 {
+                    let _ = KillTimer(h, 7);
+                    let c = ui::ret_campo();
+                    teste_log(&format!("sugestões: {}  editando: {}  campo: {}", a().sugestoes.len(), a().editando, !app2d::s().field.h.0.is_null()));
+                    let s_ = sc();
+                    let (x, y) = (((c.left + c.right) / 2.0 * s_) as isize, ((c.bottom + 51.0) * s_) as isize);
+                    let _ = PostMessageW(h, WM_LBUTTONDOWN, WPARAM(1), LPARAM((y << 16) | x));
+                    let _ = PostMessageW(h, WM_LBUTTONUP, WPARAM(0), LPARAM((y << 16) | x));
                 }
                 if w_.0 == 3 {
                     // a linha de carregamento anda enquanto a aba carrega

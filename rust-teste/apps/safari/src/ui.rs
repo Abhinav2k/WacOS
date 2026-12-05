@@ -2120,6 +2120,11 @@ pub fn pintar() {
             match comum::tahoe::Gfx::init_below_children(h) {
                 Some(g) => {
                     *GFX.get() = Some(g);
+                    // o quadro do DWM na janela inteira: senão a superfície do Windows aparecia numa coluna de 1 px
+                    // na borda (a "linha vazando" embaixo da barra), como o Arquivador faz com o vidro
+                    unsafe {
+                        let _ = comum::windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea(h, &comum::windows::Win32::UI::Controls::MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 });
+                    }
                     comum::tahoe::frame(h, true);
                     comum::tahoe::size(h, crate::escuro(), false);
                     vidro_tamanho();
@@ -2244,6 +2249,10 @@ pub fn cor_campo(dc: HDC) -> LRESULT {
         SetTextColor(dc, if luminancia(fundo) < 0.5 { COLORREF(0x00F0F0F0) } else { COLORREF(0x001F1D1D) });
     }
     r
+}
+
+pub fn ret_campo() -> RectF {
+    *RET_CAMPO.get()
 }
 
 pub fn abrir_campo_endereco() {
