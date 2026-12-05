@@ -721,21 +721,22 @@ pub fn filha_classe(h: HWND, classe: &str) -> Option<HWND> {
 /// WinUI 3 (WhatsApp): os botões do Windows são uma filha que o WinUI compõe por cima da faixa filha em alguns
 /// momentos (depois de ampliar, ao arrastar, sem foco), mesmo com a faixa no topo das filhas. Com uma região vazia ela
 /// não aparece nem pega o clique (o clique vai para a faixa); `esconder` false devolve (recusa, soltar).
-pub unsafe fn botoes_winui(h: HWND, esconder: bool) {
+pub unsafe fn botoes_winui(h: HWND, esconder: bool) -> bool {
     let Some(c) = filha_classe(h, "ReunionWindowingCaptionControls") else {
-        return;
+        return false;
     };
     let rg = CreateRectRgn(0, 0, 0, 0);
     let tem = GetWindowRgn(c, rg) != GDI_REGION_TYPE(0);
     if esconder && !tem {
         // (a região passa a ser do Windows: não apagar a rg)
         let _ = SetWindowRgn(c, rg, true);
-        return;
+        return true;
     }
     if !esconder && tem {
         let _ = SetWindowRgn(c, None, true);
     }
     let _ = DeleteObject(rg);
+    false
 }
 
 /// a primeira e a última linha com desenho do grupo nas colunas [x0, x1], de `ya` até `yb` (inclusive). O grupo acaba

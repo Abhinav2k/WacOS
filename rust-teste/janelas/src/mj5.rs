@@ -789,7 +789,7 @@ unsafe fn menu_com_texto(m: HMENU) -> bool {
 pub unsafe fn detach(h: HWND, ip: *mut Info) {
     let i = &mut *ip;
     conta(h, "soltou");
-    botoes_winui(h, false);
+    let _ = botoes_winui(h, false);
     controles::unstyle(h);
     for th in [&mut i.th_grupo, &mut i.th_seta] {
         if *th != 0 {

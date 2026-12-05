@@ -102,11 +102,12 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             return LRESULT(0);
                         }
                         sample_bar(i);
-                        if !i.cromo {
-                            botoes_winui(i.owner, !i.recusa);
+                        if !i.cromo && botoes_winui(i.owner, !i.recusa) {
+                            i.n_regiao += 1;
                         }
                         // a faixa filha no topo das filhas do app (o Chromium cria as dele depois e elas ficavam por cima)
                         if i.filho && visible(i.overlay) && GetWindow(i.owner, GW_CHILD).unwrap_or_default() != i.overlay {
+                            i.n_topo += 1;
                             let _ = SetWindowPos(i.overlay, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                         }
                         // onde ficam os botões: logo ao pegar a janela, depois de mudar de tamanho/ativar, e a cada 8 s ativa

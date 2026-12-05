@@ -172,6 +172,9 @@ pub struct Info {
     pub n_igual: u32,
     pub n_foto: u32,
     pub n_cor: u32,
+    /// os botões do WinUI escondidos de novo (o app tirou a região) e a faixa posta de volta no topo das filhas
+    pub n_regiao: u32,
+    pub n_topo: u32,
     pub cor_ult: String,
     pub diag_at: u32,
     pub foto_motivo: &'static str,
@@ -290,6 +293,8 @@ impl Info {
             n_igual: 0,
             n_foto: 0,
             n_cor: 0,
+            n_regiao: 0,
+            n_topo: 0,
             cor_ult: String::new(),
             diag_at: 0,
             foto_motivo: "",
@@ -1231,6 +1236,7 @@ pub fn paint(i: &mut Info) {
             let mut cc = POINT { x: cur.left, y: cur.top };
             let _ = ScreenToClient(i.owner, &mut cc);
             if cc.x != c.x || cc.y != c.y || cur.right - cur.left != w_ || cur.bottom - cur.top != h || GetWindow(i.owner, GW_CHILD).unwrap_or_default() != i.overlay {
+                i.n_topo += 1;
                 let _ = SetWindowPos(i.overlay, HWND_TOP, c.x, c.y, w_, h, SWP_NOACTIVATE);
             }
             // a faixa filha só onde ela desenha (PR #263). O Chromium desenha a linha das abas numa filha IRMÃ
@@ -1631,21 +1637,25 @@ pub fn diag_barra(i: &mut Info) {
     if agora.wrapping_sub(i.diag_at) < 5000 {
         return;
     }
-    if i.n_pint + i.n_foto > 0 {
+    if i.n_pint + i.n_foto + i.n_regiao + i.n_topo > 0 {
         conta(
             i.owner,
             &format!(
-                "5 s: {} pinturas ({} iguais, não enviadas), {} fotos da janela{}, {} trocas de cor{}",
+                "5 s: {} pinturas ({} iguais, não enviadas), {} fotos da janela{}, {} trocas de cor{}, {} botões do WinUI escondidos de novo, {} vezes a faixa de volta ao topo",
                 i.n_pint,
                 i.n_igual,
                 i.n_foto,
                 if i.n_foto > 0 { format!(" (última: {})", i.foto_motivo) } else { String::new() },
                 i.n_cor,
-                if i.n_cor > 0 { format!(" (última: {})", i.cor_ult) } else { String::new() }
+                if i.n_cor > 0 { format!(" (última: {})", i.cor_ult) } else { String::new() },
+                i.n_regiao,
+                i.n_topo
             ),
         );
     }
     i.n_cor = 0;
+    i.n_regiao = 0;
+    i.n_topo = 0;
     i.n_pint = 0;
     i.n_igual = 0;
     i.n_foto = 0;
