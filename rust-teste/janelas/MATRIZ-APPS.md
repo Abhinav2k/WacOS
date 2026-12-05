@@ -1,0 +1,52 @@
+# Barra de título do Mac: matriz de apps (05/12/2026)
+
+Como a WacOSWindow.dll trata cada tipo de janela, o que foi conferido e o que falta. Ferramentas:
+`C:\Users\Public\tb-diag.ps1` (marcas da DLL em cada janela: MacJanela, MacJanelaPropria, MacJanelaRecusa,
+MacJanelaLeve, retângulos e estilos, só leitura), `C:\Users\Public\tb-janela.py` (janela Win32 descartável, com Mica
+ou branca; `dll=<caminho>` carrega a DLL nova pela entrada WacOSPropria sem instalar), `leo-janela.ps1` (foto com
+CAPTUREBLT). Fotos em `C:\Users\Public\wac-fotos\tb-*.png`. Rodar tudo pelo WMI (a DLL não entra em processo aberto
+pelo contêiner do Claude).
+
+`MacJanelaRecusa` = motivo | (x << 4) | (y << 16): 1 botões do app não medidos, 2 desenho do app debaixo dos botões do
+Mac (x, y em px da barra). Recusada, a janela fica com a barra do próprio app (botões do Windows).
+
+| Tipo | Exemplos | Modo da DLL | Estado em 05/12 |
+|---|---|---|---|
+| Win32 clássico (barra do Windows) | Bloco de Notas antigo, diálogos, instaladores, Ableton, REAPER | 1: recorte arredondado, barra pintada pela DLL, faixa com os botões e o título | ok (janela de teste branca) |
+| Win32 com Mica/Acrylic do DWM | janelas com DWMWA_SYSTEMBACKDROP_TYPE 2–4 (Electron com backgroundMaterial, apps novos) | 1 sem recorte: quadro e cantos do DWM, a barra é a Mica | **corrigido em 0930b93** (antes: fundo cinza opaco e borda escura). Foto: tb-mica.png (antes), tb-mica-nova.png (depois) |
+| GTK / desenho pela GPU | GIMP 3, Inkscape, Windows Terminal | 1, faixa pinta a cor da barra | sem mudança |
+| Chromium com barra própria | Chrome, Discord, Claude, ChatGPT, VS Code, Spotify | 2 (barra_mac_propria=1, experimental): faixa filha por DirectComposition + modo leve (cantos do DWM, animação) | ver abaixo |
+| Chrome (versão na tabela do gancho) | 157.0.8103.79, 158.0.8127.37, **158.0.8127.108** | 2 + gancho das abas (os botões antes da 1ª aba) | .108 adicionada em 0930b93; no PC (rust-0b33986) estava recusando (motivo 2) |
+| Brave, Edge, Chrome fora da tabela | | 2 sem gancho: recusa se houver aba debaixo dos botões | 0930b93: bloco cheio debaixo dos botões (aba) também recusa; antes o Brave maximizado ficava com os botões por cima da aba. O Edge 158 não tem a função com a assinatura do Chrome |
+| Discord | | 2, grupo da direita (caixa de entrada, ajuda) levado para a borda e setas levadas para depois dos botões | aceito (sem recusa); clique dos grupos levados corrigido em 0930b93 |
+| ChatGPT (Electron) | | 2 | recusa (motivo 2, desenho do app debaixo dos botões): fica com a barra dele |
+| WinUI 3 com barra própria | WhatsApp (WinUIDesktopWin32WindowClass) | 0 (a barra do Windows é do app, área < 20 pt) | sem a barra do Mac; o modo 2 é só Chromium |
+| UWP | Ajustes do Windows (ApplicationFrameWindow) | 0 | idem |
+| Firefox / Zen | | 1 quando tem a barra do Windows; com a barra própria do Firefox, 0 | sem mudança; maximizado agora arrasta (abaixo) |
+| Office | Word, Excel | 0 (barra própria do Office) | maximizado agora arrasta |
+| Qt | OBS, DaVinci | 1 (caminho dos apps que não desenham escondidos no ampliar) | sem mudança |
+| Jogos | Roblox, Unity, Unreal, SDL | fora (jogos.rs, janelas.rs fora_de_tudo) | o Roblox já estava na lista |
+
+## Limites e movimento (todas as janelas)
+
+- **Monitor em cima de outro** (Giloca, zuno): a trava da barra de menus no arrasto usava o monitor do retângulo,
+  que era sempre o de baixo enquanto a janela estava presa: nunca passava para o de cima. Agora usa o monitor do
+  ponteiro e solta quando há outro monitor acima (mj5 `clamp_top_drag`, também no modo leve).
+- **Janela fantasma** (Rahul, zuno): arrastando uma maximizada do Chromium com o Snap ligado, o Windows a restaura no
+  meio do arrasto e o modo leve chamava a animação de ampliar (foto parada + janela escondida). Agora nada de animação
+  dentro do laço de mover (GUI_INMOVESIZE).
+- **Maximizada não arrasta** (Giloca): o encaixe do WacOS desliga o do Windows e, sem ele, o Windows não move janela
+  maximizada. O GetMsgProc da DLL pega o WM_NCLBUTTONDOWN na barra de uma janela maximizada de verdade, restaura no
+  ponto do ponteiro e segue o arrasto (`arrasta_maximizada`, mj6).
+- **Janelas sobem no login/ao acordar** (Huli_Reece): não corrigido. No shell.log o Explorador põe a área de trabalho
+  em 0,0-3440,1392 várias vezes no login antes de o WacOS pôr 0,30-3440,1342; janelas posicionadas nesse meio-tempo
+  por WINDOWPLACEMENT (coordenadas relativas à área de trabalho) ficam 30 px acima. Falta saber quais apps.
+- **Cantos quadrados** (ᯠ ᯄ, 🅢🅐🅜): os cantos das janelas de barra própria são os do DWM (atributo 33), que o
+  Windows 10 não tem. No 11 o app do YouTube (PWA) aparece arredondado (foto tb-mica.png, à direita).
+- **Desfoque nas laterais** (Nile, Calendário e Terminal do WacOS): esperando print; os dois apps não usam o fundo do
+  DWM. A sombra do Mac (MacJanelaSombra) pode ser o que ele viu.
+
+## Falta testar com a DLL instalada
+
+Chrome 158.0.8127.108 (abas depois dos botões, MacJanelaRecusa some), Discord (clique na caixa de entrada pela faixa),
+arrastar maximizada sem Snap (Chrome e uma janela comum maximizada) e dois monitores (o PC tem um).
