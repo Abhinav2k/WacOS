@@ -507,6 +507,15 @@ pub fn sound(name: &str) {
     if foto() {
         return;
     }
+    // Ajustes > Som > Efeitos Sonoros: o estalo do volume ("Pop") e os sons da interface têm cada um a sua chave; o aviso
+    // das notificações segue as Notificações
+    if name == "Pop" {
+        if setting("som_volume_feedback", "1") == "0" {
+            return;
+        }
+    } else if name != "notificacao" && setting("sons_interface", "1") == "0" {
+        return;
+    }
     let p = install_dir().join("sons").join("mac").join(format!("{name}.wav"));
     let pw = wz(&p.to_string_lossy());
     unsafe {
