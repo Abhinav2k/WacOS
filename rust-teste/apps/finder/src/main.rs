@@ -42,6 +42,7 @@ mod shellmenu;
 mod tags;
 mod thumbs;
 mod vistas;
+mod zipar; // GitLab #11: Comprimir/Expandir sem o tar.exe
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -2767,6 +2768,17 @@ fn main() {
             app2d::message_box(&st, "Finder", MB_ICONINFORMATION);
         }
         std::process::exit(if ok { 0 } else { 1 });
+    }
+    if let Some(i) = args.iter().position(|a| a == "--teste-comprimir") {
+        // teste do zipar.rs (GitLab #11): --teste-comprimir <saida.zip> <itens...>; depois expande numa pasta ao lado
+        let zip = args.get(i + 1).cloned().unwrap_or_default();
+        let itens: Vec<String> = args.iter().skip(i + 2).cloned().collect();
+        let r = zipar::comprime(&itens, &zip);
+        println!("comprimir: {r:?}");
+        let dest = format!("{zip}.expandido");
+        let _ = std::fs::create_dir_all(&dest);
+        println!("expandir: {:?}", zipar::extrai(&zip, &dest));
+        return;
     }
     // modo foto
     if let Some(q) = val("--teste-busca=") {

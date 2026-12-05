@@ -913,6 +913,7 @@ version = "0.1.0"
 dependencies = [
  "wacos-comum",
  "windows-core",
+ "zip",
 ]
 
 [[package]]
