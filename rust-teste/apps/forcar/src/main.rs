@@ -91,7 +91,7 @@ fn btn_h() -> f32 {
 }
 
 fn our_name(exe: &str) -> String {
-    const T: [(&str, &str, &str); 19] = [
+    const T: [(&str, &str, &str); 20] = [
         ("wacosfinder.exe", "Finder", "Finder"),
         ("wacossettings.exe", "Ajustes do Sistema", "System Settings"),
         ("wacosactivitymonitor.exe", "Monitor de Atividade", "Activity Monitor"),
@@ -106,6 +106,7 @@ fn our_name(exe: &str) -> String {
         ("wacosclock.exe", "Relógio", "Clock"),
         ("wacosweather.exe", "Clima", "Weather"),
         ("wacosmaps.exe", "Mapas", "Maps"),
+        ("wacossafari.exe", "Safari", "Safari"),
         ("wacoscontacts.exe", "Contatos", "Contacts"),
         ("wacosphotos.exe", "Fotos", "Photos"),
         ("wacostimemachine.exe", "Time Machine", "Time Machine"),
