@@ -86,3 +86,17 @@ própria (modo 2). O resto fica com os botões do Windows. Medido nas janelas ab
 
 Ordem sugerida: (1) WinUI 3, (2) UWP, (3) modo 2 genérico para qualquer janela redimensionável sem a barra do Windows
 (Terminal, Bloco de Notas, Office, Firefox), sempre com a recusa ligada (se não couber, fica a barra do app).
+
+## Feito em d672bbf (instalado no PC como rust-d672bbf, 05/12 03:30)
+
+O modo barra própria (barra_mac_propria=1) passou a valer para WinUI 3, UWP (ApplicationFrameWindow), Windows
+Terminal, Bloco de Notas novo, Word/Excel/PowerPoint e Firefox/Zen com abas na barra (jogos::classe_barra_propria).
+Nesses apps não há grupo movido (eles não aceitam mouse repassado): com o lado esquerdo ocupado, os botões do Mac vão
+para a faixa da direita, no lugar dos do Windows, na ordem do semaforos_direita (fechar na ponta).
+
+- WhatsApp (WinUI 3): conferido ao vivo, botões à direita (tb-whatsapp2.png); o shell.log mostra "barra do Mac em
+  whatsapp.root.exe".
+- Ajustes do Windows (UWP): recebeu a barra (marcas MacJanela/MacJanelaPropria no ApplicationFrameWindow), foto não
+  tirada (a janela foi fechada antes).
+- Windows Terminal: o gancho entrou (shell.log), sem janela à mostra para foto.
+- Office e Firefox: não instalados/abertos aqui; sem teste.
