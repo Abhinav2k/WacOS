@@ -397,10 +397,12 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         st.cap_key = 0;
         st.mac_key_vk = 0;
     }
+    // !27: o Alt também pelo LLKHF_ALTDOWN (o Alt solto às vezes não aparece no GetAsyncKeyState)
+    let alt = k.flags.0 & LLKHF_ALTDOWN.0 != 0 || down_now(VK_MENU);
     let alt_tab_held = if ALT_TAB_CMD.load(Ordering::Relaxed) {
         SWAPPED_ALT.load(Ordering::Relaxed) && down_now(VK_LCONTROL)
     } else {
-        down_now(VK_MENU)
+        alt
     };
     if ALT_TAB.load(Ordering::Relaxed) && !is(VK_LMENU) && !is(VK_RMENU) && !is(VK_MENU) && !alt_tab_held {
         ALT_TAB.store(false, Ordering::Relaxed);
@@ -408,7 +410,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_SWITCH_END, 0, 0);
     }
     let mods = || down_now(VK_CONTROL) || down_now(VK_SHIFT) || down_now(VK_MENU);
-    let (ctrl, shift, alt) = (down_now(VK_CONTROL), down_now(VK_SHIFT), down_now(VK_MENU));
+    let (ctrl, shift) = (down_now(VK_CONTROL), down_now(VK_SHIFT));
     if vk == 'E' as u32 && st.finder_held {
         if !down {
             st.finder_held = false;
@@ -1647,7 +1649,7 @@ fn ajustes_mudaram() {
     SIRI_PRONTA.store(siri::pronta(), Ordering::Relaxed);
     SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
     update_keyboard_remap();
-    ensure_key_thread(SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed));
+    ensure_key_thread((ALT_TAB_SEMPRE.load(Ordering::Relaxed) && SELETOR_MAC.load(Ordering::Relaxed)) || SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed));
     let u = ULT.get().get_or_insert_with(|| Ultimos { liquid: theme_now(), theme: theme_now(), all: "?".into(), baixo: "?".into(), ocultar: "?".into(), altura: "?".into(), logo: "?".into(), lang: idioma::current() as i32 });
     shell::load_settings();
     backdrop::reload();
@@ -2429,7 +2431,7 @@ pub fn rodar(args: &[String]) -> i32 {
             ensure_screenshot();
         }
         VOLUME_KEYS.store(shell::setting("volume_mac", "1") == "1", Ordering::Relaxed);
-        ensure_key_thread(FULL_HOOK.load(Ordering::Relaxed) || VOLUME_KEYS.load(Ordering::Relaxed) || SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed) || (!so_dock && shell::setting("bloqueio", "1") != "0"));
+        ensure_key_thread((!so_dock && SELETOR_MAC.load(Ordering::Relaxed)) || FULL_HOOK.load(Ordering::Relaxed) || VOLUME_KEYS.load(Ordering::Relaxed) || SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed) || (!so_dock && shell::setting("bloqueio", "1") != "0"));
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
         jogo::gancho_posicao(on_win_event, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         crate::configuracoes::iniciar();
