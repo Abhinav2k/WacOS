@@ -536,7 +536,9 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         i.recusa_trocas = 0;
         i.recusa_pausa_ate = 0;
     }
-    if i.layout_at != 0 && recusa != i.recusa {
+    // (a 1ª medida depois de mudar de tamanho também confere: o Claude no meio da troca de layout recusava por 6 s; só a
+    // 1ª medida de uma janela recém-pega vale direto)
+    if (i.layout_at != 0 || i.medida_feita) && recusa != i.recusa {
         if i.recusa_trocas >= 4 {
             recusa = true;
             if i.recusa_pausa_ate == 0 {
@@ -567,6 +569,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         conta(h, &if recusa { format!("recusa (motivo {}, x {} y {}, trocas {})", porque & 15, (porque >> 4) & 4095, (porque >> 16) & 4095, i.recusa_trocas) } else { "aceita".to_string() });
     }
     i.recusa = recusa;
+    i.medida_feita = true;
     if i.chunk_w != old_w || i.chunk_dst != old_dst || i.chunk_src != old_src || [i.seta_x, i.seta_y, i.seta_w, i.seta_h] != old_seta || mudou_recusa || img_mudou || [i.gr_w, i.gr_src] != old_gr {
         place_overlay(i);
     }

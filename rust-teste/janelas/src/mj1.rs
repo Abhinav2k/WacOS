@@ -164,6 +164,8 @@ pub struct Info {
     pub direita: bool,
     /// a última medida achou à esquerda algo que não anda (só para o shell.log não repetir)
     pub sobra_avisada: bool,
+    /// já houve uma medida da barra (as seguintes só mudam a recusa confirmada por uma segunda)
+    pub medida_feita: bool,
     /// tamanho com que o recorte arredondado foi feito (0 = sem recorte)
     pub rgn: SIZE,
     pub il: i32,
@@ -267,6 +269,7 @@ impl Info {
             cromo: false,
             direita: false,
             sobra_avisada: false,
+            medida_feita: false,
             rgn: SIZE::default(),
             il: -1,
             it: 0,
