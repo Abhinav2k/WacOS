@@ -159,6 +159,14 @@ fn folder_name(p: &str) -> String {
         n.to_string()
     }
 }
+/// GitHub #6: o nome do ícone próprio de uma pasta fixada (o PNG na pasta dos ícones próprios, como o do Downloads):
+/// o nome da pasta e um resumo do caminho, para duas pastas de mesmo nome (ou um app chamado igual) não dividirem o ícone
+fn pasta_icone_nome(path: &str) -> String {
+    let p = path.trim_end_matches('\\');
+    let h = p.to_lowercase().bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+    let nome = p.rsplit('\\').next().unwrap_or("");
+    format!("Pasta {nome} {h:08x}")
+}
 /// o desenho do pacote para a pasta: as conhecidas têm glifo próprio (como no Mac); as demais, a pasta azul comum
 fn folder_icon(path: &str) -> &'static str {
     let a = path.trim_end_matches('\\').to_lowercase();
@@ -2228,6 +2236,12 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
             b.is_some()
         } {
             mac = true;
+        } else if it.kind == Kind::Folder && !leo && {
+            // GitHub #6: a pasta fixada com o ícone escolhido pelo usuário
+            b = folder_at(&it).and_then(|p| fixo_proprio(rt, &pasta_icone_nome(&p)));
+            b.is_some()
+        } {
+            mac = true;
         } else {
             let n = match it.kind {
                 Kind::Launchpad => "Launchpad",
@@ -2546,10 +2560,24 @@ fn context_menu(i: usize) {
             return;
         }
         Kind::Folder => {
-            // pasta do usuário: abrir, tirar do Dock (issue #108)
+            // pasta do usuário: abrir, tirar do Dock (issue #108); Opções > Alterar Ícone… (GitHub #6, como o Downloads)
             let Some(p) = folder_at(&it) else { return };
-            match show_menu(i, &[mi(&tr("Abrir no Finder"), 1), MItem::sep(), mi(&tr("Remover do Dock"), 2)]) {
+            let nome_ic = pasta_icone_nome(&p);
+            let mut menu = vec![mi(&tr("Abrir no Finder"), 1), MItem::sep()];
+            if !leo() {
+                let mut opts = mi(&tr("Opções"), 0);
+                opts.sub.push(mi(&tr("Alterar Ícone…"), 3));
+                if !apps::custom_icon(&nome_ic, "").is_empty() {
+                    opts.sub.push(mi(&tr("Restaurar Ícone Original"), 4));
+                }
+                menu.push(opts);
+                menu.push(MItem::sep());
+            }
+            menu.push(mi(&tr("Remover do Dock"), 2));
+            match show_menu(i, &menu) {
                 1 => open_finder(&p),
+                3 => apps::choose_icon(&nome_ic, ""),
+                4 => apps::restore_icon(&nome_ic, ""),
                 2 => {
                     folders().remove(it.folder as usize);
                     save_folders();
