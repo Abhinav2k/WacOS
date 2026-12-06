@@ -102,6 +102,7 @@ pub fn medir_barra(i: &mut Info) {
         };
         let old = SelectObject(mdc, bmp);
         let ok = foto_do_app(i, mdc, &wr, ww, hh);
+        i.n_foto += 1;
         let _ = GdiFlush();
         let px: Vec<u32> = std::slice::from_raw_parts(bits as *const u32, (ww * hh) as usize).to_vec();
         SelectObject(mdc, old);
@@ -268,6 +269,11 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     let (old_w, old_dst, old_src) = (i.chunk_w, i.chunk_dst, i.chunk_src);
     let old_seta = [i.seta_x, i.seta_y, i.seta_w, i.seta_h];
     let old_gr = [i.gr_w, i.gr_src];
+    // com o mouse num grupo copiado (o ⤢ e o ▭ do Claude na borda direita, as setas do Discord) a foto é refeita só
+    // para o realce do app aparecer na cópia: o lugar e o tamanho das cópias ficam como estão. O realce alargava o
+    // desenho medido, a cópia andava, o mouse saía do botão e ela voltava: indo de um lado para o outro (05/12)
+    let congelado = i.sobre != 0;
+    let geo_antes = (i.chunk_w, i.chunk_dst, i.chunk_src, i.chunk_top, i.chunk_h, i.seta_x, i.seta_y, i.seta_w, i.seta_h, i.gr_w, i.gr_src, i.gr_top, i.gr_h);
     i.gr_w = 0;
     i.chunk_w = 0;
     // sem os três botões do app medidos, a faixa da direita cobriria uma largura chutada: também recusa
@@ -478,6 +484,11 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             porque = 2 | px1.min(4095) << 4 | py1.min(4095) << 16 | if i.chunk_w != 0 { 1 << 30 } else { 0 }; // e onde
         }
     }
+    if congelado {
+        (i.chunk_w, i.chunk_dst, i.chunk_src, i.chunk_top, i.chunk_h, i.seta_x, i.seta_y, i.seta_w, i.seta_h, i.gr_w, i.gr_src, i.gr_top, i.gr_h) = geo_antes;
+        recusa = i.recusa;
+        porque = unsafe { GetPropW(h, w!("MacJanelaRecusa")).0 as i32 };
+    }
     let mut img_mudou = false;
     if i.filho {
         // as cópias do grupo e do ˅ para a faixa filha desenhar, sem o fundo: a cor da barra vira transparente e a borda
@@ -570,6 +581,9 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     }
     i.recusa = recusa;
     i.medida_feita = true;
+    if i.chunk_w != old_w || i.chunk_dst != old_dst || i.chunk_src != old_src || [i.seta_x, i.seta_y, i.seta_w, i.seta_h] != old_seta || [i.gr_w, i.gr_src] != old_gr {
+        i.n_geo += 1;
+    }
     if i.chunk_w != old_w || i.chunk_dst != old_dst || i.chunk_src != old_src || [i.seta_x, i.seta_y, i.seta_w, i.seta_h] != old_seta || mudou_recusa || img_mudou || [i.gr_w, i.gr_src] != old_gr {
         place_overlay(i);
     }

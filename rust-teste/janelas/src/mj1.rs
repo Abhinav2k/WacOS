@@ -171,6 +171,8 @@ pub struct Info {
     pub n_pint: u32,
     pub n_igual: u32,
     pub n_foto: u32,
+    /// as cópias (grupo, ˅, grupo da direita) mudaram de lugar ou tamanho
+    pub n_geo: u32,
     pub n_cor: u32,
     /// os botões do WinUI escondidos de novo (o app tirou a região) e a faixa posta de volta no topo das filhas
     pub n_regiao: u32,
@@ -293,6 +295,7 @@ impl Info {
             n_pint: 0,
             n_igual: 0,
             n_foto: 0,
+            n_geo: 0,
             n_cor: 0,
             n_regiao: 0,
             n_topo: 0,
@@ -1643,13 +1646,14 @@ pub fn diag_barra(i: &mut Info) {
         conta(
             i.owner,
             &format!(
-                "5 s: {} pinturas ({} iguais, não enviadas), {} fotos da janela{}, {} trocas de cor{}, {} botões do WinUI escondidos de novo, {} vezes a faixa de volta ao topo",
+                "5 s: {} pinturas ({} iguais, não enviadas), {} fotos da janela{}, {} trocas de cor{}, {} vezes as cópias mudaram de lugar, {} botões do WinUI escondidos de novo, {} vezes a faixa de volta ao topo",
                 i.n_pint,
                 i.n_igual,
                 i.n_foto,
                 if i.n_foto > 0 { format!(" (última: {})", i.foto_motivo) } else { String::new() },
                 i.n_cor,
                 if i.n_cor > 0 { format!(" (última: {})", i.cor_ult) } else { String::new() },
+                i.n_geo,
                 i.n_regiao,
                 i.n_topo
             ),
@@ -1661,6 +1665,7 @@ pub fn diag_barra(i: &mut Info) {
     i.n_pint = 0;
     i.n_igual = 0;
     i.n_foto = 0;
+    i.n_geo = 0;
     i.diag_at = agora;
 }
 /// grava em outra thread: escrever no Registro também espera o disco
