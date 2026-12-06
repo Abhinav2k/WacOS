@@ -63,6 +63,8 @@ struct Anim {
     settle_at: f64,
     /// Efeito escala em vez do gênio (minimizar_efeito=escala)
     escala: bool,
+    /// s: DURATION vezes a velocidade das animações (anim_velocidade), fixa durante a animação
+    dur: f32,
 }
 #[derive(Clone, Copy)]
 struct Lembrada {
@@ -660,7 +662,7 @@ fn comp_start(h: HWND) -> bool {
         let ovr = st.ov_rect;
         let _ = SetWindowPos(cm.wnd, HWND_TOPMOST, ovr.left, ovr.top, ovr.right - ovr.left, ovr.bottom - ovr.top, SWP_NOACTIVATE);
     }
-    let d = DURATION;
+    let d = st.a.dur;
     const K: usize = 20; // pontos por curva (Hermite entre eles)
     let mut total = 0;
     let restore = st.a.restore;
@@ -916,7 +918,7 @@ fn frame() {
         }
         return;
     }
-    let t = (((anim::now() - st.a.t0) / 1000.0) as f32 / DURATION).min(1.0);
+    let t = (((anim::now() - st.a.t0) / 1000.0) as f32 / st.a.dur.max(0.05)).min(1.0);
     let p = if st.a.restore { 1.0 - anim::ease(t) } else { anim::ease(t) }; // 0 = janela na tela, 1 = no Dock
     if st.a.restore && t >= 0.4 {
         real_back(); // volta cedo, escondida: tem tempo de redesenhar
@@ -1111,7 +1113,7 @@ fn start(h: HWND, slot: RECT, restore: bool) {
     }
     let (inset, maxed) = (st.a.inset, st.a.maxed); // calculados pelo window_area
     let escala = shell::setting("minimizar_efeito", "genio") == "escala";
-    st.a = Anim { target: h, win: vis, slot, src, restore, inset, maxed, escala, n: ((vis.bottom - vis.top) / 5).clamp(24, MAX_STRIPS), ..Default::default() };
+    st.a = Anim { target: h, win: vis, slot, src, restore, inset, maxed, escala, dur: DURATION * anim::velocidade(), n: ((vis.bottom - vis.top) / 5).clamp(24, MAX_STRIPS), ..Default::default() };
     if shell::setting("genio_motor", "composicao") == "composicao" && comp_start(h) {
         return;
     }

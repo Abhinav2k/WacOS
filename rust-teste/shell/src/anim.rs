@@ -13,6 +13,15 @@ pub fn reduce_motion() -> bool {
     REDUCE_MOTION.load(Ordering::Relaxed)
 }
 pub const PANEL_OUT_MS: f64 = 150.0;
+/// Ajustes > Mesa e Dock > Velocidade das animações (anim_velocidade, em %: 100 = como sempre, 50 = na metade do tempo,
+/// 200 = no dobro): multiplica a duração do gênio/escala e das animações de abrir, fechar e ampliar janelas. Com Reduzir
+/// movimento essas animações já não rodam
+pub fn velocidade() -> f32 {
+    if reduce_motion() {
+        return 1.0;
+    }
+    crate::shell::setting("anim_velocidade", "100").trim().parse::<f32>().map(|v| (v / 100.0).clamp(0.5, 2.0)).unwrap_or(1.0)
+}
 
 /// ms, QueryPerformanceCounter
 pub fn now() -> f64 {
