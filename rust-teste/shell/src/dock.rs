@@ -51,6 +51,8 @@ enum Kind {
     Ghost,
     /// pasta do usuário (issue #108)
     Folder,
+    /// o botão Mostrar Mesa, antes da Lixeira (pedido de vanerd no Discord; ajuste dock_mostrar_mesa, desligado)
+    Mesa,
 }
 #[derive(Clone, Copy)]
 struct It {
@@ -848,6 +850,9 @@ fn build_items() {
         }
         keep
     });
+    if shell::setting("dock_mostrar_mesa", "0") == "1" {
+        st.items.push(It::new(Kind::Mesa, -1));
+    }
     st.items.push(It::new(Kind::Trash, -1));
     pedir_lixeira();
     fit_tile();
@@ -1544,6 +1549,7 @@ fn label(it: &It) -> String {
             }
         }
         Kind::Trash => tr("Lixeira"),
+        Kind::Mesa => tr("Mostrar Mesa"),
         _ => String::new(),
     }
 }
@@ -2247,10 +2253,14 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
                 Kind::Launchpad => "Launchpad",
                 Kind::Downloads => "folder downloads",
                 Kind::Folder if folder_at(&it).is_some() => folder_icon(&folder_at(&it).unwrap_or_default()),
+                Kind::Mesa => "Desktop", // as janelas sobre a mesa do pacote; sem ele, a pasta Mesa
                 _ if st.trash_full => "trashfull@2x",
                 _ => "trashempty@2x",
             };
             b = pack_bitmap(rt, n);
+            if b.is_none() && it.kind == Kind::Mesa {
+                b = pack_bitmap(rt, "folder desktop");
+            }
             mac = b.is_some();
         }
         // ícones do pacote já têm a margem do Mac; os do Windows (recortados) ficam com o mesmo corpo visual
@@ -2276,6 +2286,8 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
                 ui::draw_folder(rt, iw, 0xE896);
             } else if it.kind == Kind::Folder {
                 ui::draw_folder(rt, iw, 0xE8B7);
+            } else if it.kind == Kind::Mesa {
+                ui::draw_folder(rt, iw, 0xE7F4); // o glifo da tela
             } else if it.kind == Kind::Trash {
                 ui::draw_trash(rt, iw, st.trash_full);
             }
@@ -2583,6 +2595,17 @@ fn context_menu(i: usize) {
                     save_folders();
                     build_items();
                     paint();
+                }
+                _ => {}
+            }
+            return;
+        }
+        Kind::Mesa => {
+            match show_menu(i, &[mi(&tr("Mostrar Mesa"), 1), MItem::sep(), mi(&tr("Remover do Dock"), 2)]) {
+                1 => mesa::win_key('D' as u16),
+                2 => {
+                    shell::set_setting("dock_mostrar_mesa", "0");
+                    reload_settings();
                 }
                 _ => {}
             }
@@ -2899,6 +2922,8 @@ fn left_click(i: usize) {
                 ui::frame_clock(d().icons, WM_DOCKFRAME, true);
             }
             Kind::Trash => open_finder("shell:RecycleBinFolder"),
+            // minimiza tudo e mostra a mesa; de novo, devolve as janelas (o Win+D do Shell)
+            Kind::Mesa => mesa::win_key('D' as u16),
             Kind::Launchpad if leo() => open_apps_stack(),
             Kind::Launchpad => launchpad::toggle(),
             Kind::Downloads if shell::setting("pilhas", "1") == "1" => pilhas::show(to_screen(it.cx, d().bg.top - 4.0)),
