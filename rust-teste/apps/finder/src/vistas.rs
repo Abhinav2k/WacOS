@@ -254,7 +254,25 @@ pub fn column_left() {
 /// Conteúdo da pasta mostrada à direita da coluna ativa (lido uma vez e guardado).
 pub fn child_items(path: &str) -> Vec<Entry> {
     if !same_path(path, &s().child_path) {
-        s().child_items = read_entries(path);
+        // na mesma ordem que ela terá ao entrar (GitHub #11): o agrupamento da pasta (o da Downloads ou o das
+        // outras) e a ordem escolhida
+        let gb = if crate::leopard_theme() {
+            GroupBy::None
+        } else {
+            let dl = known_folder(&FOLDERID_Downloads);
+            if !dl.is_empty() && same_path(path, &dl) {
+                if s().group_dl < 0 {
+                    GroupBy::Added
+                } else {
+                    crate::pasta::group_from(s().group_dl)
+                }
+            } else if s().in_downloads {
+                s().group_main
+            } else {
+                s().group_by
+            }
+        };
+        s().child_items = crate::base::sort_entries(read_entries(path), gb);
         s().child_path = path.into();
     }
     s().child_items.clone()
