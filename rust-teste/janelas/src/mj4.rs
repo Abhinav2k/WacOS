@@ -159,6 +159,10 @@ pub fn medir_barra(i: &mut Info) {
     }
     if done {
         i.layout_at = if i.remedir { 0 } else { tick() | 1 };
+    } else if i.layout_at != 0 && !i.remedir {
+        // a foto periódica não serviu (o app no meio do desenho): espera a próxima volta em vez de tentar a cada 33 ms
+        // logo depois de ativar (5 fotos em 5 s no Claude, cada uma podendo mudar a medida)
+        i.layout_at = tick() | 1;
     }
     i.remedir = false;
 }
@@ -272,7 +276,9 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     // com o mouse num grupo copiado (o ⤢ e o ▭ do Claude na borda direita, as setas do Discord) a foto é refeita só
     // para o realce do app aparecer na cópia: o lugar e o tamanho das cópias ficam como estão. O realce alargava o
     // desenho medido, a cópia andava, o mouse saía do botão e ela voltava: indo de um lado para o outro (05/12)
-    let congelado = i.sobre != 0;
+    // (vale com o ponteiro em qualquer ponto da barra, e logo depois de sair dela: o app ainda mostra o realce na foto
+    // seguinte e a medida mudava do mesmo jeito; mede de novo quando o ponteiro estiver fora)
+    let congelado = i.sobre != 0 || i.recap_on || ponteiro_na_barra(i);
     let geo_antes = (i.chunk_w, i.chunk_dst, i.chunk_src, i.chunk_top, i.chunk_h, i.seta_x, i.seta_y, i.seta_w, i.seta_h, i.gr_w, i.gr_src, i.gr_top, i.gr_h);
     i.gr_w = 0;
     i.chunk_w = 0;
@@ -773,4 +779,14 @@ fn altura_do_grupo(tinta: &dyn Fn(i32, i32) -> bool, x0: i32, x1: i32, ya: i32, 
         }
     }
     (gt, gb)
+}
+/// o ponteiro (de verdade) está na barra da janela: o app pode estar mostrando o realce de um botão
+pub fn ponteiro_na_barra(i: &mut Info) -> bool {
+    let mut c = POINT::default();
+    if unsafe { GetCursorPos(&mut c) }.is_err() {
+        return false;
+    }
+    let r = bar_rect(i);
+    let bh = if i.bar_h > 0 { i.bar_h } else { r.bottom - r.top };
+    c.x >= r.left && c.x < r.right && c.y >= r.top && c.y < r.top + bh.max(1)
 }
