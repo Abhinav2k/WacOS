@@ -155,6 +155,8 @@ struct St {
     fs_on: bool,
     fs_mon: HMONITOR,
     fs_revela: bool,
+    /// barra_ocultar_maximizada: monitor da janela maximizada na frente (nulo: nenhuma)
+    max_mon: HMONITOR,
     revelada: bool,
     last_sig: String,
     /// modo foto: largura e altura da barra (DIP)
@@ -193,6 +195,7 @@ fn s() -> &'static mut St {
         fs_on: false,
         fs_mon: HMONITOR::default(),
         fs_revela: false,
+        max_mon: HMONITOR::default(),
         revelada: false,
         last_sig: String::new(),
         foto: None,
@@ -2939,6 +2942,45 @@ pub fn apply_theme() {
 fn ocultar() -> bool {
     shell::setting("barra_ocultar", "0") == "1" && !embaixo()
 }
+/// modo imersivo (barra_ocultar_maximizada, Discord): a barra some enquanto a janela da frente está maximizada no monitor
+/// e aparece com o ponteiro no topo, como no ocultar automático; a área de trabalho também fica sem a barra, como nele
+fn imersivo() -> bool {
+    shell::setting("barra_ocultar_maximizada", "0") == "1" && !embaixo() && !ocultar()
+}
+/// a janela da frente mudou ou mudou de tamanho: maximizada (modo imersivo) esconde a barra do monitor dela
+pub fn set_maximizada(fg: HWND) {
+    if s().bar.0.is_null() || desligada() {
+        return;
+    }
+    let mut mon = HMONITOR::default();
+    unsafe {
+        if imersivo() && !fg.0.is_null() {
+            if shell::nossa(fg) {
+                return; // menu, Spotlight, Central na frente: fica como estava
+            }
+            let mut cloak = 0u32;
+            let cloaked = DwmGetWindowAttribute(fg, DWMWA_CLOAKED, &mut cloak as *mut _ as *mut c_void, 4).is_ok() && cloak != 0;
+            if IsZoomed(fg).as_bool() && !IsIconic(fg).as_bool() && IsWindowVisible(fg).as_bool() && !cloaked {
+                mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+            }
+        }
+        if mon == s().max_mon {
+            return;
+        }
+        s().max_mon = mon;
+        if !s().fs_on {
+            revela_agora(mon.0.is_null());
+        }
+        if !mon.0.is_null() {
+            SetTimer(s().bar, 2, 50, None);
+        }
+    }
+}
+/// põe a barra no estado `on` já (revela() não faz nada quando o estado não mudou, mas o monitor escondido pode ter mudado)
+fn revela_agora(on: bool) {
+    s().revelada = !on;
+    revela(on);
+}
 /// barra de menus desligada (barra_desligada=1, PR #187 / issue #179): nunca aparece e não reserva o topo
 fn desligada() -> bool {
     shell::setting("barra_desligada", "0") == "1"
@@ -2968,6 +3010,9 @@ fn escondida(_b: HWND, hm: HMONITOR) -> bool {
     }
     if s().fs_on && (s().fs_mon.0.is_null() || s().fs_mon == hm) {
         return !(s().fs_revela && s().revelada);
+    }
+    if !s().max_mon.0.is_null() && s().max_mon == hm && imersivo() {
+        return !s().revelada;
     }
     ocultar() && !s().revelada
 }
@@ -3003,7 +3048,7 @@ fn tique_ocultar() {
     if desligada() {
         return;
     }
-    if !ocultar() && !(s().fs_on && s().fs_revela) {
+    if !ocultar() && !(s().fs_on && s().fs_revela) && (s().max_mon.0.is_null() || !imersivo()) {
         revela(true);
         unsafe {
             let _ = KillTimer(s().bar, 2);
@@ -3075,13 +3120,13 @@ pub fn set_fullscreen(on: bool, mon: HMONITOR, janela: HWND) {
         if on && (!s().fs_on || s().fs_mon != mon || rev != s().fs_revela) {
             s().revelada = false; // entrou em tela cheia: começa escondida
         }
-        if !on && s().fs_on && !ocultar() {
+        if !on && s().fs_on && !ocultar() && s().max_mon.0.is_null() {
             s().revelada = true;
         }
         s().fs_on = on;
         s().fs_mon = mon;
         s().fs_revela = rev;
-        if rev {
+        if rev || !s().max_mon.0.is_null() {
             SetTimer(s().bar, 2, 50, None);
         }
         let alheias = shell::alheias_no_topo(); // as "sempre por cima" de outros apps (issue #33) voltam por cima no fim
@@ -3122,7 +3167,7 @@ fn all_monitors() -> bool {
 pub fn reserved_on(mon: HMONITOR) -> i32 {
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     let prim = unsafe { GetMonitorInfoW(mon, &mut mi).as_bool() } && mi.dwFlags & MONITORINFOF_PRIMARY != 0;
-    if desligada() || embaixo() || ocultar() {
+    if desligada() || embaixo() || ocultar() || imersivo() {
         return 0;
     }
     if prim {
@@ -3253,10 +3298,20 @@ pub fn displays() {
             }
             SetTimer(s().bar, 2, 50, None);
         } else {
-            let _ = KillTimer(s().bar, 2);
+            if !imersivo() {
+                s().max_mon = HMONITOR::default();
+            }
+            if s().max_mon.0.is_null() {
+                let _ = KillTimer(s().bar, 2);
+            } else {
+                SetTimer(s().bar, 2, 50, None); // modo imersivo com uma maximizada na frente
+            }
             s().revelada = false;
-            if !IsWindowVisible(s().bar).as_bool() && !escondida(s().bar, prim.0) {
+            let esc = escondida(s().bar, prim.0);
+            if !IsWindowVisible(s().bar).as_bool() && !esc {
                 let _ = ShowWindow(s().bar, SW_SHOWNOACTIVATE);
+            } else if IsWindowVisible(s().bar).as_bool() && esc && !s().max_mon.0.is_null() {
+                let _ = ShowWindow(s().bar, SW_HIDE);
             }
         }
         let lista: Vec<String> = mons.iter().map(|m| format!("{},{} {}x{}{}", m.1.left, m.1.top, m.1.right - m.1.left, m.1.bottom - m.1.top, if m.2 { " principal" } else { "" })).collect();

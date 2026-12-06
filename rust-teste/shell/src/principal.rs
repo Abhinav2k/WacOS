@@ -1496,6 +1496,7 @@ fn check_fullscreen() {
         VISTO.store(if fs { fg.0 as isize } else { 0 }, Ordering::Relaxed);
         dock::set_fullscreen_mon(locked, fs, fm); // PR #355: some só o Dock do monitor da tela cheia
         menubar::set_fullscreen(locked || fs, fm, if fs { fg } else { HWND::default() });
+        menubar::set_maximizada(if locked { HWND::default() } else { GetForegroundWindow() }); // modo imersivo (Discord)
         ilha::set_fullscreen(locked);
     }
 }
@@ -1691,7 +1692,7 @@ fn ajustes_mudaram() {
     // barra em todos os monitores, embaixo (issue #29) ou ocultando sozinha (issue #40): refaz as barras e o Dock
     let all = shell::setting("barra_todos_monitores", "1");
     let baixo = shell::setting("barra_embaixo", "0");
-    let ocultar = shell::setting("barra_ocultar", "0");
+    let ocultar = shell::setting("barra_ocultar", "0") + &shell::setting("barra_ocultar_maximizada", "0"); // e o modo imersivo
     if (u.all != "?" && all != u.all) || baixo != u.baixo || (u.ocultar != "?" && ocultar != u.ocultar) {
         menubar::displays();
         dock::reload_settings();
