@@ -852,9 +852,11 @@ pub fn second_photo(h: HWND) {
             unsafe {
                 if IsZoomed(h).as_bool() {
                     // maximizada: só a área de trabalho aparece
-                    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-                    if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
-                        let wk = mi.rcWork;
+                    // a área do WacOS (barra de menus e Dock), a mesma dos limites: com a do Windows a foto acabava num tamanho
+                    // e logo depois limites::maximizada levava a janela para a área do WacOS, o tranco no fim do ampliar
+                    // (tuneactive, deli mi ne)
+                    let wk = crate::principal::work_area_for(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST));
+                    if wk.right > wk.left && wk.bottom > wk.top {
                         r = RECT { left: r.left.max(wk.left), top: r.top.max(wk.top), right: r.right.min(wk.right), bottom: r.bottom.min(wk.bottom) };
                     }
                 }
