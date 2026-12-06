@@ -271,6 +271,9 @@ struct Media {
     playing: bool,
     shuffle: bool,
     can_shuffle: bool,
+    /// o modo de repetir do GSMTC (MediaPlaybackAutoRepeatMode: 0 nenhum, 1 a faixa, 2 a lista) e se o app deixa trocar
+    repeat: i32,
+    can_repeat: bool,
     title: String,
     artist: String,
     aumid: String,
@@ -293,6 +296,9 @@ enum HitId {
     Play,
     Next,
     Shuf,
+    /// o aleatório e o repetir de verdade (GSMTC), só quando o app deixa trocar (pedido de vanerd no Discord)
+    Embaralha,
+    Repete,
     Out,
     Seek,
     Art,
@@ -878,6 +884,7 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
             2 => ses.TrySkipNextAsync().and_then(|a| a.get()),
             3 => ses.TrySkipPreviousAsync().and_then(|a| a.get()),
             4 => ses.TryChangeShuffleActiveAsync(v != 0.0).and_then(|a| a.get()),
+            6 => ses.TryChangeAutoRepeatModeAsync(comum::windows::Media::MediaPlaybackAutoRepeatMode(v as i32)).and_then(|a| a.get()),
             _ => ses.TryChangePlaybackPositionAsync(((v + start_now) * 1e7) as i64).and_then(|a| a.get()),
         };
     }
@@ -887,6 +894,10 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
     let mut out = Media { has: st == PS::Playing || st == PS::Paused, playing: st == PS::Playing, ..Default::default() };
     if let Ok(c) = pi.Controls() {
         out.can_shuffle = c.IsShuffleEnabled().unwrap_or(false);
+        out.can_repeat = c.IsRepeatEnabled().unwrap_or(false);
+    }
+    if let Ok(rp) = pi.AutoRepeatMode() {
+        out.repeat = rp.Value().map(|m| m.0).unwrap_or(0);
     }
     if let Ok(sh) = pi.IsShuffleActive() {
         out.shuffle = sh.Value().unwrap_or(false);
@@ -3265,10 +3276,24 @@ unsafe fn draw_home(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
         let lc = if st.theme == Theme::Leopard { accent() } else { WHITE };
         text(dc, br, &crate::letra::texto(pos), &f.letra, rf(l + 4.0, cy + 19.0, r - 4.0, cy + 51.0), D2D1_COLOR_F { a: 0.95, ..lc });
     }
-    for (id, x) in [(HitId::Shuf, cx - 100.0), (HitId::Prev, cx - 50.0), (HitId::Play, cx), (HitId::Next, cx + 50.0), (HitId::Out, cx + 100.0)] {
+    // o aleatório e o repetir entram só quando o app deixa trocar algum deles: 7 botões a 40 um do outro (o que o app não
+    // deixa fica apagado); senão, os 5 de sempre a 50
+    let modos = has && (st.m.can_shuffle || st.m.can_repeat);
+    let botoes: &[(HitId, f32)] = if modos {
+        &[(HitId::Shuf, -120.0), (HitId::Embaralha, -80.0), (HitId::Prev, -40.0), (HitId::Play, 0.0), (HitId::Next, 40.0), (HitId::Repete, 80.0), (HitId::Out, 120.0)]
+    } else {
+        &[(HitId::Shuf, -100.0), (HitId::Prev, -50.0), (HitId::Play, 0.0), (HitId::Next, 50.0), (HitId::Out, 100.0)]
+    };
+    for &(id, dx) in botoes {
+        let x = cx + dx;
         let k = if id == HitId::Play { 32.0 } else { 28.0 };
         let rr_ = around(x, cy, k, k);
-        let live = has || id == HitId::Out;
+        let live = match id {
+            HitId::Out => true,
+            HitId::Embaralha => has && st.m.can_shuffle,
+            HitId::Repete => has && st.m.can_repeat,
+            _ => has,
+        };
         if live && (hover(id, 0) || st.press_hit == id) {
             chip(dc, br, rr_, k / 2.0, if st.press_hit == id { 2.0 } else { 1.0 });
         }
@@ -3293,6 +3318,21 @@ unsafe fn draw_home(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
                 }
             }
             HitId::Out => sym(dc, br, "airplay.audio", around((rr_.left + rr_.right) / 2.0, (rr_.top + rr_.bottom) / 2.0, 13.0, 13.0), WHITE), // a saída de som (o menu Som)
+            HitId::Embaralha | HitId::Repete => {
+                let aceso = if id == HitId::Embaralha { st.m.shuffle } else { st.m.repeat != 0 };
+                let c = if !live {
+                    GRAY2
+                } else if aceso {
+                    if st.theme == Theme::Sequoia {
+                        st.m.tint
+                    } else {
+                        accent()
+                    }
+                } else {
+                    WHITE
+                };
+                modo_simbolo(dc, br, id, st.m.repeat == 1, pt(x, cy), 14.0, c);
+            }
             HitId::Play => {
                 if st.m.playing {
                     sym(dc, br, "pause.fill", around(x, cy, 13.0, 17.0), ink);
@@ -3318,6 +3358,65 @@ unsafe fn draw_home(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF
             add_hit(id, rr_, 0);
         }
     }
+}
+/// o símbolo do aleatório (shuffle) ou do repetir (repeat / repeat.1, com o "1" no meio quando repete a faixa),
+/// desenhado em traço: o pacote de símbolos SF não tem nenhum dos dois. `s` é a largura
+unsafe fn modo_simbolo(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, id: HitId, um: bool, c: Ponto, s: f32, cor: Cor) {
+    let Ok(g) = ui::d2d().CreatePathGeometry() else { return };
+    let Ok(sk) = g.Open() else { return };
+    let (w, h) = (s / 2.0, s * 0.34);
+    let (x0, x1, y0, y1) = (c.x - w, c.x + w, c.y - h, c.y + h);
+    let qb = |a: Ponto, b: Ponto| D2D1_QUADRATIC_BEZIER_SEGMENT { point1: a, point2: b };
+    let ponta = s * 0.2; // o tamanho da cabeça da seta
+    let mut setas: Vec<(Ponto, f32)> = Vec::new(); // a ponta e o sentido (1 = direita, -1 = esquerda)
+    if id == HitId::Repete {
+        let rad = h * 0.9;
+        sk.BeginFigure(pt(x0, c.y + h * 0.2), D2D1_FIGURE_BEGIN_HOLLOW);
+        sk.AddLine(pt(x0, y0 + rad));
+        sk.AddQuadraticBezier(&qb(pt(x0, y0), pt(x0 + rad, y0)));
+        sk.AddLine(pt(x1 - ponta, y0));
+        sk.EndFigure(D2D1_FIGURE_END_OPEN);
+        sk.BeginFigure(pt(x1, c.y - h * 0.2), D2D1_FIGURE_BEGIN_HOLLOW);
+        sk.AddLine(pt(x1, y1 - rad));
+        sk.AddQuadraticBezier(&qb(pt(x1, y1), pt(x1 - rad, y1)));
+        sk.AddLine(pt(x0 + ponta, y1));
+        sk.EndFigure(D2D1_FIGURE_END_OPEN);
+        setas.push((pt(x1, y0), 1.0));
+        setas.push((pt(x0, y1), -1.0));
+        if um {
+            // repeat.1: o "1" pequeno no meio do laço
+            let (t, b_) = (c.y - h * 0.5, c.y + h * 0.5);
+            sk.BeginFigure(pt(c.x - w * 0.2, t + h * 0.25), D2D1_FIGURE_BEGIN_HOLLOW);
+            sk.AddLine(pt(c.x + w * 0.02, t));
+            sk.AddLine(pt(c.x + w * 0.02, b_));
+            sk.EndFigure(D2D1_FIGURE_END_OPEN);
+        }
+    } else {
+        // as duas setas que se cruzam, as duas para a direita
+        for (a, b_) in [(y1, y0), (y0, y1)] {
+            sk.BeginFigure(pt(x0, a), D2D1_FIGURE_BEGIN_HOLLOW);
+            sk.AddLine(pt(x0 + w * 0.35, a));
+            sk.AddBezier(&D2D1_BEZIER_SEGMENT { point1: pt(c.x, a), point2: pt(c.x, b_), point3: pt(x1 - w * 0.55, b_) });
+            sk.AddLine(pt(x1 - ponta, b_));
+            sk.EndFigure(D2D1_FIGURE_END_OPEN);
+            setas.push((pt(x1, b_), 1.0));
+        }
+    }
+    let _ = sk.Close();
+    let ss = ui::d2d().CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_FLAT, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default() }, None).ok();
+    br.SetColor(&tinta(&cor));
+    dc.DrawGeometry(&g, br, (s * 0.115).max(1.2), ss.as_ref());
+    // as cabeças das setas, cheias
+    let Ok(gs) = ui::d2d().CreatePathGeometry() else { return };
+    let Ok(sk) = gs.Open() else { return };
+    for (p, d) in setas {
+        sk.BeginFigure(pt(p.x + d * s * 0.04, p.y), D2D1_FIGURE_BEGIN_FILLED);
+        sk.AddLine(pt(p.x - d * ponta * 1.3, p.y - ponta));
+        sk.AddLine(pt(p.x - d * ponta * 1.3, p.y + ponta));
+        sk.EndFigure(D2D1_FIGURE_END_CLOSED);
+    }
+    let _ = sk.Close();
+    dc.FillGeometry(&gs, br, None);
 }
 unsafe fn ring(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Ponto, rad: f32, f: f32, stroke: f32) {
     br.SetColor(&tinta(&col(1.0, 0.62, 0.04, 0.22)));
@@ -5669,6 +5768,22 @@ unsafe fn draw_musica_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     if has {
         add_hit(HitId::Shuf, lr_, 0);
     }
+    // o aleatório e o repetir (só quando o app deixa trocar um deles e cabem antes do volume)
+    if has && (st.m.can_shuffle || st.m.can_repeat) && cx + 120.0 < r - 136.0 {
+        for (id, bx) in [(HitId::Embaralha, cx - 104.0), (HitId::Repete, cx + 104.0)] {
+            let live = if id == HitId::Embaralha { st.m.can_shuffle } else { st.m.can_repeat };
+            let rr = around(bx, cy, 32.0, 32.0);
+            if live && (hover(id, 0) || st.press_hit == id) {
+                chip(dc, br, rr, 16.0, if st.press_hit == id { 2.0 } else { 1.0 });
+            }
+            let aceso = if id == HitId::Embaralha { st.m.shuffle } else { st.m.repeat != 0 };
+            let c = if !live { col(1.0, 1.0, 1.0, 0.3) } else if aceso { tc } else { clarear(tc, 0.85) };
+            modo_simbolo(dc, br, id, st.m.repeat == 1, pt(bx, cy), 17.0, c);
+            if live {
+                add_hit(id, rr, 0);
+            }
+        }
+    }
     for (id, bx) in [(HitId::Prev, cx - 56.0), (HitId::Next, cx + 56.0)] {
         let rr = around(bx, cy, 34.0, 34.0);
         if has && (hover(id, 0) || st.press_hit == id) {
@@ -7023,6 +7138,19 @@ fn click_hit(h: Hit, p: Ponto) {
         HitId::Next => media_cmd(2, 0.0),
         HitId::Prev => media_cmd(3, 0.0),
         HitId::Shuf => letra_toggle(), // #342: liga/desliga a letra na ilha e na barra
+        HitId::Embaralha => {
+            st.m.shuffle = !st.m.shuffle; // já mostra o novo estado; o evento confirma
+            media_cmd(4, if st.m.shuffle { 1.0 } else { 0.0 });
+        }
+        HitId::Repete => {
+            // como no Music: nenhum -> a lista -> a faixa -> nenhum
+            st.m.repeat = match st.m.repeat {
+                0 => 2,
+                2 => 1,
+                _ => 0,
+            };
+            media_cmd(6, st.m.repeat as f64);
+        }
         HitId::Out => {
             close();
             match menubar::sound_icon() {
