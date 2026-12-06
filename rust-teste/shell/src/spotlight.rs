@@ -349,6 +349,9 @@ struct S {
     rows: Vec<Row>,
     sel: i32,
     scroll: f32,
+    /// rolagem da roda em andamento: (alvo, o valor que o passo escreveu por último). GitHub #5: a roda pulava
+    /// 72 pt de uma vez e a grade de Apps (o Launchpad do Tahoe) parecia travar; agora anda até o alvo a cada quadro
+    rola: Option<(f32, f32)>,
     files: Vec<Res>,
     calc: String,
     sugg: Vec<String>,
@@ -424,6 +427,7 @@ fn s() -> &'static mut S {
         rows: Vec::new(),
         sel: -1,
         scroll: 0.0,
+        rola: None,
         files: Vec::new(),
         calc: String::new(),
         sugg: Vec::new(),
@@ -3120,6 +3124,17 @@ fn step() -> bool {
         true
     };
     let mut moving = false;
+    if let Some((alvo, ult)) = st.rola {
+        if ult != st.scroll {
+            st.rola = None; // outra parte mexeu na rolagem (teclado, abrir, busca): ela vale
+        } else {
+            let mut v = st.scroll;
+            let anda = ease(&mut v, alvo, 0.06);
+            st.scroll = v;
+            st.rola = if anda { Some((alvo, v)) } else { None };
+            moving |= anda;
+        }
+    }
     let fh = st.field_h;
     if liquid::on() {
         let on_field = st.sp_hover.y >= 0.0 && st.sp_hover.y < fh;
@@ -4176,7 +4191,19 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
         WM_MOUSEWHEEL => {
             let list_h = panel_h() - list_top();
             let dz = ((w.0 >> 16) as u16 as i16) as f32 / 120.0;
-            st.scroll = (st.scroll - dz * ROW_H * 2.0).clamp(0.0, (layout() - list_h).max(0.0));
+            let max = (layout() - list_h).max(0.0);
+            // a roda acumula no alvo (vários cliques seguidos somam) e o passo anda até ele a cada quadro
+            let base = match st.rola {
+                Some((alvo, ult)) if ult == st.scroll => alvo,
+                _ => st.scroll,
+            };
+            let alvo = (base - dz * ROW_H * 2.0).clamp(0.0, max);
+            if anim::reduce_motion() {
+                st.scroll = alvo;
+                st.rola = None;
+            } else {
+                st.rola = Some((alvo, st.scroll));
+            }
             animate();
             return LRESULT(0);
         }
