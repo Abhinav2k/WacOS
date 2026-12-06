@@ -6,6 +6,8 @@
 //! PrintWindow) vira superfícies do DirectComposition em vários níveis de detalhe, cada faixa um trapézio exato com o
 //! caminho entregue de uma vez ao compositor (o DWM anima na GPU, sem passar pela thread do Shell); e o antigo, quadro a
 //! quadro, com uma miniatura viva do DWM por faixa (se o do compositor falhar).
+//! Efeito escala (minimizar_efeito=escala, como "Minimizar janelas usando: Efeito escala" do Mac): o mesmo caminho, só
+//! que as faixas não se deformam: a janela inteira encolhe, sem distorcer, até o lugar no Dock e some aos poucos.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -59,6 +61,8 @@ struct Anim {
     replica: Vec<isize>,
     /// restaurar: esperando a janela redesenhar antes de tirar a camada
     settle_at: f64,
+    /// Efeito escala em vez do gênio (minimizar_efeito=escala)
+    escala: bool,
 }
 #[derive(Clone, Copy)]
 struct Lembrada {
@@ -181,9 +185,35 @@ fn end_common() {
     apps::refresh();
     dock::update(); // a miniatura entra (ou sai) do Dock só agora
 }
+/// opacidade da janela inteira no instante p: some de todo ao entrar no Dock (issue #16); a escala some mais cedo
+fn fade_of(p: f32) -> f32 {
+    if s().a.escala {
+        1.0 - smooth(0.55, 1.0, p)
+    } else {
+        1.0 - smooth(0.75, 1.0, p)
+    }
+}
+/// Efeito escala: o retângulo da janela no instante p, do lugar dela até o lugar no Dock (no tamanho que cabe nele, sem
+/// distorcer), com o centro e o tamanho andando juntos
+fn scale_rect(p: f32) -> (f32, f32, f32, f32) {
+    let a = &s().a;
+    let (w_, sl) = (a.win, a.slot);
+    let (ww, wh) = ((w_.right - w_.left).max(1) as f32, (w_.bottom - w_.top).max(1) as f32);
+    let (sw, sh) = ((sl.right - sl.left).max(1) as f32, (sl.bottom - sl.top).max(1) as f32);
+    let k = (sw / ww).min(sh / wh);
+    let (tw, th) = (ww * k, wh * k);
+    let (tx, ty) = ((sl.left + sl.right) as f32 / 2.0 - tw / 2.0, (sl.top + sl.bottom) as f32 / 2.0 - th / 2.0);
+    let l = w_.left as f32 + (tx - w_.left as f32) * p;
+    let t = w_.top as f32 + (ty - w_.top as f32) * p;
+    (l, t, ww + (tw - ww) * p, wh + (th - wh) * p)
+}
 /// onde fica a faixa [v0, v1] da janela (v = 0 no alto, 1 no pé) no instante p (0 = janela na tela, 1 = no Dock)
 fn strip_at(p: f32, v0: f32, v1: f32) -> (f32, f32, f32, f32) {
     let a = &s().a;
+    if a.escala {
+        let (l, t, w_, h) = scale_rect(p);
+        return (l, l + w_, t + v0 * h, t + v1 * h);
+    }
     let (w_, sl) = (a.win, a.slot);
     let (wh, sh) = ((w_.bottom - w_.top) as f32, (sl.bottom - sl.top) as f32);
     let down = sl.top as f32 - w_.top as f32;
@@ -751,7 +781,7 @@ fn comp_start(h: HWND) -> bool {
             .map(|k| {
                 let t = k as f32 / (K - 1) as f32;
                 let pp = if restore { 1.0 - anim::ease(t) } else { anim::ease(t) };
-                1.0 - smooth(0.75, 1.0, pp)
+                fade_of(pp)
             })
             .collect();
         if let Some(ao) = curve(&op, d) {
@@ -902,7 +932,7 @@ fn frame() {
             rcSource: RECT { left: st.a.src.left, top: st.a.src.top + (v0 * shs as f32).round() as i32, right: st.a.src.right, bottom: st.a.src.top + (v1 * shs as f32).round() as i32 },
             rcDestination: RECT { left: l.round() as i32 - ovr.left, top: ya.floor() as i32 - ovr.top, right: r.round() as i32 - ovr.left, bottom: yb.ceil() as i32 - ovr.top },
             fVisible: (yb - ya >= 0.2 && r - l >= 1.0).into(),
-            opacity: (255.0 * (1.0 - smooth(0.75, 1.0, p))).round() as u8, // some de todo ao entrar no Dock
+            opacity: (255.0 * fade_of(p)).round() as u8, // some de todo ao entrar no Dock
             fSourceClientAreaOnly: false.into(),
             ..Default::default()
         };
@@ -1080,7 +1110,8 @@ fn start(h: HWND, slot: RECT, restore: bool) {
         st.ov_rect = RECT { left: o.left.min(ms.left), top: o.top.min(ms.top), right: o.right.max(ms.right), bottom: o.bottom.max(ms.bottom) };
     }
     let (inset, maxed) = (st.a.inset, st.a.maxed); // calculados pelo window_area
-    st.a = Anim { target: h, win: vis, slot, src, restore, inset, maxed, n: ((vis.bottom - vis.top) / 5).clamp(24, MAX_STRIPS), ..Default::default() };
+    let escala = shell::setting("minimizar_efeito", "genio") == "escala";
+    st.a = Anim { target: h, win: vis, slot, src, restore, inset, maxed, escala, n: ((vis.bottom - vis.top) / 5).clamp(24, MAX_STRIPS), ..Default::default() };
     if shell::setting("genio_motor", "composicao") == "composicao" && comp_start(h) {
         return;
     }
