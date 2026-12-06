@@ -425,6 +425,13 @@ pub fn sort_entries(mut items: Vec<Entry>, gb: GroupBy) -> Vec<Entry> {
             return keys[ia].0.cmp(&keys[ib].0);
         }
         use std::cmp::Ordering::*;
+        // GitLab #15: agrupado por data (a Downloads vem agrupada por Data de Adição) e ordenado por Nome, o padrão,
+        // cada grupo ficava em ordem alfabética e o arquivo mais novo se perdia no meio. Como no Mac, dentro dos
+        // grupos de data vem o mais novo primeiro; escolher outra ordem (Tamanho, Data...) continua valendo.
+        if col == SortCol::Name && matches!(gb, GroupBy::Date | GroupBy::Added) {
+            let t = |e: &Entry| if gb == GroupBy::Added && e.ctime != 0 { e.ctime } else { e.mtime };
+            return t(b).cmp(&t(a)).then_with(|| cmp_logical(&a.label, &b.label));
+        }
         let mut c = match col {
             SortCol::Letter if s().tag_view == VIEW_COMPUTER => {
                 let up = |p: &str| p.chars().next().map(|c| c.to_ascii_uppercase()).unwrap_or(' ');
