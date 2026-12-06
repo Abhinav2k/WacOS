@@ -1756,6 +1756,7 @@ fn ajustes_mudaram() {
     jogo::reload();
     palco::sync();
     gestos::sync();
+    crate::cantos_tela::sync();
     crate::copiados::sync();
     if !shell::so_dock() && !jogo::ativo() {
         revelar::start();
@@ -2410,6 +2411,7 @@ pub fn rodar(args: &[String]) -> i32 {
             notarapida::create(hi);
             progresso::create(hi);
             cantos::start();
+            crate::cantos_tela::sync(); // cantos arredondados na tela (cantos_tela)
         }
         jogo::start();
         leve::start();
