@@ -714,6 +714,7 @@ pub fn sample_bar(i: &mut Info) {
         i.bar_h = bar_h;
         i.dark = luma_escura(lc); // o fundo dos botões do Mac
     }
+    medir_botoes(i);
     place_overlay(i);
 }
 // ---- a medida da barra própria (botões do app, grupo movido, ˅ do Chrome)

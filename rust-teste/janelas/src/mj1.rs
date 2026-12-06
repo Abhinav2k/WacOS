@@ -181,6 +181,8 @@ pub struct Info {
     pub n_geo: u32,
     /// x (px da faixa) do ponteiro em cima de uma cópia: o véu do realce vai no botão debaixo dele
     pub sobre_x: i32,
+    /// altura (px) dos botões do Windows que o app desenha embaixo da faixa, pelo hit-test dele (HTCLOSE); 0 = não medida
+    pub botoes_h: i32,
     pub n_cor: u32,
     /// os botões do WinUI escondidos de novo (o app tirou a região) e a faixa posta de volta no topo das filhas
     pub n_regiao: u32,
@@ -307,6 +309,7 @@ impl Info {
             n_foto: 0,
             n_geo: 0,
             sobre_x: 0,
+            botoes_h: 0,
             n_cor: 0,
             n_regiao: 0,
             n_topo: 0,
@@ -968,7 +971,9 @@ pub fn bar_rect(i: &mut Info) -> RECT {
     }
     let mut f = frame_rect(i.owner);
     let sc = scale(i.owner);
-    let h = if i.bar_h != 0 { i.bar_h } else { (32.0 * sc) as i32 };
+    // nunca mais baixa que os botões do Windows do app: o Claude tem a barra de 35 px e o Fechar de 36; na linha de baixo
+    // o mouse de verdade chegava ao Fechar (dica "Close" e o vermelho)
+    let h = if i.bar_h != 0 { i.bar_h } else { (32.0 * sc) as i32 }.max(i.botoes_h);
     if i.capas {
         f.left = i.capas_vis.left;
         f.right = i.capas_vis.right;
@@ -2121,5 +2126,31 @@ pub fn conta(h: HWND, t: &str) {
     let cd = COPYDATASTRUCT { dwData: 0x474F_4C4A, cbData: (w.len() * 2) as u32, lpData: w.as_ptr() as *mut _ }; // 'JLOG'
     unsafe {
         let _ = SendMessageTimeoutW(sh, WM_COPYDATA, WPARAM(0), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 50, None);
+    }
+}
+/// barra própria: até onde vão os botões do Windows que o app desenha (o Fechar no canto direito), pelo hit-test dele
+pub fn medir_botoes(i: &mut Info) {
+    if !i.custom || zoomed(i.owner) && fullscreen(i.owner) {
+        return;
+    }
+    let f = frame_rect(i.owner);
+    let sc = scale(i.owner);
+    let x = f.right - (12.0 * sc) as i32;
+    let max = (64.0 * sc) as i32;
+    let mut fim = 0;
+    let mut y = 0;
+    while y < max {
+        let l = LPARAM(((x as u16 as u32) | (((f.top + y) as u16 as u32) << 16)) as i32 as isize);
+        let ht = unsafe { SendMessageW(i.owner, WM_NCHITTEST, WPARAM(0), l) }.0 as u32;
+        if ht == HTCLOSE {
+            fim = y + 1;
+        } else if fim > 0 {
+            break;
+        }
+        y += 1;
+    }
+    if fim != i.botoes_h {
+        i.botoes_h = fim;
+        place_overlay(i);
     }
 }
