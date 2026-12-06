@@ -1086,8 +1086,9 @@ fn ler_discos() {
         DISCOS_MASCARA.store(mascara, Ordering::Relaxed);
         if aj != 0 {
             // sem a caixa "Não há disco na unidade" do Windows ao perguntar por um leitor vazio
+            use comum::windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, THREAD_ERROR_MODE};
             let mut antes = THREAD_ERROR_MODE(0);
-            let _ = comum::windows::Win32::System::Diagnostics::Debug::SetThreadErrorMode(THREAD_ERROR_MODE(SEM_FAILCRITICALERRORS.0), Some(&mut antes));
+            let _ = comum::windows::Win32::System::Diagnostics::Debug::SetThreadErrorMode(SEM_FAILCRITICALERRORS, Some(&mut antes));
             for d in 2..26u8 {
                 if mascara & (1 << d) == 0 {
                     continue;
