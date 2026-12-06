@@ -124,6 +124,9 @@ const EXCLUDED_EXE: &[&str] = &[
     "sldworks.exe",
     // Outlook clássico (issue #322): com a DLL, o cabeçalho da mensagem sumia do Painel de Leitura
     "outlook.exe",
+    // Outlook novo (WebView2, Discord 06/12/2026): com a DLL a interface saía errada e aparecia "Access denied." no meio
+    // da lista de e-mails; só nele
+    "olk.exe",
     // NVIDIA App e Painel de Controle NVIDIA (issue #423): a janela travava sem mover e o painel ficava instável
     "nvidia app.exe", "nvcplui.exe",
     "explorer.exe", "dwm.exe", "shell.exe", "arquivos.exe", "ajustes.exe", "monitoratividade.exe", "terminal.exe", "calculadora.exe", "notas.exe",
