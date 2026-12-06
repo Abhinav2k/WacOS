@@ -2132,6 +2132,8 @@ pub fn conta(h: HWND, t: &str) {
         let _ = SendMessageTimeoutW(sh, WM_COPYDATA, WPARAM(0), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 50, None);
     }
 }
+/// medindo os botões do app: o owner_proc devolve o hit-test real dele
+pub static MEDINDO_BOTOES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// barra própria: até onde vão os botões do Windows que o app desenha (o Fechar no canto direito), pelo hit-test dele
 pub fn medir_botoes(i: &mut Info) {
     if !i.custom || zoomed(i.owner) && fullscreen(i.owner) {
@@ -2143,6 +2145,9 @@ pub fn medir_botoes(i: &mut Info) {
     let max = (64.0 * sc) as i32;
     let mut fim = 0;
     let mut y = 0;
+    // o hit-test do próprio app: com a faixa à mostra, o owner_proc troca os botões por "barra de título" e a medida
+    // voltava 0 (a faixa encolhia de novo e a última linha do Fechar do Chrome aparecia vermelha)
+    MEDINDO_BOTOES.store(true, std::sync::atomic::Ordering::SeqCst);
     while y < max {
         let l = LPARAM(((x as u16 as u32) | (((f.top + y) as u16 as u32) << 16)) as i32 as isize);
         let ht = unsafe { SendMessageW(i.owner, WM_NCHITTEST, WPARAM(0), l) }.0 as u32;
@@ -2153,6 +2158,7 @@ pub fn medir_botoes(i: &mut Info) {
         }
         y += 1;
     }
+    MEDINDO_BOTOES.store(false, std::sync::atomic::Ordering::SeqCst);
     if fim != i.botoes_h {
         i.botoes_h = fim;
         place_overlay(i);

@@ -135,6 +135,17 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
             let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             paint(i);
         }
+        // barra própria: o mouse em cima dos botões do Windows escondidos (fora da faixa, numa linha que sobrou) nem chega
+        // ao app. O Chrome acendia o Fechar por baixo (o risco vermelho no canto) e um clique ali podia fechá-lo: o
+        // Windows trata como barra de título (arrastar, duplo clique amplia, botão direito abre o menu da janela)
+        if (WM_NCMOUSEMOVE..=WM_NCXBUTTONDBLCLK).contains(&m) && i.custom && !i.recusa && !i.overlay.0.is_null() && visible(i.overlay) {
+            MEDINDO_BOTOES.store(true, Ordering::SeqCst);
+            let ht = SendMessageW(h, WM_NCHITTEST, WPARAM(0), l).0 as u32;
+            MEDINDO_BOTOES.store(false, Ordering::SeqCst);
+            if matches!(ht, HTCLOSE | HTMAXBUTTON | HTMINBUTTON) {
+                return DefWindowProcW(h, m, WPARAM(HTCAPTION as usize), l);
+            }
+        }
         // Leopard: a barra de título do 10.5 tem 22 pt (a do Windows, 31): a área do programa sobe
         if m == WM_NCCALCSIZE && w_.0 != 0 && leopard::on() && !i.custom && !i.tool && !zoomed(h) && !controles::is_alert(h) && get_style(h) as u32 & WS_CAPTION.0 == WS_CAPTION.0 {
             let p = &mut *(l.0 as *mut NCCALCSIZE_PARAMS);
@@ -312,7 +323,7 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 // barra própria (Chromium/Electron): os botões do Windows ficam embaixo da faixa. Se o mouse chegar neles por
                 // fora dela (uma linha que sobrou, a faixa um instante atrás das filhas do app), o Windows não mostra a dica
                 // "Close" nem leva o clique ao Fechar escondido. Com a faixa recusada/escondida, os do Windows valem
-                if i.custom && !i.recusa && !i.overlay.0.is_null() && visible(i.overlay) && matches!(r.0 as u32, HTCLOSE | HTMAXBUTTON | HTMINBUTTON) {
+                if i.custom && !i.recusa && !i.overlay.0.is_null() && visible(i.overlay) && !MEDINDO_BOTOES.load(Ordering::SeqCst) && matches!(r.0 as u32, HTCLOSE | HTMAXBUTTON | HTMINBUTTON) {
                     return LRESULT(HTCAPTION as isize);
                 }
                 if i.rgn.cx == 0 || get_style(h) as u32 & WS_THICKFRAME.0 == 0 {
