@@ -1006,6 +1006,7 @@ pub fn teclado() -> Page {
     p.groups.push(g(vec![
         flag1("Atalhos do Mac para apps", "atalhos_mac", "1"),
         flag("Alt+Tab: seletor de apps do Mac", "seletor_mac", "1", ""),
+        flag("Alt+Tab: seletor do Mac também em jogos", "seletor_jogo", "1", "Desligado, com um jogo na frente o Alt+Tab fica com o Windows, que consegue tirar o jogo da tela cheia."),
         popup("Win+H", &["Ocultar o app", "Digitação por voz do Windows"], || (setting("atalho_win_h", "ocultar") == "voz") as i32, |i| set_setting("atalho_win_h", if i == 1 { "voz" } else { "ocultar" })),
         note("Win+Q encerra o app, Win+H oculta o app e Win+W fecha a janela, como Command no Mac. Desligado, esses atalhos voltam ao Windows."),
     ], "Atalhos", ""));

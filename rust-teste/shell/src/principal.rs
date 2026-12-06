@@ -67,6 +67,12 @@ static MAC_KEYS: AtomicBool = AtomicBool::new(true);
 static WIN_H_VOZ: AtomicBool = AtomicBool::new(false);
 /// issue #91: Ajustes > Teclado > "Alt+Tab: seletor de apps do Mac" (seletor_mac=0 deixa o Alt+Tab para o Windows)
 static SELETOR_MAC: AtomicBool = AtomicBool::new(true);
+/// Ajustes > Teclado > "Alt+Tab: seletor do Mac também em jogos" (seletor_jogo=0: com um jogo na frente o Alt+Tab fica com o Windows, issue #360)
+static SELETOR_JOGO: AtomicBool = AtomicBool::new(true);
+/// o Alt+Tab deve ir ao seletor do Windows: jogo na frente E o seletor do Mac desligado para jogos
+fn alt_tab_do_windows() -> bool {
+    !SELETOR_JOGO.load(Ordering::Relaxed) && crate::jogo::na_frente()
+}
 static SPOT_ATALHO: AtomicI32 = AtomicI32::new(0);
 static FULL_HOOK: AtomicBool = AtomicBool::new(true);
 static VOLUME_KEYS: AtomicBool = AtomicBool::new(true);
@@ -207,7 +213,7 @@ fn remap_mac_keyboard(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             inject(VK_TAB.0 as u32, false);
             return true;
         }
-        if sa && !sc && (!SELETOR_MAC.load(Ordering::Relaxed) || (!ALT_TAB.load(Ordering::Relaxed) && crate::jogo::na_frente())) {
+        if sa && !sc && (!SELETOR_MAC.load(Ordering::Relaxed) || (!ALT_TAB.load(Ordering::Relaxed) && alt_tab_do_windows())) {
             if !REMAP_CMD_TAB_WIN.swap(true, Ordering::Relaxed) {
                 inject(VK_LCONTROL.0 as u32, true);
                 inject(VK_LMENU.0 as u32, false);
@@ -504,14 +510,14 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         ALT_SEGURO.store(down, Ordering::Relaxed);
     }
-    if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && alt && !ctrl && !ALT_TAB.load(Ordering::Relaxed) && (ALT_TAB_WIN.load(Ordering::Relaxed) || crate::jogo::na_frente()) {
+    if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && alt && !ctrl && !ALT_TAB.load(Ordering::Relaxed) && (ALT_TAB_WIN.load(Ordering::Relaxed) || alt_tab_do_windows()) {
         if !ALT_TAB_WIN.swap(true, Ordering::Relaxed) {
             log_fora("Alt+Tab com o Windows: jogo na frente (issue #360)".into());
         }
         return next();
     }
     let cmd_tab = SWAPPED_ALT.load(Ordering::Relaxed) && !SWAPPED_CTRL.load(Ordering::Relaxed) && !down_now(VK_RMENU) && !down_now(VK_RCONTROL);
-    if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && ((alt && !ctrl) || cmd_tab) && (ALT_TAB.load(Ordering::Relaxed) || !crate::jogo::na_frente()) {
+    if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && ((alt && !ctrl) || cmd_tab) && (ALT_TAB.load(Ordering::Relaxed) || !alt_tab_do_windows()) {
         // Alt+Tab: o seletor de apps do Mac. A tecla muda evita que o app da frente veja um Alt sozinho ao soltar
         if !ALT_TAB.load(Ordering::Relaxed) && !cmd_tab {
             inject(0xE8, false);
@@ -1575,6 +1581,7 @@ fn ajustes_mudaram() {
     MAC_KEYS.store(!shell::so_dock() && shell::setting("atalhos_mac", "1") == "1", Ordering::Relaxed);
     WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
+    SELETOR_JOGO.store(shell::setting("seletor_jogo", "1") != "0", Ordering::Relaxed);
     SIRI_PRONTA.store(siri::pronta(), Ordering::Relaxed);
     SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
     update_keyboard_remap();
@@ -2326,6 +2333,7 @@ pub fn rodar(args: &[String]) -> i32 {
         MAC_KEYS.store(!so_dock && shell::setting("atalhos_mac", "1") == "1", Ordering::Relaxed);
         WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
+    SELETOR_JOGO.store(shell::setting("seletor_jogo", "1") != "0", Ordering::Relaxed);
         SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
         update_keyboard_remap();
         CAPTURA_EXE.store(!so_dock && std::path::Path::new(&format!("{dir}\\{}", nomes::EXE_SCREENSHOT)).exists(), Ordering::Relaxed);
