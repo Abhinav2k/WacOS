@@ -288,7 +288,7 @@ pub fn mesa_dock() -> Page {
             }
         }, ""),
         // issue #4: como no Mac, o Finder fica no Alt+Tab mesmo sem janela
-        flag("Mostrar o Finder no Alt+Tab mesmo sem janelas", "seletor_finder", "1", ""),
+        flag("Mostrar o Finder no Alt+Tab mesmo sem janelas", "seletor_finder", "0", ""),
         uri("Navegador padrão", "ms-settings:defaultapps", 0, 0),
     ], "Janelas", ""));
     // Organizador Visual (Stage Manager)
