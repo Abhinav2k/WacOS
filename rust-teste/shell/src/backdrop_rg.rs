@@ -1414,7 +1414,8 @@ pub mod rg {
     /// Brilho especular da borda (o "rim" do Liquid Glass): a luz vem de cima; um fio nítido na beirada e um brilho
     /// suave que entra um pouco no vidro. Branco pré-multiplicado, desenhado por cima da peça.
     fn spec_for(w: i32, h: i32, rad: f32, px: f32, dark: bool) -> Option<ID2D1Bitmap> {
-        let key = format!("{w}|{h}|{rad:.1}|{px:.2}|{}", dark as i32);
+        let fio = comum::vidro::contorno(); // vidro_contorno (GitHub #3)
+        let key = format!("{w}|{h}|{rad:.1}|{px:.2}|{}|{fio:.2}", dark as i32);
         let r = rg();
         if let Some(b) = r.specs.get(&key) {
             return Some(b.clone());
@@ -1427,7 +1428,10 @@ pub mod rg {
         // fio fino como o do Dock real do macOS 26: no máximo 4 px, e bem mais fraco
         let band = (w.min(h) as f32 * 0.08).clamp(2.0 * px, 6.0 * px);
         let (lx, ly) = (0.0f32, -1.0f32);
-        let gain = if dark { 0.80 } else { 0.85 };
+        let gain = (if dark { 0.80 } else { 0.85 }) * fio;
+        if gain <= 0.001 {
+            return None;
+        }
         for y in 0..h {
             for x in 0..w {
                 let (sdf, nx, ny) = sdf_rr(x, y, w, h, rr_);

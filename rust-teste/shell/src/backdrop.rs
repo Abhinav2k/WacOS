@@ -432,7 +432,8 @@ fn apply(e: &mut Entry) -> Result<()> {
     let band = ((radius.max(8.0 * px) * 0.95).min(w.min(hgt) * 0.24)).min(22.0 * px);
     let k = s.refraction.clamp(0.0, 1.0);
     // contorno e reflexo: montados só quando o estilo, o tema ou a faixa mudam
-    let key = format!("{}{}{}{:.2}{:.2}{:.2}", dark as i32, (!s.tinted) as i32, s.real as i32, k, (band * 2.0).round() / 2.0, px);
+    let fio = comum::vidro::contorno(); // vidro_contorno (GitHub #3): a força do aro
+    let key = format!("{}{}{}{:.2}{:.2}{:.2}{:.2}", dark as i32, (!s.tinted) as i32, s.real as i32, k, (band * 2.0).round() / 2.0, px, fio);
     if e.rim_key != key {
         e.rim_key = key;
         if let Some(sb) = &e.sheen_brush {
@@ -466,7 +467,7 @@ fn apply(e: &mut Entry) -> Result<()> {
             } else {
                 0.10
             };
-            add(0.5 * px, px, &comp.CreateColorBrushWithColor(ucol(0.0, 0.0, 0.0, escura))?.cast()?)?;
+            add(0.5 * px, px, &comp.CreateColorBrushWithColor(ucol(0.0, 0.0, 0.0, (escura * fio).min(1.0)))?.cast()?)?;
             // fio de luz: um pouco mais claro em cima e embaixo, quase some dos lados (borda do Dock do Tahoe)
             let spec = comp.CreateLinearGradientBrush()?;
             spec.SetStartPoint(v2(0.0, 0.0))?;
@@ -477,6 +478,7 @@ fn apply(e: &mut Entry) -> Result<()> {
                 hi *= 0.3;
                 lo *= 0.3;
             }
+            (hi, lo) = ((hi * fio).min(1.0), (lo * fio).min(1.0));
             add_stop(&comp, &spec, 0.00, ucol(1.0, 1.0, 1.0, hi))?;
             add_stop(&comp, &spec, 0.35, ucol(1.0, 1.0, 1.0, lo))?;
             add_stop(&comp, &spec, 0.65, ucol(1.0, 1.0, 1.0, lo))?;
@@ -531,6 +533,7 @@ pub fn reload() {
     s.refraction = set("liquid_refracao", "0.6").parse::<f32>().unwrap_or(0.6).clamp(0.0, 1.0);
     s.reduce = set("reduzir_transparencia", "0") == "1";
     s.tint_k = set("vidro_tinta", "0.5").parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0);
+    comum::vidro::set_contorno(&set("vidro_contorno", "100")); // o aro do Liquid Glass (GitHub #3); os apply abaixo refazem
     let pedido = s.liquid && !s.reduce && set("vidro_real", "1") == "1";
     s.real = pedido && !rg::sem_captura(); // aparece nas gravações (montado pelas janelas)
     // modo jogo: o vidro real remontava o fundo a cada quadro do jogo atrás das peças; fica o vidro comum
