@@ -2194,6 +2194,43 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     DefWindowProcW(h, m, w_, l)
 }
 /// o Shell de verdade: janelas, ganchos, barra do Windows escondida e o laço de mensagens. Nunca roda no modo foto.
+/// o processo roda com direitos de administrador (ficha elevada)?
+fn esta_elevado() -> bool {
+    use comum::windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+    unsafe {
+        let mut tok = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok).is_err() {
+            return false;
+        }
+        let mut e = TOKEN_ELEVATION::default();
+        let mut n = 0u32;
+        let ok = GetTokenInformation(tok, TokenElevation, Some(&mut e as *mut _ as *mut std::ffi::c_void), std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut n).is_ok();
+        let _ = CloseHandle(tok);
+        ok && e.TokenIsElevated != 0
+    }
+}
+/// executar_admin=1 (docs\executar-como-admin.ps1): o Windows abre o Shell sem administrador e, com ele, os jogos e apps
+/// elevados ficavam sem o Alt+Tab e os atalhos do WacOS (o Windows não entrega as teclas de uma janela elevada a um
+/// gancho comum). O Shell pede à tarefa "WacOS-Admin" (nível mais alto) para abrir uma cópia elevada e espera ela
+/// aparecer; sem a tarefa, sem a resposta em 20 s ou com --sem-admin, esta cópia segue como está.
+fn relancar_como_admin(args: &[String]) -> bool {
+    use std::os::windows::process::CommandExt;
+    if args.iter().any(|a| a == "--sem-admin") || comum::ajustes::setting("executar_admin", "0") != "1" || esta_elevado() {
+        return false;
+    }
+    let dir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let ok = std::process::Command::new(format!("{dir}\\System32\\schtasks.exe")).args(["/Run", "/TN", "WacOS-Admin"]).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success());
+    if !ok {
+        return false;
+    }
+    for _ in 0..80 {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if unsafe { FindWindowW(w!("ShellMensagens"), None) }.is_ok_and(|h| !h.0.is_null()) {
+            return true;
+        }
+    }
+    false
+}
 pub fn rodar(args: &[String]) -> i32 {
     if migrar::trocar_pelo_novo() {
         return 0;
@@ -2210,6 +2247,9 @@ pub fn rodar(args: &[String]) -> i32 {
         }
         if bloqueio::watchdog(args) || mesa::watchdog(args) {
             return 0;
+        }
+        if relancar_como_admin(args) {
+            return 0; // a cópia elevada assumiu
         }
         let single = CreateMutexW(None, true, w!("ShellProprioUmaInstancia")).unwrap_or_default();
         if GetLastError() == ERROR_ALREADY_EXISTS {
