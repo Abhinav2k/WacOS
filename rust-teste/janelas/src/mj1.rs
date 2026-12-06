@@ -179,6 +179,8 @@ pub struct Info {
     pub n_foto: u32,
     /// as cópias (grupo, ˅, grupo da direita) mudaram de lugar ou tamanho
     pub n_geo: u32,
+    /// x (px da faixa) do ponteiro em cima de uma cópia: o véu do realce vai no botão debaixo dele
+    pub sobre_x: i32,
     pub n_cor: u32,
     /// os botões do WinUI escondidos de novo (o app tirou a região) e a faixa posta de volta no topo das filhas
     pub n_regiao: u32,
@@ -304,6 +306,7 @@ impl Info {
             n_igual: 0,
             n_foto: 0,
             n_geo: 0,
+            sobre_x: 0,
             n_cor: 0,
             n_regiao: 0,
             n_topo: 0,
@@ -1269,7 +1272,10 @@ pub fn paint(i: &mut Info) {
                     let _ = CombineRgn(rg, rg, p, RGN_OR);
                     let _ = DeleteObject(p);
                 };
-                add(w_ - (patch_r(i) * sc).ceil() as i32, 0, w_, if i.bar_h > 0 { h.min(i.bar_h) } else { h }); // a da direita: só a linha das abas
+                // a da direita: só a linha das abas no Chrome com o gancho; nos outros, a altura toda da faixa (os botões
+                // do Windows desenhados pelo app vão até embaixo, e a ponta vermelha do Fechar aceso aparecia por baixo)
+                let abas = !GetPropW(i.owner, w!("MacJanelaAbas")).0.is_null();
+                add(w_ - (patch_r(i) * sc).ceil() as i32, 0, w_, if i.bar_h > 0 && abas { h.min(i.bar_h) } else { h });
                 if i.chunk_w > 0 {
                     add(ox + i.chunk_dst, oy + i.chunk_top, ox + i.chunk_dst + i.chunk_w, oy + i.chunk_top + i.chunk_h);
                 }
@@ -1371,6 +1377,7 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
             let (ox, oy) = ((fr.left - r.left) as f32 / sc, (fr.top - r.top) as f32 / sc);
             // realce do mouse: o app não acende o botão com o mouse repassado por mensagem; a faixa põe um véu claro
             let dark_ = i.dark;
+            let sobre_x = i.sobre_x as f32 / sc;
             let img = |px: &[u32], iw: i32, ih: i32, dx: f32, dy: f32, realce: bool| {
                 if iw <= 0 || ih <= 0 || px.len() != (iw * ih) as usize {
                     return;
@@ -1378,9 +1385,16 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
                 let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0 * sc, dpiY: 96.0 * sc };
                 let Ok(bm) = rt.CreateBitmap(D2D_SIZE_U { width: iw as u32, height: ih as u32 }, Some(px.as_ptr() as *const _), (iw * 4) as u32, &bp) else { return };
                 rt.DrawBitmap(&bm, Some(&rf(dx, dy, dx + iw as f32 / sc, dy + ih as f32 / sc)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
-                if realce && iw as f32 / sc <= 44.0 {
+                if realce {
                     b.SetColor(&if dark_ { col(1.0, 1.0, 1.0, 0.10) } else { col(0.0, 0.0, 0.0, 0.07) });
-                    rt.FillRoundedRectangle(&rr(rf(dx + 1.0, dy + 1.0, dx + iw as f32 / sc - 1.0, dy + ih as f32 / sc - 1.0), 6.0, 6.0), b);
+                    let (x0, x1) = if iw as f32 / sc <= 44.0 {
+                        (dx + 1.0, dx + iw as f32 / sc - 1.0)
+                    } else {
+                        // grupo largo (o ⤢ e o ▭ do Claude): só o botão debaixo do ponteiro, ~28 pt
+                        let c = sobre_x.clamp(dx + 14.0, dx + iw as f32 / sc - 14.0);
+                        (c - 14.0, c + 14.0)
+                    };
+                    rt.FillRoundedRectangle(&rr(rf(x0, dy + 1.0, x1, dy + ih as f32 / sc - 1.0), 6.0, 6.0), b);
                 }
             };
             if i.chunk_w > 0 {

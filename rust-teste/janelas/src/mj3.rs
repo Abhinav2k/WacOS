@@ -164,8 +164,20 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                     let _ = TrackMouseEvent(&mut t);
                     // o grupo movido (setas do Discord): o mouse vai para o app, que acende o botão no lugar de verdade
                     let (alvo, _) = alvo_movido(i, p);
-                    if alvo != 0 {
+                    // as cópias da direita (o ˅, o ⤢/▭ do Claude, a caixa de entrada do Discord) ficam em cima dos botões
+                    // do Windows desenhados pelo Chromium: o movimento repassado leva a posição real do ponteiro (a
+                    // dica e o realce do Chromium usam ela) e aparecia o "Close" com a ponta vermelha do Fechar. Lá o
+                    // realce é só o nosso véu; o clique continua indo para o botão de verdade (pelo ponto da mensagem)
+                    let repassa_mov = alvo == 1 || (alvo != 0 && !i.cromo);
+                    if repassa_mov {
                         repassa_grupo(i, p, WM_MOUSEMOVE);
+                    }
+                    // o véu acompanha o botão debaixo do ponteiro nas cópias largas (só repinta quando muda de lugar)
+                    if alvo >= 2 && (p.x - i.sobre_x).abs() >= 4 {
+                        i.sobre_x = p.x;
+                        if alvo == i.sobre && i.filho {
+                            paint(i);
+                        }
                     }
                     if alvo != i.sobre {
                         if i.sobre != 0 && alvo == 0 {
@@ -179,7 +191,7 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                     // o realce do app na cópia: só liga o relógio se ainda não está correndo (o SetTimer o reiniciava).
                     // Só no Chromium: fora dele a foto é da janela inteira (PrintWindow com o conteúdo do DWM) e, a cada
                     // 250 ms com o mouse no ícone/título do WhatsApp ou no menu do Proton VPN, a janela piscava
-                    if i.filho && i.cromo && alvo != 0 {
+                    if i.filho && i.cromo && repassa_mov {
                         i.recap_ate = tick().wrapping_add(400);
                         if !i.recap_on {
                             i.recap_on = true;
