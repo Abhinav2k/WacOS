@@ -7,7 +7,13 @@ pub fn g_mod() -> HINSTANCE {
 }
 pub const PROP: PCWSTR = w!("MacJanela"); // janela já tratada
 pub const PROP_MENU: PCWSTR = w!("MacJanelaMenu"); // a barra de menus guardada (a barra do Shell lê daqui)
-pub const PROP_INFO: PCWSTR = w!("MacJanelaInfo");
+/// o ponteiro para o Info desta cópia da DLL. O nome leva o endereço do módulo: cada instalação deixa outra cópia
+/// carregada nos apps abertos (o Ableton tinha 6) e, com um nome só, uma versão lia o Info de outra com o layout
+/// errado (lixo numa String do diagnóstico: o Ableton caía em memcpy e por falta de memória, 05/12/2026)
+pub fn prop_info() -> PCWSTR {
+    static NOME: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
+    PCWSTR(NOME.get_or_init(|| comum::util::wz(&format!("MacJanelaInfo-{:x}", g_mod().0 as usize))).as_ptr())
+}
 pub const SUBCLASS_ID: usize = 0x4D41434A;
 pub static G_MSG_TILE: AtomicU32 = AtomicU32::new(0); // "MacJanelaEncaixar"
 /// carregada pelo próprio app do WacOS (WacOSPropria, barra_mac.h), não pelo gancho do Shell
@@ -177,7 +183,9 @@ pub struct Info {
     /// os botões do WinUI escondidos de novo (o app tirou a região) e a faixa posta de volta no topo das filhas
     pub n_regiao: u32,
     pub n_topo: u32,
-    pub cor_ult: String,
+    /// a última troca de cor: esquerda antes/depois, direita antes/depois, altura antes/depois (sem String: nada no
+    /// heap só para o diagnóstico)
+    pub cor_ult: [u32; 6],
     pub diag_at: u32,
     pub foto_motivo: &'static str,
     pub ultimo_hash: u64,
@@ -299,7 +307,7 @@ impl Info {
             n_cor: 0,
             n_regiao: 0,
             n_topo: 0,
-            cor_ult: String::new(),
+            cor_ult: [0; 6],
             diag_at: 0,
             foto_motivo: "",
             ultimo_hash: 0,
@@ -328,7 +336,7 @@ impl Info {
 }
 /// o Info guardado na janela (propriedade "MacJanelaInfo")
 pub fn info_of(h: HWND) -> Option<&'static mut Info> {
-    let p = unsafe { GetPropW(h, PROP_INFO) }.0 as *mut Info;
+    let p = unsafe { GetPropW(h, prop_info()) }.0 as *mut Info;
     if p.is_null() {
         None
     } else {
@@ -1652,7 +1660,12 @@ pub fn diag_barra(i: &mut Info) {
                 i.n_foto,
                 if i.n_foto > 0 { format!(" (última: {})", i.foto_motivo) } else { String::new() },
                 i.n_cor,
-                if i.n_cor > 0 { format!(" (última: {})", i.cor_ult) } else { String::new() },
+                if i.n_cor > 0 {
+                    let c = i.cor_ult;
+                    format!(" (última: esq {:06X}->{:06X} dir {:06X}->{:06X} altura {}->{})", c[0], c[1], c[2], c[3], c[4], c[5])
+                } else {
+                    String::new()
+                },
                 i.n_geo,
                 i.n_regiao,
                 i.n_topo

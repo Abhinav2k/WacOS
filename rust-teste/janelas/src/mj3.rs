@@ -696,7 +696,7 @@ pub fn sample_bar(i: &mut Info) {
         }
         i.n_cor += 1;
         i.cor_mudou_at = tick() | 1;
-        i.cor_ult = format!("esq {:06X}->{:06X} dir {:06X}->{:06X} altura {}->{}", i.left_color, lc, i.right_color, rc, i.bar_h, bar_h);
+        i.cor_ult = [i.left_color, lc, i.right_color, rc, i.bar_h as u32, bar_h as u32];
         i.left_color = lc;
         i.right_color = rc;
         i.bar_h = bar_h;

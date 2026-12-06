@@ -586,7 +586,7 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 }
                 let r = DefSubclassProc(h, m, w_, l);
                 let _ = RemoveWindowSubclass(h, Some(owner_proc), SUBCLASS_ID);
-                for p in [PROP, PROP_INFO, PROP_MENU, w!("MacJanelaAmpliada")] {
+                for p in [PROP, prop_info(), PROP_MENU, w!("MacJanelaAmpliada")] {
                     let _ = RemovePropW(h, p);
                 }
                 drop(Box::from_raw(rf_ as *mut Info));
@@ -653,12 +653,12 @@ pub fn attach(h: HWND, mode: i32) {
         i.tool = get_ex(h) as u32 & WS_EX_TOOLWINDOW.0 != 0;
         i.active = GetForegroundWindow() == h;
         let _ = SetPropW(h, PROP, HANDLE(1 as *mut _));
-        let _ = SetPropW(h, PROP_INFO, HANDLE(ip as *mut _)); // o PrintWindow do Window Wobble acha o Info por aqui
+        let _ = SetPropW(h, prop_info(), HANDLE(ip as *mut _)); // o PrintWindow do Window Wobble acha o Info por aqui
         patch_wobble();
         sem_fantasma(); // o programa ganhou a barra do Mac: travado, fica com ela (sem a janela-fantasma do Windows)
         if !SetWindowSubclass(h, Some(owner_proc), SUBCLASS_ID, ip as usize).as_bool() {
             let _ = RemovePropW(h, PROP);
-            let _ = RemovePropW(h, PROP_INFO);
+            let _ = RemovePropW(h, prop_info());
             drop(Box::from_raw(ip));
             return;
         }
@@ -857,7 +857,7 @@ pub unsafe fn detach(h: HWND, ip: *mut Info) {
         let _ = DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &on as *const _ as *const _, 4);
     }
     if i.custom {
-        for p in [w!("MacJanelaAmpliada"), PROP, PROP_INFO, w!("MacJanelaPropria"), w!("MacJanelaAbas")] {
+        for p in [w!("MacJanelaAmpliada"), PROP, prop_info(), w!("MacJanelaPropria"), w!("MacJanelaAbas")] {
             let _ = RemovePropW(h, p);
         }
         let _ = RemoveWindowSubclass(h, Some(owner_proc), SUBCLASS_ID);
@@ -883,7 +883,7 @@ pub unsafe fn detach(h: HWND, ip: *mut Info) {
     if !i.menu.0.is_null() && GetMenu(h).0.is_null() {
         let _ = SetMenu(h, i.menu);
     }
-    for p in [PROP_MENU, w!("MacJanelaAmpliada"), PROP, PROP_INFO] {
+    for p in [PROP_MENU, w!("MacJanelaAmpliada"), PROP, prop_info()] {
         let _ = RemovePropW(h, p);
     }
     let _ = RemoveWindowSubclass(h, Some(owner_proc), SUBCLASS_ID);
