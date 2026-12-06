@@ -309,6 +309,12 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 if !i.custom && matches!(r.0 as u32, HTCLOSE | HTMAXBUTTON | HTMINBUTTON | HTHELP) {
                     return LRESULT(HTCAPTION as isize);
                 }
+                // barra própria (Chromium/Electron): os botões do Windows ficam embaixo da faixa. Se o mouse chegar neles por
+                // fora dela (uma linha que sobrou, a faixa um instante atrás das filhas do app), o Windows não mostra a dica
+                // "Close" nem leva o clique ao Fechar escondido. Com a faixa recusada/escondida, os do Windows valem
+                if i.custom && !i.recusa && !i.overlay.0.is_null() && visible(i.overlay) && matches!(r.0 as u32, HTCLOSE | HTMAXBUTTON | HTMINBUTTON) {
+                    return LRESULT(HTCAPTION as isize);
+                }
                 if i.rgn.cx == 0 || get_style(h) as u32 & WS_THICKFRAME.0 == 0 {
                     return r;
                 }
