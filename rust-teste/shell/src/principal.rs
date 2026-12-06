@@ -1583,7 +1583,7 @@ fn cicla_janelas_do_app(para_tras: bool) {
 /// ajustes que mudam o que a IA pode fazer ou de onde vem a atualização (GitLab #4, item D)
 fn ajuste_sensivel(k: &str) -> bool {
     let k = k.to_ascii_lowercase();
-    matches!(k.as_str(), "ilha_ia_agente" | "siri_provedor" | "siri_web" | "siri_modelo") || k.starts_with("atualiza")
+    matches!(k.as_str(), "ilha_ia_agente" | "ilha_ia_agente_api" | "siri_provedor" | "siri_web" | "siri_modelo") || k.starts_with("atualiza")
 }
 /// o WM_COPYDATA veio de uma janela de um exe da pasta do WacOS (o wParam é a janela de quem mandou: Ajustes, app2d)
 unsafe fn remetente_wacos(w_: WPARAM) -> bool {
