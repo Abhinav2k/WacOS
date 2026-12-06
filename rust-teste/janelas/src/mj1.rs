@@ -1282,7 +1282,8 @@ pub fn paint(i: &mut Info) {
                 // a da direita: só a linha das abas no Chrome com o gancho; nos outros, a altura toda da faixa (os botões
                 // do Windows desenhados pelo app vão até embaixo, e a ponta vermelha do Fechar aceso aparecia por baixo)
                 let abas = !GetPropW(i.owner, w!("MacJanelaAbas")).0.is_null();
-                add(w_ - (patch_r(i) * sc).ceil() as i32, 0, w_, if i.bar_h > 0 && abas { h.min(i.bar_h) } else { h });
+                // (no Chrome, até o fim do Fechar dele: sobrava a linha de baixo do Fechar aceso, um risco vermelho)
+                add(w_ - (patch_r(i) * sc).ceil() as i32, 0, w_, if i.bar_h > 0 && abas { h.min(i.bar_h.max(i.botoes_h)) } else { h });
                 if i.chunk_w > 0 {
                     add(ox + i.chunk_dst, oy + i.chunk_top, ox + i.chunk_dst + i.chunk_w, oy + i.chunk_top + i.chunk_h);
                 }
@@ -1377,7 +1378,10 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
         if patch_left(i) > 0.0 {
             fill(i.left_color, rf(0.0, 0.0, patch_left(i), hh), true);
         }
-        fill(i.right_color, rf(ww - patch_r(i), 0.0, ww, hh), false);
+        // por cima dos botões do Windows: canto reto. Quem arredonda a janela é o DWM; o nosso arco de 8 pt não casava com o
+        // dele e a ponta do Fechar aceso (vermelho) aparecia no canto (Chrome, 06/12/2026)
+        b.SetColor(&cor_d2d(i.right_color, 1.0));
+        rt.FillRectangle(&rf(ww - patch_r(i), 0.0, ww, hh), b);
         if i.filho {
             // o grupo movido e o ˅ (cópias da foto do app), no lugar deles na faixa
             let fr = frame_rect(owner);
