@@ -59,6 +59,12 @@ enum Kind {
     Sun,
     /// relógio digital (pedido do Discord): a hora grande em números, com o dia embaixo
     Digital,
+    /// fase da Lua (GitLab #17): calculada aqui, sem rede
+    Moon,
+    /// a nota mais recente do app Notas (só leitura de %APPDATA%\Shell\Notas)
+    Notes,
+    /// os próximos lembretes do app Lembretes (só leitura de %APPDATA%\Shell\lembretes.txt)
+    Reminders,
 }
 struct Widget {
     kind: Kind,
@@ -117,6 +123,9 @@ struct S {
     /// modo foto: escala e a área de trabalho imaginada
     foto_k: f32,
     foto_work: RECT,
+    /// hora de gravação da pasta das Notas e do lembretes.txt: mudou, os widgets deles pintam no próximo segundo
+    mtime_notas: u64,
+    mtime_lembretes: u64,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
@@ -902,6 +911,339 @@ unsafe fn paint_digital(dc: &Dc, br: &Br, w_: f32, h: f32, dark: bool) {
     txt(dc, br, &dia, 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, center, rf(8.0, 114.0, w_ - 8.0, 132.0), sub, false);
     txt(dc, br, &data, 13.0, DWRITE_FONT_WEIGHT_MEDIUM, center, rf(8.0, 132.0, w_ - 8.0, 150.0), sub, false);
 }
+// ---------------------------------------------------------------- texto com quebra (Notas e Lembretes)
+/// texto à esquerda, de cima para baixo, cortado com "…" no fim do retângulo (`wrap`: em várias linhas)
+#[allow(clippy::too_many_arguments)]
+unsafe fn txt_corte(dc: &Dc, br: &Br, s_: &str, size: f32, wgt: DWRITE_FONT_WEIGHT, r: RectF, cl: Cor, wrap: bool) {
+    let Some(tf) = cjk::format(ui::dw(), &ui::family(), wgt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br") else { return };
+    let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    let _ = tf.SetParagraphAlignment(if wrap { DWRITE_PARAGRAPH_ALIGNMENT_NEAR } else { DWRITE_PARAGRAPH_ALIGNMENT_CENTER });
+    let _ = tf.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+    let dots = ui::dw().CreateEllipsisTrimmingSign(&tf).ok();
+    let t = DWRITE_TRIMMING { granularity: if wrap { DWRITE_TRIMMING_GRANULARITY_WORD } else { DWRITE_TRIMMING_GRANULARITY_CHARACTER }, delimiter: 0, delimiterCount: 0 };
+    let _ = tf.SetTrimming(&t, dots.as_ref());
+    br.SetColor(&cl);
+    dc.DrawText(&w(s_), &tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+}
+/// hora de gravação (100 ns) de um arquivo ou pasta; 0 se não existe
+fn mtime_de(p: &std::path::Path) -> u64 {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64 / 100).unwrap_or(0)
+}
+/// "14:05" se for hoje, "Amanhã 9:00", senão a data curta ("sáb 6 de dez")
+fn quando_curto(min: i64) -> String {
+    let st = app2d::from_min(min);
+    let hoje = app2d::day_start(app2d::now_min());
+    let dia = app2d::day_start(min);
+    let hora = shell::hora(&st, false, true);
+    if dia == hoje {
+        hora
+    } else if dia > hoje && dia - hoje <= 1500 {
+        format!("{} {hora}", tr("Amanhã"))
+    } else {
+        idioma::date(&st, idioma::D_WEEKDAY_SHORT)
+    }
+}
+// ---------------------------------------------------------------- fase da Lua
+/// (fração iluminada 0..1, idade 0..1: 0 = nova, 0,5 = cheia), pelo método curto do Meeus (cap. 48), sem rede
+fn lua(unix: f64) -> (f64, f64) {
+    let t = (unix / 86400.0 + 2440587.5 - 2451545.0) / 36525.0;
+    let r = |g: f64| g.to_radians();
+    let d = 297.8501921 + 445267.1114034 * t; // elongação média
+    let m = 357.5291092 + 35999.0502909 * t; // anomalia do Sol
+    let mp = 134.9633964 + 477198.8675055 * t; // anomalia da Lua
+    let i = 180.0 - d - 6.289 * r(mp).sin() + 2.100 * r(m).sin() - 1.274 * r(2.0 * d - mp).sin() - 0.658 * r(2.0 * d).sin() - 0.214 * r(2.0 * mp).sin() - 0.110 * r(d).sin();
+    ((1.0 + r(i).cos()) / 2.0, (180.0 - i).rem_euclid(360.0) / 360.0)
+}
+/// a próxima vez (unix) em que a idade passa por `alvo` (0 nova, 0,5 cheia), de hora em hora
+fn lua_proxima(agora: f64, alvo: f64) -> f64 {
+    let f = |u: f64| (lua(u).1 - alvo).rem_euclid(1.0);
+    let mut ant = f(agora);
+    for h in 1..=24 * 32 {
+        let u = agora + h as f64 * 3600.0;
+        let cur = f(u);
+        if cur < ant {
+            return u;
+        }
+        ant = cur;
+    }
+    agora
+}
+fn fase_nome(idade: f64) -> &'static str {
+    let e = 0.02; // ~0,6 dia para cada lado das fases exatas
+    if idade < e || idade > 1.0 - e {
+        "Lua Nova"
+    } else if (idade - 0.25).abs() < e {
+        "Quarto Crescente"
+    } else if (idade - 0.5).abs() < e {
+        "Lua Cheia"
+    } else if (idade - 0.75).abs() < e {
+        "Quarto Minguante"
+    } else if idade < 0.25 {
+        "Lua Crescente"
+    } else if idade < 0.5 {
+        "Crescente Gibosa"
+    } else if idade < 0.75 {
+        "Minguante Gibosa"
+    } else {
+        "Lua Minguante"
+    }
+}
+/// meio disco: o lado direito (sentido horário de cima para baixo) ou o esquerdo
+fn meio_disco(cx: f32, cy: f32, r: f32, direita: bool) -> Option<ID2D1Geometry> {
+    unsafe {
+        let p = ui::d2d().CreatePathGeometry().ok()?;
+        let sk = p.Open().ok()?;
+        sk.BeginFigure(pt(cx, cy - r), D2D1_FIGURE_BEGIN_FILLED);
+        let sweep = if direita { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE };
+        sk.AddArc(&D2D1_ARC_SEGMENT { point: pt(cx, cy + r), size: D2D_SIZE_F { width: r, height: r }, rotationAngle: 0.0, sweepDirection: sweep, arcSize: D2D1_ARC_SIZE_SMALL });
+        sk.EndFigure(D2D1_FIGURE_END_CLOSED);
+        sk.Close().ok()?;
+        p.cast().ok()
+    }
+}
+/// a Lua: o disco apagado, a parte iluminada (meio disco ± a elipse do terminador) e os mares por cima.
+/// No hemisfério sul (latitude do "Meu Local" do Tempo negativa) o lado iluminado é o outro.
+unsafe fn desenha_lua(dc: &Dc, br: &Br, cx: f32, cy: f32, r: f32, k: f64, idade: f64, sul: bool) {
+    br.SetColor(&c(0.20, 0.20, 0.22, 1.0));
+    dc.FillEllipse(&ell(pt(cx, cy), r, r), br);
+    let direita = (idade < 0.5) != sul;
+    let rx = (r * (2.0 * k as f32 - 1.0).abs()).max(0.01);
+    let term: Option<ID2D1Geometry> = ui::d2d().CreateEllipseGeometry(&ell(pt(cx, cy), rx, r)).ok().and_then(|e| e.cast().ok());
+    let luz = combine(meio_disco(cx, cy, r, direita), term, if k >= 0.5 { D2D1_COMBINE_MODE_UNION } else { D2D1_COMBINE_MODE_EXCLUDE });
+    if let Some(g) = luz {
+        br.SetColor(&c(0.94, 0.93, 0.89, 1.0));
+        dc.FillGeometry(&g, br, None);
+    }
+    br.SetColor(&c(0.30, 0.30, 0.34, 0.20));
+    for (x, y, m) in [(-0.30f32, -0.25f32, 0.22f32), (0.05, -0.40, 0.15), (0.30, -0.05, 0.20), (-0.10, 0.18, 0.17), (0.22, 0.42, 0.11), (-0.44, 0.22, 0.10)] {
+        dc.FillEllipse(&ell(pt(cx + x * r, cy + y * r), m * r, m * r), br);
+    }
+}
+/// pequeno: o nome da fase, a iluminação e a Lua; médio: a Lua à esquerda, e à direita a próxima cheia e a próxima nova.
+/// Fundo escuro como o do Mac (é a noite), também no modo claro.
+unsafe fn paint_moon(dc: &Dc, br: &Br, w_: f32, h: f32, dark: bool) {
+    if !dark {
+        br.SetColor(&c(0.07, 0.07, 0.10, 1.0));
+        dc.FillRoundedRectangle(&rr(rf(0.0, 0.0, w_, h), widget_radius(), widget_radius()), br);
+    }
+    let agora = unix_now();
+    let (k, idade) = lua(agora);
+    let nome = tr(fase_nome(idade));
+    let ilum = tr("Iluminação: %ld%").replacen("%ld", &((k * 100.0).round() as i64).to_string(), 1);
+    let (_, dlat, _) = cidade_padrao();
+    let sul = shell::setting("tempoLat", &dlat).trim().parse::<f64>().unwrap_or(0.0) < 0.0;
+    let sub = c(1.0, 1.0, 1.0, 0.6);
+    if w_ < SMALL + 1.0 {
+        txt_corte(dc, br, &nome, 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, rf(16.0, 12.0, w_ - 12.0, 31.0), WHITE, false);
+        txt_corte(dc, br, &ilum, 11.5, DWRITE_FONT_WEIGHT_MEDIUM, rf(16.0, 30.0, w_ - 12.0, 46.0), sub, false);
+        desenha_lua(dc, br, w_ / 2.0, 106.0, 46.0, k, idade, sul);
+        return;
+    }
+    let r = (h / 2.0 - 22.0).min(64.0);
+    desenha_lua(dc, br, 20.0 + r, h / 2.0, r, k, idade, sul);
+    let x = 20.0 + 2.0 * r + 22.0;
+    txt_corte(dc, br, &nome, 17.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, rf(x, 18.0, w_ - 14.0, 42.0), WHITE, false);
+    txt_corte(dc, br, &ilum, 12.5, DWRITE_FONT_WEIGHT_MEDIUM, rf(x, 42.0, w_ - 14.0, 60.0), sub, false);
+    let data = |u: f64| idioma::cap(&idioma::date(&app2d::from_min((u / 60.0) as i64), idioma::D_WEEKDAY_SHORT));
+    for (j, (rot, alvo)) in [("Próxima Lua Cheia", 0.5), ("Próxima Lua Nova", 0.0)].iter().enumerate() {
+        let y = 78.0 + j as f32 * 38.0;
+        txt_corte(dc, br, &tr(rot), 11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, rf(x, y, w_ - 14.0, y + 16.0), sub, false);
+        txt_corte(dc, br, &data(lua_proxima(agora, *alvo)), 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, rf(x, y + 15.0, w_ - 14.0, y + 34.0), WHITE, false);
+    }
+}
+// ---------------------------------------------------------------- Notas
+struct NotaW {
+    titulo: String,
+    corpo: String,
+    /// minutos desde 1970 (como os do Lembretes)
+    quando: i64,
+}
+/// "\\n" e "\\r" do .nota (dados.rs do app Notas)
+fn nota_unesc(s_: &str) -> String {
+    let mut o = String::with_capacity(s_.len());
+    let mut it = s_.chars();
+    while let Some(ch) = it.next() {
+        if ch == '\\' {
+            match it.next() {
+                Some('n') => o.push('\n'),
+                Some('r') => {}
+                Some(x) => o.push(x),
+                None => o.push('\\'),
+            }
+        } else {
+            o.push(ch);
+        }
+    }
+    o
+}
+/// a nota mais recente (fora de Apagadas Recentemente e não vazia): %APPDATA%\Shell\Notas\*.nota, só leitura.
+/// Formato: "chave=valor" até "---", depois um parágrafo por linha "estilo,lista,recuo,marcado,recolhido[,tipo]|atributos|texto"
+fn nota_recente() -> Option<NotaW> {
+    let dir = data_path("Notas");
+    let mut fs: Vec<(u64, std::path::PathBuf)> = std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("nota"))).map(|p| (mtime_de(&p), p)).collect();
+    fs.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut melhor: Option<NotaW> = None;
+    for (_, p) in fs.iter().take(12) {
+        let Ok(b) = std::fs::read(p) else { continue };
+        let b = b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&b);
+        let t = String::from_utf8_lossy(b);
+        let Some(sep) = t.find("\n---\n") else { continue };
+        let (mut pasta, mut modif) = (String::new(), 0u64);
+        for l in t[..sep].lines() {
+            match l.trim_end_matches('\r').split_once('=') {
+                Some(("pasta", v)) => pasta = v.to_string(),
+                Some(("modificada", v)) => modif = v.parse().unwrap_or(0),
+                _ => {}
+            }
+        }
+        if pasta == "apagadas" {
+            continue;
+        }
+        let mut linhas: Vec<String> = Vec::new();
+        for l in t[sep + 5..].split('\n') {
+            let l = l.strip_suffix('\r').unwrap_or(l);
+            let Some(b1) = l.find('|') else { continue };
+            let Some(b2) = l[b1 + 1..].find('|').map(|x| x + b1 + 1) else { continue };
+            let n: Vec<i32> = l[..b1].split(',').map(|x| x.trim().parse().unwrap_or(0)).collect();
+            if n.get(5).copied().unwrap_or(0) == 2 {
+                continue; // anexo
+            }
+            let tx = nota_unesc(&l[b2 + 1..]).replace('\t', " ");
+            if tx.trim().is_empty() {
+                continue;
+            }
+            let marca = match n.get(1).copied().unwrap_or(0) {
+                1 => "• ",
+                2 => "– ",
+                4 if n.get(3).copied().unwrap_or(0) != 0 => "✓ ",
+                4 => "○ ",
+                _ => "",
+            };
+            linhas.push(format!("{marca}{}", tx.trim()));
+        }
+        if linhas.is_empty() {
+            continue;
+        }
+        // "modificada" é FILETIME (100 ns desde 1601)
+        let quando = (modif.saturating_sub(116444736000000000) / 600_000_000) as i64;
+        if melhor.as_ref().is_some_and(|m| m.quando >= quando) {
+            continue;
+        }
+        let titulo = linhas.remove(0);
+        melhor = Some(NotaW { titulo, corpo: linhas.join("\n"), quando });
+    }
+    melhor
+}
+/// o ícone do app Notas (bloco amarelo com linhas)
+unsafe fn icone_notas(dc: &Dc, br: &Br, x: f32, y: f32, s_: f32) {
+    br.SetColor(&c(1.0, 0.80, 0.0, 1.0));
+    dc.FillRoundedRectangle(&rr(rf(x, y, x + s_, y + s_), s_ * 0.24, s_ * 0.24), br);
+    br.SetColor(&WHITE);
+    dc.FillRectangle(&rf(x, y + s_ * 0.30, x + s_, y + s_ * 0.36), br);
+    br.SetColor(&c(1.0, 1.0, 1.0, 0.85));
+    for i in 0..3 {
+        let yy = y + s_ * (0.50 + i as f32 * 0.14);
+        dc.FillRectangle(&rf(x + s_ * 0.18, yy, x + s_ * 0.82, yy + s_ * 0.05), br);
+    }
+}
+/// a nota mais recente: o título, quando foi editada e o começo do texto (como o widget Nota do Mac)
+unsafe fn paint_notes(dc: &Dc, br: &Br, w_: f32, h: f32, dark: bool) {
+    if !dark {
+        br.SetColor(&WHITE);
+        dc.FillRoundedRectangle(&rr(rf(0.0, 0.0, w_, h), widget_radius(), widget_radius()), br);
+    }
+    let (ink, sub) = if dark { (WHITE, c(1.0, 1.0, 1.0, 0.6)) } else { (c(0.0, 0.0, 0.0, 0.88), c(0.0, 0.0, 0.0, 0.5)) };
+    let amarelo = if dark { c(1.0, 0.80, 0.0, 1.0) } else { c(0.86, 0.62, 0.0, 1.0) };
+    icone_notas(dc, br, 16.0, 15.0, 18.0);
+    txt_corte(dc, br, &tr("Notas"), 13.0, DWRITE_FONT_WEIGHT_BOLD, rf(40.0, 14.0, w_ - 14.0, 34.0), amarelo, false);
+    let Some(n) = nota_recente() else {
+        txt(dc, br, &tr("Nenhuma nota"), 13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, rf(0.0, h / 2.0 - 4.0, w_, h / 2.0 + 18.0), sub, false);
+        return;
+    };
+    let grande = h > SMALL + 1.0;
+    let ts = if grande { 17.0 } else { 14.0 };
+    txt_corte(dc, br, &n.titulo, ts, DWRITE_FONT_WEIGHT_BOLD, rf(16.0, 42.0, w_ - 14.0, 42.0 + ts * 1.4), ink, false);
+    let y = 42.0 + ts * 1.4;
+    txt_corte(dc, br, &quando_curto(n.quando), 11.0, DWRITE_FONT_WEIGHT_MEDIUM, rf(16.0, y, w_ - 14.0, y + 16.0), sub, false);
+    if !n.corpo.is_empty() {
+        txt_corte(dc, br, &n.corpo, if grande { 14.0 } else { 12.0 }, DWRITE_FONT_WEIGHT_NORMAL, rf(16.0, y + 20.0, w_ - 14.0, h - 12.0), ink, true);
+    }
+}
+// ---------------------------------------------------------------- Lembretes
+struct LembreteW {
+    titulo: String,
+    /// minutos desde 1970; 0 = sem data
+    due: i64,
+    cor: i32,
+}
+/// os lembretes não concluídos (sem as subtarefas), com data primeiro e pela data: %APPDATA%\Shell\lembretes.txt,
+/// só leitura. "L id nome cor" e "R id lista feito data título notas sinal repetição pai" (app Lembretes)
+fn lembretes_abertos() -> Vec<LembreteW> {
+    let linhas: Vec<Vec<String>> = app2d::read_lines(&data_path("lembretes.txt")).iter().map(|l| app2d::split(l)).collect();
+    let cores: Vec<(&str, i32)> = linhas.iter().filter(|f| f.len() >= 4 && f[0] == "L").map(|f| (f[1].as_str(), f[3].parse().unwrap_or(0))).collect();
+    let mut v: Vec<LembreteW> = Vec::new();
+    for f in &linhas {
+        if f.len() < 8 || f[0] != "R" || f[3] == "1" {
+            continue;
+        }
+        if f.len() >= 10 && f[9].parse::<i32>().unwrap_or(0) != 0 {
+            continue; // subtarefa
+        }
+        let cor = cores.iter().find(|c_| c_.0 == f[2]).map(|c_| c_.1).unwrap_or(0);
+        v.push(LembreteW { titulo: app2d::unesc(&f[5]), due: f[4].parse().unwrap_or(0), cor });
+    }
+    v.sort_by_key(|r| (r.due == 0, r.due));
+    v
+}
+/// as cores das listas do app Lembretes
+fn cor_lista(i: i32) -> Cor {
+    const C: [(f32, f32, f32); 10] = [(10.0, 132.0, 255.0), (255.0, 69.0, 58.0), (255.0, 159.0, 10.0), (255.0, 214.0, 10.0), (48.0, 209.0, 88.0), (100.0, 210.0, 255.0), (191.0, 90.0, 242.0), (255.0, 55.0, 95.0), (172.0, 142.0, 104.0), (142.0, 142.0, 147.0)];
+    let (r, g, b) = C[i.rem_euclid(10) as usize];
+    c(r / 255.0, g / 255.0, b / 255.0, 1.0)
+}
+/// como o widget Lembretes do Mac: o ícone e o total em azul no alto, embaixo os próximos com o círculo vazio
+unsafe fn paint_reminders(dc: &Dc, br: &Br, w_: f32, h: f32, dark: bool) {
+    if !dark {
+        br.SetColor(&WHITE);
+        dc.FillRoundedRectangle(&rr(rf(0.0, 0.0, w_, h), widget_radius(), widget_radius()), br);
+    }
+    let (ink, sub) = if dark { (WHITE, c(1.0, 1.0, 1.0, 0.6)) } else { (c(0.0, 0.0, 0.0, 0.88), c(0.0, 0.0, 0.0, 0.5)) };
+    let azul = cor_lista(0);
+    let v = lembretes_abertos();
+    // o ícone: círculo azul com a lista (três pontos e linhas)
+    let (ix, iy, ir) = (28.0, 28.0, 13.0);
+    br.SetColor(&azul);
+    dc.FillEllipse(&ell(pt(ix, iy), ir, ir), br);
+    br.SetColor(&WHITE);
+    for j in 0..3 {
+        let y = iy - 5.0 + j as f32 * 5.0;
+        dc.FillEllipse(&ell(pt(ix - 5.0, y), 1.3, 1.3), br);
+        dc.FillRectangle(&rf(ix - 2.5, y - 0.8, ix + 6.5, y + 0.8), br);
+    }
+    txt(dc, br, &v.len().to_string(), 28.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING, rf(w_ - 120.0, 10.0, w_ - 16.0, 46.0), azul, true);
+    txt_corte(dc, br, &tr("Lembretes"), 13.0, DWRITE_FONT_WEIGHT_BOLD, rf(16.0, 46.0, w_ - 14.0, 64.0), azul, false);
+    if v.is_empty() {
+        txt(dc, br, &tr("Nenhum lembrete"), 12.0, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_LEADING, rf(16.0, 72.0, w_ - 14.0, 92.0), sub, false);
+        return;
+    }
+    let largo = w_ > SMALL + 1.0;
+    let passo = if largo { 25.0 } else { 23.0 };
+    let (y0, cabe) = (70.0, ((h - 70.0 - 8.0) / passo).floor() as usize);
+    let agora = app2d::now_min();
+    for (j, r) in v.iter().take(cabe).enumerate() {
+        let y = y0 + j as f32 * passo;
+        br.SetColor(&cor_lista(r.cor));
+        dc.DrawEllipse(&ell(pt(23.0, y + passo / 2.0), 6.5, 6.5), br, 1.4, None);
+        let mut dir = w_ - 14.0;
+        if largo && r.due != 0 {
+            let q = quando_curto(r.due);
+            let cl = if r.due < agora { RED } else { sub };
+            txt(dc, br, &q, 11.5, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_TRAILING, rf(w_ - 150.0, y, w_ - 16.0, y + passo), cl, false);
+            dir = w_ - 22.0 - width(&q, 11.5, DWRITE_FONT_WEIGHT_MEDIUM);
+        }
+        txt_corte(dc, br, &r.titulo, 12.5, DWRITE_FONT_WEIGHT_MEDIUM, rf(36.0, y, dir, y + passo), ink, false);
+    }
+}
 // ---------------------------------------------------------------- calendário
 unsafe fn paint_calendar(dc: &Dc, br: &Br, w_: f32, h: f32, dark: bool) {
     if !dark {
@@ -1049,6 +1391,9 @@ unsafe fn draw_widget(dc: &Dc, kind: Kind, w_: f32, h: f32, glass: bool) -> (boo
         Kind::Digital => paint_digital(dc, &br, w_, h, dark),
         Kind::Calendar => paint_calendar(dc, &br, w_, h, dark),
         Kind::Sun => paint_sun(dc, &br, caps, w_, h, dark),
+        Kind::Moon => paint_moon(dc, &br, w_, h, dark),
+        Kind::Notes => paint_notes(dc, &br, w_, h, dark),
+        Kind::Reminders => paint_reminders(dc, &br, w_, h, dark),
     }
     if liquid::on() {
         liquid::rim(&dc.cast().unwrap(), rf(0.0, 0.0, w_, h), widget_radius(), dark, 0.9, 1.0, -1.0, -1.0); // Tahoe: contorno especular
@@ -1252,6 +1597,9 @@ fn default_cell(k: Kind) -> (i32, i32) {
         Kind::Calendar => (0, 1),
         Kind::Sun => (2, 1),
         Kind::Digital => (3, 1),
+        Kind::Moon => (4, 0),
+        Kind::Notes => (5, 0),
+        Kind::Reminders => (4, 1),
     }
 }
 fn move_win(i: usize, x: i32, y: i32) {
@@ -1402,9 +1750,9 @@ fn show(i: usize, on: bool) {
         }
     }
 }
-/// tamanho (issue #39): widget.<id>.tam = p, m ou g. O Nascer do Sol não tem o grande.
+/// tamanho (issue #39): widget.<id>.tam = p, m ou g. O Nascer do Sol e a Lua não têm o grande.
 fn tem_tamanho(k: Kind, t: char) -> bool {
-    !(k == Kind::Sun && t == 'g')
+    !((k == Kind::Sun || k == Kind::Moon) && t == 'g')
 }
 fn tamanho_padrao(k: Kind) -> char {
     if k == Kind::Weather || k == Kind::World {
@@ -1435,8 +1783,8 @@ fn of(h: HWND) -> Option<usize> {
 }
 fn click(i: usize) {
     let target: String = match s().w[i].kind {
-        Kind::Weather | Kind::Sun => {
-            // como no Mac: o widget abre o app Tempo
+        Kind::Weather | Kind::Sun | Kind::Moon => {
+            // como no Mac: o widget abre o app Tempo (a Lua também: lá ficam as fases)
             let app = format!("{}\\{}", shell::dir(), comum::nomes::EXE_WEATHER);
             if std::path::Path::new(&app).exists() {
                 shell::abrir(Some("open"), &app, "", &shell::dir(), SW_SHOWNORMAL);
@@ -1453,6 +1801,15 @@ fn click(i: usize) {
                 return;
             }
             "outlookcal:".into()
+        }
+        Kind::Notes | Kind::Reminders => {
+            // os apps do WacOS; sem eles não há o que abrir
+            let exe = if s().w[i].kind == Kind::Notes { comum::nomes::EXE_NOTES } else { comum::nomes::EXE_REMINDERS };
+            let app = format!("{}\\{}", shell::dir(), exe);
+            if std::path::Path::new(&app).exists() {
+                shell::abrir(Some("open"), &app, "", &shell::dir(), SW_SHOWNORMAL);
+            }
+            return;
         }
     };
     shell::abrir(Some("open"), &target, "", "", SW_SHOWNORMAL);
@@ -1710,6 +2067,18 @@ unsafe extern "system" fn timer_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 let mut r = RECT::default();
                 if !fg.0.is_null() && !mesa::is_desk_class(&class_of(fg)) && IsWindowVisible(fg).as_bool() && !IsIconic(fg).as_bool() && GetWindowRect(fg, &mut r).is_ok() { Some(r) } else { None }
             };
+            // Notas e Lembretes: o app gravou (troca o arquivo por um .tmp, a pasta muda de hora): pinta já
+            let (mut mud_n, mut mud_l) = (false, false);
+            if st.w.iter().any(|w| w.on && w.kind == Kind::Notes) {
+                let m = mtime_de(&data_path("Notas"));
+                mud_n = m != st.mtime_notas;
+                st.mtime_notas = m;
+            }
+            if st.w.iter().any(|w| w.on && w.kind == Kind::Reminders) {
+                let m = mtime_de(&data_path("lembretes.txt"));
+                mud_l = m != st.mtime_lembretes;
+                st.mtime_lembretes = m;
+            }
             let mut pulou = false;
             for i in 0..st.w.len() {
                 if !st.w[i].on {
@@ -1721,7 +2090,8 @@ unsafe extern "system" fn timer_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                     place_at_desktop(i);
                 }
                 // o digital sem segundos só muda na virada do minuto (all)
-                if all || st.w[i].kind == Kind::Clock || st.w[i].kind == Kind::World {
+                let k = st.w[i].kind;
+                if all || k == Kind::Clock || k == Kind::World || (k == Kind::Notes && mud_n) || (k == Kind::Reminders && mud_l) {
                     let mut wr = RECT::default();
                     let coberto = frente.is_some_and(|f| GetWindowRect(st.w[i].wnd, &mut wr).is_ok() && f.left <= wr.left && f.top <= wr.top && f.right >= wr.right && f.bottom >= wr.bottom);
                     if coberto {
@@ -1789,9 +2159,10 @@ pub fn settings_changed() {
         }
     }
 }
-/// widget.<id>.on quando a pessoa nunca escolheu: os do Mac ligados; o relógio digital (novo) desligado
+/// widget.<id>.on quando a pessoa nunca escolheu: os do Mac ligados; os novos (relógio digital, Lua, Notas,
+/// Lembretes) desligados
 fn padrao_on(k: Kind) -> &'static str {
-    if k == Kind::Digital {
+    if matches!(k, Kind::Digital | Kind::Moon | Kind::Notes | Kind::Reminders) {
         "0"
     } else {
         "1"
@@ -1805,6 +2176,9 @@ fn lista() -> Vec<Widget> {
         Widget::new(Kind::World, "mundial", "Relógio Mundial", MEDIUM, SMALL),
         Widget::new(Kind::Sun, "sol", "Nascer do Sol", SMALL, SMALL),
         Widget::new(Kind::Digital, "digital", "Relógio Digital", SMALL, SMALL),
+        Widget::new(Kind::Moon, "lua", "Fase da Lua", SMALL, SMALL),
+        Widget::new(Kind::Notes, "notas", "Notas", SMALL, SMALL),
+        Widget::new(Kind::Reminders, "lembretes", "Lembretes", SMALL, SMALL),
     ]
 }
 pub fn create(hi: HINSTANCE) -> bool {
@@ -1902,7 +2276,7 @@ pub fn foto(tela_w: f32, tela_h: f32, barra_h: f32, dock_h: f32, todos: bool) {
         if let Some(ch) = t.chars().next() {
             aplica_tamanho(i, ch);
         }
-        st.w[i].on = todos || shell::setting(&format!("widget.{}.on", st.w[i].id), "1") != "0"; // todos: mesmo os desligados
+        st.w[i].on = todos || shell::setting(&format!("widget.{}.on", st.w[i].id), padrao_on(st.w[i].kind)) != "0"; // todos: mesmo os desligados
         if st.w[i].on {
             position(i, false, false);
         }
