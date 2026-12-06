@@ -1764,7 +1764,7 @@ pub fn doc_pixels(name: &str, px: i32) -> Option<Img> {
             }
             if glyph != 0 {
                 br.SetColor(&gc);
-                text(&String::from_utf16_lossy(&[glyph]), "Segoe Fluent Icons", (0.34 * s).round(), DWRITE_FONT_WEIGHT_NORMAL, rf(pg.left, pg.top + 0.15 * ph, pg.right, pg.top + 0.65 * ph));
+                text(&String::from_utf16_lossy(&[glyph]), &icon_family(), (0.34 * s).round(), DWRITE_FONT_WEIGHT_NORMAL, rf(pg.left, pg.top + 0.15 * ph, pg.right, pg.top + 0.65 * ph));
             }
             let label: String = ext.chars().take(4).collect::<String>().to_uppercase();
             if !label.is_empty() && s >= 28.0 {

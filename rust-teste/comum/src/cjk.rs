@@ -101,3 +101,52 @@ pub fn format(f: &IDWriteFactory, family: &str, weight: DWRITE_FONT_WEIGHT, styl
         Some(tf)
     }
 }
+
+/// Discord (paralax.y): no Windows 10 não existe a Segoe Fluent Icons; os menus pediam por ela e cada ícone virava um
+/// quadrado. A família de ícones que existe nesta máquina: a Fluent (Windows 11) ou a MDL2 Assets (Windows 10)
+pub fn icon_family(f: &IDWriteFactory) -> &'static str {
+    if tem_familia(f, "Segoe Fluent Icons") {
+        "Segoe Fluent Icons"
+    } else {
+        "Segoe MDL2 Assets"
+    }
+}
+fn tem_familia(f: &IDWriteFactory, nome: &str) -> bool {
+    unsafe {
+        let mut c: Option<IDWriteFontCollection> = None;
+        if f.GetSystemFontCollection(&mut c, false).is_err() {
+            return false;
+        }
+        let Some(c) = c else { return false };
+        let (mut i, mut ex) = (0u32, windows::Win32::Foundation::BOOL(0));
+        let _ = c.FindFamilyName(pc(&wz(nome)), &mut i, &mut ex);
+        ex.as_bool()
+    }
+}
+/// o glifo existe na família de ícones desta máquina? A MDL2 Assets não tem parte dos símbolos da Fluent: sem ele o
+/// item fica sem ícone em vez de mostrar um quadrado. Guarda a resposta por glifo
+pub fn icon_glyph_ok(f: &IDWriteFactory, ch: u16) -> bool {
+    static CACHE: Global<Option<std::collections::HashMap<u16, bool>>> = Global::new(None);
+    let m = CACHE.get().get_or_insert_with(Default::default);
+    if let Some(&r) = m.get(&ch) {
+        return r;
+    }
+    let fam = icon_family(f);
+    let r = unsafe {
+        (|| -> Option<bool> {
+            let mut c: Option<IDWriteFontCollection> = None;
+            f.GetSystemFontCollection(&mut c, false).ok()?;
+            let c = c?;
+            let (mut i, mut ex) = (0u32, windows::Win32::Foundation::BOOL(0));
+            c.FindFamilyName(pc(&wz(fam)), &mut i, &mut ex).ok()?;
+            if !ex.as_bool() {
+                return Some(false);
+            }
+            let font = c.GetFontFamily(i).ok()?.GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL).ok()?;
+            Some(font.HasCharacter(ch as u32).map(|b| b.as_bool()).unwrap_or(false))
+        })()
+        .unwrap_or(true)
+    };
+    m.insert(ch, r);
+    r
+}

@@ -1377,7 +1377,7 @@ unsafe fn layout(l: &mut Level, sc: f32) -> (f32, f32) {
     }
     if has_icon {
         // ícones do Tahoe: coluna de ícones à esquerda, texto depois dela
-        l.tf_icon = cjk::format(app2d::dw(), "Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, 13.0 * sc, "");
+        l.tf_icon = cjk::format(app2d::dw(), cjk::icon_family(app2d::dw()), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, 13.0 * sc, "");
         if let Some(t) = &l.tf_icon {
             let _ = t.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
             let _ = t.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -1925,7 +1925,7 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
             }
         }
         let cy = (r.top + r.bottom) / 2.0;
-        if m.icon != 0 && !m.checked {
+        if m.icon != 0 && !m.checked && cjk::icon_glyph_ok(app2d::dw(), m.icon) {
             if let Some(ti) = &l.tf_icon {
                 // ícone do Tahoe na coluna da esquerda
                 rt.DrawText(&[m.icon], ti, &rf((icon_cx() - 10.0) * sc, r.top, (icon_cx() + 10.0) * sc, r.bottom), fg, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
