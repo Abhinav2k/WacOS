@@ -1378,6 +1378,8 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
             let fr = frame_rect(owner);
             let (ox, oy) = ((fr.left - r.left) as f32 / sc, (fr.top - r.top) as f32 / sc);
             // realce do mouse: o app não acende o botão com o mouse repassado por mensagem; a faixa põe um véu claro
+            // (no Chromium, nas cópias da direita, nada: o mouse não vai mais para o app ali e o véu era a única coisa que
+            // aparecia ao passar o mouse no canto do Claude; a cópia fica igual ao app parado)
             let dark_ = i.dark;
             let sobre_x = i.sobre_x as f32 / sc;
             let img = |px: &[u32], iw: i32, ih: i32, dx: f32, dy: f32, realce: bool| {
@@ -1403,10 +1405,10 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
                 img(&i.img_grupo, i.chunk_w, i.chunk_h, ox + i.chunk_dst as f32 / sc, oy + i.chunk_top as f32 / sc, false);
             }
             if i.seta_w > 0 {
-                img(&i.img_seta, i.seta_w, i.seta_h, ww - 8.0 - i.seta_w as f32 / sc, oy + i.seta_y as f32 / sc, i.sobre == 2);
+                img(&i.img_seta, i.seta_w, i.seta_h, ww - 8.0 - i.seta_w as f32 / sc, oy + i.seta_y as f32 / sc, i.sobre == 2 && !i.cromo);
             }
             if i.gr_w > 0 {
-                img(&i.img_grupo_r, i.gr_w, i.gr_h, ww - 10.0 - i.gr_w as f32 / sc, oy + i.gr_top as f32 / sc, i.sobre == 3);
+                img(&i.img_grupo_r, i.gr_w, i.gr_h, ww - 10.0 - i.gr_w as f32 / sc, oy + i.gr_top as f32 / sc, i.sobre == 3 && !i.cromo);
             }
         }
         if i.capas && !zoomed(owner) {
