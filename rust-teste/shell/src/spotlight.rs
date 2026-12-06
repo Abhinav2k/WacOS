@@ -2490,7 +2490,9 @@ pub fn paint() {
             }
         }
         backdrop::set_pieces(st.back, st.w * k, h * k, &pcs, tint, 10.0);
-    } else if liquid::golden() && real {
+    } else if liquid::golden() && (real || !compact_) {
+        // o campo e o painel de baixo são duas peças, com ou sem o vidro real (GitLab #16: sem ele o vidro era um
+        // retângulo só, da largura do painel, e ficava um desfoque largo dos dois lados do campo, mais estreito)
         let fpw = st.w.min(GG_BAR_W);
         let fx = (st.w - fpw) / 2.0;
         let mut pcs = vec![backdrop::Piece { r: rf(fx * k, 0.0, (fx + fpw) * k, st.field_h * k), radius: st.field_h / 2.0 * k, ..Default::default() }];
