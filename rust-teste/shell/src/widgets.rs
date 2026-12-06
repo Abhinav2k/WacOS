@@ -460,8 +460,10 @@ fn local_minute_of_day(t: f64, off: i32) -> i32 {
     (s / 60) as i32
 }
 fn hour_min(t: f64, off: i32) -> String {
+    // no formato escolhido em Central de Controle > Formato da hora (GitLab #14: os widgets ficavam em 24 h)
     let m = local_minute_of_day(t, off);
-    format!("{:02}:{:02}", m / 60, m % 60)
+    let st = SYSTEMTIME { wHour: (m / 60) as u16, wMinute: (m % 60) as u16, ..Default::default() };
+    shell::hora(&st, false, true)
 }
 fn unix_now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
@@ -861,7 +863,7 @@ unsafe fn paint_clock(dc: &Dc, br: &Br, st: Option<&ID2D1StrokeStyle>, w_: f32, 
     }
     face(dc, br, st, h / 2.0, h / 2.0, 75.0, fc, ink, 20.0, true, &t);
     let (tx, sub) = if dark { (WHITE, c(1.0, 1.0, 1.0, 0.6)) } else { (c(0.0, 0.0, 0.0, 0.85), c(0.0, 0.0, 0.0, 0.5)) };
-    txt(dc, br, &format!("{}:{:02}", t.wHour, t.wMinute), 44.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, rf(h + 4.0, 42.0, w_ - 12.0, 96.0), tx, true);
+    txt(dc, br, &shell::hora(&t, false, false), 44.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, rf(h + 4.0, 42.0, w_ - 12.0, 96.0), tx, true);
     txt(dc, br, &idioma::cap(&idioma::day_name(t.wDayOfWeek as i32, 0)), 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, rf(h + 6.0, 98.0, w_ - 12.0, 116.0), sub, false);
     txt(dc, br, &idioma::date(&t, 1), 13.0, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_LEADING, rf(h + 6.0, 116.0, w_ - 12.0, 134.0), sub, false);
 }
