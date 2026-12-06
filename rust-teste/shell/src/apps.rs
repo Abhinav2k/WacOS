@@ -1590,7 +1590,7 @@ pub fn launch_no_occlusion(target: &str, args: &str, exe_hint: &str) -> bool {
     true
 }
 /// app da Loja guardado pelo caminho do .exe dentro de WindowsApps: o AUMID pelo nome da pasta e o AppxManifest
-fn packaged_aumid(path: &str) -> String {
+pub(crate) fn packaged_aumid(path: &str) -> String {
     let low = path.to_lowercase();
     let Some(w_) = low.find("\\windowsapps\\") else { return String::new() };
     let f0 = w_ + 13;

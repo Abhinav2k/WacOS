@@ -661,6 +661,68 @@ fn reg_dw(key: &str, name: &str, def: u32) -> u32 {
     }
     v
 }
+/// o LocalSend instalado (Discord: no AirDrop da Central): o .exe (instalador, Scoop, App Paths) ou
+/// "shell:AppsFolder\<AUMID>" da versão da Loja; None sem ele
+fn localsend() -> Option<String> {
+    let env = |n: &str| std::env::var(n).unwrap_or_default();
+    let mut lugares = Vec::new();
+    for raiz in [env("LOCALAPPDATA") + "\\Programs", env("ProgramFiles"), env("ProgramFiles(x86)"), env("ProgramW6432")] {
+        if raiz.len() > 1 && !raiz.starts_with('\\') {
+            lugares.push(format!("{raiz}\\LocalSend\\localsend_app.exe"));
+        }
+    }
+    lugares.push(format!("{}\\scoop\\apps\\localsend\\current\\localsend_app.exe", env("USERPROFILE")));
+    if let Some(p) = lugares.into_iter().find(|p| std::path::Path::new(p).is_file()) {
+        return Some(p);
+    }
+    // App Paths
+    for raiz in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        let mut buf = [0u16; 1024];
+        let mut cb = (buf.len() * 2) as u32;
+        let (k, n) = (wz("Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\localsend_app.exe"), wz(""));
+        if unsafe { RegGetValueW(raiz, pc(&k), pc(&n), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut c_void), Some(&mut cb)) }.is_ok() {
+            let p = from_w(&buf).trim_matches('"').to_string();
+            if std::path::Path::new(&p).is_file() {
+                return Some(p);
+            }
+        }
+    }
+    // pacote da Loja (MSIX): a pasta do pacote pelo repositório do AppModel e o AUMID pelo AppxManifest
+    const PACOTES: &str = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
+    unsafe {
+        let mut h = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, pc(&wz(PACOTES)), 0, KEY_READ, &mut h).is_err() {
+            return None;
+        }
+        let mut achou = None;
+        for i in 0..4096u32 {
+            let mut nome = [0u16; 260];
+            let mut n = nome.len() as u32;
+            if RegEnumKeyExW(h, i, PWSTR(nome.as_mut_ptr()), &mut n, None, PWSTR::null(), None, None).is_err() {
+                break;
+            }
+            let pacote = String::from_utf16_lossy(&nome[..n as usize]);
+            if !pacote.to_lowercase().contains("localsend") {
+                continue;
+            }
+            let mut buf = [0u16; 1024];
+            let mut cb = (buf.len() * 2) as u32;
+            let (k, v) = (wz(&pacote), wz("PackageRootFolder"));
+            if RegGetValueW(h, pc(&k), pc(&v), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut c_void), Some(&mut cb)).is_ok() {
+                let pasta = from_w(&buf);
+                if std::path::Path::new(&pasta).is_dir() {
+                    let aumid = apps::packaged_aumid(&format!("{pasta}\\localsend_app.exe"));
+                    if !aumid.is_empty() {
+                        achou = Some(format!("shell:AppsFolder\\{aumid}"));
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = RegCloseKey(h);
+        achou
+    }
+}
 fn reg_set_dw(key: &str, name: &str, v: u32) {
     if shell::foto() {
         return;
@@ -3434,6 +3496,41 @@ fn click(p: Ponto) {
             return;
         }
         HitId::Airdrop => {
+            // Discord: com o LocalSend instalado, o AirDrop vira um menu com ele e os ajustes do Compartilhamento por
+            // Proximidade; sem ele, abre os ajustes direto, como antes
+            if let Some(ls) = localsend() {
+                let items = vec![MItem::new("AirDrop".to_string(), 0).disabled(true), MItem::new(tr("Abrir o LocalSend"), 1), MItem::sep(), MItem::new(tr("Ajustes do Compartilhamento por Proximidade…"), 2)];
+                let mut wr = RECT::default();
+                unsafe {
+                    let _ = GetWindowRect(cs.wnd, &mut wr);
+                }
+                let k = sc();
+                let pp = POINT { x: wr.left + (hit.r.left * k) as i32, y: wr.top + (hit.r.bottom * k) as i32 };
+                cs.menu = true;
+                let id = ctxmenu::show_items(cs.wnd, pp, &items);
+                cs.menu = false;
+                match id {
+                    1 => {
+                        close();
+                        if ls.starts_with("shell:AppsFolder\\") {
+                            apps::activate_packaged(&ls, "");
+                        } else {
+                            let dir = std::path::Path::new(&ls).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+                            shell::abrir(Some("open"), &ls, "", &dir, SW_SHOWNORMAL);
+                        }
+                        return;
+                    }
+                    2 => {
+                        close();
+                        shell::abrir(Some("open"), "ms-settings:crossdevice", "", "", SW_SHOWNORMAL);
+                        return;
+                    }
+                    _ => unsafe {
+                        let _ = SetForegroundWindow(cs.wnd);
+                    },
+                }
+                return;
+            }
             close();
             shell::abrir(Some("open"), "ms-settings:crossdevice", "", "", SW_SHOWNORMAL);
             return;
