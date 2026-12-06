@@ -1130,7 +1130,8 @@ pub fn attach_leve(h: HWND) {
             return;
         }
         let (st, ex) = (get_style(h) as u32, get_ex(h) as u32);
-        if st & WS_CHILD.0 != 0 || st & WS_THICKFRAME.0 == 0 || st & WS_MAXIMIZEBOX.0 == 0 || ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 {
+        // interface da direita para a esquerda (Spotify em árabe, WS_EX_LAYOUTRTL): nada do modo leve, a janela é espelhada
+        if st & WS_CHILD.0 != 0 || st & WS_THICKFRAME.0 == 0 || st & WS_MAXIMIZEBOX.0 == 0 || ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_LAYOUTRTL.0) != 0 {
             return;
         }
         if class_name(h) != "Chrome_WidgetWin_1" || !processo_chromium() {

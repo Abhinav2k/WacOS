@@ -572,7 +572,9 @@ pub fn mode(h: HWND, showing: bool) -> i32 {
     }
     // barra própria (Chrome, Discord, Electron): os três botões do Mac à esquerda e a faixa da cor da barra por cima
     // dos botões do Windows, SEM converter o maximizar (o F11 continua o dele) e sem recorte. barra_mac_propria=1 liga.
-    if (cap as f32) < 20.0 * sc && barra_propria() && st & WS_THICKFRAME.0 != 0 && st & WS_MAXIMIZEBOX.0 != 0 && ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0 && !fullscreen(h) {
+    // interface da direita para a esquerda (Spotify em árabe): o Chromium espelha a janela inteira (WS_EX_LAYOUTRTL), a
+    // faixa filha e as cópias saíam no lado errado e o app parava de responder aos cliques. Fica a barra do app
+    if (cap as f32) < 20.0 * sc && ex & WS_EX_LAYOUTRTL.0 == 0 && barra_propria() && st & WS_THICKFRAME.0 != 0 && st & WS_MAXIMIZEBOX.0 != 0 && ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0 && !fullscreen(h) {
         let cls = class_name(h);
         if ((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls)) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
             return 2;
