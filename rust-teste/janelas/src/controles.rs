@@ -72,6 +72,7 @@ const TCM_GETCURSEL: u32 = 0x130B;
 const TCM_SETCURSEL: u32 = 0x130C;
 const TCM_ADJUSTRECT: u32 = 0x1328;
 const TCM_SETCURFOCUS: u32 = 0x1330;
+const TCM_GETITEMRECT: u32 = 0x130A;
 const TCM_GETITEMW: u32 = 0x133C;
 const TCIF_TEXT: u32 = 1;
 const CBS_DROPDOWNLIST_: u32 = 3;
@@ -1546,7 +1547,20 @@ unsafe extern "system" fn ctl_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM, _: us
             let hit = segments().get(&(h.0 as isize)).and_then(|v| v.iter().position(|r| PtInRect(r, p).as_bool()));
             if let Some(i) = hit {
                 let _ = SetFocus(h);
-                send(h, TCM_SETCURFOCUS, i, 0);
+                // o clique vai para o lugar de verdade da aba no controle do Windows: ele troca e avisa o app
+                // (TCN_SELCHANGING/SELCHANGE) como num clique normal. O TCM_SETCURFOCUS não fazia nada quando a aba já
+                // tinha o foco e o app tinha trocado a escolhida por código: a aba não trocava (GitHub #17)
+                let mut ir = RECT::default();
+                let cr = client_rect(h);
+                let ok = send(h, TCM_GETITEMRECT, i, &mut ir as *mut _ as isize) != 0 && ir.right > ir.left && ir.left >= cr.left && ir.right <= cr.right;
+                if ok {
+                    let c = ((ir.left + ir.right) / 2) as u16 as isize | ((((ir.top + ir.bottom) / 2) as u16 as isize) << 16);
+                    let _ = DefSubclassProc(h, WM_LBUTTONDOWN, w_, LPARAM(c));
+                    let _ = DefSubclassProc(h, WM_LBUTTONUP, WPARAM(0), LPARAM(c));
+                }
+                if send(h, TCM_GETCURSEL, 0, 0) != i as isize {
+                    send(h, TCM_SETCURFOCUS, i, 0);
+                }
                 redraw_now(h, typ);
             }
             return LRESULT(0);
