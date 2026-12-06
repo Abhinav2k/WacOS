@@ -374,7 +374,9 @@ if (Pergunta 'Abrir o WacOS sozinho toda vez que você entrar no Windows?') {
     $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory (Split-Path $exe)
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4 -MultipleInstances IgnoreNew
-    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    # privilégios mais altos (só com administrador): o Alt+Tab do Mac só vê programas elevados se o Shell também for (UIPI)
+    $nivel = if ((New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { 'Highest' } else { 'Limited' }
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel $nivel
     Register-ScheduledTask -TaskName 'WacOS' -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
         -Description 'Inicia o WacOS ao entrar no Windows (desinstalar.cmd remove)' -Force | Out-Null
     Anota 'tarefa agendada: WacOS (ao entrar)'

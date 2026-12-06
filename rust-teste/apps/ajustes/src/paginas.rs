@@ -835,19 +835,29 @@ fn b64(bytes: &[u8]) -> String {
     }
     s
 }
+/// roda o PowerShell como administrador (um aviso do UAC) e espera acabar
+fn ps_admin(ps: &str) {
+    let enc = |t: &str| b64(&t.encode_utf16().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>());
+    let fora = format!("Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','{}'", enc(ps));
+    run_hidden(&format!("powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand {}", enc(&fora)), 120000);
+}
 fn set_shell_auto_start(on: bool) {
     if !on {
         run_hidden("schtasks.exe /Delete /TN WacOS /F", 15000);
+        if shell_auto_start() {
+            ps_admin("Unregister-ScheduledTask -TaskName WacOS -Confirm:$false"); // a tarefa de administrador só some elevada
+        }
         return;
     }
     // texto entre aspas simples do PowerShell: a aspa simples dobra (pasta de um usuário como O'Brien)
     let lit = |s: &str| format!("'{}'", s.replace('\'', "''"));
     let exe = format!("{}\\WacOSShell.exe", bin_dir());
-    // ao fazer logon, só para este usuário, sem administrador
-    let ps = format!("$u = $env:USERDOMAIN + '\\' + $env:USERNAME; Register-ScheduledTask -TaskName WacOS -Force -Action (New-ScheduledTaskAction -Execute {} -WorkingDirectory {}) -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $u) -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4 -MultipleInstances IgnoreNew) -Principal (New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Limited) | Out-Null", lit(&exe), lit(&bin_dir()));
-    // codificado (-EncodedCommand: UTF-16 em base64), sem aspas na linha de comando (PR #17)
-    let bytes: Vec<u8> = ps.encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
-    run_hidden(&format!("powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand {}", b64(&bytes)), 30000);
+    let user = format!("{}\\{}",std::env::var("USERDOMAIN").unwrap_or_default(), std::env::var("USERNAME").unwrap_or_default());
+    // ao fazer logon, só para este usuário, com os privilégios mais altos: o gancho do teclado só recebe as teclas dos
+    // programas elevados (Alt+Tab do Mac com um programa de administrador na frente) se o Shell também for elevado (UIPI).
+    // Sem aviso do UAC no login: a tarefa é criada elevada uma vez, aqui
+    let ps = format!("$u = {}; Register-ScheduledTask -TaskName WacOS -Force -Action (New-ScheduledTaskAction -Execute {} -WorkingDirectory {}) -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $u) -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4 -MultipleInstances IgnoreNew) -Principal (New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest) | Out-Null", lit(&user), lit(&exe), lit(&bin_dir()));
+    ps_admin(&ps);
 }
 // "Abrir no lugar da área de trabalho do Windows" (issue #39): o WacOSShell vira o shell do Windows deste usuário
 const WINLOGON_K: &str = "Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon";
