@@ -150,6 +150,15 @@ pub fn transparencia_efeitos() -> Page {
     refr.enabled = liquid && !reduce;
     refr.has_def = true;
     refr.def = 0.6;
+    // GitHub #3: a força do contorno (aro de luz) do Liquid Glass, 0 a 200 % (vidro_contorno; 100 = o original)
+    let mut fio = slider("Contorno do vidro", 0.0, 2.0, || num("vidro_contorno", "100") / 100.0, |v| {
+        let t = format!("{}", (v * 100.0).round() as i32);
+        set_setting("vidro_contorno", &t);
+        comum::vidro::set_contorno(&t); // os ícones de vidro deste app também
+    }, "Nenhum", "Forte");
+    fio.enabled = liquid && !reduce;
+    fio.has_def = true;
+    fio.def = 1.0;
     let mut redo = button("Se o vidro ficar fosco, preto ou parado, refaz o Liquid Glass sem reiniciar o Shell.", "Reiniciar o Liquid Glass", || {
         let msg = reg_msg("ShellReiniciarVidro");
         if let Some(sh) = shell_msg_window() {
@@ -202,12 +211,12 @@ pub fn transparencia_efeitos() -> Page {
         }
     }
     if liquid && !reduce && leve_on {
-        p.groups.push(g(vec![mat, lg, real, note("O Modo leve está ligado e deixa o vidro fosco. Para usar o vidro real, mude o Modo leve para Desligado, em Desempenho, mais abaixo."), refr, redo], "Vidro", sub));
+        p.groups.push(g(vec![mat, lg, real, note("O Modo leve está ligado e deixa o vidro fosco. Para usar o vidro real, mude o Modo leve para Desligado, em Desempenho, mais abaixo."), refr, fio, redo], "Vidro", sub));
     } else if reduce {
         // issue #140: as opções de vidro ficam cinza; aqui diz por quê
-        p.groups.push(g(vec![mat, lg, note("\"Reduzir transparência\" está ligado, mais abaixo: ele deixa o vidro quase opaco e trava o Liquid Glass e o vidro real. Desligue para mudar estas opções."), real, refr, redo], "Vidro", sub));
+        p.groups.push(g(vec![mat, lg, note("\"Reduzir transparência\" está ligado, mais abaixo: ele deixa o vidro quase opaco e trava o Liquid Glass e o vidro real. Desligue para mudar estas opções."), real, refr, fio, redo], "Vidro", sub));
     } else {
-        p.groups.push(g(vec![mat, lg, real, refr, redo], "Vidro", sub));
+        p.groups.push(g(vec![mat, lg, real, refr, fio, redo], "Vidro", sub));
     }
     let red = toggle("Reduzir transparência", is1("reduzir_transparencia", "0"), flag_set_rb("reduzir_transparencia"), "Deixa o vidro quase opaco (e desliga o Liquid Glass).");
     let mut tint = slider("Transparência do vidro", 0.0, 1.0, || num("vidro_tinta", "0.5"), set_num2("vidro_tinta"), "Transparente", "Opaco");
@@ -476,6 +485,8 @@ fn barra_menus() -> Page {
     let priv_ = with_icon(toggle("Mostrar o uso do microfone e da câmera", not0("barra_privacidade", "1"), flag_set("barra_privacidade"), "Uma bolinha laranja (microfone) ou verde (câmera) aparece ao lado da data enquanto um app usa um deles."), 0xE720, C_ORANGE);
     let baixo = with_icon(toggle("Barra de menus embaixo, junto do Dock", is1("barra_embaixo", "0"), flag_set("barra_embaixo"), "Os menus ficam à esquerda do Dock e os ícones e o relógio à direita. Precisa do Dock embaixo, no monitor principal; não vale no tema Leopard."), 0xE90E, C_GRAY);
     let ocultar = with_icon(toggle("Ocultar e mostrar a barra de menus automaticamente", is1("barra_ocultar", "0"), flag_set("barra_ocultar"), "As janelas usam a tela inteira. Leve o ponteiro até o topo da tela para a barra aparecer."), 0xE8A7, C_GRAY);
+    // Discord: modo imersivo, a barra some com uma janela maximizada na frente
+    let imersivo = with_icon(toggle("Ocultar a barra de menus com uma janela maximizada", is1("barra_ocultar_maximizada", "0"), flag_set("barra_ocultar_maximizada"), "Modo imersivo: a janela maximizada usa a tela inteira. Leve o ponteiro até o topo da tela para a barra aparecer."), 0xE740, C_GRAY);
     let tela_cheia = with_icon(toggle("Mostrar a barra de menus em tela cheia", is1("barra_tela_cheia", "1"), flag_set("barra_tela_cheia"), "Com um app em tela cheia, leve o ponteiro até o topo da tela para a barra aparecer. Nunca em jogos."), 0xE740, C_GRAY);
     // issue #68: a altura da barra (a do tema, menos 3 ou mais 6 pt)
     let altura = with_icon(
@@ -537,7 +548,7 @@ fn barra_menus() -> Page {
     let kb_label = with_icon(popup("Sigla do teclado na barra de menus", &["País (A, BR…)", "Idioma (EN, AR…)"], || (setting("barra_sigla_teclado", "pais") == "idioma") as i32, |i| set_setting("barra_sigla_teclado", if i == 1 { "idioma" } else { "pais" })), 0xE765, C_GRAY);
     // issue #44: uso do sistema na barra (como o Stats e o iStat Menus no Mac)
     let uso = |rotulo: &str, chave: &'static str, icone: u16| with_icon(toggle(rotulo, is1(chave, "0"), flag_set(chave), ""), icone, C_GRAY);
-    barra.extend([ocultar, tela_cheia, altura, logo, baixo, todos, priv_, priv_wacos]);
+    barra.extend([ocultar, imersivo, tela_cheia, altura, logo, baixo, todos, priv_, priv_wacos]);
     p.groups.push(g(barra, "Barra de Menus", ""));
     p.groups.push(g0(vec![clock, formato, segundos, temp]));
     p.groups.push(g(vec![tray, tray_style, tray_gray, bar_color, kb_label, bar_glass], "", "Ícones que os aplicativos põem na área de notificação do Windows."));
@@ -814,6 +825,9 @@ pub fn ilha_dinamica() -> Page {
             ia.push(toggle("Conversa contínua", is1("ilha_ia_continuo", "0"), flag_set_rb("ilha_ia_continuo"), "Depois de responder, a Ilha volta a ouvir sozinha: dá para conversar sem chamar de novo. Ela para quando você fica em silêncio, diz \"pode parar\", \"tchau\" ou \"é só isso\", ou fecha a Ilha."));
             ia.push(toggle("Interromper falando", is1("ilha_ia_interromper", "1"), flag_set_rb("ilha_ia_interromper"), "Enquanto a Ilha fala, fale por cima e ela se cala na hora e ouve o que você disse. Com caixa de som alta, um fone de ouvido evita que a própria voz dela interrompa."));
             ia.push(toggle("Modo agente", is1("ilha_ia_agente", "0"), flag_set_rb("ilha_ia_agente"), "Com o Claude Code ou o Codex escolhidos, a IA pode rodar comandos, abrir programas e criar ou editar arquivos neste PC para fazer o que você pede. Antes de algo destrutivo (apagar, desinstalar, enviar, comprar), ela descreve e pede confirmação. Ligue só se confiar no que pede: ela age com a sua conta do Windows."));
+            if setting("ilha_ia_agente", "0") == "1" {
+                ia.push(toggle("Modo agente com serviços por chave", is1("ilha_ia_agente_api", "0"), flag_set_rb("ilha_ia_agente_api"), "Com Groq, OpenAI, OpenRouter, Mistral, DeepSeek, xAI ou LM Studio escolhidos (não o Gemini), a IA também pode rodar comandos do PowerShell neste PC. Comandos que apagam, sobrescrevem, desinstalam ou mudam o sistema só rodam depois de você confirmar na conversa. Modelos menores erram mais: ligue só se confiar no que pede."));
+            }
             ia.push(toggle("Chamar pelo nome", is1("ilha_ia_palavra", "0"), flag_set_rb("ilha_ia_palavra"), "Diga o nome do assistente e o pedido, juntos (\"Jarvis, como está o tempo?\") ou separados. O microfone fica ligado o tempo todo (a bolinha laranja acende); com o Whisper baixado, é ele que reconhece o nome, no próprio PC."));
             if setting("ilha", "0") != "1" {
                 // com a ilha ligada, a opção fica no grupo dela

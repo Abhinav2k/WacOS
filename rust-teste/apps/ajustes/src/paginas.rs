@@ -999,15 +999,21 @@ pub fn geral() -> Page {
     p.groups.push(g(vec![lang, note("O Shell muda na hora. Os apps abertos (Finder, Notas, Terminal…) mudam ao serem reabertos.")], "Idioma do WacOS", ""));
     p.groups.push(g0(vec![link("Idioma e Região", || push_page("Idioma e Região", crate::w_hora::idioma_regiao), 0xE774, C_BLUE), link("Data e Hora", || push_page("Data e Hora", crate::w_hora::data_hora), 0xE787, C_BLUE)]));
     p.groups.push(g0(vec![mais[2].clone(), mais[3].clone(), uri("Histórico de Arquivos", "control.exe /name Microsoft.FileHistory", 0xE81C, C_GREEN), uri("Transferir ou Redefinir", "ms-settings:recovery", 0xE777, C_GRAY)]));
+    // Apps Padrão (GitHub #14): quais apps do WacOS ficam no lugar dos do Windows; desligado, o Windows abre o dele
     p.groups.push(g(vec![
-        toggle("Abrir ao entrar no Windows", shell_auto_start_cached, set_shell_auto_start_async, ""),
         toggle("Abrir pastas no Finder", || setting("finder_padrao", "1") == "1", |on| {
             set_setting("finder_padrao", if on { "1" } else { "0" });
             // numa thread: o Finder grava no Registro e o Ajustes esperava até 15 s parado
             std::thread::spawn(move || run_hidden(&format!("\"{}\\WacOSFinder.exe\" --quieto --padrao {}", bin_dir(), if on { "on" } else { "off" }), 15000));
         }, "Downloads do navegador, \"Mostrar na pasta\" e o Win+E também"),
+        toggle("Monitor de Atividade no lugar do Gerenciador de Tarefas", || setting("monitor_padrao", "1") == "1", |on| set_setting("monitor_padrao", if on { "1" } else { "0" }), "Ctrl+Shift+Esc e os menus abrem o Monitor de Atividade. Desligado, abrem o Gerenciador de Tarefas do Windows."),
+        toggle("Calculadora do WacOS no lugar da do Windows", || setting("calculadora_padrao", "1") == "1", |on| set_setting("calculadora_padrao", if on { "1" } else { "0" }), "Abrir a Calculadora pelo Launchpad, pelo Spotlight, pelo Dock ou pela mesa abre a do WacOS."),
+        toggle("Abrir música e vídeo no Música e no QuickTime", || setting("midia_padrao", "1") == "1", |on| set_setting("midia_padrao", if on { "1" } else { "0" }), "Pela mesa, pelas pilhas, pelo Spotlight e pelo Fotos. Desligado, abrem no app padrão do Windows."),
         // App Store do WacOS no lugar da Microsoft Store (a janela da Store é trocada pela nossa; desligado de fábrica)
         toggle("Abrir a App Store no lugar da Microsoft Store", || setting("appstore_padrao", "0") == "1", |on| set_setting("appstore_padrao", if on { "1" } else { "0" }), "A Microsoft Store e os links ms-windows-store: abrem na App Store do WacOS."),
+    ], "Apps Padrão", ""));
+    p.groups.push(g(vec![
+        toggle("Abrir ao entrar no Windows", shell_auto_start_cached, set_shell_auto_start_async, ""),
         // pedido no Discord (04/12): cada pasta abre na visão em que foi deixada (o Finder lê na hora)
         toggle("Lembrar a visão de cada pasta no Finder", || setting("finder_vista_por_pasta", "0") == "1", |on| set_setting("finder_vista_por_pasta", if on { "1" } else { "0" }), "Ícones, lista, colunas ou galeria, por pasta. As pastas sem escolha abrem na visão padrão."),
         // Só o Dock e a barra de menus (modo=dock): o resto fica com o Windows. Reinicia o Shell.

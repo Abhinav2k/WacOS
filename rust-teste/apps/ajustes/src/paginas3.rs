@@ -155,6 +155,11 @@ pub fn personalizar_mesa() -> Page {
         flag1("Alinhar à grade", "mesa_grade", "0"),
         toggle("Usar Pilhas", || setting("mesa_pilhas", "0") == "1", |on| set_setting("mesa_pilhas", if on { "1" } else { "0" }), "Agrupa os arquivos da mesa por tipo."),
     ], "Ícones da Mesa", ""));
+    // GitHub #10: como no Finder do Mac (Ajustes > Geral > Mostrar estes itens na mesa)
+    p.groups.push(g(vec![
+        flag("Discos rígidos", "mesa_discos_internos", "0", ""),
+        flag("Discos externos", "mesa_discos_externos", "0", "Pendrives, cartões de memória, HDs externos, CDs e DVDs."),
+    ], "Mostrar estes itens na mesa", ""));
     p.groups.push(g(vec![
         flag("Tempo", "widget.tempo.on", "1", ""),
         flag("Relógio", "widget.relogio.on", "1", ""),
@@ -162,6 +167,9 @@ pub fn personalizar_mesa() -> Page {
         flag("Relógio Mundial", "widget.mundial.on", "1", ""),
         flag("Nascer do Sol", "widget.sol.on", "1", ""),
         flag("Relógio Digital", "widget.digital.on", "0", ""), // novo: desligado por padrão
+        flag("Fase da Lua", "widget.lua.on", "0", ""), // GitLab #17: desligados por padrão
+        flag("Notas", "widget.notas.on", "0", ""),
+        flag("Lembretes", "widget.lembretes.on", "0", ""),
     ], "Widgets na Mesa", ""));
     p.groups.push(plain(buttons(vec![("Restaurar o Padrão", f0(|| {
         for k in ["mesa_icone_tamanho", "mesa_espaco", "mesa_texto"] {
@@ -247,9 +255,17 @@ pub fn mesa_dock() -> Page {
     barra.enabled = matches!(setting("ocultar", "0").as_str(), "1" | "inteligente");
     // issue #8: a janela minimizada vai para o ícone do app
     let min_icon = flag1("Minimizar janelas no ícone do aplicativo", "dock_minimizar_no_icone", "0");
+    // Discord (Mahdi): "Minimizar janelas usando" do Mac: o gênio ou a escala (a janela encolhe sem deformar)
+    let mut min_efeito = popup("Minimizar janelas usando", &["Efeito gênio", "Efeito escala"], || if setting("minimizar_efeito", "genio") == "escala" { 1 } else { 0 }, |i| set_setting("minimizar_efeito", if i == 1 { "escala" } else { "genio" }));
+    min_efeito.enabled = setting("genio", "1") == "1";
+    // Discord (Mahdi): a duração do gênio/escala e de abrir, fechar e ampliar janelas (em %: 100 = normal, 200 = o dobro)
+    let mut velocidade = def(slider("Velocidade das animações", 50.0, 200.0, || num_setting("anim_velocidade", 100.0), set_num("anim_velocidade"), "Rápida", "Lenta"), 100.0);
+    velocidade.enabled = setting("reduzir_movimento", "0") != "1";
     let anim = flag1("Animar aplicativos ao abrir", "animar_abertura", "1");
     let ind = flag1("Mostrar indicadores de aplicativos abertos", "indicadores", "1");
     let dl = flag1("Mostrar a pasta Downloads no Dock", "dock_downloads", "1");
+    // Discord (vanerd): um botão no Dock que minimiza tudo e mostra a mesa (de novo, devolve as janelas)
+    let mesa_btn = flag1("Mostrar o botão Mostrar Mesa no Dock", "dock_mostrar_mesa", "0");
     let previa = flag1("Mostrar a prévia das janelas ao parar o ponteiro", "dock_previa", "0"); // issue #467
     // issue #548: a prévia era grande demais e demorava para abrir: tamanho e espera ajustáveis
     let previa_tam = popup("Tamanho da prévia", &["Pequeno", "Médio", "Grande"], || match setting("dock_previa_tamanho", "m").as_str() {
@@ -267,7 +283,7 @@ pub fn mesa_dock() -> Page {
     let pers = link("Personalizar o Dock…", || push_page("Personalizar o Dock", personalizar_dock), 0, 0);
     let mut linhas = vec![dock];
     if dock_on {
-        linhas.extend([size, mag, mag_size, pos, mon_row, hide, barra, min_icon, anim, ind, previa, previa_tam, previa_atraso, limites, dl, pers]);
+        linhas.extend([size, mag, mag_size, pos, mon_row, hide, barra, min_efeito, min_icon, anim, velocidade, ind, previa, previa_tam, previa_atraso, limites, dl, mesa_btn, pers]);
     }
     p.groups.push(g(linhas, "Dock", ""));
     // como no macOS 15/26 (Mesa e Dock > Área de Trabalho e Organizador Visual)
@@ -282,6 +298,15 @@ pub fn mesa_dock() -> Page {
         2 => "0",
         _ => "palco",
     }))], "Área de Trabalho", ""));
+    // Discord: cantos arredondados nos monitores de canto reto (cantos_tela, cantos_tela_raio)
+    let cantos_on = setting("cantos_tela", "0") == "1";
+    let cantos = toggle("Cantos arredondados na tela", || setting("cantos_tela", "0") == "1", |on| {
+        set_setting("cantos_tela", if on { "1" } else { "0" });
+        rebuild();
+    }, "Arredonda os cantos de cada monitor, como nas telas do Mac.");
+    let mut cantos_raio = def(slider("Raio dos cantos", 4.0, 40.0, || num_setting("cantos_tela_raio", 12.0), set_num("cantos_tela_raio"), "Pequeno", "Grande"), 12.0);
+    cantos_raio.enabled = cantos_on;
+    p.groups.push(g(vec![cantos, cantos_raio], "Cantos da Tela", ""));
     let spi_arranging = |on: bool| unsafe {
         let _ = SystemParametersInfoW(SYSTEM_PARAMETERS_INFO_ACTION(0x0083), on as u32, None, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
     };
@@ -1004,6 +1029,8 @@ pub fn teclado() -> Page {
     p.groups.push(g(vec![
         flag1("Atalhos do Mac para apps", "atalhos_mac", "1"),
         flag("Alt+Tab: seletor de apps do Mac", "seletor_mac", "1", ""),
+        // GitLab #12: Alt+` passa pelas janelas do app da frente, como o Cmd+` do Mac
+        flag("Alt+`: alternar entre as janelas do app", "alternar_janelas_app", "1", "Alt+Shift+` volta para a janela anterior. Janelas minimizadas ficam de fora."),
         popup("Win+H", &["Ocultar o app", "Digitação por voz do Windows"], || (setting("atalho_win_h", "ocultar") == "voz") as i32, |i| set_setting("atalho_win_h", if i == 1 { "voz" } else { "ocultar" })),
         note("Win+Q encerra o app, Win+H oculta o app e Win+W fecha a janela, como Command no Mac. Desligado, esses atalhos voltam ao Windows."),
     ], "Atalhos", ""));
