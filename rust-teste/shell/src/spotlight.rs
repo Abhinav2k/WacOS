@@ -60,6 +60,14 @@ const APP_CELL_H: f32 = 92.0;
 const APP_ICON: f32 = 77.0;
 const APP_COLS: f32 = 7.0;
 const APP_ICON_TOP: f32 = 1.0;
+/// GitHub #15: no Tahoe e no Golden Gate o Launchpad abre esta grade (Apps), que não lia o "Tamanho dos ícones do
+/// Launchpad" (launchpad_icones: 1 grande, 0,85 médio, 0,7 pequeno). A grade fica; o ícone encolhe no centro do lugar dele.
+fn app_icon() -> f32 {
+    APP_ICON * shell::setting("launchpad_icones", "1").replace(',', ".").parse::<f32>().unwrap_or(1.0).clamp(0.6, 1.0)
+}
+fn app_icon_top() -> f32 {
+    APP_ICON_TOP + (APP_ICON - app_icon()) / 2.0
+}
 const APP_NAME_TOP: f32 = 76.0;
 const WM_SP_FILES: u32 = WM_APP + 60;
 const WM_SP_ICON: u32 = WM_APP + 61;
@@ -2865,7 +2873,8 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, in_glass: bool, fade: f32, scale: f3
                     dc.FillRoundedRectangle(&comum::rr(rf(r.left + 6.0, r.top + 4.0, r.right - 6.0, r.bottom - 4.0), 16.0, 16.0), &br);
                 }
                 let cx = (r.left + r.right) / 2.0;
-                let ir = rf(cx - APP_ICON / 2.0, r.top + APP_ICON_TOP, cx + APP_ICON / 2.0, r.top + APP_ICON_TOP + APP_ICON);
+                let (ai, at) = (app_icon(), app_icon_top());
+                let ir = rf(cx - ai / 2.0, r.top + at, cx + ai / 2.0, r.top + at + ai);
                 let mut b0 = Matrix3x2::default();
                 dc.GetTransform(&mut b0);
                 if edit {
@@ -3000,7 +3009,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, in_glass: bool, fade: f32, scale: f3
             }
         }
         if st.dragging && st.press >= 0 && (st.press as usize) < st.rows.len() && st.rows[st.press as usize].res >= 0 {
-            let kk = APP_ICON * 1.12;
+            let kk = app_icon() * 1.12;
             let rs = st.res[st.rows[st.press as usize].res as usize].clone();
             draw_icon(&rt, &br, &rs, rf(st.drag_pt.x - kk / 2.0, st.drag_pt.y - kk / 2.0, st.drag_pt.x + kk / 2.0, st.drag_pt.y + kk / 2.0), &p);
         }
@@ -4140,7 +4149,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                 if (i as usize) < st.rows.len() && st.rows[i as usize].res >= 0 {
                     let rr = st.rows[i as usize].r;
                     let cx = (rr.left + rr.right) / 2.0;
-                    let (xx, xy, y) = (cx - APP_ICON / 2.0 + 7.0, rr.top + APP_ICON_TOP + 7.0, p.y - list_top() + st.scroll);
+                    let (xx, xy, y) = (cx - app_icon() / 2.0 + 7.0, rr.top + app_icon_top() + 7.0, p.y - list_top() + st.scroll);
                     if (p.x - xx).powi(2) + (y - xy).powi(2) <= 196.0 {
                         hide_app(i);
                     }
