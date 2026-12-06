@@ -127,6 +127,18 @@ fn buttons() -> i32 {
         2
     }
 }
+/// dois botões que não cabem lado a lado (GitLab #20: "Uruchom ponownie", o Reiniciar em polonês, saía do botão):
+/// como no Mac, ficam empilhados de borda a borda (confirmar em cima). Só no Sequoia e no Golden Gate; o Tahoe já empilha.
+fn empilha2() -> bool {
+    let st = g();
+    if st.single || st.id_third != 0 || leo() || golden_wide() || (tahoe() && !golden()) {
+        return false;
+    }
+    let (pad, gap) = if golden() { (G_BM, G_GAP) } else { (APAD, AGAP) };
+    let bw = (aw() - 2.0 * pad - gap) / 2.0;
+    let f = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
+    [0usize, 1].iter().any(|&i| ui::text_width(&f, &label(i)) + 16.0 > bw)
+}
 fn aw() -> f32 {
     if leo() {
         L_W
@@ -157,14 +169,26 @@ fn panel_h() -> f32 {
         return 120.0f32.max(34.0 + st.title_h + info(2.0) + 14.0 + 19.5 + 13.0);
     }
     if golden() {
-        let rows = if buttons() == 3 { 3.0 } else { 1.0 };
+        let rows = if buttons() == 3 {
+            3.0
+        } else if empilha2() {
+            2.0
+        } else {
+            1.0
+        };
         return G_IY + G_ICON + 19.0 + st.title_h + info(10.0) + 17.0 + rows * G_BTN + (rows - 1.0) * G_GAP + G_BM;
     }
     if tahoe() {
         let n = buttons() as f32;
         return T_TOP + T_ICON + 12.0 + st.title_h + info(6.0) + 18.0 + n * T_BTN + (n - 1.0) * T_GAP + T_BM;
     }
-    APAD + AICON + 12.0 + st.title_h + info(6.0) + 16.0 + ABTN + if st.id_third != 0 { 2.0 * (ABTN + AGAP) } else { 0.0 } + APAD
+    APAD + AICON + 12.0 + st.title_h + info(6.0) + 16.0 + ABTN + if st.id_third != 0 {
+        2.0 * (ABTN + AGAP)
+    } else if empilha2() {
+        ABTN + AGAP
+    } else {
+        0.0
+    } + APAD
 }
 fn sc() -> f32 {
     if g().foto {
@@ -477,6 +501,10 @@ unsafe fn paint_golden(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f3
         }
     } else if st.single {
         rects.push((1, rf(G_BM, bottom - G_BTN, w_ - G_BM, bottom)));
+    } else if empilha2() {
+        // rótulo comprido: confirmar em cima, cancelar embaixo
+        rects.push((1, rf(G_BM, bottom - 2.0 * G_BTN - G_GAP, w_ - G_BM, bottom - G_BTN - G_GAP)));
+        rects.push((0, rf(G_BM, bottom - G_BTN, w_ - G_BM, bottom)));
     } else {
         let bw = (w_ - 2.0 * G_BM - G_GAP) / 2.0;
         rects.push((0, rf(G_BM, bottom - G_BTN, G_BM + bw, bottom)));
@@ -536,8 +564,15 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     let brr = 7.0;
     let n = if st.id_third != 0 { 3 } else { 2 };
+    let pilha2 = empilha2();
     for i in 0..n {
         let mut r = rf(APAD + i as f32 * (bw + AGAP), y, APAD + i as f32 * (bw + AGAP) + bw, y + ABTN);
+        if pilha2 {
+            // rótulo comprido (GitLab #20): confirmar em cima, cancelar embaixo, de borda a borda
+            let row = if i == 1 { 0.0 } else { 1.0 };
+            let y0 = h - APAD - 2.0 * ABTN - AGAP + row * (ABTN + AGAP);
+            r = rf(APAD, y0, w_ - APAD, y0 + ABTN);
+        }
         if st.id_third != 0 {
             // três botões: empilhados (confirmar, o terceiro, cancelar), como no Mac
             let row = match i {
@@ -1598,6 +1633,13 @@ pub fn foto_de(tela_w: f32, tela_h: f32, qual: &str) {
         st.no = tr("Cancelar");
         st.third = tr("Reiniciar");
         st.id_third = 7;
+        set_icon("sym:pc");
+    } else if qual == "reiniciar" {
+        // dois botões com rótulo que pode não caber lado a lado (GitLab #20, polonês)
+        st.title = tr("Tem certeza de que deseja reiniciar o computador agora?");
+        st.info.clear();
+        st.yes = tr("Reiniciar");
+        st.no = tr("Cancelar");
         set_icon("sym:pc");
     } else if qual == "conflito" {
         st.title = format!("{}relatorio.pdf{} {}", tr("Já existe um item chamado “"), tr("” neste local."), tr("Deseja substituí-lo pelo que você está copiando?"));
