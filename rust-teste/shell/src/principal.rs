@@ -54,6 +54,9 @@ const WM_APP_SIRI: u32 = WM_APP + 45;
 const WM_APP_CICLA: u32 = WM_APP + 47; // GitLab #12: Alt+` (wParam 1 = para trás)
 /// alternar_janelas_app (padrão ligado), lido com os ajustes
 static ALT_CRASE: AtomicBool = AtomicBool::new(true);
+/// monitor_padrao (GitHub #14, padrão ligado): Ctrl+Shift+Esc abre o nosso Monitor de Atividade; desligado, o Windows
+/// abre o Gerenciador de Tarefas dele
+static MONITOR_PADRAO: AtomicBool = AtomicBool::new(true);
 const MM_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
 
 static MSG_WND: AtomicIsize = AtomicIsize::new(0);
@@ -557,8 +560,8 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         return LRESULT(1);
     }
-    if is(VK_ESCAPE) && down && ctrl && shift && !alt {
-        post(WM_APP_MONITOR, 0, 0); // Ctrl+Shift+Esc: o nosso Monitor de Atividade
+    if is(VK_ESCAPE) && down && ctrl && shift && !alt && MONITOR_PADRAO.load(Ordering::Relaxed) {
+        post(WM_APP_MONITOR, 0, 0); // Ctrl+Shift+Esc: o nosso Monitor de Atividade (monitor_padrao=0: o do Windows)
         return LRESULT(1);
     }
     if is(VK_ESCAPE) && down && ctrl && alt && !shift {
@@ -1647,6 +1650,7 @@ fn ajustes_mudaram() {
     WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
     ALT_CRASE.store(shell::setting("alternar_janelas_app", "1") != "0", Ordering::Relaxed);
+    MONITOR_PADRAO.store(shell::setting("monitor_padrao", "1") != "0", Ordering::Relaxed);
     SIRI_PRONTA.store(siri::pronta(), Ordering::Relaxed);
     SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
     update_keyboard_remap();
@@ -2448,6 +2452,7 @@ pub fn rodar(args: &[String]) -> i32 {
         WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
     ALT_CRASE.store(shell::setting("alternar_janelas_app", "1") != "0", Ordering::Relaxed);
+    MONITOR_PADRAO.store(shell::setting("monitor_padrao", "1") != "0", Ordering::Relaxed);
         SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
         update_keyboard_remap();
         CAPTURA_EXE.store(!so_dock && std::path::Path::new(&format!("{dir}\\{}", nomes::EXE_SCREENSHOT)).exists(), Ordering::Relaxed);

@@ -469,7 +469,7 @@ fn set_title() {
 }
 fn open(path: &str) {
     // vídeo ou música (Discord: um .mp4 abria aqui com "Não foi possível abrir"): vai para o QuickTime/Música
-    if a().foto.is_none() && !is_pdf(path) && !is_image(path) && comum::nomes::abrir_no_app_mac(path) {
+    if a().foto.is_none() && !is_pdf(path) && !is_image(path) && comum::nomes::abrir_no_app_mac_sempre(path) {
         return;
     }
     gif_para();
@@ -2005,7 +2005,7 @@ fn main() {
     if foto.is_none() {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let arqs: Vec<&String> = args.iter().enumerate().filter(|(i, s)| !s.starts_with("--") && (*i == 0 || args[i - 1] != "--lista")).map(|(_, s)| s).collect();
-        if arqs.len() == 1 && arg_valor("--lista").is_none() && !is_pdf(arqs[0]) && !is_image(arqs[0]) && comum::nomes::abrir_no_app_mac(arqs[0]) {
+        if arqs.len() == 1 && arg_valor("--lista").is_none() && !is_pdf(arqs[0]) && !is_image(arqs[0]) && comum::nomes::abrir_no_app_mac_sempre(arqs[0]) {
             std::process::exit(0);
         }
     }

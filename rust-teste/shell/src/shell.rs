@@ -435,8 +435,12 @@ pub fn abrir_simples(file: &str, args: &str) {
 fn exe_nosso(nome: &str) -> String {
     format!("{}\\{nome}", dir())
 }
-/// alvo é a Calculadora do Windows: abre a nossa; sem ela, segue a do Windows (false)
+/// alvo é a Calculadora do Windows: abre a nossa; sem ela (ou com calculadora_padrao=0, Apps Padrão), segue a do
+/// Windows (false)
 pub fn open_calculator(target: &str) -> bool {
+    if setting("calculadora_padrao", "1") == "0" {
+        return false;
+    }
     let t = target.to_lowercase();
     let calc = t.contains("microsoft.windowscalculator") || t == "calc.exe" || t == "calc" || t.ends_with("\\calc.exe") || t.ends_with("calculatorapp.exe") || t.ends_with("\\calculadora.exe") || t.ends_with("\\wacoscalculator.exe");
     if !calc {
@@ -449,10 +453,11 @@ pub fn open_calculator(target: &str) -> bool {
     abrir_simples(&exe, "");
     true
 }
-/// Monitor de Atividade; sem ele, o Gerenciador de Tarefas
+/// Monitor de Atividade; sem ele (ou com monitor_padrao=0, GitHub #14: Ajustes > Geral > Apps Padrão), o Gerenciador
+/// de Tarefas
 pub fn open_monitor() {
     let mut exe = exe_nosso(nomes::EXE_MONITOR);
-    if !std::path::Path::new(&exe).exists() {
+    if setting("monitor_padrao", "1") == "0" || !std::path::Path::new(&exe).exists() {
         exe = "taskmgr.exe".into();
     }
     abrir_simples(&exe, "");

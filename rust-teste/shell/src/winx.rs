@@ -29,7 +29,7 @@ pub fn itens() -> Vec<Item> {
         Item::new(tr("Terminal"), 9).icon(0xE756),
         Item::new(tr("Terminal (Administrador)"), 10).icon(0xE7EF),
         Item::sep(),
-        Item::new(tr("Monitor de Atividade"), 11).icon(0xE9D9).shortcut("Ctrl+Shift+Esc"),
+        Item::new(tr(if shell::setting("monitor_padrao", "1") == "0" { "Gerenciador de Tarefas" } else { "Monitor de Atividade" }), 11).icon(0xE9D9).shortcut("Ctrl+Shift+Esc"),
         Item::new(tr("Ajustes do Sistema"), 12).icon(0xE713),
         Item::new(tr("Finder"), 13).icon(0xE8B7).shortcut("Win+E"),
         Item::new(tr("Spotlight"), 14).icon(0xE721).shortcut(tr("Win+Espaço")),
