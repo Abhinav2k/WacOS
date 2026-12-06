@@ -227,6 +227,9 @@ pub fn mesa_dock() -> Page {
         d1.iter().position(|d| d.eq_ignore_ascii_case(&v)).unwrap_or(0) as i32
     }, move |i| set_setting("dock_monitor", &d2[(i.max(0) as usize).min(d2.len() - 1)]));
     mon_row.enabled = devs.len() > 2;
+    // GitHub #14: a barra de tarefas do Windows nos monitores secundários (o Dock fica só no principal)
+    let mut barra_win = flag("Manter a barra de tarefas do Windows nos outros monitores", "barra_windows_secundaria", "0", "O Dock fica só na tela principal.");
+    barra_win.enabled = devs.len() > 2;
     // Inteligente: só esconde quando uma janela encosta no Dock (pedido de um usuário no Reddit)
     // issue #179 (PR #187): o Dock desligado (ocultar=desligado) sai de vez (para usar outro, como o MyDockFinder), sem
     // reservar espaço. Agora é o botão "Dock" no topo, como o da Ilha Dinâmica; o modo de ocultar de antes fica guardado
@@ -283,7 +286,7 @@ pub fn mesa_dock() -> Page {
     let pers = link("Personalizar o Dock…", || push_page("Personalizar o Dock", personalizar_dock), 0, 0);
     let mut linhas = vec![dock];
     if dock_on {
-        linhas.extend([size, mag, mag_size, pos, mon_row, hide, barra, min_efeito, min_icon, anim, velocidade, ind, previa, previa_tam, previa_atraso, limites, dl, mesa_btn, pers]);
+        linhas.extend([size, mag, mag_size, pos, mon_row, barra_win, hide, barra, min_efeito, min_icon, anim, velocidade, ind, previa, previa_tam, previa_atraso, limites, dl, mesa_btn, pers]);
     }
     p.groups.push(g(linhas, "Dock", ""));
     // como no macOS 15/26 (Mesa e Dock > Área de Trabalho e Organizador Visual)

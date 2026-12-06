@@ -739,3 +739,6 @@
 { L"Próxima Lua Nova", L"Następny nów" },
 { L"Nenhuma nota", L"Brak notatek" },
 { L"Contorno do vidro", L"Obrys szkła" },
+// GitHub #14 (06/12/2026)
+{ L"Manter a barra de tarefas do Windows nos outros monitores", L"Zachowaj pasek zadań Windows na pozostałych monitorach" },
+{ L"O Dock fica só na tela principal.", L"Dock zostaje tylko na głównym monitorze." },

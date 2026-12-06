@@ -975,3 +975,6 @@
 { L"Contorno do vidro", L"Cam dış çizgisi" },
 { L"Neve na barra de menus e no Dock", L"Menü çubuğunda ve Dock'ta kar" },
 { L"Flocos caem pela barra de menus e um monte de neve fica na borda do Dock: passe o ponteiro para empurrá-lo. Para sozinho com um jogo ou um app em tela cheia.", L"Menü çubuğundan kar taneleri düşer ve Dock'un kenarında bir kar yığını durur: itmek için imleci üzerinden geçirin. Bir oyun ya da tam ekran uygulama açıkken kendiliğinden durur." },
+// GitHub #14 (06/12/2026)
+{ L"Manter a barra de tarefas do Windows nos outros monitores", L"Diğer ekranlarda Windows görev çubuğunu koru" },
+{ L"O Dock fica só na tela principal.", L"Dock yalnızca ana ekranda kalır." },

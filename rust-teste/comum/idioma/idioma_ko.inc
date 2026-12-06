@@ -739,3 +739,6 @@
 { L"Próxima Lua Nova", L"다음 삭" },
 { L"Nenhuma nota", L"메모 없음" },
 { L"Contorno do vidro", L"유리 윤곽선" },
+// GitHub #14 (06/12/2026)
+{ L"Manter a barra de tarefas do Windows nos outros monitores", L"다른 디스플레이에서는 Windows 작업 표시줄 유지" },
+{ L"O Dock fica só na tela principal.", L"Dock은 기본 디스플레이에만 표시됩니다." },

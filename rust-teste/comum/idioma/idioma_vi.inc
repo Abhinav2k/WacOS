@@ -807,3 +807,6 @@
 { L"Próxima Lua Nova", L"Trăng non tiếp theo" },
 { L"Nenhuma nota", L"Không có ghi chú" },
 { L"Contorno do vidro", L"Viền kính" },
+// GitHub #14 (06/12/2026)
+{ L"Manter a barra de tarefas do Windows nos outros monitores", L"Giữ thanh tác vụ Windows trên các màn hình khác" },
+{ L"O Dock fica só na tela principal.", L"Dock chỉ ở trên màn hình chính." },

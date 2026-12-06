@@ -1001,9 +1001,62 @@ fn is_win_bar(h: HWND) -> bool {
     let c = shell::class_name(h);
     (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") && !apps::is_shell_window(h)
 }
+/// GitHub #14: barra_windows_secundaria (padrão desligado): as barras do Windows dos outros monitores ficam à vista (a
+/// principal continua escondida) e o Dock fica só no monitor principal
+pub fn barra_secundaria() -> bool {
+    shell::setting("barra_windows_secundaria", "0") == "1"
+}
+/// a barra do Windows que o Shell esconde (a principal sempre; as dos outros monitores, menos com barra_secundaria)
+fn esconder_barra(h: HWND) -> bool {
+    is_win_bar(h) && !(barra_secundaria() && shell::class_name(h) == "Shell_SecondaryTrayWnd")
+}
+/// GitHub #14: a barra do Windows visível neste monitor (não o principal), para a área de trabalho respeitar
+fn barra_windows_em(hm: HMONITOR) -> Option<RECT> {
+    if !barra_secundaria() {
+        return None;
+    }
+    unsafe {
+        let mut h = FindWindowExW(None, None, w!("Shell_SecondaryTrayWnd"), None).unwrap_or_default();
+        while !h.0.is_null() {
+            let mut r = RECT::default();
+            if IsWindowVisible(h).as_bool() && !apps::is_shell_window(h) && MonitorFromWindow(h, MONITOR_DEFAULTTONULL) == hm && GetWindowRect(h, &mut r).is_ok() && r.right > r.left && r.bottom > r.top {
+                return Some(r);
+            }
+            h = FindWindowExW(None, h, w!("Shell_SecondaryTrayWnd"), None).unwrap_or_default();
+        }
+    }
+    None
+}
+/// GitHub #14: barra_windows_secundaria mudou no Ajustes: as barras dos outros monitores aparecem ou somem na hora
+fn sync_barra_secundaria() {
+    static ULT: Mutex<Option<bool>> = Mutex::new(None);
+    let agora = barra_secundaria();
+    let antes = ULT.lock().unwrap().replace(agora);
+    if antes.is_none() || antes == Some(agora) || shell::foto() {
+        return;
+    }
+    if agora {
+        secondary_taskbars_on();
+        let mut v = HIDDEN_BARS.lock().unwrap();
+        v.retain(|&x| {
+            let h = HWND(x as *mut _);
+            if unsafe { IsWindow(h).as_bool() } && shell::class_name(h) == "Shell_SecondaryTrayWnd" {
+                unsafe {
+                    let _ = ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+                }
+                return false;
+            }
+            true
+        });
+    } else {
+        secondary_taskbars_off();
+        hide_taskbars();
+    }
+    log!("barra do Windows nos outros monitores: {} pelo Ajustes", if agora { "à vista" } else { "escondida" });
+}
 fn hide_taskbars() {
     unsafe extern "system" fn cb(h: HWND, _: LPARAM) -> BOOL {
-        if is_win_bar(h) {
+        if esconder_barra(h) {
             // sem esperar o Explorador: travado ou subindo, ele segurava o Shell aqui
             if IsWindowVisible(h).as_bool() {
                 let _ = ShowWindowAsync(h, SW_HIDE);
@@ -1021,7 +1074,7 @@ fn hide_taskbars() {
 }
 /// a barra que o Explorador mostra de novo some na hora (issue #40)
 unsafe extern "system" fn on_barra_windows(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
-    if obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || QUITTING.load(Ordering::Relaxed) || h.0.is_null() || !is_win_bar(h) {
+    if obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || QUITTING.load(Ordering::Relaxed) || h.0.is_null() || !esconder_barra(h) {
         return;
     }
     let mut pid = 0;
@@ -1121,6 +1174,22 @@ fn secondary_taskbars_off() {
         tell_explorer_tray();
     }
 }
+/// GitHub #14: com barra_windows_secundaria, "Mostrar a barra de tarefas em todos os monitores" fica ligado enquanto o
+/// Shell roda (o valor de antes fica guardado como no secondary_taskbars_off e volta ao sair)
+fn secondary_taskbars_on() {
+    ocultar_automatico_off();
+    let had = reg_dword(MM_KEY, "MMTaskbarEnabled");
+    if had == Some(1) {
+        return;
+    }
+    if shell::setting("barra_windows_monitores_antes", "").is_empty() {
+        shell::set_setting("barra_windows_monitores_antes", &had.map(|v| v.to_string()).unwrap_or_else(|| "x".into()));
+    }
+    if set_reg_dword(MM_KEY, "MMTaskbarEnabled", 1) {
+        log!("registro: MMTaskbarEnabled = 1 (antes: {:?}) - barra do Windows nos outros monitores (GitHub #14)", had);
+        tell_explorer_tray();
+    }
+}
 fn secondary_taskbars_restore() {
     ocultar_automatico_restore();
     let before = shell::setting("barra_windows_monitores_antes", "");
@@ -1154,6 +1223,23 @@ pub fn work_area_for(hm: HMONITOR) -> RECT {
                 1 => want.left += r,
                 2 => want.right -= r,
                 _ => want.bottom -= r.max(menubar::reserved_bottom(hm)),
+            }
+        }
+        // GitHub #14: a barra do Windows que fica à vista num monitor secundário guarda a borda dela
+        if mi.dwFlags & MONITORINFOF_PRIMARY == 0 {
+            if let Some(r) = barra_windows_em(hm) {
+                let m = mi.rcMonitor;
+                if r.right - r.left >= r.bottom - r.top {
+                    if r.top - m.top < m.bottom - r.bottom {
+                        want.top = want.top.max(r.bottom);
+                    } else {
+                        want.bottom = want.bottom.min(r.top);
+                    }
+                } else if r.left - m.left < m.right - r.right {
+                    want.left = want.left.max(r.right);
+                } else {
+                    want.right = want.right.min(r.left);
+                }
             }
         }
         // issue #384: a borda que outro programa reservou (AppBar, como o SideDesk) continua dele
@@ -1759,6 +1845,7 @@ fn ajustes_mudaram() {
     dock::apply_theme();
     menubar::apply_theme();
     menubar::update();
+    sync_barra_secundaria();
     apply_work_area();
     mesa::settings_changed();
     widgets::settings_changed();
@@ -2492,7 +2579,12 @@ pub fn rodar(args: &[String]) -> i32 {
         }
         hide_taskbars();
         SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_barra_windows), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
-        secondary_taskbars_off();
+        if barra_secundaria() {
+            secondary_taskbars_on(); // GitHub #14
+        } else {
+            secondary_taskbars_off();
+        }
+        sync_barra_secundaria(); // guarda o valor de agora (as mudanças depois vêm pelo Ajustes)
         apply_work_area();
         WM_SHELLHOOK.store(RegisterWindowMessageW(w!("SHELLHOOK")), Ordering::Relaxed);
         let _ = RegisterShellHookWindow(g_msg);

@@ -739,3 +739,6 @@
 { L"Próxima Lua Nova", L"次の新月" },
 { L"Nenhuma nota", L"メモなし" },
 { L"Contorno do vidro", L"ガラスの輪郭" },
+// GitHub #14 (06/12/2026)
+{ L"Manter a barra de tarefas do Windows nos outros monitores", L"ほかのディスプレイでは Windows のタスクバーを残す" },
+{ L"O Dock fica só na tela principal.", L"Dock はメインディスプレイだけに表示されます。" },

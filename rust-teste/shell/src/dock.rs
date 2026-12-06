@@ -594,7 +594,8 @@ fn dock_mon() -> HMONITOR {
     }
     static C: Global<(String, isize, u32)> = Global::new((String::new(), 0, 0));
     let c = C.get();
-    let want = shell::setting("dock_monitor", "");
+    // GitHub #14: com a barra do Windows nos outros monitores, o Dock fica no principal
+    let want = if crate::principal::barra_secundaria() { String::new() } else { shell::setting("dock_monitor", "") };
     let now = unsafe { GetTickCount() };
     if c.1 != 0 && want == c.0 && now.wrapping_sub(c.2) < 2000 {
         return HMONITOR(c.1 as *mut c_void);
@@ -3728,7 +3729,8 @@ fn sync_displays() {
     if primary().icons.0.is_null() || ctxmenu::is_open() || shell::foto() {
         return;
     }
-    let todos = shell::setting("dock_monitor", "") == "todos";
+    // GitHub #14: com a barra do Windows nos outros monitores, nenhum Dock extra
+    let todos = shell::setting("dock_monitor", "") == "todos" && !crate::principal::barra_secundaria();
     let mut mons: Vec<isize> = Vec::new();
     if todos {
         unsafe extern "system" fn cb(hm: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> BOOL {

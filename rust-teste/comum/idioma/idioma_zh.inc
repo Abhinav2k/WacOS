@@ -904,3 +904,6 @@
 { L"Próxima Lua Nova", L"下次新月" },
 { L"Nenhuma nota", L"没有备忘录" },
 { L"Contorno do vidro", L"玻璃轮廓" },
+// GitHub #14 (06/12/2026)
+{ L"Manter a barra de tarefas do Windows nos outros monitores", L"在其他显示器上保留 Windows 任务栏" },
+{ L"O Dock fica só na tela principal.", L"程序坞只显示在主显示器上。" },
