@@ -756,3 +756,7 @@
 { L"Lista local dos executáveis excluídos do App Nap.", L"Apps auf diesem PC, die App Nap nicht verlangsamt." },
 { L"Programas excluídos do App Nap", L"Von App Nap ausgeschlossene Apps" },
 { L"Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).", L"Trenne die Namen der Programmdateien durch Kommas; diese Apps werden nie verlangsamt (z. B. app.exe)." },
+{ L"Estilo do Launchpad", L"Launchpad-Stil" },
+{ L"Clássico em tela cheia", L"Klassisch im Vollbild" },
+{ L"Painel Apps", L"App-Bereich" },
+{ L"Automático segue o tema: a grade em tela cheia no Sequoia e no Leopard, o painel Apps do Spotlight no Tahoe e no Golden Gate. O Painel Apps só existe no Tahoe e no Golden Gate; nos outros temas fica a grade.", L"Automatisch folgt dem Design: das Vollbild-Raster in Sequoia und Leopard, der Apps-Bereich von Spotlight in Tahoe und Golden Gate. Den App-Bereich gibt es nur in Tahoe und Golden Gate; andere Designs behalten das Raster." },

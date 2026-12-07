@@ -528,12 +528,25 @@ static DADOS: Global<Dados> = Global::new(Dados { lido: false, pastas: Vec::new(
 fn pastas_on() -> bool {
     shell::setting("launchpad_pastas", "0") == "1"
 }
-/// com launchpad_tela_cheia=1, o Launchpad abre em tela inteira também no Tahoe e no Golden Gate
-fn tela_cheia_on() -> bool {
-    shell::setting("launchpad_tela_cheia", "0") == "1"
+/// Ajustes > Mesa e Dock > Estilo do Launchpad (pedido do Discord, 07/12/2026), `launchpad_estilo`:
+///  - "auto" (padrão): segue o tema, como sempre: a grade em tela cheia no Sequoia e no Leopard, o painel Apps do
+///    Spotlight no Tahoe e no Golden Gate;
+///  - "classico": a grade em tela cheia em qualquer tema (no Tahoe e no Golden Gate ela usa o vidro do tema);
+///  - "painel": o painel Apps do Spotlight. Ele só existe com o vidro do Tahoe e do Golden Gate (no Sequoia e no
+///    Leopard o Spotlight no modo Apps é uma barra vazia): nesses temas fica a grade.
+/// `launchpad_tela_cheia=1` (GitHub PR #62) vale como "classico" enquanto o estilo não foi escolhido
+pub fn estilo() -> &'static str {
+    match shell::setting("launchpad_estilo", "").trim() {
+        "classico" => "classico",
+        "painel" => "painel",
+        "auto" => "auto",
+        _ if shell::setting("launchpad_tela_cheia", "0") == "1" => "classico",
+        _ => "auto",
+    }
 }
-fn usa_spotlight() -> bool {
-    liquid::on() && !tela_cheia_on()
+/// o Launchpad abre como o painel Apps do Spotlight (e não a grade em tela cheia)
+pub fn usa_spotlight() -> bool {
+    liquid::on() && estilo() != "classico"
 }
 fn pode_arrastar_pasta() -> bool {
     let st = s();
@@ -2061,7 +2074,7 @@ pub fn warm() {
 pub fn toggle() {
     let _m = crate::desempenho::Abrir::new("launchpad");
     let st = s();
-    // Tahoe: o Launchpad virou "Apps", o Spotlight no modo Aplicativos (exceto com launchpad_tela_cheia=1)
+    // Tahoe: o Launchpad virou "Apps", o Spotlight no modo Aplicativos (exceto com o estilo Clássico, launchpad_estilo)
     if usa_spotlight() && !st.open {
         spotlight::open_mode(1);
         return;

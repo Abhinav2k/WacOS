@@ -824,3 +824,7 @@
 { L"Lista local dos executáveis excluídos do App Nap.", L"Các ứng dụng trên PC này mà App Nap không làm chậm." },
 { L"Programas excluídos do App Nap", L"Ứng dụng bị loại trừ khỏi App Nap" },
 { L"Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).", L"Phân tách tên các tệp thực thi không bao giờ bị làm chậm bằng dấu phẩy (ví dụ: app.exe)." },
+{ L"Estilo do Launchpad", L"Kiểu Launchpad" },
+{ L"Clássico em tela cheia", L"Cổ điển toàn màn hình" },
+{ L"Painel Apps", L"Bảng Ứng dụng" },
+{ L"Automático segue o tema: a grade em tela cheia no Sequoia e no Leopard, o painel Apps do Spotlight no Tahoe e no Golden Gate. O Painel Apps só existe no Tahoe e no Golden Gate; nos outros temas fica a grade.", L"Tự động theo chủ đề: lưới toàn màn hình trên Sequoia và Leopard, bảng Ứng dụng của Spotlight trên Tahoe và Golden Gate. Bảng Ứng dụng chỉ có trên Tahoe và Golden Gate; các chủ đề khác giữ lưới." },

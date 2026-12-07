@@ -110,7 +110,7 @@ pub fn personalizar_dock() -> Page {
         lp,
         // pedido no Discord (IggY): pastas no Launchpad, como no Mac; desligado, nada muda
         flag("Pastas no Launchpad", "launchpad_pastas", "0", "Segure um ícone do Launchpad e arraste-o sobre outro para criar uma pasta."),
-        flag("Launchpad em tela cheia (Tahoe e Golden Gate)", "launchpad_tela_cheia", "0", "Abre o Launchpad em tela inteira em vez do painel Aplicativos do Spotlight."),
+        estilo_launchpad(),
         flag("Mostrar a divisória", "dock_separador", "1", ""),
         flag("Separar os apps abertos que não estão no Dock", "dock_separar_abertos", "1", ""),
         flag("Pôr os ícones fora do formato num quadrado cinza (Tahoe e Golden Gate)", "dock_icones_cinza", "1", ""),
@@ -1591,4 +1591,23 @@ fn runas_powershell(args: String, mostrar: SHOW_WINDOW_CMD) {
         let _ = comum::windows::Win32::UI::Shell::ShellExecuteW(None, w!("runas"), w!("powershell.exe"), pc(&a), None, mostrar);
         crate::rebuild(); // a opção mostra o estado novo
     });
+}
+
+/// Estilo do Launchpad (pedido do Discord, 07/12/2026): `launchpad_estilo` = auto | classico | painel. O
+/// `launchpad_tela_cheia=1` do GitHub PR #62 vale como Clássico até a escolha; ao escolher, os dois ficam em acordo
+/// (uma versão antiga do WacOS ainda lê o `launchpad_tela_cheia`)
+fn estilo_launchpad() -> Row {
+    let atual = || match setting("launchpad_estilo", "").trim() {
+        "classico" => 1,
+        "painel" => 2,
+        "auto" => 0,
+        _ if setting("launchpad_tela_cheia", "0") == "1" => 1,
+        _ => 0,
+    };
+    let mut r = popup("Estilo do Launchpad", &["Automático", "Clássico em tela cheia", "Painel Apps"], atual, |i| {
+        set_setting("launchpad_estilo", ["auto", "classico", "painel"][i.clamp(0, 2) as usize]);
+        set_setting("launchpad_tela_cheia", if i == 1 { "1" } else { "0" });
+    });
+    r.detail = "Automático segue o tema: a grade em tela cheia no Sequoia e no Leopard, o painel Apps do Spotlight no Tahoe e no Golden Gate. O Painel Apps só existe no Tahoe e no Golden Gate; nos outros temas fica a grade.".into();
+    r
 }

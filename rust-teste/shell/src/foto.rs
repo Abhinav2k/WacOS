@@ -101,7 +101,10 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
     // o Launchpad cobre a tela inteira (a barra some) e o Dock fica por cima: --painel=launchpad[:tremendo|<texto>]
     let painel = val(args, "--painel=").unwrap_or("");
     let launchpad = painel == "launchpad" || painel.starts_with("launchpad:");
-    if launchpad {
+    // o estilo do Launchpad (launchpad_estilo) vale na foto: no Tahoe e no Golden Gate o "Automático" e o "Painel Apps"
+    // mostram o Spotlight no modo Apps, como na tela de verdade
+    let lp_painel = launchpad && crate::launchpad::usa_spotlight();
+    if launchpad && !lp_painel {
         let extra = painel.split_once(':').map(|x| x.1).unwrap_or("");
         crate::launchpad::foto(w, h, if extra == "tremendo" { "" } else { extra }, extra == "tremendo");
     }
@@ -191,6 +194,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::notarapida::foto(w, h);
         } else if nome == "seletor" {
             crate::seletor::foto(w, h);
+        } else if nome == "launchpad" && lp_painel {
+            crate::spotlight::foto(w, h, "", 1, false); // o Launchpad como painel Apps (launchpad_estilo)
         } else if nome == "spotlight" {
             // --painel=spotlight[:apps|arquivos|acoes|circulos|<texto buscado>]
             let modo = match extra {
@@ -204,7 +209,7 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         }
     }
     // a barra por último: o item do painel aberto fica aceso
-    if !launchpad && !painel.starts_with("boot") && painel != "espacos" && painel != "tempo" && !painel.starts_with("bloqueio") && !painel.starts_with("missioncontrol") {
+    if (!launchpad || lp_painel) && !painel.starts_with("boot") && painel != "espacos" && painel != "tempo" && !painel.starts_with("bloqueio") && !painel.starts_with("missioncontrol") {
         menubar::foto(w);
     }
     // a Ilha Dinâmica fica acima da barra: --painel=ilha[:notch|ilha|aviso[:parada|musica|aberta|timer|volume|aviso|ola|sistema]]

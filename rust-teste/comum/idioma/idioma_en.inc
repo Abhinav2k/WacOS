@@ -1007,3 +1007,7 @@
 { L"Lista local dos executáveis excluídos do App Nap.", L"Apps on this PC that App Nap leaves alone." },
 { L"Programas excluídos do App Nap", L"Apps Excluded from App Nap" },
 { L"Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).", L"Separate the app file names with commas; these apps are never slowed down (e.g. app.exe)." },
+{ L"Estilo do Launchpad", L"Launchpad style" },
+{ L"Clássico em tela cheia", L"Classic full screen" },
+{ L"Painel Apps", L"Apps panel" },
+{ L"Automático segue o tema: a grade em tela cheia no Sequoia e no Leopard, o painel Apps do Spotlight no Tahoe e no Golden Gate. O Painel Apps só existe no Tahoe e no Golden Gate; nos outros temas fica a grade.", L"Automatic follows the theme: the full-screen grid on Sequoia and Leopard, Spotlight's Apps panel on Tahoe and Golden Gate. The Apps panel only exists on Tahoe and Golden Gate; other themes keep the grid." },

@@ -756,3 +756,7 @@
 { L"Lista local dos executáveis excluídos do App Nap.", L"App Napで速度を落とさないこのPCのApp。" },
 { L"Programas excluídos do App Nap", L"App Napから除外するApp" },
 { L"Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).", L"速度を落とさない実行ファイル名をコンマで区切って入力してください（例: app.exe）。" },
+{ L"Estilo do Launchpad", L"Launchpadのスタイル" },
+{ L"Clássico em tela cheia", L"クラシック（フルスクリーン）" },
+{ L"Painel Apps", L"Appsパネル" },
+{ L"Automático segue o tema: a grade em tela cheia no Sequoia e no Leopard, o painel Apps do Spotlight no Tahoe e no Golden Gate. O Painel Apps só existe no Tahoe e no Golden Gate; nos outros temas fica a grade.", L"「自動」はテーマに合わせます。Sequoia と Leopard ではフルスクリーンのグリッド、Tahoe と Golden Gate では Spotlight の Apps パネルです。Apps パネルは Tahoe と Golden Gate にしかなく、ほかのテーマではグリッドになります。" },

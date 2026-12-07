@@ -756,3 +756,7 @@
 { L"Lista local dos executáveis excluídos do App Nap.", L"App Nap이 속도를 낮추지 않는 이 PC의 앱입니다." },
 { L"Programas excluídos do App Nap", L"App Nap에서 제외된 앱" },
 { L"Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).", L"속도를 낮추지 않을 실행 파일 이름을 쉼표로 구분하십시오(예: app.exe)." },
+{ L"Estilo do Launchpad", L"Launchpad 스타일" },
+{ L"Clássico em tela cheia", L"클래식 전체 화면" },
+{ L"Painel Apps", L"앱 패널" },
+{ L"Automático segue o tema: a grade em tela cheia no Sequoia e no Leopard, o painel Apps do Spotlight no Tahoe e no Golden Gate. O Painel Apps só existe no Tahoe e no Golden Gate; nos outros temas fica a grade.", L"자동은 테마를 따릅니다. Sequoia와 Leopard에서는 전체 화면 그리드, Tahoe와 Golden Gate에서는 Spotlight의 앱 패널입니다. 앱 패널은 Tahoe와 Golden Gate에만 있으며, 다른 테마에서는 그리드가 유지됩니다." },
