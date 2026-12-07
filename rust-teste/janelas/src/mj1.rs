@@ -170,6 +170,12 @@ pub struct Info {
     pub direita: bool,
     /// a última medida achou à esquerda algo que não anda (só para o shell.log não repetir)
     pub sobra_avisada: bool,
+    /// a briga pela ordem das filhas com o WinUI: quantas vezes a faixa voltou ao topo neste segundo e desde quando
+    pub topo_n: u32,
+    pub topo_at: u32,
+    pub topo_avisado: bool,
+    /// a região dada à InputNonClientPointerSource do WinUI (janela, recorte, largura, altura)
+    pub regiao_entrada: (isize, RECT, i32, i32),
     /// a última altura da barra medida pela esquerda que foi para o log (WhatsApp)
     pub bar_h_esq_avisada: i32,
     /// já houve uma medida da barra (as seguintes só mudam a recusa confirmada por uma segunda)
@@ -305,6 +311,10 @@ impl Info {
             cromo: false,
             direita: false,
             sobra_avisada: false,
+            topo_n: 0,
+            topo_at: 0,
+            topo_avisado: false,
+            regiao_entrada: (0, RECT::default(), 0, 0),
             bar_h_esq_avisada: 0,
             medida_feita: false,
             n_pint: 0,
@@ -1261,7 +1271,7 @@ pub fn paint(i: &mut Info) {
             let cur = win_rect(i.overlay);
             let mut cc = POINT { x: cur.left, y: cur.top };
             let _ = ScreenToClient(i.owner, &mut cc);
-            if cc.x != c.x || cc.y != c.y || cur.right - cur.left != w_ || cur.bottom - cur.top != h || GetWindow(i.owner, GW_CHILD).unwrap_or_default() != i.overlay {
+            if cc.x != c.x || cc.y != c.y || cur.right - cur.left != w_ || cur.bottom - cur.top != h || !faixa_no_topo(i) {
                 i.n_topo += 1;
                 let _ = SetWindowPos(i.overlay, HWND_TOP, c.x, c.y, w_, h, SWP_NOACTIVATE);
             }

@@ -1249,9 +1249,79 @@ unsafe extern "system" fn filhas_reordenadas(_: HWINEVENTHOOK, _: u32, h: HWND, 
         if i.owner != h || !i.custom || !i.filho || i.overlay.0.is_null() || !visible(i.overlay) {
             return;
         }
-        if GetWindow(h, GW_CHILD).unwrap_or_default() != i.overlay {
-            i.n_topo += 1;
-            let _ = SetWindowPos(i.overlay, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if faixa_no_topo(i) {
+            return;
         }
+        // (07/12/2026) arrastando o WhatsApp a faixa voltava ao topo ~600 vezes por segundo (3069 em 5 s no log): o
+        // WinUI põe a filha dele de volta por cima a cada vez, e as duas brigavam. A janela travava e os semáforos
+        // piscavam. Mais de 20 vezes em 1 s: para de brigar e traz a faixa uma vez só, 120 ms depois da última troca
+        let agora = tick();
+        if agora.wrapping_sub(i.topo_at) > 1000 {
+            i.topo_at = agora;
+            i.topo_n = 0;
+        }
+        i.topo_n += 1;
+        if i.topo_n > 20 {
+            if !i.topo_avisado {
+                i.topo_avisado = true;
+                let c = GetWindow(h, GW_CHILD).unwrap_or_default();
+                conta(h, &format!("briga pela ordem das filhas com {}: a faixa volta ao topo só quando parar", class_name(c)));
+            }
+            let _ = SetTimer(i.overlay, 0x4D54, 120, Some(topo_atrasado));
+            return;
+        }
+        i.n_topo += 1;
+        let _ = SetWindowPos(i.overlay, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     })
+}
+unsafe extern "system" fn topo_atrasado(ov: HWND, _: u32, id: usize, _: u32) {
+    crate::guarda((), || {
+        let _ = KillTimer(ov, id);
+        let Ok(h) = GetParent(ov) else { return };
+        let Some(i) = info_of(h) else { return };
+        if i.overlay != ov || !visible(ov) || faixa_no_topo(i) {
+            return;
+        }
+        i.n_topo += 1;
+        let _ = SetWindowPos(ov, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    })
+}
+/// a faixa filha está acima das filhas do app que desenham. A "InputNonClientPointerSource" do WinUI (WhatsApp) só
+/// recebe o mouse da barra e não desenha nada: fica por cima sem brigar (o WinUI a põe no topo de novo a cada troca), e
+/// a região dela deixa de fora o canto dos botões do Mac, para o clique neles chegar à faixa
+pub fn faixa_no_topo(i: &mut Info) -> bool {
+    unsafe {
+        let mut c = GetWindow(i.owner, GW_CHILD).unwrap_or_default();
+        let mut entrada = HWND::default();
+        while !c.0.is_null() && c != i.overlay {
+            if class_name(c) != "InputNonClientPointerSource" {
+                return false;
+            }
+            entrada = c;
+            c = GetWindow(c, GW_HWNDNEXT).unwrap_or_default();
+        }
+        if c != i.overlay {
+            return false;
+        }
+        if !entrada.0.is_null() {
+            regiao_da_entrada(i, entrada);
+        }
+        true
+    }
+}
+unsafe fn regiao_da_entrada(i: &mut Info, e: HWND) {
+    let (er, ov) = (win_rect(e), win_rect(i.overlay));
+    let sc = scale(i.owner);
+    // o canto dos botões do Mac (e do grupo levado para depois deles), em coordenadas da janela de entrada
+    let fora = RECT { left: ov.left - er.left, top: ov.top - er.top, right: ov.left - er.left + (patch_left(i) * sc).ceil() as i32, bottom: ov.bottom - er.top };
+    let chave = (e.0 as isize, fora, er.right - er.left, er.bottom - er.top);
+    if i.regiao_entrada == chave {
+        return;
+    }
+    i.regiao_entrada = chave;
+    let rg = CreateRectRgn(0, 0, er.right - er.left, er.bottom - er.top);
+    let tira = CreateRectRgn(fora.left, fora.top, fora.right, fora.bottom);
+    let _ = CombineRgn(rg, rg, tira, RGN_DIFF);
+    let _ = DeleteObject(tira);
+    let _ = SetWindowRgn(e, rg, false); // o Windows fica com a região
 }

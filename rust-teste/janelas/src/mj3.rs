@@ -106,7 +106,7 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             i.n_regiao += 1;
                         }
                         // a faixa filha no topo das filhas do app (o Chromium cria as dele depois e elas ficavam por cima)
-                        if i.filho && visible(i.overlay) && GetWindow(i.owner, GW_CHILD).unwrap_or_default() != i.overlay {
+                        if i.filho && visible(i.overlay) && !faixa_no_topo(i) {
                             i.n_topo += 1;
                             let _ = SetWindowPos(i.overlay, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                         }

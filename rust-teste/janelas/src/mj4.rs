@@ -319,7 +319,8 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             let src = x0.max(s0 - (2.0 * sc) as i32);
             // como no Mac (medido no Chrome do Mac): o 1º item da barra ~16 pt depois do verde
             let dst = x0 + ((lx0 + 2.0 * lp + lr + 16.0) * sc) as i32 - (s0 - src);
-            let (mut e0, mut gap) = fim(s0, x0 + (220.0 * sc) as i32);
+            // (fora do Chromium até 420 pt: a aba do Windows Terminal tem ~240 px e não cabia nos 220)
+            let (mut e0, mut gap) = fim(s0, x0 + ((if i.cromo { 220.0 } else { 420.0 }) * sc) as i32);
             let mut livre;
             let mut cw;
             loop {
@@ -361,10 +362,26 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             }
             // a altura de verdade do grupo dentro da barra; e ele tem de acabar dentro da barra (o sino do TeamSpeak)
             let (gt, gb) = altura_do_grupo(&|xx: i32, yy: i32| dist3(at(xx, yy), bg) > 40, s0, e0, ya, yb.min(hh - 1), sc);
-            if gb < 0 || gb >= yb {
+            // fora do Chromium, uma aba ligada ao conteúdo (Windows Terminal: a aba ativa tem a cor do terminal e desce
+            // até ele) atravessa a barra e também anda: a cópia vai até o pé da barra, onde encosta no conteúdo da mesma
+            // cor. Antes ela ficava parada e os botões do Mac cobriam o começo do título ("NDOWS\system32\cmd.", 07/12)
+            let mut aba = false;
+            if livre && !i.cromo && gb >= yb && e0 > s0 {
+                let baixo = y0 + bh + (4.0 * sc) as i32;
+                if baixo < hh {
+                    let linha = |yy: i32| -> Vec<u32> { (s0..=e0).map(|x| at(x, yy)).collect() };
+                    if let (Some(tc), Some(cc)) = (mais_comum(&linha(yb - 1)), mais_comum(&linha(baixo))) {
+                        aba = perto(tc, cc) && dist3(tc, bg) > 40;
+                    }
+                }
+            }
+            if gb < 0 || gb >= yb && !aba {
                 livre = false;
             }
-            let (ta, tb) = ((y0 + 1).max(gt - (2.0 * sc) as i32), (y0 + bh).min(gb + 1 + (2.0 * sc) as i32));
+            let (ta, mut tb) = ((y0 + 1).max(gt - (2.0 * sc) as i32), (y0 + bh).min(gb + 1 + (2.0 * sc) as i32));
+            if aba {
+                tb = y0 + bh;
+            }
             if livre && tb - ta > 0 {
                 i.chunk_w = cw;
                 i.chunk_h = tb - ta;
