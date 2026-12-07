@@ -907,3 +907,11 @@
 // GitHub #14 (06/12/2026)
 { L"Manter a barra de tarefas do Windows nos outros monitores", L"在其他显示器上保留 Windows 任务栏" },
 { L"O Dock fica só na tela principal.", L"程序坞只显示在主显示器上。" },
+{ L"Cidade", L"城市" },
+{ L"Hora do PC", L"电脑时间" },
+{ L"Formato da Hora", L"时间格式" },
+{ L"Editar Cidades…", L"编辑城市…" },
+{ L"Américas", L"美洲" },
+{ L"Europa", L"欧洲" },
+{ L"Ásia e Oceania", L"亚洲和大洋洲" },
+{ L"África", L"非洲" },

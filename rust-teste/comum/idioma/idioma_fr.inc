@@ -742,3 +742,11 @@
 // GitHub #14 (06/12/2026)
 { L"Manter a barra de tarefas do Windows nos outros monitores", L"Garder la barre des tâches de Windows sur les autres écrans" },
 { L"O Dock fica só na tela principal.", L"Le Dock reste uniquement sur l’écran principal." },
+{ L"Cidade", L"Ville" },
+{ L"Hora do PC", L"Heure du PC" },
+{ L"Formato da Hora", L"Format de l’heure" },
+{ L"Editar Cidades…", L"Modifier les villes…" },
+{ L"Américas", L"Amériques" },
+{ L"Europa", L"Europe" },
+{ L"Ásia e Oceania", L"Asie et Océanie" },
+{ L"África", L"Afrique" },

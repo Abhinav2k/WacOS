@@ -810,3 +810,11 @@
 // GitHub #14 (06/12/2026)
 { L"Manter a barra de tarefas do Windows nos outros monitores", L"Giữ thanh tác vụ Windows trên các màn hình khác" },
 { L"O Dock fica só na tela principal.", L"Dock chỉ ở trên màn hình chính." },
+{ L"Cidade", L"Thành phố" },
+{ L"Hora do PC", L"Giờ máy tính" },
+{ L"Formato da Hora", L"Định dạng giờ" },
+{ L"Editar Cidades…", L"Sửa thành phố…" },
+{ L"Américas", L"Châu Mỹ" },
+{ L"Europa", L"Châu Âu" },
+{ L"Ásia e Oceania", L"Châu Á và châu Đại Dương" },
+{ L"África", L"Châu Phi" },

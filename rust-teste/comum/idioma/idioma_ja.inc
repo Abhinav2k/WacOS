@@ -742,3 +742,11 @@
 // GitHub #14 (06/12/2026)
 { L"Manter a barra de tarefas do Windows nos outros monitores", L"ほかのディスプレイでは Windows のタスクバーを残す" },
 { L"O Dock fica só na tela principal.", L"Dock はメインディスプレイだけに表示されます。" },
+{ L"Cidade", L"都市" },
+{ L"Hora do PC", L"PCの時刻" },
+{ L"Formato da Hora", L"時刻の形式" },
+{ L"Editar Cidades…", L"都市を編集…" },
+{ L"Américas", L"南北アメリカ" },
+{ L"Europa", L"ヨーロッパ" },
+{ L"Ásia e Oceania", L"アジア・オセアニア" },
+{ L"África", L"アフリカ" },

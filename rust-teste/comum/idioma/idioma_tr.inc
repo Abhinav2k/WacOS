@@ -978,3 +978,11 @@
 // GitHub #14 (06/12/2026)
 { L"Manter a barra de tarefas do Windows nos outros monitores", L"Diğer ekranlarda Windows görev çubuğunu koru" },
 { L"O Dock fica só na tela principal.", L"Dock yalnızca ana ekranda kalır." },
+{ L"Cidade", L"Şehir" },
+{ L"Hora do PC", L"Bilgisayar Saati" },
+{ L"Formato da Hora", L"Saat Biçimi" },
+{ L"Editar Cidades…", L"Şehirleri Düzenle…" },
+{ L"Américas", L"Amerika" },
+{ L"Europa", L"Avrupa" },
+{ L"Ásia e Oceania", L"Asya ve Okyanusya" },
+{ L"África", L"Afrika" },

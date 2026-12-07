@@ -742,3 +742,11 @@
 // GitHub #14 (06/12/2026)
 { L"Manter a barra de tarefas do Windows nos outros monitores", L"다른 디스플레이에서는 Windows 작업 표시줄 유지" },
 { L"O Dock fica só na tela principal.", L"Dock은 기본 디스플레이에만 표시됩니다." },
+{ L"Cidade", L"도시" },
+{ L"Hora do PC", L"PC 시간" },
+{ L"Formato da Hora", L"시간 형식" },
+{ L"Editar Cidades…", L"도시 편집…" },
+{ L"Américas", L"아메리카" },
+{ L"Europa", L"유럽" },
+{ L"Ásia e Oceania", L"아시아 및 오세아니아" },
+{ L"África", L"아프리카" },
