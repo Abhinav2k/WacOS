@@ -65,7 +65,7 @@ struct Pal {
 }
 fn colors() -> Pal {
     if ui::dark() {
-        return Pal { tint: col(0.13, 0.13, 0.14, 0.62), text: col(1.0, 1.0, 1.0, 0.92), text2: col(1.0, 1.0, 1.0, 0.55), sep: col(1.0, 1.0, 1.0, 0.12), hover: col(1.0, 1.0, 1.0, 0.10), chuva: col(0.39, 0.78, 1.0, 1.0) };
+        return Pal { tint: col(0.13, 0.13, 0.15, 0.46), text: col(1.0, 1.0, 1.0, 0.95), text2: col(1.0, 1.0, 1.0, 0.62), sep: col(1.0, 1.0, 1.0, 0.12), hover: col(1.0, 1.0, 1.0, 0.10), chuva: col(0.62, 0.82, 1.0, 0.95) };
     }
     Pal {
         tint: if liquid::on() { col(1.0, 1.0, 1.0, 0.62) } else { col(0.97, 0.97, 0.98, 0.66) },
@@ -154,9 +154,9 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
     text(dc, &br, &d.cidade, rf(PAD, 9.0, mw - 60.0, 29.0), &ui::format(13.0, DWRITE_FONT_WEIGHT_BOLD, false, left), p.text);
     widgets::icone_clima_cor(dc, &br, d.code, d.dia, mw - PAD - 13.0, 22.0, 24.0, p.text);
     // 2ª linha: a temperatura grande e fina; à direita a condição e a máxima/mínima
-    text(dc, &br, &d.temp, rf(PAD - 1.0, 30.0, 170.0, 72.0), &ui::format(32.0, DWRITE_FONT_WEIGHT_LIGHT, false, left), p.text);
-    text(dc, &br, &d.condicao, rf(140.0, 37.0, mw - PAD, 54.0), &ui::format(13.0, DWRITE_FONT_WEIGHT_MEDIUM, false, right), p.text);
-    text(dc, &br, &d.maxmin, rf(140.0, 54.0, mw - PAD, 71.0), &ui::format(13.0, DWRITE_FONT_WEIGHT_NORMAL, false, right), p.text2);
+    text(dc, &br, &d.temp, rf(PAD - 1.0, 30.0, 170.0, 72.0), &ui::format(34.0, DWRITE_FONT_WEIGHT_LIGHT, false, left), p.text);
+    text(dc, &br, &d.condicao, rf(140.0, 37.0, mw - PAD, 54.0), &ui::format(13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, right), p.text);
+    text(dc, &br, &d.maxmin, rf(140.0, 54.0, mw - PAD, 71.0), &ui::format(13.0, DWRITE_FONT_WEIGHT_MEDIUM, false, right), p.text);
     st.hits.push((Alvo::Topo, rf(0.0, 0.0, mw, TOPO_H)));
     let mut y = TOPO_H;
     sep(y);
@@ -169,11 +169,11 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
     }
     // as próximas horas: hora, símbolo, chance de chuva (só quando há) e a temperatura
     let pitch = (mw - 2.0 * PAD) / N_HORAS as f32;
-    let (tf_h, tf_c, tf_t) = (ui::format(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, center), ui::format(10.5, DWRITE_FONT_WEIGHT_BOLD, false, center), ui::format(13.0, DWRITE_FONT_WEIGHT_MEDIUM, false, center));
+    let (tf_h, tf_c, tf_t) = (ui::format(13.0, DWRITE_FONT_WEIGHT_BOLD, false, center), ui::format(11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, center), ui::format(14.0, DWRITE_FONT_WEIGHT_BOLD, false, center));
     for (i, hr) in d.horas.iter().enumerate() {
         let cx = PAD + pitch * (i as f32 + 0.5);
         let col_ = rf(cx - pitch / 2.0, 0.0, cx + pitch / 2.0, 0.0);
-        text(dc, &br, &hr.rotulo, rf(col_.left, y + 7.0, col_.right, y + 22.0), &tf_h, p.text2);
+        text(dc, &br, &hr.rotulo, rf(col_.left, y + 7.0, col_.right, y + 22.0), &tf_h, p.text);
         widgets::icone_clima_cor(dc, &br, hr.code, hr.dia, cx, y + 36.0, 21.0, p.text);
         if hr.chuva > 0 {
             text(dc, &br, &format!("{}%", hr.chuva), rf(col_.left, y + 49.0, col_.right, y + 61.0), &tf_c, p.chuva);
@@ -189,7 +189,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
         br.SetColor(&p.hover);
         dc.FillRoundedRectangle(&rr(bt, 6.0, 6.0), &br);
     }
-    text(dc, &br, &tr("Abrir o Tempo"), rf(PAD, bt.top, mw - PAD, bt.bottom), &ui::format(13.0, DWRITE_FONT_WEIGHT_NORMAL, false, left), p.text);
+    text(dc, &br, &tr("Abrir o Tempo"), rf(PAD, bt.top, mw - PAD, bt.bottom), &ui::format(13.0, DWRITE_FONT_WEIGHT_MEDIUM, false, left), p.text);
     st.hits.push((Alvo::Abrir, bt));
     dc.PopLayer();
 }
@@ -286,9 +286,16 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             }
             LRESULT(0)
         }
+        WM_TIMER => {
+            let _ = crate::win_painel::timer(h, w_.0);
+            LRESULT(0)
+        }
+        WM_SYSKEYDOWN if crate::win_painel::tecla(h, w_.0 as u16, fechar) => LRESULT(0),
         WM_KEYDOWN => {
             let vk = VIRTUAL_KEY(w_.0 as u16);
-            if vk == VK_ESCAPE {
+            if crate::win_painel::tecla(h, vk.0, fechar) {
+                // a tecla Windows: o gancho fica sabendo e a frente sai do painel (ver win_painel)
+            } else if vk == VK_ESCAPE {
                 fechar();
             } else if vk == VK_RETURN {
                 fechar();
@@ -297,7 +304,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             LRESULT(0)
         }
         WM_ACTIVATE => {
-            if loword(w_.0) == WA_INACTIVE {
+            if loword(w_.0) == WA_INACTIVE && !crate::win_painel::segurando() {
                 fechar();
             }
             LRESULT(0)

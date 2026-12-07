@@ -3705,6 +3705,9 @@ fn click(p: Ponto) {
     paint();
 }
 unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if m == WM_TIMER && crate::win_painel::timer(h, w.0) {
+        return LRESULT(0);
+    }
     let cs = c();
     match m {
         WM_PAINT => {
@@ -3833,10 +3836,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             // 07/12/2026: igual à Central de Notificações — com o painel em foco o gancho não vê o Win, que abria o
             // Iniciar do Windows. O Win chega aqui: o gancho fica sabendo e o painel sai da frente na hora
-            if crate::principal::win_na_janela(w.0 as u16) {
-                close();
-                hide_now();
-                return LRESULT(0);
+            if crate::win_painel::tecla(h, w.0 as u16, close) {
+                return LRESULT(0); // a frente sai do painel e ele fica visível (ver win_painel)
             }
             if m == WM_SYSKEYDOWN {
                 return DefWindowProcW(h, m, w, l);
@@ -3855,7 +3856,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
         }
         WM_ACTIVATE => {
             let to = HWND(l.0 as *mut c_void);
-            if w.0 & 0xFFFF == WA_INACTIVE as usize && !cs.menu && !(cs.editing && (to == gal().w || to == gal().back)) {
+            if w.0 & 0xFFFF == WA_INACTIVE as usize && !crate::win_painel::segurando() && !cs.menu && !(cs.editing && (to == gal().w || to == gal().back)) {
                 close();
             }
             return LRESULT(0);
