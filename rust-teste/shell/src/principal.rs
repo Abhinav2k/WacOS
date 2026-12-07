@@ -333,7 +333,20 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             }
             return LRESULT(1);
         }
-        if vk == VK_VOLUME_UP.0 as u32 || vk == VK_VOLUME_DOWN.0 as u32 || vk == VK_VOLUME_MUTE.0 as u32 {
+        if vk == VK_VOLUME_MUTE.0 as u32 && explorador_trata_teclas() {
+            // GitHub #26: a luz laranja do mudo dos notebooks é acesa pelo programa do fabricante, que reage à tecla;
+            // engolida aqui, o som mutava (pelo Shell) e a luz não acendia. Com o Explorador rodando (é ele quem muta pela
+            // tecla), o mudo passa para o Windows; o aviso do Mac aparece pelo volume mudado por fora (som.rs, issue #172)
+            // e o do Windows é escondido. Sem o Explorador fica como antes: o Shell muta.
+            if down && shell::setting("aviso_volume_fora", "1") != "0" {
+                crate::som::esconde_osd_windows();
+            }
+        } else if vk == VK_VOLUME_MUTE.0 as u32 {
+            if down {
+                post(WM_APP_VOLUME, vk as usize, 0);
+            }
+            return LRESULT(1);
+        } else if vk == VK_VOLUME_UP.0 as u32 || vk == VK_VOLUME_DOWN.0 as u32 {
             if down {
                 let fino = down_now(VK_SHIFT) && down_now(VK_MENU);
                 post(WM_APP_VOLUME, vk as usize, fino as isize);
@@ -993,6 +1006,24 @@ fn key_thread() {
         let h = KB_HOOK.load(Ordering::Relaxed);
         if h != 0 {
             let _ = UnhookWindowsHookEx(HHOOK(h as *mut _));
+        }
+    }
+}
+/// a barra do Explorador existe (escondida ou não): é ela quem recebe as teclas de som (WM_APPCOMMAND) e muta
+fn explorador_trata_teclas() -> bool {
+    unsafe {
+        let me = GetCurrentProcessId();
+        let mut h = HWND::default();
+        loop {
+            h = FindWindowExW(None, h, w!("Shell_TrayWnd"), PCWSTR::null()).unwrap_or_default();
+            if h.0.is_null() {
+                return false;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            if pid != me {
+                return true;
+            }
         }
     }
 }
