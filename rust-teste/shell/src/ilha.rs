@@ -8367,14 +8367,16 @@ struct Vidro {
     /// cliques e a rolagem do PC embaixo dela, pois WS_EX_TRANSPARENT sem WS_EX_LAYERED não deixa o clique passar
     /// (issues #507 #516 #546, 02/12/2026)
     /// 07/12/2026: o recorte é o contorno da forma deste quadro (com as orelhas do notch), não mais o retângulo da ilha
-    rgn: Vec<POINT>,
+    /// None = ainda sem recorte: a janela começa sem nenhum (o retângulo inteiro dela, invisível, pegava os cliques no
+    /// alto do Chrome até a 1ª abertura; 07/12/2026)
+    rgn: Option<Vec<POINT>>,
     /// a peça de vidro (px): o tamanho FINAL da forma aberta, com folga, e só cresce enquanto o vidro aparece. Antes a
     /// peça mudava a cada quadro da mola e o vidro real ficava parado num tamanho do meio da abertura (~600x340) até a
     /// mola parar, e pulava para o tamanho certo (~360 ms): "quando abre ele fica meio que bugado". Agora a peça é
     /// desenhada uma vez e o que anda com a mola é o recorte da janela, que o DWM aplica junto com o da ilha
     peca: Option<RectF>,
 }
-static VIDRO: Global<Vidro> = Global::new(Vidro { back: HWND(std::ptr::null_mut()), ok: false, on: false, rgn: Vec::new(), peca: None });
+static VIDRO: Global<Vidro> = Global::new(Vidro { back: HWND(std::ptr::null_mut()), ok: false, on: false, rgn: None, peca: None });
 /// a foto com o vidro: --painel=ilha:notch+vidro:aberta (o vidro de verdade é outra janela, que a foto não tem)
 static VIDRO_FOTO: AtomicBool = AtomicBool::new(false);
 fn vidro() -> &'static mut Vidro {
@@ -8457,6 +8459,11 @@ fn vidro_cria(hi: HINSTANCE) {
         v.back = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT, w!("ShellIlhaFundo"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, hi, None).unwrap_or_default();
     }
     if !v.back.0.is_null() {
+        // nasce com o recorte vazio: nada dela aparece nem pega clique até o vidro ter uma forma
+        unsafe {
+            SetWindowRgn(v.back, CreateRectRgn(0, 0, 0, 0), false);
+        }
+        v.rgn = Some(Vec::new());
         apps::ours().push(v.back);
         v.ok = crate::backdrop::attach(v.back);
         log!("ilha: fundo de vidro {}", if v.ok { "pronto" } else { "indisponível (fica o fundo preto)" });
@@ -8477,14 +8484,14 @@ fn vidro_segue() {
         } else {
             Vec::new()
         };
-        if v.rgn != pts {
+        if v.rgn.as_ref() != Some(&pts) {
             let g = if pts.len() >= 3 {
                 comum::windows::Win32::Graphics::Gdi::CreatePolygonRgn(&pts, comum::windows::Win32::Graphics::Gdi::WINDING)
             } else {
                 CreateRectRgn(0, 0, 0, 0)
             };
             SetWindowRgn(v.back, g, true);
-            v.rgn = pts;
+            v.rgn = Some(pts);
         }
         if st.shown && usa_vidro() && IsWindowVisible(st.wnd).as_bool() {
             let mut r = RECT::default();
