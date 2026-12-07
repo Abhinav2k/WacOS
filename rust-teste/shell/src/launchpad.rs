@@ -2113,6 +2113,7 @@ pub fn toggle() {
             let _ = SetFocus(st.wnd);
         }
         dock::raise();
+        crate::ilha::raise(); // Discord (meedo): o "notch" não pisca ao abrir
         return;
     }
     unsafe {
@@ -2133,6 +2134,7 @@ pub fn toggle() {
         let _ = SetFocus(st.wnd);
     }
     dock::raise(); // o Dock continua por cima
+    crate::ilha::raise(); // a Ilha também (o "notch" piscava ao abrir, Discord)
     paint();
     ui::frame_clock(st.wnd, WM_LP_FRAME, true);
 }

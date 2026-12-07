@@ -8718,6 +8718,17 @@ pub fn set_fullscreen(locked: bool) {
     st.full_checado = agora;
     apply_full(full_on_primary());
 }
+/// Discord (meedo, 07/12): o Launchpad abre TOPMOST por cima de tudo e a Ilha sumia atrás dele até a próxima
+/// atualização a pôr de volta em cima (o "notch" piscava). O Launchpad chama isto logo depois de aparecer
+pub fn raise() {
+    let st = s();
+    if st.wnd.0.is_null() || !st.on || !st.shown || st.foto.is_some() {
+        return;
+    }
+    unsafe {
+        let _ = SetWindowPos(st.wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
 /// a notificação na Ilha (no lugar do banner do canto); false = a Ilha está desligada
 /// `clique`: o que um clique na espiada faz (abrir o app da notificação)
 pub fn notificacao(app: &str, titulo: &str, texto: &str, clique: Option<Box<dyn Fn()>>) -> bool {
