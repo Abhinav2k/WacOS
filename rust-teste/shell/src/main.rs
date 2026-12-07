@@ -83,6 +83,7 @@ mod novidades; // "Novidades do WacOS" depois de atualizar
 mod siri;
 mod som;
 mod sombras;
+mod spot_cursor;
 mod spotlight;
 mod tempo;
 mod ui;

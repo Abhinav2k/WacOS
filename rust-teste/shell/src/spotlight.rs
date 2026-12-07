@@ -342,6 +342,13 @@ struct S {
     query: String,
     sel_all: bool,
     caret_on: bool,
+    /// cursor e seleção dentro do campo
+    cur: crate::spot_cursor::Cursor,
+    /// o mouse está selecionando texto
+    arrasta_texto: bool,
+    /// onde o texto do campo começa (coordenadas da janela) e a fonte dele
+    campo_x: f32,
+    campo_tf: Option<IDWriteTextFormat>,
     closed_at: u32,
     prev_fg: HWND,
     regrabs: i32,
@@ -420,6 +427,10 @@ fn s() -> &'static mut S {
         query: String::new(),
         sel_all: false,
         caret_on: true,
+        cur: Default::default(),
+        arrasta_texto: false,
+        campo_x: 0.0,
+        campo_tf: None,
         closed_at: 0,
         prev_fg: HWND::default(),
         regrabs: 0,
@@ -2693,14 +2704,18 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, in_glass: bool, fade: f32, scale: f3
         }
     } else {
         let tw = ui::text_width(&tf_f, &st.query);
-        if st.sel_all {
+        st.campo_x = field.left + if gg { fx0 + 18.0 } else { 0.0 };
+        st.campo_tf = Some(tf_f.clone());
+        let selecao = if st.sel_all { Some((0, st.query.chars().count())) } else { st.cur.selecao(&st.query) };
+        if let Some((a, b)) = selecao {
             br.SetColor(&col(p.sel.r, p.sel.g, p.sel.b, 0.45));
-            dc.FillRectangle(&rf(field.left - 1.0, fh / 2.0 - 17.0, field.left + tw + 1.0, fh / 2.0 + 17.0), &br);
+            dc.FillRectangle(&rf(field.left - 1.0 + largura_ate(&tf_f, &st.query, a), fh / 2.0 - 17.0, field.left + 1.0 + largura_ate(&tf_f, &st.query, b), fh / 2.0 + 17.0), &br);
         }
         text(&rt, &st.query, &tf_f, field, &br, pf.text);
+        let no_fim = st.cur.pos(&st.query) == st.query.chars().count();
         // completa o melhor resultado em cinza ("saf" → "ari"), como no Mac
         let mut completou = false;
-        if !st.sel_all && st.sel >= 0 && st.rows[st.sel as usize].res >= 0 {
+        if selecao.is_none() && no_fim && st.sel >= 0 && st.rows[st.sel as usize].res >= 0 {
             let r = &st.res[st.rows[st.sel as usize].res as usize];
             let (ln, lq) = (r.name.to_lowercase(), st.query.to_lowercase());
             if !matches!(r.kind, Kind::Web | Kind::Calc | Kind::Ai) && ln.starts_with(&lq) && r.name.chars().count() > st.query.chars().count() {
@@ -2712,8 +2727,9 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, in_glass: bool, fade: f32, scale: f3
             }
         }
         if st.caret_on && !st.sel_all && !completou {
+            let cx = field.left + largura_ate(&tf_f, &st.query, st.cur.pos(&st.query));
             br.SetColor(&p.sel);
-            dc.FillRectangle(&rf(field.left + tw + 1.0, fh / 2.0 - 16.0, field.left + tw + 3.0, fh / 2.0 + 16.0), &br);
+            dc.FillRectangle(&rf(cx + 0.5, fh / 2.0 - 16.0, cx + 2.5, fh / 2.0 + 16.0), &br);
         }
     }
     if mode_panel() && st.query.is_empty() && st.mode == 1 {
@@ -3475,13 +3491,56 @@ fn paste() {
     let st = s();
     if let Some(t) = clipboard_get_text(st.wnd) {
         let t: String = t.chars().map(|c| if matches!(c, '\r' | '\n' | '\t') { ' ' } else { c }).take(200).collect();
-        if st.sel_all {
-            st.query.clear();
-            st.sel_all = false;
-        }
-        st.query += &t;
+        escreve(&t);
     }
     query_changed();
+}
+/// escreve no lugar do que está selecionado (ou no cursor)
+fn escreve(t: &str) {
+    let st = s();
+    if st.sel_all {
+        st.query.clear();
+        st.sel_all = false;
+        st.cur.fim();
+    }
+    st.cur.insere(&mut st.query, t, 200);
+    st.key_nav = false;
+}
+/// largura (DIP) dos primeiros `n` caracteres, contando os espaços do fim
+fn largura_ate(tf: &IDWriteTextFormat, q: &str, n: usize) -> f32 {
+    if n == 0 {
+        return 0.0;
+    }
+    let t: String = q.chars().take(n).chain(std::iter::once('|')).collect();
+    ui::text_width(tf, &t) - ui::text_width(tf, "|")
+}
+/// o caractere do campo mais perto de `x` (coordenadas da janela)
+fn caractere_em(x: f32) -> usize {
+    let st = s();
+    let Some(tf) = st.campo_tf.clone() else { return st.query.chars().count() };
+    let alvo = x - st.campo_x;
+    (0..=st.query.chars().count()).min_by(|a, b| (largura_ate(&tf, &st.query, *a) - alvo).abs().total_cmp(&(largura_ate(&tf, &st.query, *b) - alvo).abs())).unwrap_or(0)
+}
+/// setas, Home e End dentro do texto
+fn move_cursor(vk: u16) {
+    let st = s();
+    let (ctrl, shift) = unsafe { (GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_SHIFT.0 as i32) < 0) };
+    let n = st.query.chars().count();
+    let v = VIRTUAL_KEY(vk);
+    if st.sel_all {
+        st.sel_all = false;
+        st.cur.fim();
+        if v == VK_LEFT || v == VK_HOME {
+            st.cur.vai(&st.query, 0, shift);
+        }
+    } else if v == VK_HOME || v == VK_END {
+        st.cur.vai(&st.query, if v == VK_HOME { 0 } else { n }, shift);
+    } else {
+        st.cur.anda(&st.query, if v == VK_LEFT { -1 } else { 1 }, ctrl, shift);
+    }
+    st.caret_on = true;
+    animate();
+    paint();
 }
 fn lp_pt(l: LPARAM) -> Ponto {
     let k = sc();
@@ -3793,10 +3852,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
         WM_IME_SETCONTEXT => l = LPARAM(l.0 & !(ISC_SHOWUICOMPOSITIONWINDOW as isize)),
         WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION | WM_IME_ENDCOMPOSITION => {
             let mut mudou = false;
-            if st.sel_all && m == WM_IME_STARTCOMPOSITION {
-                st.query.clear();
-                st.sel_all = false;
-                mudou = true;
+            if m == WM_IME_STARTCOMPOSITION {
+                if st.sel_all {
+                    st.query.clear();
+                    st.sel_all = false;
+                    mudou = true;
+                }
+                st.cur.fim(); // a composição (chinês, japonês) escreve no fim
             }
             let mut q = std::mem::take(&mut st.query);
             let tratou = st.comp.trata(h, m, l, &mut q, &mut mudou);
@@ -3813,13 +3875,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
             if (c as u32) < 32 || c as u32 == 127 {
                 return LRESULT(0);
             }
-            if st.sel_all {
-                st.query.clear();
-                st.sel_all = false;
-            }
-            if st.query.chars().count() < 200 {
-                st.query.push(c);
-            }
+            escreve(c.encode_utf8(&mut [0; 4]));
             query_changed();
             return LRESULT(0);
         }
@@ -3869,6 +3925,18 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                     }
                     move_sel(dir);
                 }
+                VK_HOME | VK_END if !st.query.is_empty() => move_cursor(vk),
+                // com texto no campo as setas andam nele; quem já desceu para a grade de apps continua andando nela
+                VK_LEFT | VK_RIGHT if !st.query.is_empty() && !(st.key_nav && st.sel >= 0 && matches!(st.rows[st.sel as usize].ty, RowType::Tile | RowType::App)) => move_cursor(vk),
+                VK_DELETE if !st.query.is_empty() => {
+                    if st.sel_all {
+                        st.query.clear();
+                        st.sel_all = false;
+                    } else {
+                        st.cur.apaga(&mut st.query, 1, ctrl);
+                    }
+                    query_changed();
+                }
                 VK_LEFT | VK_RIGHT => {
                     st.key_nav = true;
                     if st.sel >= 0 && matches!(st.rows[st.sel as usize].ty, RowType::Tile | RowType::App) {
@@ -3884,13 +3952,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                     if st.sel_all {
                         st.query.clear();
                         st.sel_all = false;
-                    } else if ctrl {
-                        // apaga a palavra
-                        let t = st.query.trim_end().to_string();
-                        st.query = t.rsplit_once(' ').map(|x| format!("{} ", x.0)).unwrap_or_default();
                     } else {
-                        st.query.pop();
+                        st.cur.apaga(&mut st.query, -1, ctrl);
                     }
+                    st.key_nav = false;
                     query_changed();
                 }
                 _ => match vk {
@@ -3919,6 +3984,24 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                     }
                     0x56 if ctrl => paste(),
                     0x43 if ctrl && st.sel_all => copy_text(&st.query.clone()),
+                    0x43 if ctrl => {
+                        if let Some(t) = st.cur.texto_selecionado(&st.query) {
+                            copy_text(&t);
+                        }
+                    }
+                    0x58 if ctrl => {
+                        // Ctrl+X: recorta o selecionado
+                        if st.sel_all {
+                            copy_text(&st.query.clone());
+                            st.query.clear();
+                            st.sel_all = false;
+                            query_changed();
+                        } else if let Some(t) = st.cur.texto_selecionado(&st.query) {
+                            copy_text(&t);
+                            st.cur.apaga(&mut st.query, -1, false);
+                            query_changed();
+                        }
+                    }
                     _ => {}
                 },
             }
@@ -3965,6 +4048,23 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                     voz::ouvir(h, WM_SP_VOZ);
                     SetTimer(h, T_VOZ, 50, None);
                 }
+                paint();
+                return LRESULT(0);
+            }
+            // clique no texto do campo: cursor ali; arrastando, seleciona; dois cliques, tudo
+            if !st.query.is_empty() && p.y < st.field_h && p.x >= st.campo_x - 10.0 {
+                if m == WM_LBUTTONDBLCLK {
+                    st.sel_all = true;
+                } else {
+                    let shift = GetKeyState(VK_SHIFT.0 as i32) < 0;
+                    st.sel_all = false;
+                    let i = caractere_em(p.x);
+                    st.cur.vai(&st.query, i, shift);
+                    st.arrasta_texto = true;
+                    SetCapture(h);
+                }
+                st.caret_on = true;
+                animate();
                 paint();
                 return LRESULT(0);
             }
@@ -4057,6 +4157,15 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
         }
         WM_MOUSEMOVE => {
             let p = lp_pt(l);
+            if st.arrasta_texto {
+                if w.0 & 1 != 0 {
+                    let i = caractere_em(p.x);
+                    st.cur.vai(&st.query, i, true);
+                    paint();
+                    return LRESULT(0);
+                }
+                st.arrasta_texto = false;
+            }
             if liquid::on() && st.open {
                 let was = st.sp_hover.y >= 0.0 && st.sp_hover.y < st.field_h;
                 let now = p.y < st.field_h;
@@ -4132,6 +4241,12 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
         WM_LBUTTONUP => {
             let p = lp_pt(l);
             let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
+            if std::mem::take(&mut st.arrasta_texto) {
+                if GetCapture() == h {
+                    let _ = ReleaseCapture();
+                }
+                return LRESULT(0);
+            }
             if st.fpress >= 0 {
                 let i = st.fpress;
                 st.fpress = -1;
@@ -4485,6 +4600,8 @@ fn open_with(mode: i32) {
     st.sel_top = -1.0;
     st.sel_bot = -1.0;
     st.sel_all = !st.query.is_empty() && st.foto.is_none();
+    st.cur.fim();
+    st.arrasta_texto = false;
     rebuild();
     if !was_visible {
         st.pill = st.w;
