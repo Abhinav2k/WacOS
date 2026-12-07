@@ -170,6 +170,8 @@ pub struct Info {
     pub direita: bool,
     /// a última medida achou à esquerda algo que não anda (só para o shell.log não repetir)
     pub sobra_avisada: bool,
+    /// a última altura da barra medida pela esquerda que foi para o log (WhatsApp)
+    pub bar_h_esq_avisada: i32,
     /// já houve uma medida da barra (as seguintes só mudam a recusa confirmada por uma segunda)
     pub medida_feita: bool,
     /// diagnóstico (linhas "barra:" a cada 5 s com atividade): pinturas, pinturas iguais à anterior (não enviadas à
@@ -303,6 +305,7 @@ impl Info {
             cromo: false,
             direita: false,
             sobra_avisada: false,
+            bar_h_esq_avisada: 0,
             medida_feita: false,
             n_pint: 0,
             n_igual: 0,

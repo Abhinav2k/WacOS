@@ -690,8 +690,14 @@ pub fn sample_bar(i: &mut Info) {
         if !ver_dir {
             bar_h = if i.bar_cor > 0 { i.bar_cor } else { (32.0 * sc) as i32 }; // medida do lado direito: coberto, fica a de antes
         }
-        if bar_h_esq > 0 {
-            bar_h = bar_h.min(bar_h_esq.max((30.0 * sc) as i32));
+        // (só se não for mais baixa que os botões do Windows do próprio app: mais baixa é um desenho do app na coluna
+        // medida, não o fim da barra)
+        if bar_h_esq > 0 && bar_h_esq >= i.botoes_h.max((30.0 * sc) as i32) && bar_h_esq < bar_h {
+            if i.bar_h_esq_avisada != bar_h_esq {
+                i.bar_h_esq_avisada = bar_h_esq;
+                conta(i.owner, &format!("altura da barra pela esquerda {} px (pela direita {})", bar_h_esq, bar_h));
+            }
+            bar_h = bar_h_esq;
         }
         i.bar_cor = bar_h;
         if i.bar_glyph != 0 {
