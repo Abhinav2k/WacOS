@@ -1813,9 +1813,9 @@ fn main() {
     let mono = pick(&["SF Mono", "Menlo", "Cascadia Mono", "Consolas"], "Consolas");
     let ui = pick(&["SF Pro Text", "Inter", "Segoe UI Variable Text"], "Segoe UI");
     let mk = |fam: &str, sz: f32, wt: DWRITE_FONT_WEIGHT| {
-        let f = cjk::format(dw(), fam, wt, DWRITE_FONT_STYLE_NORMAL, sz, "pt-br").expect("fonte");
+        let f = cjk::format_ltr(dw(), fam, wt, DWRITE_FONT_STYLE_NORMAL, sz, "pt-br").expect("fonte"); // terminal: sempre da esquerda para a direita
         unsafe {
-            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let _ = comum::cjk::quebrar(&f, DWRITE_WORD_WRAPPING_NO_WRAP);
         }
         f
     };

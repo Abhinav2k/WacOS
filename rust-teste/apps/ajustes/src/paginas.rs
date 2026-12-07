@@ -62,7 +62,7 @@ pub fn display_fmt(size: f32, weight: DWRITE_FONT_WEIGHT) -> Option<IDWriteTextF
     let f = cjk::format(app2d::dw(), "SF Pro Display", weight, DWRITE_FONT_STYLE_NORMAL, size, "pt-br")?;
     unsafe {
         let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let _ = comum::cjk::quebrar(&f, DWRITE_WORD_WRAPPING_NO_WRAP);
     }
     Some(f)
 }
@@ -170,14 +170,14 @@ pub fn hero(glyph: u16, color: u32, title: &str, txt: &str) -> Row {
             let cx = (rr.left + rr.right) / 2.0;
             tile(c, rf(cx - 24.0, rr.top + 14.0, cx + 24.0, rr.top + 62.0), glyph, color, &symbol_for(&title));
             if let Some(tf) = display_fmt(15.0, DWRITE_FONT_WEIGHT_BOLD) {
-                let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
                 text(c, &title, rf(rr.left + 10.0, rr.top + 66.0, rr.right - 10.0, rr.top + 86.0), &tf, c.text);
             }
-            let _ = c.note.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = comum::cjk::alinhar(&c.note, DWRITE_TEXT_ALIGNMENT_CENTER);
             let _ = c.note.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
             text(c, &txt, rf(rr.left + 40.0, rr.top + 87.0, rr.right - 40.0, rr.bottom), &c.note, c.text2);
             let _ = c.note.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let _ = c.note.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+            let _ = comum::cjk::alinhar(&c.note, DWRITE_TEXT_ALIGNMENT_LEADING);
         })),
         ..Default::default()
     }
@@ -273,7 +273,7 @@ pub fn avatar_exemplo(c: &Ctx, m: Ponto, r: f32) {
     }
     if let Some(tf) = display_fmt(r * 0.95, DWRITE_FONT_WEIGHT_SEMI_BOLD) {
         unsafe {
-            let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
         }
         crate::text_raw(c, "A", rf(m.x - r, m.y - r, m.x + r, m.y + r), &tf, col(1.0, 1.0, 1.0, 1.0));
     }
@@ -305,12 +305,12 @@ pub fn conta() -> Page {
             fill_ellipse(c, m, 40.0, col(0.6, 0.6, 0.63, 1.0));
         }
         if let Some(tf) = display_fmt(20.0, DWRITE_FONT_WEIGHT_BOLD) {
-            let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
             text(c, &inf.full_name, rf(rr.left, rr.top + 100.0, rr.right, rr.top + 126.0), &tf, c.text);
         }
-        let _ = c.note.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        let _ = comum::cjk::alinhar(&c.note, DWRITE_TEXT_ALIGNMENT_CENTER);
         text(c, &format!("{} · {}", inf.user, inf.computer), rf(rr.left, rr.top + 126.0, rr.right, rr.top + 144.0), &c.note, c.text2);
-        let _ = c.note.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        let _ = comum::cjk::alinhar(&c.note, DWRITE_TEXT_ALIGNMENT_LEADING);
     });
     p.groups.push(plain(head));
     p.groups.push(g0(vec![uri("Informações Pessoais", "ms-settings:yourinfo", 0xE77B, C_GRAY), uri("Início de Sessão e Segurança", "ms-settings:signinoptions", 0xE72E, C_GRAY), uri("E-mail e Contas", "ms-settings:emailandaccounts", '@' as u16, C_BLUE)]));
@@ -571,7 +571,7 @@ pub fn sobre() -> Page {
         c.rt.FillRectangle(&rf(cx - 8.0, scr.bottom, cx + 8.0, scr.bottom + 12.0), &c.br);
         c.rt.FillRoundedRectangle(&comum::rr(rf(cx - 24.0, scr.bottom + 11.0, cx + 24.0, scr.bottom + 15.0), 2.0, 2.0), &c.br);
         if let Some(tf) = display_fmt(20.0, DWRITE_FONT_WEIGHT_BOLD) {
-            let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
             text(c, &model, rf(rr.left, rr.top + 102.0, rr.right, rr.top + 128.0), &tf, c.text);
         }
     });
@@ -987,13 +987,13 @@ pub fn geral() -> Page {
             let cx = (rr.left + rr.right) / 2.0;
             tile(c, rf(cx - 25.0, rr.top + 25.0, cx + 25.0, rr.top + 75.0), 0xE713, C_GRAY, "gearshape.fill");
             if let Some(tf) = display_fmt(22.0, DWRITE_FONT_WEIGHT_BOLD) {
-                let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
                 text(c, "Geral", rf(rr.left, rr.top + 85.0, rr.right, rr.top + 113.0), &tf, c.text);
             }
             let ww = c.note_center.GetWordWrapping();
-            let _ = c.note_center.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            let _ = comum::cjk::quebrar(&c.note_center, DWRITE_WORD_WRAPPING_WRAP);
             text(c, "Gerencie a configuração geral e as preferências do computador, como atualizações de software, idioma, compartilhamento e mais.", rf(rr.left + 30.0, rr.top + 106.0, rr.right - 30.0, rr.top + 146.0), &c.note_center, c.text2);
-            let _ = c.note_center.SetWordWrapping(ww);
+            let _ = comum::cjk::quebrar(&c.note_center, ww);
         });
         p.groups.push(g0(vec![hero]));
     }

@@ -244,9 +244,9 @@ pub unsafe fn push_round_clip(rt: &ID2D1RenderTarget, r: RectF, rad: f32) -> boo
 fn format(fam: &str, size: f32, weight: DWRITE_FONT_WEIGHT, align: DWRITE_TEXT_ALIGNMENT, para: DWRITE_PARAGRAPH_ALIGNMENT, wrap: bool) -> IDWriteTextFormat {
     let tf = cjk::format(app2d::dw(), fam, weight, DWRITE_FONT_STYLE_NORMAL, size, "pt-br").or_else(|| cjk::format(app2d::dw(), "Segoe UI", weight, DWRITE_FONT_STYLE_NORMAL, size, "pt-br")).expect("fonte");
     unsafe {
-        let _ = tf.SetTextAlignment(align);
+        let _ = comum::cjk::alinhar(&tf, align);
         let _ = tf.SetParagraphAlignment(para);
-        let _ = tf.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_EMERGENCY_BREAK } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+        let _ = comum::cjk::quebrar(&tf, if wrap { DWRITE_WORD_WRAPPING_EMERGENCY_BREAK } else { DWRITE_WORD_WRAPPING_NO_WRAP });
         if let Ok(el) = app2d::dw().CreateEllipsisTrimmingSign(&tf) {
             let t = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
             let _ = tf.SetTrimming(&t, &el);

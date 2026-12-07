@@ -266,8 +266,8 @@ fn load_user() {
 fn lay(t: &str, fam: &str, size: f32, wt: DWRITE_FONT_WEIGHT, box_w: f32, wrap: bool) -> Option<IDWriteTextLayout> {
     let tf = cjk::format(ui::dw(), fam, wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br").or_else(|| cjk::format(ui::dw(), &ui::family(), wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br"))?;
     unsafe {
-        let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        let _ = tf.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+        let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
+        let _ = comum::cjk::quebrar(&tf, if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
         ui::dw().CreateTextLayout(&w(t), &tf, box_w, 2000.0).ok()
     }
 }

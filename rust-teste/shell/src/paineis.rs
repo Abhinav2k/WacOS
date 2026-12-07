@@ -564,7 +564,7 @@ fn fechar(ok: bool) {
 fn fmt(size: f32, wt: DWRITE_FONT_WEIGHT, a: DWRITE_TEXT_ALIGNMENT) -> IDWriteTextFormat {
     let tf = ui::format(size, wt, false, a);
     unsafe {
-        let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
         let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
     tf
@@ -898,9 +898,9 @@ unsafe fn desenha_fonte(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, wd: 
     let (peso, estilo) = peso_de(&st.estilo);
     let fam = wz(&st.familia);
     if let Ok(fp) = ui::dw().CreateTextFormat(pc(&fam), None, peso, estilo, DWRITE_FONT_STRETCH_NORMAL, tam, w!("")) {
-        let _ = fp.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        let _ = comum::cjk::alinhar(&fp, DWRITE_TEXT_ALIGNMENT_CENTER);
         let _ = fp.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        let _ = fp.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let _ = comum::cjk::quebrar(&fp, DWRITE_WORD_WRAPPING_NO_WRAP);
         if !st.familia.is_empty() {
             txt(dc, br, &tr("A rápida raposa marrom pula"), &fp, prev, texto);
         }

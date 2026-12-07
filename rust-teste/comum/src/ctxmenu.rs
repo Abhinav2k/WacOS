@@ -1298,7 +1298,7 @@ fn text_width(tf: &IDWriteTextFormat, s: &str) -> f32 {
 fn make_format(size: f32, wt: DWRITE_FONT_WEIGHT) -> Option<IDWriteTextFormat> {
     let tf = cjk::format(app2d::dw(), FONT.get(), wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br")?;
     unsafe {
-        let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let _ = crate::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
         let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         let ell = app2d::dw().CreateEllipsisTrimmingSign(&tf).ok();
         let trim = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
@@ -1379,7 +1379,7 @@ unsafe fn layout(l: &mut Level, sc: f32) -> (f32, f32) {
         // ícones do Tahoe: coluna de ícones à esquerda, texto depois dela
         l.tf_icon = cjk::format(app2d::dw(), cjk::icon_family(app2d::dw()), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, 13.0 * sc, "");
         if let Some(t) = &l.tf_icon {
-            let _ = t.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = crate::cjk::alinhar(t, DWRITE_TEXT_ALIGNMENT_CENTER);
             let _ = t.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
     }

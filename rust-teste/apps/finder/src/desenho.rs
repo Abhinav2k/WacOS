@@ -431,7 +431,7 @@ fn fmt_cached(cache: &mut HashMap<String, IDWriteTextFormat>, fam: &str, size: f
         .or_insert_with(|| {
             let f = cjk::format(app2d::dw(), fam, weight, DWRITE_FONT_STYLE_NORMAL, size, "pt-br").expect("fonte");
             unsafe {
-                let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                let _ = comum::cjk::alinhar(&f, DWRITE_TEXT_ALIGNMENT_CENTER);
                 let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             }
             f

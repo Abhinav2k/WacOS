@@ -1466,7 +1466,7 @@ pub(crate) unsafe fn sym(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, nam
         // meio ponto de resolução basta
         let tf = ui::format(s, DWRITE_FONT_WEIGHT_NORMAL, true, DWRITE_TEXT_ALIGNMENT_CENTER);
         let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
         tf
     });
     let (cx, cy) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
@@ -1520,9 +1520,9 @@ unsafe fn leo_gel(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, 
 fn leo_fmt(size: f32, bold: bool, center: bool) -> IDWriteTextFormat {
     let f = ui::format_face("Lucida Sans Unicode", size, if bold { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL });
     unsafe {
-        let _ = f.SetWordWrapping(if center { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+        let _ = comum::cjk::quebrar(&f, if center { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
         if center {
-            let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = comum::cjk::alinhar(&f, DWRITE_TEXT_ALIGNMENT_CENTER);
         }
         trimming(&f);
     }
@@ -3133,7 +3133,7 @@ fn gal_formats() {
     unsafe {
         for tf in &tfs[1..] {
             let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let _ = comum::cjk::quebrar(tf, DWRITE_WORD_WRAPPING_NO_WRAP);
         }
         let _ = tfs[0].SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     }
@@ -3857,7 +3857,7 @@ fn formats() {
     unsafe {
         for tf in [&b, &s, &g] {
             let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let _ = comum::cjk::quebrar(tf, DWRITE_WORD_WRAPPING_NO_WRAP);
         }
         let _ = t.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
         // texto que não cabe termina em "…" (como no Mac)

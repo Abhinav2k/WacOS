@@ -261,7 +261,7 @@ fn exe_of(h: HWND) -> String {
 fn fmt(size: f32, wt: DWRITE_FONT_WEIGHT, a: DWRITE_TEXT_ALIGNMENT, wrap: bool) -> IDWriteTextFormat {
     let tf = ui::format(size, wt, false, a);
     unsafe {
-        let _ = tf.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+        let _ = comum::cjk::quebrar(&tf, if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
         if wrap {
             let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
         }
@@ -271,7 +271,7 @@ fn fmt(size: f32, wt: DWRITE_FONT_WEIGHT, a: DWRITE_TEXT_ALIGNMENT, wrap: bool) 
 fn leo_fmt(size: f32, wt: DWRITE_FONT_WEIGHT) -> IDWriteTextFormat {
     let tf = ui::format_face("Lucida Sans Unicode", size, wt);
     unsafe {
-        let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_WRAP);
         let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     }
     tf
@@ -369,7 +369,7 @@ unsafe fn paint_leopard(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
         txt(dc, br, &st.info, &ti, rf(L_TX, y, w_ - 20.0, y + st.info_h + 4.0));
     }
     let tbtn = ui::format_face("Lucida Sans Unicode", 13.0, DWRITE_FONT_WEIGHT_NORMAL);
-    let _ = tbtn.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    let _ = comum::cjk::alinhar(&tbtn, DWRITE_TEXT_ALIGNMENT_CENTER);
     let _ = tbtn.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     g().btn = [rf(0.0, 0.0, 0.0, 0.0); 3];
     let pill = |i: usize, r: RectF, blue: bool| {

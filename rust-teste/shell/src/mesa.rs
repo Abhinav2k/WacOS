@@ -1460,8 +1460,8 @@ fn ensure_format() {
     st.tf = cjk::format(ui::dw(), &ui::family(), DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_STYLE_NORMAL, st.m.texto * key.0, "");
     if let Some(tf) = &st.tf {
         unsafe {
-            let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-            let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            let _ = comum::cjk::alinhar(tf, DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = comum::cjk::quebrar(tf, DWRITE_WORD_WRAPPING_WRAP);
             let dots = ui::dw().CreateEllipsisTrimmingSign(tf).ok();
             let t = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
             let _ = tf.SetTrimming(&t, dots.as_ref());

@@ -144,14 +144,14 @@ static STANDALONE: Global<bool> = Global::new(false);
 fn fmt(size: f32, w_: DWRITE_FONT_WEIGHT, a: DWRITE_TEXT_ALIGNMENT) -> Option<IDWriteTextFormat> {
     let f = cjk::format(app2d::dw(), &FAMILY.get().clone(), w_, DWRITE_FONT_STYLE_NORMAL, size, "pt-br")?;
     unsafe {
-        let _ = f.SetTextAlignment(a);
+        let _ = comum::cjk::alinhar(&f, a);
         let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     }
     Some(f)
 }
 fn trim_ellipsis(f: &IDWriteTextFormat) {
     unsafe {
-        let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let _ = comum::cjk::quebrar(f, DWRITE_WORD_WRAPPING_NO_WRAP);
         let tr_ = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
         if let Ok(el) = app2d::dw().CreateEllipsisTrimmingSign(f) {
             let _ = f.SetTrimming(&tr_, &el);
@@ -526,7 +526,7 @@ fn titulo_de(nome: &str) -> String {
 fn value_h(v: &str) -> f32 {
     let Some(tf) = fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING) else { return ROW };
     unsafe {
-        let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_WRAP);
         let vw = w(v);
         if let Ok(lay) = app2d::dw().CreateTextLayout(&vw, &tf, wid() - PAD - label_x(), 400.0) {
             let mut m = DWRITE_TEXT_METRICS::default();
@@ -725,7 +725,7 @@ unsafe fn paint(inf: &mut Info, rt: &ID2D1RenderTarget) {
         txt(rt, &b, label, &t_label, rf(PAD, yy, label_x() - 4.0, yy + ROW), text_c);
         let tv = fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING);
         if let Some(f) = &tv {
-            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            let _ = comum::cjk::quebrar(f, DWRITE_WORD_WRAPPING_WRAP);
         }
         txt(rt, &b, value, &tv, rf(label_x(), yy, ww - PAD, yy + vh), text_c);
         vh
@@ -861,7 +861,7 @@ unsafe fn paint(inf: &mut Info, rt: &ID2D1RenderTarget) {
                 }
                 let hint = fmt(10.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING);
                 if let Some(f) = &hint {
-                    let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                    let _ = comum::cjk::quebrar(f, DWRITE_WORD_WRAPPING_NO_WRAP);
                 }
                 txt(rt, &b, &tr(if editable { "Clique no cadeado para impedir alterações." } else { "Clique no cadeado para fazer alterações." }), &hint, rf(PAD, ly + 4.0, lx - 4.0, ly + 19.0), text2);
             }

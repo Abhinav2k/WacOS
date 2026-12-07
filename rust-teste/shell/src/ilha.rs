@@ -6696,9 +6696,9 @@ unsafe fn draw_content(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, m: Mo
                 // o "olá" escrito da esquerda para a direita, como a caneta do Mac
                 if st.tf_ola.is_none() {
                     let tf = ui::format_face("Segoe Script", 26.0, DWRITE_FONT_WEIGHT_NORMAL);
-                    let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                    let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
                     let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-                    let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                    let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
                     st.tf_ola = Some(tf);
                 }
                 let e = if anim::reduce_motion() { 1.0 } else { anim::ease_out(((t - 160.0) / 1150.0).clamp(0.0, 1.0) as f32) };
@@ -8276,7 +8276,7 @@ fn fmt(size: f32, wt: DWRITE_FONT_WEIGHT, a: DWRITE_TEXT_ALIGNMENT, icons: bool)
         // Leopard: a Lucida da barra de menus do tema
         let f = ui::format_face("Lucida Sans Unicode", size - 0.5, if wt.0 >= DWRITE_FONT_WEIGHT_SEMI_BOLD.0 { DWRITE_FONT_WEIGHT_BOLD } else { wt });
         unsafe {
-            let _ = f.SetTextAlignment(a);
+            let _ = comum::cjk::alinhar(&f, a);
         }
         f
     } else {
@@ -8284,7 +8284,7 @@ fn fmt(size: f32, wt: DWRITE_FONT_WEIGHT, a: DWRITE_TEXT_ALIGNMENT, icons: bool)
     };
     unsafe {
         let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
         if !icons {
             let sign = ui::dw().CreateEllipsisTrimmingSign(&tf).ok();
             let t = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
@@ -8302,7 +8302,7 @@ fn make_fonts() {
     use DWRITE_TEXT_ALIGNMENT_TRAILING as T;
     let letra_tf = fmt(11.5, SB, C, false);
     unsafe {
-        let _ = letra_tf.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        let _ = comum::cjk::quebrar(&letra_tf, DWRITE_WORD_WRAPPING_WRAP);
         let sign = ui::dw().CreateEllipsisTrimmingSign(&letra_tf).ok();
         let t = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_WORD, delimiter: 0, delimiterCount: 0 };
         let _ = letra_tf.SetTrimming(&t, sign.as_ref());
@@ -8325,7 +8325,7 @@ fn make_fonts() {
     // a resposta da IA, com quebra de linha
     let tf = if s().theme == Theme::Leopard { ui::format_face("Lucida Sans Unicode", 12.0, N) } else { ui::format(12.5, N, false, L) };
     unsafe {
-        let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_WRAP);
         let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     }
     ia().tf_resp = Some(tf);

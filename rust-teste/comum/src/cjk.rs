@@ -90,15 +90,80 @@ unsafe fn uniforme(tf: &IDWriteTextFormat, family: &str, weight: DWRITE_FONT_WEI
     let _ = tf.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, (m.ascent as f32 + m.descent as f32 + m.lineGap as f32) * em, m.ascent as f32 * em);
 }
 
-/// factory->CreateTextFormat(...) com a reserva CJK
+/// factory->CreateTextFormat(...) com a reserva CJK. Em árabe (idioma::rtl) o formato sai da direita para a esquerda:
+/// a ordem das palavras, a pontuação e os números/nomes em latim no meio da frase seguem o bidi do árabe. O layout das
+/// telas não é espelhado: o texto fica no mesmo lugar (alinhamento padrão "fim" = esquerda em RTL, e o alinhar() troca
+/// início <-> fim), só a frase dentro dele corre da direita para a esquerda.
 pub fn format(f: &IDWriteFactory, family: &str, weight: DWRITE_FONT_WEIGHT, style: DWRITE_FONT_STYLE, size: f32, locale: &str) -> Option<IDWriteTextFormat> {
+    format_dir(f, family, weight, style, size, locale, crate::idioma::rtl())
+}
+/// o mesmo, sempre da esquerda para a direita (conteúdo que o usuário digita: Terminal, editor do Notas, TextEdit)
+pub fn format_ltr(f: &IDWriteFactory, family: &str, weight: DWRITE_FONT_WEIGHT, style: DWRITE_FONT_STYLE, size: f32, locale: &str) -> Option<IDWriteTextFormat> {
+    format_dir(f, family, weight, style, size, locale, false)
+}
+fn format_dir(f: &IDWriteFactory, family: &str, weight: DWRITE_FONT_WEIGHT, style: DWRITE_FONT_STYLE, size: f32, locale: &str, rtl: bool) -> Option<IDWriteTextFormat> {
     let fam = wz(family);
+    // árabe: o locale do formato também, para a escolha de glifos e o fallback (a SF Pro não tem árabe: Segoe UI)
+    let locale = if rtl && (locale.is_empty() || locale.eq_ignore_ascii_case("pt-br")) { crate::idioma::locale() } else { locale };
     let loc = wz(locale);
     unsafe {
         let tf = f.CreateTextFormat(pc(&fam), None, weight, style, DWRITE_FONT_STRETCH_NORMAL, size, pc(&loc)).ok()?;
         apply(f, &tf);
         uniforme(&tf, family, weight, style, size);
+        if rtl {
+            let _ = tf.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+            let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING); // o "início" visual de antes (esquerda)
+        }
         Some(tf)
+    }
+}
+
+/// SetTextAlignment que respeita o formato RTL (árabe): início e fim trocam, para o texto ficar no mesmo lado da tela
+/// que nos outros idiomas (o layout não é espelhado). Formatos da esquerda para a direita: igual ao SetTextAlignment.
+/// Aceita IDWriteTextFormat e IDWriteTextLayout.
+pub fn alinhar<T: Interface>(f: &T, a: DWRITE_TEXT_ALIGNMENT) -> windows::core::Result<()> {
+    let tf: IDWriteTextFormat = f.cast()?;
+    unsafe {
+        let a = if tf.GetReadingDirection() == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT {
+            match a {
+                // parágrafo (o código pediu quebra de linha): em árabe, alinhado à direita
+                DWRITE_TEXT_ALIGNMENT_LEADING | DWRITE_TEXT_ALIGNMENT_TRAILING if e_paragrafo(&tf) => DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_TEXT_ALIGNMENT_LEADING => DWRITE_TEXT_ALIGNMENT_TRAILING,
+                DWRITE_TEXT_ALIGNMENT_TRAILING => DWRITE_TEXT_ALIGNMENT_LEADING,
+                o => o,
+            }
+        } else {
+            a
+        };
+        tf.SetTextAlignment(a)
+    }
+}
+
+/// Formatos em que o código pediu quebra de linha (parágrafos), pelo endereço do objeto COM. O DirectWrite já quebra
+/// por padrão, então só a chamada explícita (quebrar) diz que o texto é um parágrafo e não um rótulo de uma linha.
+static PARAGRAFOS: Global<Option<std::collections::HashSet<usize>>> = Global::new(None);
+fn e_paragrafo(tf: &IDWriteTextFormat) -> bool {
+    PARAGRAFOS.get().as_ref().is_some_and(|s| s.contains(&(tf.as_raw() as usize)))
+}
+/// SetWordWrapping que, num formato RTL (árabe), deixa os parágrafos alinhados à direita, como um texto árabe corrido.
+/// Formatos da esquerda para a direita: igual ao SetWordWrapping. Aceita IDWriteTextFormat e IDWriteTextLayout.
+pub fn quebrar<T: Interface>(f: &T, w: DWRITE_WORD_WRAPPING) -> windows::core::Result<()> {
+    let tf: IDWriteTextFormat = f.cast()?;
+    unsafe {
+        tf.SetWordWrapping(w)?;
+        if tf.GetReadingDirection() == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT {
+            let k = tf.as_raw() as usize;
+            let s = PARAGRAFOS.get().get_or_insert_with(Default::default);
+            if w == DWRITE_WORD_WRAPPING_NO_WRAP {
+                s.remove(&k);
+            } else {
+                s.insert(k);
+                if tf.GetTextAlignment() == DWRITE_TEXT_ALIGNMENT_TRAILING {
+                    let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                }
+            }
+        }
+        Ok(())
     }
 }
 

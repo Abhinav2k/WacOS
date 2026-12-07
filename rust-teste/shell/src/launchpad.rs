@@ -1083,8 +1083,8 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
         thread_local!(static TF_LEO: IDWriteTextFormat = {
             let f = ui::format_face("Lucida Sans Unicode", 12.0, DWRITE_FONT_WEIGHT_BOLD);
             unsafe {
-                let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-                let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                let _ = comum::cjk::alinhar(&f, DWRITE_TEXT_ALIGNMENT_CENTER);
+                let _ = comum::cjk::quebrar(&f, DWRITE_WORD_WRAPPING_NO_WRAP);
                 let d = ui::dw().CreateEllipsisTrimmingSign(&f).ok();
                 let t = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
                 let _ = f.SetTrimming(&t, d.as_ref());

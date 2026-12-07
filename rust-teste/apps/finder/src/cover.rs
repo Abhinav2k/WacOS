@@ -534,7 +534,7 @@ pub unsafe fn draw_icon_grid(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Sol
                 // discos: o espaço livre embaixo do nome, em azul (issue #60)
                 let info = drive_info_k(&e.path, true);
                 if !info.is_empty() && m.lineCount == 1 {
-                    let _ = tf_label.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                    let _ = comum::cjk::alinhar(&tf_label, DWRITE_TEXT_ALIGNMENT_CENTER);
                     b.SetColor(&pal.accent);
                     let y = lr.top + m.top + m.height + 1.0;
                     text(rt, &info, &tf_label, rf(lr.left, y, lr.right, y + m.height * 2.0 + 2.0), &br(b));

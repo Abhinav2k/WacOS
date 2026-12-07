@@ -532,9 +532,9 @@ type Br = ID2D1SolidColorBrush;
 unsafe fn txt(dc: &Dc, br: &Br, s_: &str, size: f32, wgt: DWRITE_FONT_WEIGHT, al: DWRITE_TEXT_ALIGNMENT, r: RectF, cl: Cor, display: bool) {
     let fam = if display { "SF Pro Display".to_string() } else { ui::family() };
     let Some(tf) = cjk::format(ui::dw(), &fam, wgt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br") else { return };
-    let _ = tf.SetTextAlignment(al);
+    let _ = comum::cjk::alinhar(&tf, al);
     let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
     br.SetColor(&cl);
     dc.DrawText(&w(s_), &tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
@@ -1026,9 +1026,9 @@ unsafe fn paint_digital(dc: &Dc, br: &Br, w_: f32, h: f32, dark: bool) {
 #[allow(clippy::too_many_arguments)]
 unsafe fn txt_corte(dc: &Dc, br: &Br, s_: &str, size: f32, wgt: DWRITE_FONT_WEIGHT, r: RectF, cl: Cor, wrap: bool) {
     let Some(tf) = cjk::format(ui::dw(), &ui::family(), wgt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br") else { return };
-    let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_LEADING);
     let _ = tf.SetParagraphAlignment(if wrap { DWRITE_PARAGRAPH_ALIGNMENT_NEAR } else { DWRITE_PARAGRAPH_ALIGNMENT_CENTER });
-    let _ = tf.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+    let _ = comum::cjk::quebrar(&tf, if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
     let dots = ui::dw().CreateEllipsisTrimmingSign(&tf).ok();
     let t = DWRITE_TRIMMING { granularity: if wrap { DWRITE_TRIMMING_GRANULARITY_WORD } else { DWRITE_TRIMMING_GRANULARITY_CHARACTER }, delimiter: 0, delimiterCount: 0 };
     let _ = tf.SetTrimming(&t, dots.as_ref());

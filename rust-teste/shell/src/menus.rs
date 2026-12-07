@@ -288,7 +288,7 @@ fn formats() -> (IDWriteTextFormat, IDWriteTextFormat) {
         st.tf_icon = cjk::format(ui::dw(), cjk::icon_family(ui::dw()), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, 13.0, "");
         if let Some(f) = &st.tf_icon {
             unsafe {
-                let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                let _ = comum::cjk::alinhar(f, DWRITE_TEXT_ALIGNMENT_CENTER);
                 let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             }
         }

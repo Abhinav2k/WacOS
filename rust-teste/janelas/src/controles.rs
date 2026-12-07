@@ -508,9 +508,9 @@ impl Canvas {
                     }
                 }
             }
-            let _ = tf.SetTextAlignment(al);
+            let _ = comum::cjk::alinhar(&tf, al);
             let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let _ = tf.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+            let _ = comum::cjk::quebrar(&tf, if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
             let tr = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
             let _ = tf.SetTrimming(&tr, None);
             self.set(cc);
@@ -562,7 +562,7 @@ fn text_height(s: &str, size: f32, weight: DWRITE_FONT_WEIGHT, width: f32) -> f3
     let sw: Vec<u16> = s.encode_utf16().collect();
     unsafe {
         let Some(tf) = comum::cjk::format(dw, &f.face, weight, DWRITE_FONT_STYLE_NORMAL, size, "pt-br") else { return 0.0 };
-        let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
         let Ok(lay) = dw.CreateTextLayout(&sw, &tf, width, 4000.0) else { return 0.0 };
         let mut m = DWRITE_TEXT_METRICS::default();
         let _ = lay.GetMetrics(&mut m);

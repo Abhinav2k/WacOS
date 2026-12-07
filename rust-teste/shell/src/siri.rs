@@ -667,7 +667,7 @@ fn tfs() -> (IDWriteTextFormat, IDWriteTextFormat) {
             let a = ui::fmt(15.0, DWRITE_FONT_WEIGHT_NORMAL);
             unsafe {
                 for f in [&q, &a] {
-                    let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+                    let _ = comum::cjk::quebrar(f, DWRITE_WORD_WRAPPING_WRAP);
                     let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
                 }
             }

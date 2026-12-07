@@ -755,9 +755,9 @@ pub fn fundo() -> Page {
         let grid = custom(HEAD + count.div_ceil(per_row) as f32 * (TH + LABEL + GAP) + 10.0, move |c, rr| unsafe {
             text(c, &title, rf(rr.left + 2.0, rr.top, rr.right - 160.0, rr.top + 24.0), &c.bold, c.text);
             if items.len() > 4 {
-                let _ = c.body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                let _ = comum::cjk::alinhar(&c.body, DWRITE_TEXT_ALIGNMENT_TRAILING);
                 text(c, &if open { tr("Mostrar Menos") } else { cf!(tr("Mostrar Todas (%d)"), items.len() as i32) }, rf(rr.right - 200.0, rr.top, rr.right, rr.top + 24.0), &c.body, c.text2);
-                let _ = c.body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                let _ = comum::cjk::alinhar(&c.body, DWRITE_TEXT_ALIGNMENT_LEADING);
             }
             let top = rr.top + HEAD;
             let per = (((rr.right - rr.left + GAP) / (TW + GAP)) as usize).max(1);

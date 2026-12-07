@@ -2321,12 +2321,12 @@ fn paint_leopard() {
         push_op(&dc, fade, None);
         thread_local!(static TFS: (IDWriteTextFormat, IDWriteTextFormat, IDWriteTextFormat) = {
             let h = ui::format_face("Lucida Sans Unicode", 11.0, DWRITE_FONT_WEIGHT_NORMAL);
-            unsafe { let _ = h.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING); }
+            unsafe { let _ = comum::cjk::alinhar(&h, DWRITE_TEXT_ALIGNMENT_TRAILING); }
             let all = (ui::format_face("Lucida Sans Unicode", 13.0, DWRITE_FONT_WEIGHT_BOLD), ui::format_face("Lucida Sans Unicode", 12.0, DWRITE_FONT_WEIGHT_NORMAL), h);
             unsafe {
                 for f in [&all.0, &all.1, &all.2] {
                     let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-                    let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                    let _ = comum::cjk::quebrar(f, DWRITE_WORD_WRAPPING_NO_WRAP);
                 }
             }
             all
@@ -2661,7 +2661,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, in_glass: bool, fade: f32, scale: f3
     let field = if gg { rf(if st.query.is_empty() && st.mode != 0 { 58.0 } else { 20.0 }, 0.0, fpw - 38.0, fh) } else { rf(56.0, 0.0, fpw - 20.0, fh) };
     thread_local!(static TF_GG: IDWriteTextFormat = {
         let f = ui::fmt(22.0, DWRITE_FONT_WEIGHT_NORMAL);
-        unsafe { let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); }
+        unsafe { let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); let _ = comum::cjk::quebrar(&f, DWRITE_WORD_WRAPPING_NO_WRAP); }
         f
     });
     let tf_f = if gg { TF_GG.with(|t| t.clone()) } else { tf(TF_FIELD) };
@@ -2919,7 +2919,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, in_glass: bool, fade: f32, scale: f3
                 thread_local!(static TF_CELL_GG: IDWriteTextFormat = {
                     let f = ui::format(13.0, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER);
                     unsafe {
-                        let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                        let _ = comum::cjk::quebrar(&f, DWRITE_WORD_WRAPPING_NO_WRAP);
                         let dots = ui::dw().CreateEllipsisTrimmingSign(&f).ok();
                         let t = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
                         let _ = f.SetTrimming(&t, dots.as_ref());
@@ -2969,7 +2969,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, in_glass: bool, fade: f32, scale: f3
                 thread_local!(static TFG: (IDWriteTextFormat, IDWriteTextFormat) = {
                     let a = ui::fmt(17.0, DWRITE_FONT_WEIGHT_NORMAL);
                     let b = ui::fmt(15.0, DWRITE_FONT_WEIGHT_NORMAL);
-                    unsafe { for f in [&a, &b] { let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); } }
+                    unsafe { for f in [&a, &b] { let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); let _ = comum::cjk::quebrar(f, DWRITE_WORD_WRAPPING_NO_WRAP); } }
                     (a, b)
                 });
                 let (tft, tfs) = TFG.with(|t| t.clone());
@@ -4451,7 +4451,7 @@ fn formats() {
     unsafe {
         for tf in &tfs[..5] {
             let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let _ = comum::cjk::quebrar(tf, DWRITE_WORD_WRAPPING_NO_WRAP);
             let _ = tf.SetTrimming(&t, None);
         }
         let _ = tfs[TF_HEAD].SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);

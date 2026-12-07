@@ -855,7 +855,7 @@ fn fmt(size: f32, wt: DWRITE_FONT_WEIGHT, family: Option<&str>, wrap: bool) -> I
         None => ui::fmt(size, wt),
     };
     unsafe {
-        let _ = tf.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+        let _ = comum::cjk::quebrar(&tf, if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
         let ell = ui::dw().CreateEllipsisTrimmingSign(&tf).ok();
         let t = DWRITE_TRIMMING { granularity: if wrap { DWRITE_TRIMMING_GRANULARITY_WORD } else { DWRITE_TRIMMING_GRANULARITY_CHARACTER }, delimiter: 0, delimiterCount: 0 };
         let _ = tf.SetTrimming(&t, ell.as_ref());
@@ -875,7 +875,7 @@ unsafe fn text(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, s: &str, tf: 
     if s.is_empty() {
         return;
     }
-    let _ = tf.SetTextAlignment(al);
+    let _ = comum::cjk::alinhar(tf, al);
     let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     let w_ = w(s);
     if shadow {

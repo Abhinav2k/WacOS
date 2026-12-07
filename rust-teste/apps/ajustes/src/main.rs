@@ -795,9 +795,9 @@ pub fn ask_text(title: &str, message: &str, ok_label: &str, password: bool, ok: 
 fn format(family: &str, size: f32, weight: DWRITE_FONT_WEIGHT, al: DWRITE_TEXT_ALIGNMENT, wrap: bool) -> IDWriteTextFormat {
     let f = cjk::format(dw(), family, weight, DWRITE_FONT_STYLE_NORMAL, size, "pt-br").expect("fonte");
     unsafe {
-        let _ = f.SetTextAlignment(al);
+        let _ = comum::cjk::alinhar(&f, al);
         let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        let _ = f.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+        let _ = comum::cjk::quebrar(&f, if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
         if !wrap {
             if let Ok(e) = dw().CreateEllipsisTrimmingSign(&f) {
                 let t = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
@@ -821,7 +821,7 @@ fn create_formats() -> Fonts {
         let f = format("Lucida Sans Unicode", size, if bold { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL }, al, false);
         if wrap {
             unsafe {
-                let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+                let _ = comum::cjk::quebrar(&f, DWRITE_WORD_WRAPPING_WRAP);
                 let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
             }
         }
@@ -1359,9 +1359,9 @@ fn draw_slider(c: &Ctx, r: &Row, row: RectF, arrastando: bool) {
             let dx = (t.left + slider_default(r) * (t.right - t.left)).round() + 0.5;
             c.br.SetColor(&c.text3);
             c.rt.DrawLine(pt(dx, t.bottom + 5.0), pt(dx, t.bottom + 10.0), &c.br, 1.0, None);
-            let _ = small.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = comum::cjk::alinhar(&small, DWRITE_TEXT_ALIGNMENT_CENTER);
             text(c, "Padrão", rf(dx - 40.0, t.bottom + 10.0, dx + 40.0, t.bottom + 24.0), &small, c.text2);
-            let _ = small.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+            let _ = comum::cjk::alinhar(&small, DWRITE_TEXT_ALIGNMENT_LEADING);
         }
         // botão: círculo branco com sombra, como no Mac
         fill_ellipse(c, pt(kx, cy + 0.6), 9.6, col(0.0, 0.0, 0.0, if dark { 0.45 } else { 0.18 }));
@@ -1377,9 +1377,9 @@ fn draw_slider(c: &Ctx, r: &Row, row: RectF, arrastando: bool) {
             if glyph {
                 text(c, s, r_, &c.glyph_small, c.text2);
             } else {
-                let _ = small.SetTextAlignment(if left { DWRITE_TEXT_ALIGNMENT_TRAILING } else { DWRITE_TEXT_ALIGNMENT_LEADING });
+                let _ = comum::cjk::alinhar(&small, if left { DWRITE_TEXT_ALIGNMENT_TRAILING } else { DWRITE_TEXT_ALIGNMENT_LEADING });
                 text(c, s, r_, &small, c.text2);
-                let _ = small.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                let _ = comum::cjk::alinhar(&small, DWRITE_TEXT_ALIGNMENT_LEADING);
             }
         };
         end(&r.min_glyph, true);
@@ -1527,10 +1527,10 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
                         draw_up_down(c, right - 4.0, cy, tx2);
                     }
                     let w_ = text_width(&v, &body);
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_TRAILING);
                     let gap = if a().tahoe { 6.0 } else { 0.0 }; // o círculo é mais largo que as setinhas
                     text(c, &v, rf(right - 16.0 - gap - w_.min(260.0) - 2.0, rr_.top, right - 14.0 - gap, rr_.bottom), &body, tx);
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_LEADING);
                     a().hits.push(hit(H::Popup, rf(right - 30.0 - w_, rr_.top, right + 6.0, rr_.bottom), gi_, ri_));
                     right -= 30.0 + w_;
                 }
@@ -1546,9 +1546,9 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
                 draw_chevron_right(c, right - 3.0, cy, c.text3);
                 let v = r.value.as_ref().map(|f| f()).unwrap_or_default();
                 if !v.is_empty() {
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_TRAILING);
                     text(c, &v, rf(rr_.left + 160.0, rr_.top, right - 16.0, rr_.bottom), &body, tx2);
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_LEADING);
                     right -= text_width(&v, &body) + 10.0;
                 }
                 a().hits.push(hit(H::Link, rr_, gi_, ri_));
@@ -1563,11 +1563,11 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
             Kind::Value => {
                 let v = r.value.as_ref().map(|f| f()).unwrap_or_default();
                 if !v.is_empty() {
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_TRAILING);
                     let display = if r.literal_value { v } else { tr(&v) };
                     let w_ = text_width_literal(&display, &body).min((rr_.right - rr_.left) * 0.62);
                     text_literal(c, &display, rf(right - w_ - 1.0, rr_.top, right, rr_.bottom), &body, tx2);
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_LEADING);
                     right -= w_ + 12.0;
                 }
                 if r.click.is_some() {

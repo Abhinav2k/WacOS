@@ -194,9 +194,9 @@ pub fn fmt_full(size: f32, peso: DWRITE_FONT_WEIGHT, align: DWRITE_TEXT_ALIGNMEN
     let fam = fam.map(str::to_string).unwrap_or_else(family);
     let f = cjk::format(dw(), &fam, peso, DWRITE_FONT_STYLE_NORMAL, size, "").expect("CreateTextFormat");
     unsafe {
-        let _ = f.SetTextAlignment(align);
+        let _ = crate::cjk::alinhar(&f, align);
         let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        let _ = f.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+        let _ = crate::cjk::quebrar(&f, if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
         if !wrap {
             let t = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
             let e = dw().CreateEllipsisTrimmingSign(&f).ok();

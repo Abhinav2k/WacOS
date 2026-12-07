@@ -1450,9 +1450,9 @@ pub fn format(size: f32, wt: DWRITE_FONT_WEIGHT, icons: bool, a: DWRITE_TEXT_ALI
     let fam = if icons { icon_family() } else { family() };
     let tf = cjk::format(dw(), &fam, wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br").or_else(|| cjk::format(dw(), "Segoe UI", wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br")).expect("fonte");
     unsafe {
-        let _ = tf.SetTextAlignment(a);
+        let _ = comum::cjk::alinhar(&tf, a);
         let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
     }
     tf
 }
@@ -1464,7 +1464,7 @@ pub fn format_face(face: &str, size: f32, wt: DWRITE_FONT_WEIGHT) -> IDWriteText
     match cjk::format(dw(), face, wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br") {
         Some(tf) => unsafe {
             let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
             tf
         },
         None => fmt(size, wt),
@@ -1952,9 +1952,9 @@ pub fn doc_pixels(name: &str, px: i32) -> Option<Img> {
         let mx = (pg.left + pg.right) / 2.0;
         let text = |t: &str, fam: &str, size: f32, wt: DWRITE_FONT_WEIGHT, bx: RectF| {
             let Some(tf) = cjk::format(&dwf, fam, wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br") else { return };
-            let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
             let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
             let ws = w(t);
             rt.DrawText(&ws, &tf, &bx, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         };

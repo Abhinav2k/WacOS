@@ -1581,8 +1581,8 @@ fn fmt(size: f32, wt: DWRITE_FONT_WEIGHT, title: bool, al: DWRITE_TEXT_ALIGNMENT
     let fam = if title { a().font_title.clone() } else { a().font_ui.clone() };
     let f = cjk::format(dw(), &fam, wt, DWRITE_FONT_STYLE_NORMAL, size, comum::idioma::locale())?;
     unsafe {
-        let _ = f.SetTextAlignment(al);
-        let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        let _ = comum::cjk::alinhar(&f, al);
+        let _ = comum::cjk::quebrar(&f, DWRITE_WORD_WRAPPING_WRAP);
     }
     Some(f)
 }
