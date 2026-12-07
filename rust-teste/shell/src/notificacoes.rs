@@ -761,7 +761,9 @@ fn glass_end() {
         unsafe {
             let _ = GetClientRect(st.back, &mut wr);
         }
-        backdrop::set_pieces(st.back, wr.right as f32, wr.bottom as f32, &st.pecas, st.peca_tinta, 0.0);
+        // cartões com texto: desfoque mínimo e piso de tinta como o Spotlight e a Central de Controle; com 0 o slider
+        // de tinta lá embaixo deixava o cartão quase sem fosco e o texto ficava em cima do app de trás (modo claro)
+        backdrop::set_pieces(st.back, wr.right as f32, wr.bottom as f32, &st.pecas, st.peca_tinta, 20.0);
         st.pecas.clear();
         return;
     }
@@ -796,7 +798,7 @@ fn colors() -> Pal {
         return if dark {
             p([col(0.10, 0.10, 0.11, 0.40), col(0.16, 0.16, 0.17, 0.36), col(1.0, 1.0, 1.0, 0.95), col(1.0, 1.0, 1.0, 0.62), col(1.0, 1.0, 1.0, 0.10), col(0.24, 0.24, 0.25, 0.98), col(1.0, 1.0, 1.0, 0.85), col(1.0, 1.0, 1.0, 0.14), col(1.0, 1.0, 1.0, 0.97)])
         } else {
-            p([col(1.0, 1.0, 1.0, 0.50), col(1.0, 1.0, 1.0, 0.42), col(0.0, 0.0, 0.0, 0.88), col(0.0, 0.0, 0.0, 0.55), col(1.0, 1.0, 1.0, 0.45), col(0.98, 0.98, 0.98, 0.98), col(0.0, 0.0, 0.0, 0.62), col(0.0, 0.0, 0.0, 0.07), col(1.0, 1.0, 1.0, 0.97)])
+            p([col(0.98, 0.98, 0.99, 0.74), col(0.98, 0.98, 0.99, 0.66), col(0.0, 0.0, 0.0, 0.88), col(0.0, 0.0, 0.0, 0.55), col(1.0, 1.0, 1.0, 0.45), col(0.98, 0.98, 0.98, 0.98), col(0.0, 0.0, 0.0, 0.62), col(0.0, 0.0, 0.0, 0.07), col(1.0, 1.0, 1.0, 0.97)])
         };
     }
     if dark {
