@@ -214,7 +214,15 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             }
             if ymax >= 0 {
                 let cc = (ymin + ymax) / 2 - y0;
-                let want = ((20.0 * sc) as i32).max(2 * cc + 1);
+                let mut want = ((20.0 * sc) as i32).max(2 * cc + 1);
+                // até o pé da barra: pelo centro do desenho a conta dá um a menos quando a barra tem altura par (o Discord,
+                // 32 px, media 31) e a linha de baixo do Fechar aceso, desenhado pelo app (HTML no Electron), ficava
+                // vermelha embaixo da faixa (07/12/2026). Desce na coluna do × enquanto é a cor da barra, até 3 pt
+                let xc = c0.round() as i32;
+                let ate = want + (3.0 * sc).round() as i32;
+                while want < ate && y0 + want < hh && at(xc, y0 + want) == bg {
+                    want += 1;
+                }
                 let rf_ = if i.bar_cor != 0 { i.bar_cor } else { i.bar_h };
                 let nb = if rf_ >= (48.0 * sc) as i32 || (rf_ / 2 - cc).abs() > (4.0 * sc) as i32 { want } else { 0 };
                 if nb != i.bar_glyph {
