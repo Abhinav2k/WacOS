@@ -820,3 +820,7 @@
 { L"África", L"Châu Phi" },
 { L"Launchpad em tela cheia (Tahoe e Golden Gate)", L"Launchpad toàn màn hình (Tahoe và Golden Gate)" },
 { L"Abre o Launchpad em tela inteira em vez do painel Aplicativos do Spotlight.", L"Mở Launchpad toàn màn hình thay vì bảng Ứng dụng của Spotlight." },
+{ L"Programas excluídos", L"Ứng dụng bị loại trừ" },
+{ L"Lista local dos executáveis excluídos do App Nap.", L"Các ứng dụng trên PC này mà App Nap không làm chậm." },
+{ L"Programas excluídos do App Nap", L"Ứng dụng bị loại trừ khỏi App Nap" },
+{ L"Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).", L"Phân tách tên các tệp thực thi không bao giờ bị làm chậm bằng dấu phẩy (ví dụ: app.exe)." },

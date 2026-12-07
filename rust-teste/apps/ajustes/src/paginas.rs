@@ -520,8 +520,8 @@ pub fn energia() -> Page {
     let excluir_btn = button("Programas excluídos", "Editar…", || {
         let current = setting("app_nap_excluir", "ableton*,audiocore*,insightful*,workpuls*,claude.exe");
         ask_text(
-            "Programas excluídos do App Nap",
-            "Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).",
+            &tr("Programas excluídos do App Nap"),
+            &tr("Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe)."),
             "Salvar",
             false,
             Rc::new(|value| set_setting("app_nap_excluir", value.trim())),

@@ -1003,3 +1003,7 @@
 { L"Animações com mola", L"Spring animations" },
 { L"A ampliação e o ocultar automático seguem uma mola que pode ser interrompida; a rolagem da galeria de widgets desliza com inércia.", L"Magnification and auto-hide follow a spring that can be interrupted; scrolling the widget gallery glides with momentum." },
 { L"Mostrar Arquivos Ocultos", L"Show Hidden Files" },
+{ L"Programas excluídos", L"Excluded Apps" },
+{ L"Lista local dos executáveis excluídos do App Nap.", L"Apps on this PC that App Nap leaves alone." },
+{ L"Programas excluídos do App Nap", L"Apps Excluded from App Nap" },
+{ L"Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).", L"Separate the app file names with commas; these apps are never slowed down (e.g. app.exe)." },

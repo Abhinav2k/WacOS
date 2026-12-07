@@ -752,3 +752,7 @@
 { L"África", L"Afryka" },
 { L"Launchpad em tela cheia (Tahoe e Golden Gate)", L"Pełnoekranowy Launchpad (Tahoe i Golden Gate)" },
 { L"Abre o Launchpad em tela inteira em vez do painel Aplicativos do Spotlight.", L"Otwiera Launchpad na pełnym ekranie zamiast panelu Aplikacje w Spotlight." },
+{ L"Programas excluídos", L"Wykluczone aplikacje" },
+{ L"Lista local dos executáveis excluídos do App Nap.", L"Aplikacje na tym komputerze, których App Nap nie spowalnia." },
+{ L"Programas excluídos do App Nap", L"Aplikacje wykluczone z App Nap" },
+{ L"Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).", L"Oddziel przecinkami nazwy plików wykonywalnych, które nigdy nie mają być spowalniane (np. app.exe)." },

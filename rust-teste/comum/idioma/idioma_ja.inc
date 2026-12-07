@@ -752,3 +752,7 @@
 { L"África", L"アフリカ" },
 { L"Launchpad em tela cheia (Tahoe e Golden Gate)", L"フルスクリーン Launchpad（Tahoe と Golden Gate）" },
 { L"Abre o Launchpad em tela inteira em vez do painel Aplicativos do Spotlight.", L"Spotlight のアプリパネルの代わりに Launchpad をフルスクリーンで開きます。" },
+{ L"Programas excluídos", L"除外するApp" },
+{ L"Lista local dos executáveis excluídos do App Nap.", L"App Napで速度を落とさないこのPCのApp。" },
+{ L"Programas excluídos do App Nap", L"App Napから除外するApp" },
+{ L"Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).", L"速度を落とさない実行ファイル名をコンマで区切って入力してください（例: app.exe）。" },

@@ -917,3 +917,7 @@
 { L"África", L"非洲" },
 { L"Launchpad em tela cheia (Tahoe e Golden Gate)", L"全屏启动台（Tahoe 和 Golden Gate）" },
 { L"Abre o Launchpad em tela inteira em vez do painel Aplicativos do Spotlight.", L"以全屏打开启动台，而不是聚焦搜索的应用程序面板。" },
+{ L"Programas excluídos", L"排除的App" },
+{ L"Lista local dos executáveis excluídos do App Nap.", L"App Nap 不会降低速度的本机App。" },
+{ L"Programas excluídos do App Nap", L"从 App Nap 中排除的App" },
+{ L"Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).", L"用逗号分隔不应降低速度的可执行文件名（例如 app.exe）。" },

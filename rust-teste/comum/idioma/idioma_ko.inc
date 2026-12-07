@@ -752,3 +752,7 @@
 { L"África", L"아프리카" },
 { L"Launchpad em tela cheia (Tahoe e Golden Gate)", L"전체 화면 Launchpad (Tahoe 및 Golden Gate)" },
 { L"Abre o Launchpad em tela inteira em vez do painel Aplicativos do Spotlight.", L"Spotlight 앱 패널 대신 Launchpad를 전체 화면으로 엽니다." },
+{ L"Programas excluídos", L"제외된 앱" },
+{ L"Lista local dos executáveis excluídos do App Nap.", L"App Nap이 속도를 낮추지 않는 이 PC의 앱입니다." },
+{ L"Programas excluídos do App Nap", L"App Nap에서 제외된 앱" },
+{ L"Separe por vírgula os nomes dos executáveis que não devem entrar em economia (ex.: app.exe).", L"속도를 낮추지 않을 실행 파일 이름을 쉼표로 구분하십시오(예: app.exe)." },
