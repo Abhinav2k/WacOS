@@ -76,6 +76,93 @@ const WM_NC_BFRAME: u32 = WM_APP + 93;
 const T_TICK: usize = 1;
 const T_FOCO: usize = 2;
 const T_ANIM: usize = 3;
+const T_WIN: usize = 4;
+// pedido de 07/12/2026 (2ª rodada): o Win com a Central aberta. Com ela em foco o gancho do teclado não vê as teclas;
+// fechar a Central no Win (1ª rodada) impedia tirar print dela aberta. Agora a Central só sai da FRENTE: a frente vai para
+// a janela que estava antes dela (o gancho volta a ver as teclas) e ela continua visível. Win sozinho → a ação do Win
+// (Launchpad/Spotlight) e a Central fecha; Win+Shift+S/3/4 → a Captura do WacOS pega a Central aberta e, quando a captura
+// termina, a Central volta a ter o foco
+static WIN_EST: AtomicU32 = AtomicU32::new(0); // 0 nada; 1 Win apertado; 2 soltou; 3 a captura está na frente
+static WIN_COMBO: AtomicU32 = AtomicU32::new(0);
+static WIN_T: AtomicU32 = AtomicU32::new(0);
+static WIN_ALVO: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+static WIN_ANTES: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+fn tecla_desce(v: VIRTUAL_KEY) -> bool {
+    unsafe { comum::windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(v.0 as i32) as u16 & 0x8000 != 0 }
+}
+fn win_solta_frente(h: HWND) {
+    unsafe {
+        let mut alvo = HWND(WIN_ANTES.load(Ordering::Relaxed) as *mut c_void);
+        let mut pid = 0;
+        if !alvo.0.is_null() {
+            GetWindowThreadProcessId(alvo, Some(&mut pid));
+        }
+        if alvo.0.is_null() || !IsWindowVisible(alvo).as_bool() || pid == GetCurrentProcessId() {
+            alvo = GetShellWindow();
+        }
+        WIN_ALVO.store(alvo.0 as isize, Ordering::Relaxed);
+        WIN_COMBO.store(0, Ordering::Relaxed);
+        WIN_EST.store(1, Ordering::Relaxed);
+        let _ = SetForegroundWindow(alvo);
+        SetTimer(h, T_WIN, 40, None);
+    }
+}
+fn win_fim(h: HWND, volta: bool) {
+    WIN_EST.store(0, Ordering::Relaxed);
+    unsafe {
+        let _ = KillTimer(h, T_WIN);
+        if volta && n().open {
+            let _ = SetForegroundWindow(h);
+            let _ = SetFocus(h);
+        }
+    }
+}
+fn win_vigia(h: HWND) {
+    if !n().open {
+        WIN_EST.store(0, Ordering::Relaxed);
+        unsafe {
+            let _ = KillTimer(h, T_WIN);
+        }
+        return;
+    }
+    let agora = unsafe { GetTickCount() };
+    let win = tecla_desce(VK_LWIN) || tecla_desce(VK_RWIN);
+    let f = unsafe { GetForegroundWindow() };
+    let cls = shell::class_name(f);
+    match WIN_EST.load(Ordering::Relaxed) {
+        1 => {
+            if tecla_desce(VK_SHIFT) || tecla_desce(VK_CONTROL) || tecla_desce(VK_MENU) {
+                WIN_COMBO.store(1, Ordering::Relaxed);
+            }
+            if !win {
+                WIN_EST.store(2, Ordering::Relaxed);
+                WIN_T.store(agora, Ordering::Relaxed);
+            }
+        }
+        2 => {
+            let dt = agora.wrapping_sub(WIN_T.load(Ordering::Relaxed));
+            if cls.contains("Captura") {
+                WIN_EST.store(3, Ordering::Relaxed);
+            } else if f == h {
+                win_fim(h, false);
+            } else if WIN_COMBO.load(Ordering::Relaxed) == 0 {
+                // Win sozinho: o gancho abre a ação do Win; a Central sai
+                log!("notificações: fechou (tecla Windows)");
+                win_fim(h, false);
+                close("tecla Windows");
+            } else if dt > 2500 || (f.0 as isize != WIN_ALVO.load(Ordering::Relaxed) && dt > 300) {
+                // atalho sem captura (ou ela não veio): a Central volta para a frente
+                win_fim(h, true);
+            }
+        }
+        _ => {
+            // a captura na frente: espera ela sair
+            if !cls.contains("Captura") {
+                win_fim(h, true);
+            }
+        }
+    }
+}
 const T_BANNER: usize = 2;
 const MAX_BANS: usize = 3;
 const BAN_GAP: f32 = 8.0;
@@ -2286,9 +2373,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
                 }
                 return LRESULT(0);
             }
+            if w.0 == T_WIN {
+                win_vigia(h);
+                return LRESULT(0);
+            }
             if w.0 == T_FOCO {
                 let _ = KillTimer(h, T_FOCO);
-                if !st.open || st.menu {
+                if !st.open || st.menu || WIN_EST.load(Ordering::Relaxed) != 0 {
                     return LRESULT(0);
                 }
                 let f = GetForegroundWindow();
@@ -2349,8 +2440,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
             // da Captura) ia para o Windows. O Win chega aqui: o gancho fica sabendo dele e a Central sai da frente na
             // hora (sem o deslize), para as próximas teclas passarem pelo gancho como com ela fechada
             if crate::principal::win_na_janela(w.0 as u16) {
-                close("tecla Windows");
-                hide();
+                win_solta_frente(h);
                 return LRESULT(0);
             }
             if m == WM_KEYDOWN && w.0 == VK_ESCAPE.0 as usize {
@@ -2362,6 +2452,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
             return LRESULT(0);
         }
         WM_ACTIVATE => {
+            if w.0 & 0xFFFF == WA_INACTIVE as usize && WIN_EST.load(Ordering::Relaxed) != 0 {
+                return LRESULT(0); // a frente foi dada de propósito pelo Win (win_solta_frente): o painel fica aberto
+            }
             if w.0 & 0xFFFF == WA_INACTIVE as usize && !st.menu && st.open {
                 // a ativação foi para outra janela do próprio Shell (o vidro, o banner, a barra): não fecha
                 let to = HWND(l.0 as *mut c_void);
@@ -3050,6 +3143,7 @@ pub fn toggle() {
     paint();
     unsafe {
         let _ = ShowWindow(st.wnd, SW_SHOWNOACTIVATE);
+        WIN_ANTES.store(GetForegroundWindow().0 as isize, Ordering::Relaxed);
         let _ = SetForegroundWindow(st.wnd);
         let _ = SetFocus(st.wnd);
         SetTimer(st.wnd, T_TICK, 1000, None);
