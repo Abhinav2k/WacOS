@@ -928,3 +928,4 @@
 
 // painel do Tempo da barra de menus (clima_barra.rs)
 { L"Abrir o Tempo", L"打开天气" },
+{ L"Ícones coloridos no painel", L"面板中使用彩色图标" },

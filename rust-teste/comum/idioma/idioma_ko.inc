@@ -763,3 +763,4 @@
 
 // painel do Tempo da barra de menus (clima_barra.rs)
 { L"Abrir o Tempo", L"날씨 열기" },
+{ L"Ícones coloridos no painel", L"패널에 컬러 아이콘" },

@@ -763,3 +763,4 @@
 
 // painel do Tempo da barra de menus (clima_barra.rs)
 { L"Abrir o Tempo", L"Ouvrir Météo" },
+{ L"Ícones coloridos no painel", L"Icônes en couleur dans le panneau" },

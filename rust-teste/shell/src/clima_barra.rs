@@ -87,6 +87,15 @@ fn altura() -> f32 {
     let aviso = s().dados.as_ref().is_some_and(|d| d.tempestade);
     TOPO_H + if aviso { AVISO_H } else { 0.0 } + HORAS_H + BOTAO_H
 }
+/// os símbolos do tempo no painel: coloridos como no macOS (sol amarelo, gotas azuis) ou na cor do texto, à
+/// escolha do usuário nos Ajustes (clima_painel_cor, pedido de 07/12/2026)
+unsafe fn icone(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, code: i32, dia: bool, cx: f32, cy: f32, t: f32, ink: Cor) {
+    if shell::setting("clima_painel_cor", "1") == "0" {
+        widgets::icone_clima(dc, br, code, dia, cx, cy, t, ink);
+    } else {
+        widgets::icone_clima_cor(dc, br, code, dia, cx, cy, t, ink);
+    }
+}
 fn sc() -> f32 {
     ui::scale(s().wnd)
 }
@@ -152,7 +161,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
     let center = DWRITE_TEXT_ALIGNMENT_CENTER;
     // 1ª linha: a cidade em negrito; o símbolo da condição à direita
     text(dc, &br, &d.cidade, rf(PAD, 9.0, mw - 60.0, 29.0), &ui::format(13.0, DWRITE_FONT_WEIGHT_BOLD, false, left), p.text);
-    widgets::icone_clima_cor(dc, &br, d.code, d.dia, mw - PAD - 13.0, 22.0, 24.0, p.text);
+    icone(dc, &br, d.code, d.dia, mw - PAD - 13.0, 22.0, 24.0, p.text);
     // 2ª linha: a temperatura grande e fina; à direita a condição e a máxima/mínima
     text(dc, &br, &d.temp, rf(PAD - 1.0, 30.0, 170.0, 72.0), &ui::format(34.0, DWRITE_FONT_WEIGHT_LIGHT, false, left), p.text);
     text(dc, &br, &d.condicao, rf(140.0, 37.0, mw - PAD, 54.0), &ui::format(13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, right), p.text);
@@ -174,7 +183,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
         let cx = PAD + pitch * (i as f32 + 0.5);
         let col_ = rf(cx - pitch / 2.0, 0.0, cx + pitch / 2.0, 0.0);
         text(dc, &br, &hr.rotulo, rf(col_.left, y + 7.0, col_.right, y + 22.0), &tf_h, p.text);
-        widgets::icone_clima_cor(dc, &br, hr.code, hr.dia, cx, y + 36.0, 21.0, p.text);
+        icone(dc, &br, hr.code, hr.dia, cx, y + 36.0, 21.0, p.text);
         if hr.chuva > 0 {
             text(dc, &br, &format!("{}%", hr.chuva), rf(col_.left, y + 49.0, col_.right, y + 61.0), &tf_c, p.chuva);
         }

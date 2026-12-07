@@ -830,3 +830,4 @@
 { L"Automático segue o tema: a grade em tela cheia no Sequoia e no Leopard, o painel Apps do Spotlight no Tahoe e no Golden Gate. O Painel Apps só existe no Tahoe e no Golden Gate; nos outros temas fica a grade.", L"Tự động theo chủ đề: lưới toàn màn hình trên Sequoia và Leopard, bảng Ứng dụng của Spotlight trên Tahoe và Golden Gate. Bảng Ứng dụng chỉ có trên Tahoe và Golden Gate; các chủ đề khác giữ lưới." },
 // painel do Tempo da barra de menus (clima_barra.rs)
 { L"Abrir o Tempo", L"Mở Thời tiết" },
+{ L"Ícones coloridos no painel", L"Biểu tượng màu trong bảng" },

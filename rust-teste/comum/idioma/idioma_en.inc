@@ -1039,3 +1039,4 @@
 { L"Projetos", L"Projects" },
 // painel do Tempo da barra de menus (clima_barra.rs)
 { L"Abrir o Tempo", L"Open Weather" },
+{ L"Ícones coloridos no painel", L"Colored icons in the panel" },
