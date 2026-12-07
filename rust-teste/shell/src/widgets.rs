@@ -159,6 +159,8 @@ struct Hour {
     temp: f32,
     code: i32,
     day: bool,
+    /// chance de chuva em % (precipitation_probability); -1 = sem o dado (tempo.json antigo)
+    chuva: i32,
 }
 #[derive(Clone)]
 struct Weather {
@@ -271,6 +273,53 @@ pub fn clima_agora() -> Option<(f32, i32, bool, f32, f32, String)> {
     let w = wx();
     w.ok.then(|| (tf_(w.temp), w.code, w.day, tf_(w.hi), tf_(w.lo), city()))
 }
+/// uma hora da previsão no painel do Tempo da barra de menus
+pub struct HoraPainel {
+    /// "7PM" (12 h) ou "19:00" (24 h), pelo formato da hora escolhido
+    pub rotulo: String,
+    pub code: i32,
+    pub dia: bool,
+    pub temp: String,
+    /// chance de chuva em %; 0 ou -1 = não mostra
+    pub chuva: i32,
+}
+/// o painel do Tempo da barra de menus (barra_clima): o de agora e as próximas `n` horas, já na unidade e no idioma
+pub struct TempoPainel {
+    pub cidade: String,
+    pub temp: String,
+    pub code: i32,
+    pub dia: bool,
+    pub condicao: String,
+    pub maxmin: String,
+    /// tempestade agora ou nas próximas horas (WMO 95-99): o Open-Meteo não tem alertas, só isso vira a linha de aviso
+    pub tempestade: bool,
+    pub horas: Vec<HoraPainel>,
+}
+pub fn tempo_painel(n: usize) -> Option<TempoPainel> {
+    let w = wx();
+    if !w.ok {
+        return None;
+    }
+    let deg = |v: f32| format!("{}°", tf_(v).round() as i64);
+    let now = unix_now();
+    let first = w.hours.iter().position(|hr| hr.t > now).unwrap_or(w.hours.len());
+    let horas: Vec<HoraPainel> = w.hours[first..]
+        .iter()
+        .take(n)
+        .map(|hr| {
+            let hh = local_minute_of_day(hr.t, w.utc_offset) / 60;
+            let rotulo = if shell::hora12() { format!("{}{}", if hh % 12 == 0 { 12 } else { hh % 12 }, if hh < 12 { "AM" } else { "PM" }) } else { format!("{hh:02}:00") };
+            HoraPainel { rotulo, code: hr.code, dia: hr.day, temp: deg(hr.temp), chuva: hr.chuva }
+        })
+        .collect();
+    let tempestade = w.code >= 95 || horas.iter().any(|h| h.code >= 95);
+    let maxmin = tr("Máx.: %ld° Mín.: %ld°").replacen("%ld", &(tf_(w.hi).round() as i64).to_string(), 1).replacen("%ld", &(tf_(w.lo).round() as i64).to_string(), 1);
+    Some(TempoPainel { cidade: city(), temp: deg(w.temp), code: w.code, dia: w.day, condicao: condition_of(w.code, w.day), maxmin, tempestade, horas })
+}
+/// o nome da condição (WMO) no idioma escolhido, como no widget
+pub fn condicao_clima(code: i32, day: bool) -> String {
+    condition_of(code, day)
+}
 /// modo foto da Ilha: um tempo de exemplo (nada é buscado nem gravado)
 pub fn clima_exemplo(code: i32, dia: bool) {
     *WX.lock().unwrap() = Some(Weather { ok: true, temp: 23.0, code, day: dia, hi: 27.0, lo: 18.0, ..Default::default() });
@@ -370,8 +419,10 @@ fn parse(j: &str) -> Option<Weather> {
     w.code = number(&cur, "weather_code") as i32;
     w.day = number(&cur, "is_day") > 0.5;
     let (t, tp, c, d) = (array(&hr, "time"), array(&hr, "temperature_2m"), array(&hr, "weather_code"), array(&hr, "is_day"));
+    let pp = array(&hr, "precipitation_probability");
     for i in 0..t.len().min(tp.len()).min(c.len()).min(d.len()) {
-        w.hours.push(Hour { t: t[i], temp: tp[i] as f32, code: c[i] as i32, day: d[i] > 0.5 });
+        let chuva = pp.get(i).filter(|v| !v.is_nan()).map(|v| v.round() as i32).unwrap_or(-1);
+        w.hours.push(Hour { t: t[i], temp: tp[i] as f32, code: c[i] as i32, day: d[i] > 0.5, chuva });
     }
     let (mx, mn, sr, ss) = (array(&dl, "temperature_2m_max"), array(&dl, "temperature_2m_min"), array(&dl, "sunrise"), array(&dl, "sunset"));
     if mx.is_empty() || mn.is_empty() || sr.len() < 2 || ss.len() < 2 || w.temp.is_nan() {
@@ -397,7 +448,7 @@ fn fetch() {
     let (lat, lon) = (shell::setting("tempoLat", &dlat), shell::setting("tempoLon", &dlon));
     let timer = s().timer.0 as isize;
     std::thread::spawn(move || {
-        let path = format!("/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=3&timeformat=unixtime");
+        let path = format!("/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=3&timeformat=unixtime");
         let body = comum::rede::get("api.open-meteo.com", &path, "ShellProprio/1.0", 256 * 1024).unwrap_or_default();
         let txt = String::from_utf8_lossy(&body).to_string();
         match parse(&txt) {
@@ -425,7 +476,7 @@ fn tempo_exemplo() -> Weather {
             let hl = (((t + off as f64) / 3600.0).floor() as i64).rem_euclid(24) as f32;
             let temp = 20.0 + 6.0 * ((hl - 15.0) / 24.0 * std::f32::consts::TAU).cos();
             let day = (7.0..19.0).contains(&hl);
-            Hour { t, temp, code: if day && i % 7 == 3 { 1 } else { 0 }, day }
+            Hour { t, temp, code: if day && i % 7 == 3 { 1 } else { 0 }, day, chuva: 0 }
         })
         .collect();
     Weather { ok: true, temp: 23.0, code: 0, day: true, hi: 26.0, lo: 14.0, sunrise: [dia0 + 6.6 * 3600.0, dia0 + 86400.0 + 6.6 * 3600.0], sunset: [dia0 + 19.4 * 3600.0, dia0 + 86400.0 + 19.4 * 3600.0], utc_offset: off, hours }
@@ -606,6 +657,12 @@ unsafe fn draw_icon(dc: &Dc, br: &Br, ic: Icon, cx: f32, cy: f32, s_: f32, mono:
 pub unsafe fn icone_clima(dc: &Dc, br: &Br, code: i32, day: bool, cx: f32, cy: f32, s_: f32, ink: Cor) {
     let antes = br.GetColor();
     draw_icon_ink(dc, br, icon_of(code, day), cx, cy, s_, true, ink);
+    br.SetColor(&antes);
+}
+/// o painel do Tempo da barra de menus: o desenho colorido (sol amarelo, gotas azuis), com as nuvens na cor do texto
+pub unsafe fn icone_clima_cor(dc: &Dc, br: &Br, code: i32, day: bool, cx: f32, cy: f32, s_: f32, ink: Cor) {
+    let antes = br.GetColor();
+    draw_icon_ink(dc, br, icon_of(code, day), cx, cy, s_, false, ink);
     br.SetColor(&antes);
 }
 /// `ink`: a cor do que é branco no desenho (branco nos widgets; a cor do texto na barra de menus, com `mono`)

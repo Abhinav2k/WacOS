@@ -1455,7 +1455,8 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             || (k == Kind::Cc && central::is_open())
             || (k == Kind::Clock && (notificacoes::is_open() || (liquid::on() && notificacoes::banner_visible())))
             || (k == Kind::Spot && spotlight::is_open())
-            || (k == Kind::Siri && siri::aberta());
+            || (k == Kind::Siri && siri::aberta())
+            || (k == Kind::Clima && crate::clima_barra::is_open());
         if lit || (bs().hits.len() as i32 - 1 == s().open && bar == s().open_bar) {
             highlight(r);
         }
@@ -2271,6 +2272,9 @@ fn click(p: Ponto, right: bool) {
     if !(tipo == Some(Kind::Clock) && !right) && notificacoes::is_open() {
         notificacoes::toggle();
     }
+    if tipo != Some(Kind::Clima) && crate::clima_barra::is_open() {
+        crate::clima_barra::toggle(RECT::default());
+    }
     let Some(hit) = achado else { return };
     let hit = hit as i32;
     if !right && hit == s().closed_hit && unsafe { GetTickCount() }.wrapping_sub(s().closed_hit_at) < 400 {
@@ -2427,10 +2431,13 @@ fn click(p: Ponto, right: bool) {
         Kind::Siri => siri::abrir(false),
         Kind::Stats => shell::open_monitor(), // issue #44
         Kind::Clima => {
-            // como o item do Tempo no Mac: abre o app Tempo
-            let app = format!("{}\\{}", shell::dir(), comum::nomes::EXE_WEATHER);
-            if std::path::Path::new(&app).exists() {
-                shell::abrir(Some("open"), &app, "", &shell::dir(), SW_SHOWNORMAL);
+            // como o item do Tempo no Mac: o painel com o tempo de agora e as próximas horas logo abaixo do item
+            // (clima_barra.rs); o "Abrir o Tempo" dele abre o app. Botão direito: direto o app, como antes
+            if right {
+                crate::clima_barra::abrir_app();
+            } else {
+                let ir = RECT { left: wr.left + (h.r.left * sc).round() as i32, top: wr.top, right: wr.left + (h.r.right * sc).round() as i32, bottom: wr.bottom };
+                crate::clima_barra::toggle(ir);
             }
         }
         Kind::Net => {

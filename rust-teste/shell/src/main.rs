@@ -5,6 +5,7 @@
 mod abrir;
 mod previa; // prévia das janelas no Dock (issue #467)
 mod ampliar;
+mod clima_barra; // o painel do Tempo na barra de menus (barra_clima=1)
 mod verde;
 mod ajudante;
 mod alertas;

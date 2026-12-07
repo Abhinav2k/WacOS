@@ -760,3 +760,6 @@
 { L"Clássico em tela cheia", L"Classico a schermo intero" },
 { L"Painel Apps", L"Pannello App" },
 { L"Automático segue o tema: a grade em tela cheia no Sequoia e no Leopard, o painel Apps do Spotlight no Tahoe e no Golden Gate. O Painel Apps só existe no Tahoe e no Golden Gate; nos outros temas fica a grade.", L"Automatico segue il tema: la griglia a schermo intero in Sequoia e Leopard, il pannello App di Spotlight in Tahoe e Golden Gate. Il pannello App esiste solo in Tahoe e Golden Gate; gli altri temi mantengono la griglia." },
+
+// painel do Tempo da barra de menus (clima_barra.rs)
+{ L"Abrir o Tempo", L"Apri Meteo" },

@@ -760,3 +760,6 @@
 { L"Clássico em tela cheia", L"클래식 전체 화면" },
 { L"Painel Apps", L"앱 패널" },
 { L"Automático segue o tema: a grade em tela cheia no Sequoia e no Leopard, o painel Apps do Spotlight no Tahoe e no Golden Gate. O Painel Apps só existe no Tahoe e no Golden Gate; nos outros temas fica a grade.", L"자동은 테마를 따릅니다. Sequoia와 Leopard에서는 전체 화면 그리드, Tahoe와 Golden Gate에서는 Spotlight의 앱 패널입니다. 앱 패널은 Tahoe와 Golden Gate에만 있으며, 다른 테마에서는 그리드가 유지됩니다." },
+
+// painel do Tempo da barra de menus (clima_barra.rs)
+{ L"Abrir o Tempo", L"날씨 열기" },

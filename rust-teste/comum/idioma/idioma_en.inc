@@ -1037,3 +1037,5 @@
 { L"Mostrar barra de status", L"Show Status Bar" },
 { L"Propriedades", L"Properties" },
 { L"Projetos", L"Projects" },
+// painel do Tempo da barra de menus (clima_barra.rs)
+{ L"Abrir o Tempo", L"Open Weather" },

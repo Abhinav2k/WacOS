@@ -1198,3 +1198,5 @@
 { L"sem conexão", L"بلا اتصال" },
 { L"Espaço", L"مسافة" },
 { L"Não foi possível ativar ou salvar a configuração do backup.", L"تعذّر تفعيل إعداد النسخ الاحتياطي أو حفظه." },
+// painel do Tempo da barra de menus (clima_barra.rs)
+{ L"Abrir o Tempo", L"افتح الطقس" },
