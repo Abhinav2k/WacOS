@@ -788,7 +788,11 @@ pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32,
         aj = *G_SETA_AJUSTE.get() + ((i.seta_x + i.seta_w) as f32 / sc + 7.0 - alvo);
     }
     let aj = aj.max(0.0f32);
-    if (aj - *G_SETA_AJUSTE.get()).abs() > 1.0 {
+    // com o mouse na linha das abas o realce da 1ª aba muda a medida do ˅: o ajuste só muda com o ponteiro fora dela.
+    // Maximizada, cada ajuste refaz a janela (restaurar e ampliar de novo) e o realce mudava a medida de novo: os
+    // botões do Mac e a área reservada sumiam com o mouse na 1ª aba (Discord, TON)
+    let parado = i.sobre != 0 || i.recap_on || ponteiro_na_barra(i);
+    if !parado && (aj - *G_SETA_AJUSTE.get()).abs() > 1.0 {
         *G_SETA_AJUSTE.get() = aj;
         lead_w_set(lead_w(i) - aj);
         i.remedir = true; // mede de novo depois de o Chrome refazer a linha
