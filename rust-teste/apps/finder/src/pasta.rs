@@ -416,6 +416,9 @@ pub fn toggle_show_hidden(show_flash: bool) {
 }
 pub fn read_entries(folder: &str) -> Vec<Entry> {
     use comum::windows::Win32::Storage::FileSystem::*;
+    if !folder.is_empty() && same_path(folder, &s().recent_folder) {
+        return ler_recentes();
+    }
     let mut out = Vec::new();
     let show_hidden = s().show_hidden;
     unsafe {
@@ -460,17 +463,25 @@ pub fn read_entries(folder: &str) -> Vec<Entry> {
             let _ = FindClose(f);
         }
     }
-    let by_date = same_path(folder, &s().recent_folder);
     out.sort_by(|a_, b| {
-        if by_date {
-            return b.mtime.cmp(&a_.mtime); // Recentes: mais novo primeiro
-        }
         if a_.dir != b.dir {
             return b.dir.cmp(&a_.dir);
         }
         cmp_logical(&a_.name, &b.name)
     });
     pedir_etiquetas(&out);
+    out
+}
+/// Recentes: os arquivos mexidos nos últimos 30 dias (search::recentes), não o conteúdo da pasta Recent do Windows
+/// (vazia com o histórico desligado; ligada, só atalhos e as pastas AutomaticDestinations/CustomDestinations)
+fn ler_recentes() -> Vec<Entry> {
+    let prof = std::env::var("USERPROFILE").unwrap_or_default().to_lowercase();
+    let fora: Vec<String> = s().favs.iter().map(|f| f.path.clone()).filter(|p| {
+        let l = p.to_lowercase();
+        !p.is_empty() && !same_path(p, &s().recent_folder) && !(l.starts_with(&prof) && !prof.is_empty()) && std::path::Path::new(p).is_dir() && l.len() > 3
+    }).collect();
+    let mut out: Vec<Entry> = crate::search::recentes(&fora, 300).iter().filter_map(|p| entry_from_path(p)).filter(|e| !e.dir).collect();
+    out.sort_by(|a_, b| b.mtime.cmp(&a_.mtime));
     out
 }
 pub fn read_folder() {

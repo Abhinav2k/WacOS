@@ -428,8 +428,10 @@ pub fn sort_entries(mut items: Vec<Entry>, gb: GroupBy) -> Vec<Entry> {
         use std::cmp::Ordering::*;
         // GitLab #15: agrupado por data (a Downloads vem agrupada por Data de Adição) e ordenado por Nome, o padrão,
         // cada grupo ficava em ordem alfabética e o arquivo mais novo se perdia no meio. Como no Mac, dentro dos
-        // grupos de data vem o mais novo primeiro; escolher outra ordem (Tamanho, Data...) continua valendo.
-        if col == SortCol::Name && matches!(gb, GroupBy::Date | GroupBy::Added) {
+        // grupos de data vem o mais novo primeiro. Discord (Recentes/My Songs): ordenado por Tamanho ou Tipo, o maior
+        // ficava no alto de "Hoje" e o arquivo mais novo aparecia embaixo dele; agora só uma ordem por data (Data de
+        // Modificação, Data de Criação, com o sentido escolhido) muda a ordem dentro dos grupos de data.
+        if !matches!(col, SortCol::Date | SortCol::Created) && matches!(gb, GroupBy::Date | GroupBy::Added) {
             let t = |e: &Entry| if gb == GroupBy::Added && e.ctime != 0 { e.ctime } else { e.mtime };
             return t(b).cmp(&t(a)).then_with(|| cmp_logical(&a.label, &b.label));
         }

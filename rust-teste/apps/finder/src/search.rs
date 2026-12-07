@@ -324,3 +324,126 @@ pub fn smart(kind: i32, max: i32, on_path: &mut dyn FnMut(&str) -> bool) -> i32 
     }
     count
 }
+
+/// pastas que não são "coisas da pessoa": compilação, caches, dependências, controle de versão
+fn caminho_lixo(p: &str) -> bool {
+    let l = p.to_lowercase();
+    const SEG: [&str; 8] = ["\\appdata\\", "\\target\\", "\\node_modules\\", "\\$recycle.bin\\", "\\__pycache__\\", "\\obj\\", "\\.git\\", "\\site-packages\\"];
+    SEG.iter().any(|s| l.contains(s)) || l.contains("\\.")
+}
+/// extensões que a Recentes mostra (as mesmas famílias que o Mac põe em Recentes: documentos, imagens, filmes, sons)
+fn ext_recente(p: &str) -> bool {
+    const EXT: [&str; 47] = [
+        "pdf", "doc", "docx", "txt", "rtf", "odt", "md", "xls", "xlsx", "csv", "ppt", "pptx", "pages", "key", "numbers", "jpg", "jpeg", "png", "gif", "heic", "bmp", "webp", "tif", "tiff", "svg", "psd", "mp4", "mov", "mkv", "avi", "wmv", "webm", "m4v", "wav", "mp3", "flac", "aac", "m4a", "ogg", "aif", "aiff", "mid", "midi", "als", "flp", "zip", "7z",
+    ];
+    let e = p.rsplit_once('.').map(|x| x.1.to_lowercase()).unwrap_or_default();
+    !e.contains('\\') && EXT.contains(&e.as_str())
+}
+/// arquivo dentro de um repositório de código (alguma pasta acima dele, até a pasta do usuário, tem .git): ícones e
+/// recursos de projetos mudam aos montes a cada compilação ou troca de branch e afogavam a Recentes
+fn em_repositorio(p: &str, ate: &str, cache: &mut std::collections::HashMap<String, bool>) -> bool {
+    let ate = ate.to_lowercase();
+    let mut dir = std::path::Path::new(p).parent();
+    let mut vistos: Vec<String> = Vec::new();
+    let mut r = false;
+    while let Some(d) = dir {
+        let k = d.to_string_lossy().to_lowercase();
+        if k.len() <= ate.len() {
+            break;
+        }
+        if let Some(v) = cache.get(&k) {
+            r = *v;
+            break;
+        }
+        vistos.push(k);
+        if d.join(".git").exists() {
+            r = true;
+            break;
+        }
+        dir = d.parent();
+    }
+    for k in vistos {
+        cache.insert(k, r);
+    }
+    r
+}
+/// Recentes do Finder. A pasta Recent do Windows fica vazia quando o histórico de documentos está desligado
+/// (Start_TrackDocs=0) e, ligada, só tem atalhos e as pastas AutomaticDestinations/CustomDestinations. Como o Mac
+/// (uma busca do Spotlight), a lista é dos arquivos da pessoa mexidos nos últimos 30 dias, o mais novo primeiro:
+/// o índice do Windows dentro da pasta do usuário, mais as pastas dos Favoritos fora dela (outros discos, que o
+/// índice não cobre), varridas com limite de profundidade e de tempo.
+pub fn recentes(fora_do_perfil: &[String], max: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let prof = std::env::var("USERPROFILE").unwrap_or_default();
+    let mut ok_indice = false;
+    if !prof.is_empty() {
+        let mut scope = prof.replace('\\', "/");
+        if !scope.ends_with('/') {
+            scope.push('/');
+        }
+        let sql = format!(
+            "SELECT TOP {} System.ItemUrl FROM SystemIndex WHERE SCOPE='file:{}' AND System.DateModified >= '{}' AND System.ItemType <> 'Directory' AND System.FileAttributes <> 2 AND (System.Kind = 'document' OR System.Kind = 'picture' OR System.Kind = 'video' OR System.Kind = 'music' OR System.Kind = 'presentation' OR System.Kind = 'spreadsheet') ORDER BY System.DateModified DESC",
+            max * 4,
+            scope.replace('\'', "''"),
+            utc_days_ago(30)
+        );
+        let mut n = 0;
+        let mut repos: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+        let r = consulta(&sql, &mut |p: &str| {
+            n += 1;
+            if !caminho_lixo(p) && !em_repositorio(p, &prof, &mut repos) {
+                out.push(p.to_string());
+            }
+            out.len() < max
+        });
+        ok_indice = r.is_ok() || n > 0;
+    }
+    // sem o índice: as pastas comuns do usuário também entram na varredura
+    let mut pastas: Vec<String> = fora_do_perfil.to_vec();
+    if !ok_indice && !prof.is_empty() {
+        for p in ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"] {
+            pastas.push(format!("{prof}\\{p}"));
+        }
+    }
+    let limite = {
+        let n = unsafe { comum::windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime() };
+        ((n.dwHighDateTime as u64) << 32 | n.dwLowDateTime as u64).saturating_sub(30 * 864_000_000_000)
+    };
+    let fim = std::time::Instant::now() + std::time::Duration::from_millis(600);
+    let mut achados: Vec<(u64, String)> = Vec::new();
+    for raiz in pastas {
+        let mut pilha = vec![(raiz, 0u32)];
+        let mut vistos = 0u32;
+        while let Some((dir, prof_)) = pilha.pop() {
+            if std::time::Instant::now() > fim || vistos > 20_000 {
+                break;
+            }
+            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            for e in rd.flatten() {
+                vistos += 1;
+                let Ok(md) = e.metadata() else { continue };
+                use std::os::windows::fs::MetadataExt;
+                let at = md.file_attributes();
+                let name = e.file_name().to_string_lossy().to_string();
+                if at & (0x2 | 0x4) != 0 || name.starts_with('.') {
+                    continue;
+                }
+                let p = e.path().to_string_lossy().to_string();
+                if md.is_dir() {
+                    if prof_ < 3 && at & 0x400 == 0 && !caminho_lixo(&format!("{p}\\")) && !std::path::Path::new(&p).join(".git").exists() {
+                        pilha.push((p, prof_ + 1));
+                    }
+                } else if md.last_write_time() >= limite && ext_recente(&p) {
+                    achados.push((md.last_write_time(), p));
+                }
+            }
+        }
+    }
+    achados.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, p) in achados {
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(&p)) {
+            out.push(p);
+        }
+    }
+    out
+}
