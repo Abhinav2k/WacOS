@@ -3830,7 +3830,17 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
             paint();
             return LRESULT(0);
         }
-        WM_KEYDOWN => {
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            // 07/12/2026: igual à Central de Notificações — com o painel em foco o gancho não vê o Win, que abria o
+            // Iniciar do Windows. O Win chega aqui: o gancho fica sabendo e o painel sai da frente na hora
+            if crate::principal::win_na_janela(w.0 as u16) {
+                close();
+                hide_now();
+                return LRESULT(0);
+            }
+            if m == WM_SYSKEYDOWN {
+                return DefWindowProcW(h, m, w, l);
+            }
             if w.0 == VK_ESCAPE.0 as usize {
                 if cs.editing {
                     end_edit();
