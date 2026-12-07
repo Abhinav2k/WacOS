@@ -2010,6 +2010,9 @@ fn label_geom(lab: i32) -> Option<LabelBox> {
     let it = st.items[lab as usize];
     let tf = st.tf_label.clone()?;
     let mut t = label(&it);
+    if t.is_empty() {
+        return None; // sem nome (ex.: índice de uma lista de apps antiga): sem balão vazio
+    }
     let mut tw = ui::text_width(&tf, &t) + 22.0;
     let th = 26.0;
     let baseline = st.bg.top + pad_top() + st.tile;
@@ -3989,9 +3992,14 @@ pub fn apps_changed(clear_icons: bool) {
     }
 }
 
+/// os testes do Dock mexem nas listas globais (apps::list, EXTRA) e o cargo roda os testes em paralelo
+#[cfg(test)]
+static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 #[test]
 fn refresh_rebuilds_all_docks_after_an_app_disappears() {
+    let _trava = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let id = "wacos-test:closed-profile-picker";
     apps::list().push(App { id: id.into(), ..Default::default() });
     EXTRA.get().push(Box::new(new_d()));
@@ -4117,6 +4125,16 @@ pub fn foto(tela: RECT, escala: f32, mouse_no_app: Option<usize>) {
         }
     }
     paint();
+}
+
+#[cfg(test)]
+#[test]
+fn label_of_an_app_index_outside_the_list_is_empty() {
+    let _trava = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let fora = apps::list().len() as i32 + 5;
+    assert_eq!(label(&It::new(Kind::App, fora)), "");
+    assert_eq!(label(&It::new(Kind::App, -1)), "");
+    assert_eq!(label(&It::new(Kind::MinWin, fora)), "");
 }
 
 #[cfg(test)]
