@@ -2282,7 +2282,16 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
             }
             if (i as i32 == st.press && !st.dragging && GetKeyState(VK_LBUTTON.0 as i32) < 0) || i as i32 == st.drop_hit {
                 br.SetColor(&col(0.0, 0.0, 0.0, if i as i32 == st.drop_hit { 0.25 } else { 0.35 }));
-                rt.FillRoundedRectangle(&comum::rr(iw, art * 0.22, art * 0.22), &br);
+                if let Some(bb) = &b {
+                    // como no Mac, só o desenho do ícone escurece: o quadrado arredondado por cima aparecia como uma sombra
+                    // em volta dos ícones que não enchem a caixa (redondos, recortados)
+                    let modo = rt.GetAntialiasMode();
+                    rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+                    rt.FillOpacityMask(bb, &br, D2D1_OPACITY_MASK_CONTENT_GRAPHICS, Some(&iw), None);
+                    rt.SetAntialiasMode(modo);
+                } else {
+                    rt.FillRoundedRectangle(&comum::rr(iw, art * 0.22, art * 0.22), &br);
+                }
             }
             rt.SetTransform(&dock_t);
         }
