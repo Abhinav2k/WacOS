@@ -367,7 +367,9 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             // cor. Antes ela ficava parada e os botões do Mac cobriam o começo do título ("NDOWS\system32\cmd.", 07/12)
             let mut aba = false;
             if livre && !i.cromo && gb >= yb && e0 > s0 {
-                let baixo = y0 + bh + (4.0 * sc) as i32;
+                // (o pé da barra pela cor: no Terminal os botões do app têm 32 px e a barra 40; pela altura dos botões a
+                // cópia parava 8 px antes do terminal e a aba ficava solta, "comendo uma partezinha")
+                let baixo = y0 + bh.max(i.bar_cor) + (4.0 * sc) as i32;
                 if baixo < hh {
                     let linha = |yy: i32| -> Vec<u32> { (s0..=e0).map(|x| at(x, yy)).collect() };
                     if let (Some(tc), Some(cc)) = (mais_comum(&linha(yb - 1)), mais_comum(&linha(baixo))) {
@@ -380,7 +382,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             }
             let (ta, mut tb) = ((y0 + 1).max(gt - (2.0 * sc) as i32), (y0 + bh).min(gb + 1 + (2.0 * sc) as i32));
             if aba {
-                tb = y0 + bh;
+                tb = (y0 + bh.max(i.bar_cor)).min(hh);
             }
             if livre && tb - ta > 0 {
                 i.chunk_w = cw;

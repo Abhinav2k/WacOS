@@ -986,7 +986,11 @@ pub fn bar_rect(i: &mut Info) -> RECT {
     let sc = scale(i.owner);
     // nunca mais baixa que os botões do Windows do app: o Claude tem a barra de 35 px e o Fechar de 36; na linha de baixo
     // o mouse de verdade chegava ao Fechar (dica "Close" e o vermelho)
-    let h = if i.bar_h != 0 { i.bar_h } else { (32.0 * sc) as i32 }.max(i.botoes_h);
+    let mut h = if i.bar_h != 0 { i.bar_h } else { (32.0 * sc) as i32 }.max(i.botoes_h);
+    // a cópia de uma aba levada (Windows Terminal) vai até o pé da barra, abaixo dos botões do app: a faixa também
+    if i.custom && i.chunk_w != 0 {
+        h = h.max(i.chunk_top + i.chunk_h);
+    }
     if i.capas {
         f.left = i.capas_vis.left;
         f.right = i.capas_vis.right;
