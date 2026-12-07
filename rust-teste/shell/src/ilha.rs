@@ -2767,9 +2767,7 @@ fn ia_pc(c: &str, a: &str) -> String {
             "sleep" => {
                 std::thread::spawn(|| {
                     std::thread::sleep(std::time::Duration::from_millis(2500));
-                    unsafe {
-                        let _ = comum::windows::Win32::System::Power::SetSuspendState(false, false, false);
-                    }
+                    crate::bloqueio::repousar();
                 });
                 tr("Suspendendo")
             }

@@ -2111,9 +2111,7 @@ fn run(id: i32, app: Option<&mut App>) {
                 None => open("ms-windows-store:", ""),
             },
             103 => shell::open_force_quit(false),
-            104 => {
-                let _ = SetSuspendState(false, false, false);
-            }
+            104 => bloqueio::repousar(),
             // como no Mac: alerta com o ícone do computador, Cancelar | Reiniciar/Desligar
             105 => alertas::confirm(&tr("Tem certeza de que deseja reiniciar o computador agora?"), "", &tr("Reiniciar"), Box::new(|| shutdown(EWX_REBOOT)), icone_pc()),
             106 => alertas::confirm(&tr("Tem certeza de que deseja desligar o computador agora?"), "", &tr("Desligar"), Box::new(|| shutdown(EWX_POWEROFF)), icone_pc()),
