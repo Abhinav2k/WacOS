@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use comum::ctxmenu::{self, Item as MItem};
@@ -919,44 +919,84 @@ static BRIGHT_WANT: AtomicU32 = AtomicU32::new(u32::MAX);
 static BRIGHT_BUSY: AtomicBool = AtomicBool::new(false);
 static BRIGHT_WMI: AtomicBool = AtomicBool::new(false);
 static BRILHO_TEM: AtomicI32 = AtomicI32::new(-1);
+// PR #27 do GitHub (bernardo140109), a parte do brilho: o controle não volta mais no meio do arrasto, só o valor mais
+// novo vai para o monitor, os limites dele são lidos uma vez por arrasto e o último valor nunca se perde
+/// quando (GetTickCount64) o usuário mexeu no brilho pela última vez
+static BRIGHT_MEXIDO: AtomicU64 = AtomicU64::new(0);
+/// o brilho lido em segundo plano. Se o usuário mexeu no controle depois do começo da leitura, ela já é velha: chegava no
+/// meio do arrasto e o botão voltava para o lugar antigo
+fn brilho_lido(b: f32, inicio: u64) {
+    if BRIGHT_MEXIDO.load(Ordering::SeqCst) < inicio || with_st(|s| s.bright < 0.0) {
+        with_st(|s| s.bright = b);
+    }
+}
+/// grava os valores pedidos, sempre o mais novo, com `passo` ms no mínimo entre dois; sai depois de 400 ms sem pedido
+fn bright_fila(passo: u64, mut grava: impl FnMut(f32)) {
+    let mut ultimo = std::time::Instant::now();
+    loop {
+        let b = BRIGHT_WANT.swap(u32::MAX, Ordering::SeqCst);
+        if b == u32::MAX {
+            if ultimo.elapsed().as_millis() > 400 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            continue;
+        }
+        ultimo = std::time::Instant::now();
+        grava(f32::from_bits(b));
+        std::thread::sleep(std::time::Duration::from_millis(passo).saturating_sub(ultimo.elapsed()));
+        ultimo = std::time::Instant::now();
+    }
+}
 fn bright_pedir(v: f32) {
     if shell::foto() {
         return;
     }
-    BRIGHT_WANT.store(v.to_bits(), Ordering::Relaxed);
-    if BRIGHT_BUSY.swap(true, Ordering::Relaxed) {
+    BRIGHT_MEXIDO.store(unsafe { GetTickCount64() }, Ordering::SeqCst);
+    BRIGHT_WANT.store(v.to_bits(), Ordering::SeqCst);
+    if BRIGHT_BUSY.swap(true, Ordering::SeqCst) {
         return;
     }
     std::thread::spawn(|| unsafe {
         let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let mut sv: Option<IWbemServices> = None;
         loop {
-            let b = BRIGHT_WANT.swap(u32::MAX, Ordering::Relaxed);
-            if b == u32::MAX {
+            if BRIGHT_WMI.load(Ordering::Relaxed) {
+                let sv = wmi_abre();
+                bright_fila(50, |v| {
+                    if let Some(s) = &sv {
+                        wmi_brilho_grava(s, v);
+                    }
+                });
+            } else {
+                // os limites do monitor são lidos uma vez por arrasto: cada conversa com ele leva ~60 ms, e ler antes de
+                // cada gravação dobrava a espera
+                let mut lim = None;
+                with_monitor(|h| {
+                    bright_fila(100, |v| {
+                        if lim.is_none() {
+                            let (mut mn, mut cur, mut mx) = (0u32, 0u32, 100u32);
+                            if GetMonitorBrightness(h, &mut mn, &mut cur, &mut mx) != 0 && mx > mn {
+                                lim = Some((mn, mx));
+                            }
+                        }
+                        if let Some((mn, mx)) = lim {
+                            SetMonitorBrightness(h, mn + (v * (mx - mn) as f32).round() as u32);
+                        }
+                    });
+                });
+                if lim.is_none() {
+                    BRIGHT_WANT.store(u32::MAX, Ordering::SeqCst); // o monitor não respondeu
+                }
+            }
+            BRIGHT_BUSY.store(false, Ordering::SeqCst);
+            // um pedido que chegou bem na saída: sem esta volta, o último valor do arrasto se perdia
+            if BRIGHT_WANT.load(Ordering::SeqCst) == u32::MAX || BRIGHT_BUSY.swap(true, Ordering::SeqCst) {
                 break;
             }
-            let v = f32::from_bits(b);
-            if BRIGHT_WMI.load(Ordering::Relaxed) {
-                if sv.is_none() {
-                    sv = wmi_abre();
-                }
-                if let Some(s) = &sv {
-                    wmi_brilho_grava(s, v);
-                }
-                continue;
-            }
-            with_monitor(|h| {
-                let (mut mn, mut cur, mut mx) = (0u32, 0u32, 100u32);
-                if GetMonitorBrightness(h, &mut mn, &mut cur, &mut mx) != 0 {
-                    SetMonitorBrightness(h, mn + (v * (mx - mn) as f32).round() as u32);
-                }
-            });
         }
-        drop(sv);
         if ci.is_ok() {
             CoUninitialize();
         }
-        BRIGHT_BUSY.store(false, Ordering::Relaxed);
     });
 }
 // ---- brilho de cada tela (pedido do alipp no Discord; ajuste cc_brilho_por_monitor, desligado por padrão). Com duas
@@ -3928,8 +3968,8 @@ pub fn ilha_atualiza(w: isize, msg: u32) {
         if with_st(|s| s.radio.contains(&-2)) {
             load_radios(cw);
         }
-        let b = ler_brilho();
-        with_st(|s| s.bright = b);
+        let inicio = GetTickCount64();
+        brilho_lido(ler_brilho(), inicio);
         let _ = PostMessageW(HWND(w as *mut c_void), msg, WPARAM(0), LPARAM(0));
         if ci.is_ok() {
             CoUninitialize();
@@ -3976,8 +4016,8 @@ pub fn toggle() {
     // brilho: lido numa thread (DDC/CI demora); o painel abre já e o controle aparece quando chegar
     let w = cs.wnd.0 as isize;
     std::thread::spawn(move || {
-        let b = ler_brilho();
-        with_st(|s| s.bright = b);
+        let inicio = unsafe { GetTickCount64() };
+        brilho_lido(ler_brilho(), inicio);
         unsafe {
             let _ = PostMessageW(HWND(w as *mut c_void), WM_CC_UPDATE, WPARAM(0), LPARAM(0));
         }
@@ -4072,4 +4112,22 @@ pub fn bluetooth_batteries() -> Vec<BtDevice> {
 /// modo foto --medir: só repinta (o estado do foto() continua)
 pub fn foto_repinta() {
     paint();
+}
+#[cfg(test)]
+mod testes_brilho {
+    use super::*;
+    /// arrastando: poucos valores vão para o monitor, e o último sempre chega (PR #27 do GitHub)
+    #[test]
+    fn fila_do_brilho() {
+        let t = std::thread::spawn(|| {
+            for i in 1..=100 {
+                BRIGHT_WANT.store((i as f32 / 100.0).to_bits(), Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(3));
+            }
+        });
+        let mut v = Vec::new();
+        bright_fila(100, |x| v.push(x));
+        t.join().unwrap();
+        assert!(v.len() <= 20 && v.last() == Some(&1.0), "{v:?}");
+    }
 }
