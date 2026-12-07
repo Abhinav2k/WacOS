@@ -761,9 +761,9 @@ fn glass_end() {
         unsafe {
             let _ = GetClientRect(st.back, &mut wr);
         }
-        // cartões com texto: desfoque mínimo e piso de tinta como o Spotlight e a Central de Controle; com 0 o slider
-        // de tinta lá embaixo deixava o cartão quase sem fosco e o texto ficava em cima do app de trás (modo claro)
-        backdrop::set_pieces(st.back, wr.right as f32, wr.bottom as f32, &st.pecas, st.peca_tinta, 20.0);
+        // cartões com texto: piso de tinta e um desfoque leve, como a Central de Controle (4,5); com 0 a tinta baixa
+        // deixava o texto em cima do app de trás, com 20 o vidro real virava fosco chapado (sem clareza nem refração)
+        backdrop::set_pieces(st.back, wr.right as f32, wr.bottom as f32, &st.pecas, st.peca_tinta, 5.0);
         st.pecas.clear();
         return;
     }
@@ -798,7 +798,7 @@ fn colors() -> Pal {
         return if dark {
             p([col(0.10, 0.10, 0.11, 0.40), col(0.16, 0.16, 0.17, 0.36), col(1.0, 1.0, 1.0, 0.95), col(1.0, 1.0, 1.0, 0.62), col(1.0, 1.0, 1.0, 0.10), col(0.24, 0.24, 0.25, 0.98), col(1.0, 1.0, 1.0, 0.85), col(1.0, 1.0, 1.0, 0.14), col(1.0, 1.0, 1.0, 0.97)])
         } else {
-            p([col(0.98, 0.98, 0.99, 0.74), col(0.98, 0.98, 0.99, 0.66), col(0.0, 0.0, 0.0, 0.88), col(0.0, 0.0, 0.0, 0.55), col(1.0, 1.0, 1.0, 0.45), col(0.98, 0.98, 0.98, 0.98), col(0.0, 0.0, 0.0, 0.62), col(0.0, 0.0, 0.0, 0.07), col(1.0, 1.0, 1.0, 0.97)])
+            p([col(0.98, 0.98, 0.99, 0.56), col(0.98, 0.98, 0.99, 0.48), col(0.0, 0.0, 0.0, 0.88), col(0.0, 0.0, 0.0, 0.55), col(1.0, 1.0, 1.0, 0.45), col(0.98, 0.98, 0.98, 0.98), col(0.0, 0.0, 0.0, 0.62), col(0.0, 0.0, 0.0, 0.07), col(1.0, 1.0, 1.0, 0.97)])
         };
     }
     if dark {
@@ -1278,6 +1278,23 @@ unsafe fn draw_x(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, c: Ponto, a
     dc.DrawLine(pt(c.x - arm, c.y - arm), pt(c.x + arm, c.y + arm), br, stroke, ss.as_ref());
     dc.DrawLine(pt(c.x - arm, c.y + arm), pt(c.x + arm, c.y - arm), br, stroke, ss.as_ref());
 }
+/// vidro real no claro: um véu branco suave só no miolo do cartão (atrás do texto), sumindo antes da borda; a
+/// faixa da borda fica limpa para a refração e o texto preto não cai direto em cima do app escuro de trás
+unsafe fn realce(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, rad: f32) {
+    let st = n();
+    if !st.real || st.banner_host || st.foto.is_some() || ui::dark() || !liquid::on() {
+        return;
+    }
+    for i in 0..5 {
+        let inn = 5.0 + 2.5 * i as f32;
+        if r.right - r.left < 2.0 * inn + 4.0 || r.bottom - r.top < 2.0 * inn + 4.0 {
+            break;
+        }
+        br.SetColor(&col(1.0, 1.0, 1.0, 0.055));
+        let rr_ = (rad - inn).max(4.0);
+        dc.FillRoundedRectangle(&comum::rr(rf(r.left + inn, r.top + inn, r.right - inn, r.bottom - inn), rr_, rr_), br);
+    }
+}
 unsafe fn border(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, r: RectF, rad: f32) {
     if liquid::on() {
         liquid::rim(&dc.cast().unwrap(), r, rad, ui::dark(), 0.9, 1.0, -1.0, -1.0);
@@ -1606,6 +1623,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, _k: f32, vh: f32) {
                     if no_glass {
                         fill_solid(r, card_r(), col(0.17, 0.17, 0.18, 0.96), col(0.95, 0.95, 0.96, 0.96));
                     }
+                    realce(dc, &br, r, card_r());
                 }
                 draw_card(dc, &br, &p, g, &nt, r, &e.key);
                 hit(r, e.act, e.group, e.note, -1, e.key.clone());
