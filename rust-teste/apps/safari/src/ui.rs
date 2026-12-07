@@ -420,8 +420,14 @@ fn botao(r: RectF, ac: Acao, g: &str, tam: &str, fundo: Cor, ligado: bool) {
     if hot {
         let c = if luminancia(fundo) < 0.5 { col(1.0, 1.0, 1.0, 0.10) } else { col(0.0, 0.0, 0.0, 0.065) };
         if liquid() {
-            let rad = (r.bottom - r.top) / 2.0;
-            fill(inflate(r, -3.0), c, rad - 3.0);
+            // dentro da cápsula: uma pílula da altura do ícone (28 pt), nunca mais alta que larga; em botão estreito
+            // (a setinha) ela fica redonda e do tamanho dele, igual nos dois grupos
+            let w = (r.right - r.left - 4.0).max(0.0);
+            let h = (r.bottom - r.top - 8.0).min(28.0).min(w);
+            let cx = (r.left + r.right) / 2.0;
+            let cy = (r.top + r.bottom) / 2.0;
+            let rr = rf(cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0);
+            fill(rr, c, h.min(w) / 2.0);
         } else {
             fill(r, c, 6.0);
         }
@@ -1284,7 +1290,7 @@ fn lateral(l: &Layout) {
     let secoes = [(Secao::Abas, nome_abas, "\u{E8A5}"), (Secao::Grupos, t("Tab Groups"), "\u{F168}"), (Secao::Favoritos, t("Bookmarks"), "\u{E8A4}"), (Secao::Leitura, t("Reading List"), "\u{E7BC}"), (Secao::Historico, t("History"), "\u{E81C}")];
     for (s, nome, g) in secoes {
         let rr_ = rf(x0, y, x1, y + linha_h);
-        let ativa = a().secao == s;
+        let ativa = a().secao == s && a().secao_aberta;
         if quente(&rr_) && !ativa {
             sel(rr_);
         }
@@ -3148,6 +3154,7 @@ fn menu_ultimo() -> i32 {
 /// abre um menu de vidro vigiando os cliques na página: a página é uma janela do motor (outro processo) e o laço do
 /// menu não via o clique, então o menu não fechava ao clicar nela
 pub fn mostrar_menu(p: POINT, itens: &[Item]) -> i32 {
+    *BOTAO_ANTES.get() = true;
     unsafe {
         comum::windows::Win32::UI::WindowsAndMessaging::SetTimer(a().hwnd, 6, 30, None);
     }
@@ -3158,6 +3165,7 @@ pub fn mostrar_menu(p: POINT, itens: &[Item]) -> i32 {
     id
 }
 /// timer 6: botão apertado em cima da janela do Safari (fora do menu) fecha o menu aberto
+static BOTAO_ANTES: Global<bool> = Global::new(true);
 pub fn vigiar_menu() {
     use comum::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
     use comum::windows::Win32::UI::WindowsAndMessaging::*;
@@ -3166,7 +3174,9 @@ pub fn vigiar_menu() {
     }
     unsafe {
         let apertado = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|k| (GetAsyncKeyState(k.0 as i32) as u16 & 0x8000) != 0);
-        if !apertado {
+        // só um clique NOVO fecha: o botão ainda apertado do clique que abriu o menu fechava ele na hora
+        let antes = std::mem::replace(BOTAO_ANTES.get(), apertado);
+        if !apertado || antes {
             return;
         }
         let mut c = POINT::default();
@@ -3660,6 +3670,7 @@ fn editar_favoritos(p: RectF) {
 fn renomear_grupo() {
     a().ajustes.barra_lateral = true;
     a().secao = Secao::Grupos;
+    a().secao_aberta = true;
     crate::posicionar();
     crate::invalidar();
     unsafe {

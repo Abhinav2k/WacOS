@@ -167,6 +167,8 @@ pub struct App {
     pub privado: bool,
     pub perfil: String,
     pub secao: Secao,
+    /// a seção da barra lateral está aberta (clicar nela de novo recolhe)
+    pub secao_aberta: bool,
     pub vista: Vista,
     pub busca: Option<Busca>,
     pub hits: Vec<(RectF, Acao)>,
@@ -939,6 +941,7 @@ pub fn comando(c: u16) {
         VER_FAVORITOS | VER_LEITURA => {
             a().ajustes.barra_lateral = true;
             a().secao = if c == VER_FAVORITOS { Secao::Favoritos } else { Secao::Leitura };
+            a().secao_aberta = true;
             posicionar();
             invalidar();
         }
@@ -2209,6 +2212,8 @@ fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
             Acao::FecharAba(i) => fechar_aba(i),
             Acao::Link(k, i) => ui::abrir_link(k, i, direito),
             Acao::Secao(s) => {
+                // clicar na seção aberta recolhe (a setinha ao lado do nome)
+                a().secao_aberta = !(a().secao == s && a().secao_aberta);
                 a().secao = s;
                 if s == Secao::Historico {
                     a().historico = dados::historico();
@@ -2630,7 +2635,7 @@ fn main() {
             pula = false;
             continue;
         }
-        if ["--foto", "--estilo", "--tema", "--vista", "--perfil", "--foto-espera", "--largura", "--altura", "--painel", "--instalar-ext", "--checar-chrome", "--importar-chrome", "--abrir-popup", "--rolar"].contains(&x.as_str()) {
+        if ["--foto", "--estilo", "--tema", "--vista", "--perfil", "--foto-espera", "--largura", "--altura", "--painel", "--instalar-ext", "--checar-chrome", "--importar-chrome", "--abrir-popup", "--rolar", "--mouse"].contains(&x.as_str()) {
             pula = true;
             continue;
         }
@@ -2657,6 +2662,7 @@ fn main() {
         privado: tem_arg("--privado"),
         perfil,
         secao: Secao::Abas,
+        secao_aberta: true,
         vista: Vista::Pagina,
         busca: None,
         hits: Vec::new(),
@@ -2765,6 +2771,7 @@ fn main() {
         Some("lateral") => {
             a().ajustes.barra_lateral = true;
             a().secao = Secao::Favoritos;
+            a().secao_aberta = true;
         }
         Some("fixada") => {
             // a 1ª aba fixada e a 2ª tocando som (para conferir o desenho)
@@ -2815,6 +2822,13 @@ fn main() {
     }
     if let Some(id) = arg_valor("--instalar-ext") {
         extensoes::instalar_da_loja(&id);
+    }
+    // foto: o mouse parado num ponto (para ver o realce dos botões)
+    if let Some(m) = arg_valor("--mouse") {
+        let v: Vec<f32> = m.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        if v.len() == 2 {
+            a().mouse = (v[0], v[1]);
+        }
     }
     reconstruir_menu();
     if web::tem_runtime() {
