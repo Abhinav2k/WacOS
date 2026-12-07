@@ -998,3 +998,8 @@
 { L"África", L"Africa" },
 { L"Launchpad em tela cheia (Tahoe e Golden Gate)", L"Full-screen Launchpad (Tahoe and Golden Gate)" },
 { L"Abre o Launchpad em tela inteira em vez do painel Aplicativos do Spotlight.", L"Opens Launchpad full-screen instead of the Spotlight Apps panel." },
+{ L"Física do Dock como no Mac", L"Mac-like Dock physics" },
+{ L"Ampliação mais suave e saltos que sempre terminam no chão.", L"Smoother magnification, and bounces that always land on the ground." },
+{ L"Animações com mola", L"Spring animations" },
+{ L"A ampliação e o ocultar automático seguem uma mola que pode ser interrompida; a rolagem da galeria de widgets desliza com inércia.", L"Magnification and auto-hide follow a spring that can be interrupted; scrolling the widget gallery glides with momentum." },
+{ L"Mostrar Arquivos Ocultos", L"Show Hidden Files" },
