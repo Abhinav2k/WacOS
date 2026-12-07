@@ -887,7 +887,8 @@ fn do_install(update: bool) {
         }
         del_file(&format!("{progs}\\{}.lnk", comum::edicao::NOME));
         if apps {
-            for ap in a().apps.iter().filter(|x| x.on) {
+            // só os que vieram no pacote (o Safari fica fora da release enquanto não está pronto)
+            for ap in a().apps.iter().filter(|x| x.on && exists(&format!("{dest}\\bin\\{}.exe", x.exe))) {
                 shortcut(&format!("{menu}\\{}.lnk", ap.name), &format!("{dest}\\bin\\{}.exe", ap.exe), "");
             }
         }
