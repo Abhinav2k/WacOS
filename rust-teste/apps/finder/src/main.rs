@@ -2445,6 +2445,7 @@ fn parse_launch(args: &[String]) -> Launch {
                 };
             }
             "--multi" => s().pick.multi = true,
+            "--pasta-fixa" => s().pick.fixed = true,
             "--sem-confirmar" => s().pick.overwrite = false,
             "--tipos" => {
                 // "Texto|*.txt||Todos|*.*"

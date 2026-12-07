@@ -212,6 +212,12 @@ impl IModalWindow_Impl for $t {
                     "abrir"
                 };
                 let mut cmd = format!("{} {} --lista --escolher {modo}", q(&finder), q(&start));
+                // Discord (Ren!, 06/12): a pasta que o programa pede (SetFolder / SetSaveAsItem, ex.: a pasta do projeto no
+                // FL Studio) vale mais que a última pasta lembrada pelo Finder, como no diálogo do Windows. Só a pasta
+                // padrão (SetDefaultFolder) cede à lembrada
+                if !st.folder.is_empty() {
+                    cmd += " --pasta-fixa";
+                }
                 if st.opts & FOS_ALLOWMULTISELECT.0 != 0 {
                     cmd += " --multi";
                 }
