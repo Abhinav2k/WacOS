@@ -307,7 +307,12 @@ fn exe_name(exe: &str) -> String {
     if !o.is_empty() {
         return o;
     }
-    if let Some(d) = version_description(exe) {
+    let d = version_description(exe);
+    // o Helium e outros Chromium (chrome.exe que não é o da Google): o nome da pasta, não "Chrome"
+    if let Some(n) = comum::util::nome_chromium(exe, d.as_deref().unwrap_or("")) {
+        return n;
+    }
+    if let Some(d) = d {
         return d;
     }
     let f = base_name(exe);

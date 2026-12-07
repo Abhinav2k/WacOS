@@ -415,6 +415,7 @@ fn identify(p: &mut Proc) {
     p.name = base;
     if !p.sys {
         let d = file_description(&p.path);
+        let d = comum::util::nome_chromium(&p.path, &d).unwrap_or(d); // o Helium e outros Chromium não viram "Chrome"
         if !d.is_empty() && d.chars().count() < 60 {
             p.name = d;
         }

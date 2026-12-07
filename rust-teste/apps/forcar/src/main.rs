@@ -225,7 +225,10 @@ extern "system" fn on_win(h: HWND, l: LPARAM) -> BOOL {
             ap.path = path.clone();
             ap.name = our_name(&exe);
             if ap.name.is_empty() {
-                ap.name = describe(&path);
+                ap.name = {
+                    let d = describe(&path);
+                    comum::util::nome_chromium(&path, &d).unwrap_or(d) // o Helium e outros Chromium não viram "Chrome"
+                };
             }
             if ap.name.contains('.') && !ap.name.contains(' ') {
                 let mut t = [0u16; 128];
