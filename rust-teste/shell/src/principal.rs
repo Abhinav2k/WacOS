@@ -1561,7 +1561,25 @@ fn is_fullscreen(mut fg: HWND) -> bool {
         r = RECT { left: r.left + o.x, top: r.top + o.y, right: r.right + o.x, bottom: r.bottom + o.y };
         let m = mi.rcMonitor;
         if !(r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom) {
-            return false;
+            // Discord (Mike, 06/12, Stremio): apps Qt em tela cheia ficam com uma borda de 1 px (o "border in fullscreen"
+            // do Qt, para o Windows não tratar como tela cheia exclusiva) e a área de conteúdo não cobria o monitor:
+            // o Dock continuava por cima do vídeo. Sem barra de título, a janela inteira cobrindo o monitor e o conteúdo
+            // a até 2 px de cada borda também é tela cheia
+            let mut w = RECT::default();
+            let folga = |a: i32, b: i32| (a - b).abs() <= 2;
+            let quase = !com_titulo
+                && GetWindowRect(fg, &mut w).is_ok()
+                && w.left <= m.left
+                && w.top <= m.top
+                && w.right >= m.right
+                && w.bottom >= m.bottom
+                && folga(r.left, m.left)
+                && folga(r.top, m.top)
+                && folga(r.right, m.right)
+                && folga(r.bottom, m.bottom);
+            if !quase {
+                return false;
+            }
         }
         if !IsZoomed(fg).as_bool() {
             return true;
