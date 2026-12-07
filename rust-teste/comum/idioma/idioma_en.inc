@@ -996,3 +996,5 @@
 { L"Europa", L"Europe" },
 { L"Ásia e Oceania", L"Asia and Oceania" },
 { L"África", L"Africa" },
+{ L"Launchpad em tela cheia (Tahoe e Golden Gate)", L"Full-screen Launchpad (Tahoe and Golden Gate)" },
+{ L"Abre o Launchpad em tela inteira em vez do painel Aplicativos do Spotlight.", L"Opens Launchpad full-screen instead of the Spotlight Apps panel." },
