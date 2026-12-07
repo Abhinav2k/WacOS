@@ -2447,7 +2447,13 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         }
         let (my, mcx) = (med.bottom - 22.0, (med.left + med.right) / 2.0);
         let ctl = if st.has_media { white } else { white2 };
-        sym(dc, &br, "backward.fill", 0xE892, rf(mcx - 46.0, my - 7.0, mcx - 26.0, my + 7.0), ctl);
+        // não há "backward.fill" no pacote de símbolos: caía no glifo da Segoe (|◁ vazado), diferente do ▶▶ cheio ao
+        // lado (Discord). O "forward.fill" espelhado, como na Ilha e no widget de música.
+        let mut old = Matrix3x2::default();
+        dc.GetTransform(&mut old);
+        dc.SetTransform(&comum::util::mat::mul(&comum::util::mat::scale(-1.0, 1.0, mcx - 36.0, my), &old));
+        sym(dc, &br, "forward.fill", 0xE893, rf(mcx - 46.0, my - 7.0, mcx - 26.0, my + 7.0), ctl);
+        dc.SetTransform(&old);
         sym(dc, &br, if st.playing { "pause.fill" } else { "play.fill" }, 0xE768, rf(mcx - 8.0, my - 9.0, mcx + 8.0, my + 9.0), ctl);
         sym(dc, &br, "forward.fill", 0xE893, rf(mcx + 26.0, my - 7.0, mcx + 46.0, my + 7.0), ctl);
         hit(HitId::Prev, rf(mcx - 54.0, my - 18.0, mcx - 20.0, my + 18.0), -1);
