@@ -537,8 +537,8 @@ unsafe extern "system" fn adiadas_tick(_: HWND, _: u32, _: usize, _: u32) {
     }
 }
 /// pode pôr o gancho: barra do Windows (tipo 1) no programa permitido; barra própria (tipo 2) no Chromium ou nas classes
-/// de jogos::classe_barra_propria. O ApplicationFrameHost (quadro de todos os apps UWP) fica fora da DLL por padrão e
-/// só entra para a barra própria com os botões Mac experimentais ligados (barra_mac_propria=1)
+/// de jogos::classe_barra_propria. O ApplicationFrameHost (quadro de todos os apps UWP) fica fora da DLL (desde 07/12/2026
+/// também com os botões Mac experimentais ligados, barra_mac_propria=1)
 fn propria_ok(h: HWND, tipo: i32, pm: &Permissao) -> bool {
     if tipo != 2 {
         return pm.ok;
@@ -550,8 +550,11 @@ fn propria_ok(h: HWND, tipo: i32, pm: &Permissao) -> bool {
     if !jogos::classe_barra_propria(&cls) || shell::setting("barra_mac_propria", "0") != "1" {
         return false;
     }
+    // UWP (Configurações do Windows, 07/12/2026): os botões do Windows são desenhados pelo ApplicationFrameHost na
+    // ApplicationFrameTitleBarWindow, por cima da faixa filha (os dois conjuntos juntos, os do Mac em cima do título e
+    // uma linha azul antes do minimizar). O quadro UWP fica com a barra do Windows
     if cls == "ApplicationFrameWindow" {
-        return pm.exe == "applicationframehost.exe" && !pm.full.is_empty();
+        return false;
     }
     pm.ok
 }
