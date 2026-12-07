@@ -2286,8 +2286,9 @@ unsafe fn on_launch_request(cd: &COPYDATASTRUCT) -> LRESULT {
 /// devolver o mesmo código de saída. Custa só abrir e fechar este processo. None: sem reserva (segue normal)
 fn forward_to_reserve() -> Option<i32> {
     let cmd = unsafe { comum::windows::Win32::System::Environment::GetCommandLineW().to_string().unwrap_or_default() };
-    if ["--reserva", "--marcar", "--padrao", "--info-admin", "--info-arquivo", "--foto", "--info-foto", "--teste-busca"].iter().any(|k| cmd.contains(k)) {
-        return None; // administrador: nunca a reserva (ela não é elevada); foto: sem janela
+    // --teste-comprimir também: repassado, a reserva abria uma janela do Finder com a pasta do teste em vez de comprimir
+    if ["--reserva", "--marcar", "--padrao", "--info-admin", "--info-arquivo", "--foto", "--info-foto", "--teste-busca", "--teste-comprimir"].iter().any(|k| cmd.contains(k)) {
+        return None; // administrador: nunca a reserva (ela não é elevada); foto e testes: sem janela
     }
     let escolher = cmd.contains("--escolher"); // Abrir/Salvar: sempre uma janela própria, sem fila nem repetição
     unsafe {
