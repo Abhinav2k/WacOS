@@ -65,7 +65,7 @@ struct Pal {
 }
 fn colors() -> Pal {
     if ui::dark() {
-        return Pal { tint: col(0.13, 0.13, 0.15, 0.46), text: col(1.0, 1.0, 1.0, 0.95), text2: col(1.0, 1.0, 1.0, 0.62), sep: col(1.0, 1.0, 1.0, 0.12), hover: col(1.0, 1.0, 1.0, 0.10), chuva: col(0.62, 0.82, 1.0, 0.95) };
+        return Pal { tint: col(0.13, 0.13, 0.15, 0.46), text: col(1.0, 1.0, 1.0, 0.95), text2: col(1.0, 1.0, 1.0, 0.62), sep: col(1.0, 1.0, 1.0, 0.20), hover: col(1.0, 1.0, 1.0, 0.10), chuva: col(0.66, 0.78, 0.90, 0.95) };
     }
     Pal {
         tint: if liquid::on() { col(1.0, 1.0, 1.0, 0.62) } else { col(0.97, 0.97, 0.98, 0.66) },
