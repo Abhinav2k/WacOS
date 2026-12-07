@@ -429,7 +429,7 @@ fn candidate(h: HWND) -> i32 {
         if st.contains(WS_CAPTION) && c.y - wr.top >= 18 {
             return 1; // barra de título do Windows (a DLL confere de novo, com o DPI do programa)
         }
-        // barra própria (Chrome, Discord, Electron; e as famílias de jogos::classe_barra_propria: WinUI 3, UWP, Terminal,
+        // barra própria (Chrome, Discord, Electron; e as famílias de jogos::classe_barra_propria: WinUI 3,
         // Bloco de Notas, Office, Firefox)
         let cls = class_of(h);
         if cls != "Chrome_WidgetWin_1" && !jogos::classe_barra_propria(&cls) {
