@@ -447,6 +447,8 @@ struct S {
     rt: Spr,
     rb: Spr,
     a: Spr,
+    /// com o fundo de vidro (ilha_vidro=1): 0 = corpo preto (fechada, música, avisos), 1 = Liquid Glass (aberta)
+    vid: Spr,
     running: bool,
     rgn: RECT,
     /// tamanho do buffer no último quadro apresentado (mudou: apresenta inteiro)
@@ -547,6 +549,7 @@ fn s() -> &'static mut S {
         rt: Spr::default(),
         rb: Spr::default(),
         a: Spr::default(),
+        vid: Spr::default(),
         running: false,
         rgn: RECT::default(),
         ultimo_w: 0,
@@ -2056,6 +2059,7 @@ fn update() {
         st.rt = Spr { x: z0.rt, v: 0.0, t: z.rt };
         st.rb = Spr { x: z0.rb, v: 0.0, t: z.rb };
         st.a = Spr { x: 0.0, v: 0.0, t: 1.0 };
+        st.vid = Spr::default();
         st.prev = Mode::Hidden;
         place();
         st.shown = true;
@@ -6930,8 +6934,16 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
     if painel_grande {
         fill = col(0.0, 0.0, 0.0, 1.0);
     }
-    if usa_vidro() {
-        fill = col(0.0, 0.0, 0.0, 0.0); // issue #468: o vidro de baixo aparece
+    // issue #468: com o fundo de vidro, o corpo fica preto fechado (música, avisos, volume) e só vira vidro ao expandir:
+    // o preto some aos poucos por cima do vidro (st.vid), junto com a forma abrindo (07/12/2026: "tem que ficar preto
+    // ainda, só quando expande que fica em liquid glass"). Na foto (+vidro no estilo), o vidro é o papel de parede
+    // desfocado do modo foto, por baixo do preto
+    let gv = vidro_k();
+    if gv > 0.0 {
+        if st.foto.is_some() {
+            crate::backdrop::foto_vidro(dc, rf(p.left, p.top - 1.0, p.right, p.bottom), 0.0, vidro_tinta());
+        }
+        fill.a *= 1.0 - gv;
     }
     // o tema Claro: daqui para baixo, com o painel grande aberto, as cores passam pela tinta clara
     LUZ.store(visual_ilha() == 4 && st.mode == Mode::Open && ia().grande, std::sync::atomic::Ordering::Relaxed);
@@ -6960,6 +6972,15 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
         }
     } else {
         dc.FillRectangle(&body, &br);
+    }
+    if gv > 0.0 && st.foto.is_none() {
+        // a borda do vidro é o recorte da janela de vidro (sem suavização): um fio da tinta por dentro esconde os degraus
+        if let Some(g) = &geo {
+            let mut t = vidro_tinta();
+            t.a *= gv;
+            br.SetColor(&tinta(&t));
+            dc.DrawGeometry(g, &br, 1.5, None);
+        }
     }
     if pill && !painel_grande {
         if st.theme == Theme::Leopard {
@@ -7065,6 +7086,9 @@ fn frame() {
     moving |= st.rt.step(dt, resp, damp, 0.05);
     moving |= st.rb.step(dt, resp, damp, 0.05);
     moving |= st.a.step(dt, 0.25, 1.0, 0.004);
+    // o vidro entra junto com a forma abrindo e sai junto com ela fechando (sem quique: é só a troca do fundo)
+    st.vid.t = vidro_alvo();
+    moving |= st.vid.step(dt, if anim::reduce_motion() { 0.2 } else { 0.32 }, 1.0, 0.004);
     moving |= now - st.mode_at < if ia().grande { 900.0 } else { 320.0 } || now - st.tab_at < if ia().grande { 900.0 } else { 230.0 };
     moving |= st.mode == Mode::Peek && st.peek.ola && now - st.mode_at < 1500.0;
     if matches!(st.mode, Mode::Open | Mode::Media) {
@@ -8342,15 +8366,86 @@ struct Vidro {
     /// a região da janela de vidro (a mesma da ilha): sem ela, a janela inteira (o painel grande: ~970x650) pegava os
     /// cliques e a rolagem do PC embaixo dela, pois WS_EX_TRANSPARENT sem WS_EX_LAYERED não deixa o clique passar
     /// (issues #507 #516 #546, 02/12/2026)
-    rgn: Option<RECT>,
+    /// 07/12/2026: o recorte é o contorno da forma deste quadro (com as orelhas do notch), não mais o retângulo da ilha
+    rgn: Vec<POINT>,
+    /// a peça de vidro (px): o tamanho FINAL da forma aberta, com folga, e só cresce enquanto o vidro aparece. Antes a
+    /// peça mudava a cada quadro da mola e o vidro real ficava parado num tamanho do meio da abertura (~600x340) até a
+    /// mola parar, e pulava para o tamanho certo (~360 ms): "quando abre ele fica meio que bugado". Agora a peça é
+    /// desenhada uma vez e o que anda com a mola é o recorte da janela, que o DWM aplica junto com o da ilha
+    peca: Option<RectF>,
 }
-static VIDRO: Global<Vidro> = Global::new(Vidro { back: HWND(std::ptr::null_mut()), ok: false, on: false, rgn: None });
+static VIDRO: Global<Vidro> = Global::new(Vidro { back: HWND(std::ptr::null_mut()), ok: false, on: false, rgn: Vec::new(), peca: None });
+/// a foto com o vidro: --painel=ilha:notch+vidro:aberta (o vidro de verdade é outra janela, que a foto não tem)
+static VIDRO_FOTO: AtomicBool = AtomicBool::new(false);
 fn vidro() -> &'static mut Vidro {
     VIDRO.get()
 }
 fn usa_vidro() -> bool {
     let v = vidro();
     v.on && v.ok && s().theme != Theme::Leopard && s().foto.is_none()
+}
+/// expandida (painel aberto, a barra do assistente): vidro; fechada, música, avisos e volume: preto
+fn vidro_alvo() -> f32 {
+    if matches!(s().mode, Mode::Open | Mode::Ia) {
+        1.0
+    } else {
+        0.0
+    }
+}
+/// quanto do corpo é vidro agora (0 sem o fundo de vidro)
+fn vidro_k() -> f32 {
+    let st = s();
+    let foto = st.foto.is_some() && VIDRO_FOTO.load(Ordering::Relaxed) && st.theme != Theme::Leopard;
+    if usa_vidro() || foto {
+        st.vid.x.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+fn vidro_tinta() -> Cor {
+    if ui::dark() || notch() {
+        col(0.08, 0.08, 0.09, 0.50)
+    } else {
+        col(0.10, 0.10, 0.11, 0.42)
+    }
+}
+/// o contorno da forma (o mesmo do shape_ex) em pontos, para o recorte da janela de vidro; `d` recua a borda para dentro
+fn contorno_pts(p: RectF, rt: f32, rb: f32, d: f32) -> Vec<Ponto> {
+    let mut v: Vec<Ponto> = Vec::with_capacity(64);
+    let quad = |v: &mut Vec<Ponto>, a: Ponto, c: Ponto, b: Ponto| {
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            let u = 1.0 - t;
+            v.push(pt(u * u * a.x + 2.0 * u * t * c.x + t * t * b.x, u * u * a.y + 2.0 * u * t * c.y + t * t * b.y));
+        }
+    };
+    if !notch() {
+        let p = rf(p.left + d, p.top + d, p.right - d, p.bottom - d);
+        let r = rb.min((p.bottom - p.top) / 2.0).min((p.right - p.left) / 2.0).max(0.0);
+        let (l, t, rr, b) = (p.left, p.top, p.right, p.bottom);
+        v.push(pt(l, t + r));
+        quad(&mut v, pt(l, t + r), pt(l, t), pt(l + r, t));
+        v.push(pt(rr - r, t));
+        quad(&mut v, pt(rr - r, t), pt(rr, t), pt(rr, t + r));
+        v.push(pt(rr, b - r));
+        quad(&mut v, pt(rr, b - r), pt(rr, b), pt(rr - r, b));
+        v.push(pt(l + r, b));
+        quad(&mut v, pt(l + r, b), pt(l, b), pt(l, b - r));
+        return v;
+    }
+    // o notch: as orelhas em cima (rt) e os cantos de baixo (rb), recuado d nos lados e embaixo (em cima fica colado)
+    let (l, r, top, bt) = (p.left + d, p.right - d, p.top, p.bottom - d);
+    let rt = rt.clamp(0.0, ((r - l) / 4.0).max(0.0));
+    let rb = rb.clamp(0.0, (bt - top - rt).min((r - l - 2.0 * rt) / 2.0).max(0.0));
+    v.push(pt(l, top));
+    quad(&mut v, pt(l, top), pt(l + rt, top), pt(l + rt, top + rt));
+    v.push(pt(l + rt, bt - rb));
+    quad(&mut v, pt(l + rt, bt - rb), pt(l + rt, bt), pt(l + rt + rb, bt));
+    v.push(pt(r - rt - rb, bt));
+    quad(&mut v, pt(r - rt - rb, bt), pt(r - rt, bt), pt(r - rt, bt - rb));
+    v.push(pt(r - rt, top + rt));
+    quad(&mut v, pt(r - rt, top + rt), pt(r - rt, top), pt(r, top));
+    v
 }
 fn vidro_cria(hi: HINSTANCE) {
     let v = vidro();
@@ -8375,10 +8470,21 @@ fn vidro_segue() {
     }
     let st = s();
     unsafe {
-        if v.rgn != Some(st.rgn) {
-            v.rgn = Some(st.rgn);
-            let g = st.rgn;
-            SetWindowRgn(v.back, CreateRectRgn(g.left, g.top, g.right, g.bottom), true);
+        // o recorte segue a forma deste quadro (o mesmo instante do recorte da ilha); sumindo ou preto: recorte vazio
+        let pts: Vec<POINT> = if st.rgn.right > st.rgn.left && st.vid.x > 0.001 {
+            let k = sc();
+            contorno_pts(shape_rect(), st.rt.x.max(0.0), st.rb.x.max(0.0), 0.5).iter().map(|q| POINT { x: (q.x * k).round() as i32, y: (q.y * k).round() as i32 }).collect()
+        } else {
+            Vec::new()
+        };
+        if v.rgn != pts {
+            let g = if pts.len() >= 3 {
+                comum::windows::Win32::Graphics::Gdi::CreatePolygonRgn(&pts, comum::windows::Win32::Graphics::Gdi::WINDING)
+            } else {
+                CreateRectRgn(0, 0, 0, 0)
+            };
+            SetWindowRgn(v.back, g, true);
+            v.rgn = pts;
         }
         if st.shown && usa_vidro() && IsWindowVisible(st.wnd).as_bool() {
             let mut r = RECT::default();
@@ -8396,14 +8502,30 @@ fn vidro_pinta() {
     }
     let st = s();
     let k = sc();
-    let p = shape_rect();
-    let rad = st.rb.x.max(0.0).min((p.bottom - p.top) / 2.0).min((p.right - p.left) / 2.0);
-    // o entalhe é reto em cima: a peça começa acima da tela e as quinas de cima ficam de fora
-    let top = if notch() { p.top - rad - 2.0 } else { p.top };
-    let pc = crate::backdrop::Piece { r: rf(p.left * k, top * k, p.right * k, p.bottom * k), radius: rad * k, ..Default::default() };
-    let tint = if ui::dark() || notch() { col(0.08, 0.08, 0.09, 0.50) } else { col(0.10, 0.10, 0.11, 0.42) };
-    crate::backdrop::set_pieces(vidro().back, wmax() * k, hmax() * k, &[pc], tint, 12.0);
-    crate::backdrop::fade(vidro().back, st.a.x.clamp(0.0, 1.0), 1.0, 0.0, 0.0);
+    let v = vidro();
+    if st.vid.x <= 0.001 && st.vid.t == 0.0 {
+        // preto de novo: a próxima abertura monta a peça do tamanho dela
+        v.peca = None;
+    } else {
+        // a peça cobre a forma de agora e a final (o alvo da mola), com folga para o quique da mola; só cresce
+        let p = shape_rect();
+        let z = size_of(st.mode);
+        let alvo = rf((wmax() - z.w) / 2.0, p.top, (wmax() + z.w) / 2.0, p.top + z.h);
+        let f = 16.0;
+        let mut q = rf(p.left.min(alvo.left) - f, -40.0, p.right.max(alvo.right) + f, p.bottom.max(alvo.bottom) + f);
+        q = rf((q.left * k).floor(), (q.top * k).floor(), (q.right * k).ceil(), (q.bottom * k).ceil());
+        v.peca = Some(match v.peca {
+            Some(o) if o.left <= q.left && o.top <= q.top && o.right >= q.right && o.bottom >= q.bottom => o,
+            Some(o) => rf(o.left.min(q.left), o.top.min(q.top), o.right.max(q.right), o.bottom.max(q.bottom)),
+            None => q,
+        });
+    }
+    if let Some(r) = v.peca {
+        let pc = crate::backdrop::Piece { r, radius: 0.0, ..Default::default() };
+        crate::backdrop::set_pieces(v.back, wmax() * k, hmax() * k, &[pc], vidro_tinta(), 12.0);
+    }
+    // o vidro fica inteiro embaixo do preto: quem faz a troca é o preto do corpo da ilha (que anda no mesmo quadro)
+    crate::backdrop::fade(v.back, if st.vid.x > 0.001 { st.a.x.clamp(0.0, 1.0) } else { 0.0 }, 1.0, 0.0, 0.0);
     vidro_segue();
 }
 pub fn create(hi: HINSTANCE) -> bool {
@@ -8683,6 +8805,7 @@ fn hide_now() {
     st.rt = Spr { x: z.rt, v: 0.0, t: z.rt };
     st.rb = Spr { x: z.rb, v: 0.0, t: z.rb };
     st.a = Spr::default();
+    st.vid = Spr::default();
 }
 pub fn set_overview(open: bool) {
     let st = s();
@@ -8865,6 +8988,12 @@ pub fn foto(tela_w: f32, estilo: &str, modo: &str) {
     st.theme = theme_now();
     make_fonts();
     st.on = true;
+    // "notch+vidro": a foto com o fundo de vidro (ilha_vidro=1)
+    let (estilo, com_vidro) = match estilo.split_once('+') {
+        Some((e, "vidro")) => (e, true),
+        _ => (estilo, false),
+    };
+    VIDRO_FOTO.store(com_vidro, Ordering::Relaxed);
     st.style = match estilo {
         "ilha" => Style::Ilha,
         "aviso" | "notificacao" => Style::Aviso,
@@ -8937,6 +9066,8 @@ pub fn foto(tela_w: f32, estilo: &str, modo: &str) {
     st.rt = Spr { x: z.rt, v: 0.0, t: z.rt };
     st.rb = Spr { x: z.rb, v: 0.0, t: z.rb };
     st.a = Spr { x: 1.0, v: 0.0, t: 1.0 };
+    let g = vidro_alvo();
+    st.vid = Spr { x: g, v: 0.0, t: g };
     st.shown = st.mode != Mode::Hidden;
     paint();
 }
