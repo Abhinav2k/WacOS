@@ -663,6 +663,24 @@ pub fn sample_bar(i: &mut Info) {
         // esquerda: a cor mais comum numa linha do topo, logo depois da faixa dos botões do Mac (só 24 pt)
         let lx = if i.custom { (patch_left(i) * sc) as i32 + 4 } else { (PATCH_L * sc) as i32 + 4 };
         let linha: Vec<u32> = (lx..w_.min(lx + (24.0 * sc) as i32)).map(|x| at(x, y0)).collect();
+        // fora do Chromium a altura também é medida do lado esquerdo, logo depois da faixa, e vale a menor: no WhatsApp
+        // (WinUI) o cabeçalho da conversa aberta tem a cor da barra e a medida do lado direito descia até o limite de
+        // 48 pt; a faixa da esquerda cobria 10 px do topo do painel ao lado (o canto e a borda dele), um retângulo da
+        // cor da barra por cima do painel (07/12/2026)
+        let mut bar_h_esq = 0;
+        if i.custom && !i.cromo && ver_esq {
+            if let Some(cor) = mais_comum(&linha) {
+                if let Some(xl) = (lx..w_.min(lx + (24.0 * sc) as i32)).find(|&x| at(x, y0) == cor) {
+                    bar_h_esq = h;
+                    for y in y0..h {
+                        if !perto(at(xl, y), cor) && !perto(at(xl, y + 1), cor) {
+                            bar_h_esq = y;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         SelectObject(mem, old);
         let _ = DeleteObject(bmp);
         let _ = DeleteDC(mem);
@@ -671,6 +689,9 @@ pub fn sample_bar(i: &mut Info) {
         bar_h = bar_h.clamp((30.0 * sc) as i32, (48.0 * sc) as i32); // mínimo 30 pt (o Discord media 20)
         if !ver_dir {
             bar_h = if i.bar_cor > 0 { i.bar_cor } else { (32.0 * sc) as i32 }; // medida do lado direito: coberto, fica a de antes
+        }
+        if bar_h_esq > 0 {
+            bar_h = bar_h.min(bar_h_esq.max((30.0 * sc) as i32));
         }
         i.bar_cor = bar_h;
         if i.bar_glyph != 0 {
