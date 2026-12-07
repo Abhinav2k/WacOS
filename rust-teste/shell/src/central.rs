@@ -723,6 +723,9 @@ fn localsend() -> Option<String> {
         achou
     }
 }
+pub(crate) fn toasts_do_windows_ligados() -> bool {
+    reg_dw(PUSH, "ToastEnabled", 1) != 0
+}
 fn reg_set_dw(key: &str, name: &str, v: u32) {
     if shell::foto() {
         return;
@@ -1157,7 +1160,7 @@ fn read_fast_agora() {
             mute = v.GetMute().map(|m| m.as_bool()).unwrap_or(false);
         }
     }
-    let focus = reg_dw(PUSH, "ToastEnabled", 1) == 0;
+    let focus = !toasts_do_windows_ligados();
     let air = reg_dw(CDP, "NearShareChannelUserAuthzPolicy", 0) as i32;
     with_st(|st| {
         st.ssid = s;
