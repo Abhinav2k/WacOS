@@ -822,8 +822,29 @@ fn profile_or_folder() -> String {
         s().folder.clone()
     }
 }
-fn handle_key(vk: u16) -> bool {
+fn is_toggle_hidden_key(v: VIRTUAL_KEY, lparam: isize, ctrl: bool, shift: bool) -> bool {
+    if !ctrl {
+        return false;
+    }
+    if shift && (v == VK_OEM_PERIOD || v == VK_DECIMAL) {
+        return true;
+    }
+    // porte: só com NumLock ligado (sem isso, Ctrl+Shift+Del do bloco numérico com NumLock desligado disparava)
+    // Com NumLock ligado, Shift + Numpad '.' no Windows solta Shift sinteticamente e envia VK_DELETE sem bit estendido (KF_EXTENDED)
+    if v == VK_DELETE && lparam != 0 && (lparam & (1 << 24)) == 0 && unsafe { GetKeyState(VK_NUMLOCK.0 as i32) } & 1 != 0 {
+        return true;
+    }
+    false
+}
+fn handle_key(mut vk: u16, lparam: isize) -> bool {
     let (ctrl, shift, alt) = (key(VK_CONTROL), key(VK_SHIFT), key(VK_MENU));
+    if VIRTUAL_KEY(vk) == VK_PROCESSKEY && ctrl && lparam != 0 {
+        let sc = ((lparam >> 16) & 0xFF) as u32;
+        let mapped = unsafe { MapVirtualKeyW(sc, MAPVK_VSC_TO_VK) } as u16;
+        if mapped != 0 {
+            vk = mapped;
+        }
+    }
     s().caret_on = true;
     let v = VIRTUAL_KEY(vk);
     if s().rename_idx >= 0 {
@@ -885,6 +906,11 @@ fn handle_key(vk: u16) -> bool {
     }
     if ctrl && shift && vk == b'G' as u16 {
         painel::go_open(true);
+        return true;
+    }
+    if is_toggle_hidden_key(v, lparam, ctrl, shift) {
+        // Mostrar/Ocultar arquivos ocultos (Cmd+Shift+. no Mac)
+        toggle_show_hidden(true);
         return true;
     }
     if s().pick.on && !s().search_focus && v == VK_RETURN {
@@ -995,14 +1021,6 @@ fn handle_key(vk: u16) -> bool {
     }
     if ctrl && !shift && v == VK_OEM_COMMA {
         lateral::finder_settings();
-        return true;
-    }
-    if ctrl && shift && v == VK_OEM_PERIOD {
-        // Mostrar/Ocultar arquivos ocultos (Cmd+Shift+. no Mac)
-        s().show_hidden = !s().show_hidden;
-        opcoes::save_options();
-        reload();
-        flash(&tr(if s().show_hidden { "Arquivos ocultos à mostra" } else { "Arquivos ocultos escondidos" }));
         return true;
     }
     if ctrl && alt && ch(b'P') {
@@ -1444,7 +1462,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             if w.0 == 0x12 {
                 rodape::alt_path_down(); // VK_MENU
             }
-            if handle_key(w.0 as u16) {
+            if handle_key(w.0 as u16, l.0) {
                 return LRESULT(0);
             }
         }
