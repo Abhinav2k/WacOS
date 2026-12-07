@@ -1370,3 +1370,7 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Only for the app that is already in front. When off, the click does nothing, like on the Mac." },
 { L"Fechar o app com o botão do meio", L"Quit the app with the middle button" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"When off, the middle button opens a new window of the app." },
+{ L"Pular como no Mac", L"Mac-style attention bounce" },
+{ L"O app que pede atenção pula 60 segundos e depois 3 segundos a cada minuto, até você abri-lo.", L"An app requesting attention bounces for 60 seconds, then 3 seconds every minute until you bring it to the front." },
+{ L"Ampliação com a curva do Mac", L"Mac-style magnification curve" },
+{ L"Usa o alcance e a curva da ampliação do Dock do macOS 27.", L"Uses the macOS 27 Dock magnification reach (3 icons) and half-sine falloff curve." },
