@@ -408,6 +408,12 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
     let is = |v: VIRTUAL_KEY| vk == v.0 as u32;
     let win = full && (is(VK_LWIN) || is(VK_RWIN));
+    // o Win que desceu numa janela nossa em foco (a Central de Notificações) sem passar por aqui: o gancho passa a
+    // tratá-lo como se o tivesse visto descer (Win+Shift+S/3/4 vão para a nossa Captura, o soltar abre a ação do Win)
+    let pend = WIN_JANELA.swap(0, Ordering::Relaxed);
+    if pend != 0 && full && !st.win_down && GetTickCount().wrapping_sub(WIN_JANELA_AT.load(Ordering::Relaxed)) < 1500 && (down_now(VK_LWIN) || down_now(VK_RWIN)) {
+        *st = Kb { win_down: true, win_combo: mods_agora(), win_vk: pend, win_at: WIN_JANELA_AT.load(Ordering::Relaxed), cap_key: st.cap_key, mac_key_vk: st.mac_key_vk, spot_segura: st.spot_segura, finder_held: st.finder_held, ..Default::default() };
+    }
     // issue #60: o "soltar" do Win às vezes não passa por aqui (UAC, Ctrl+Alt+Del): vale o estado real
     if !win && st.win_down && !st.win_segurado && !down_now(VK_LWIN) && !down_now(VK_RWIN) {
         st.win_down = false;
@@ -786,6 +792,33 @@ fn dispara_acao(a: u8) {
         }
     }
 }
+fn mods_agora() -> bool {
+    down_now(VK_CONTROL) || down_now(VK_SHIFT) || down_now(VK_MENU)
+}
+/// Win que chegou como WM_KEYDOWN a uma janela nossa em foco, sem passar pelo gancho (o vk; 0 = nenhum) e quando
+static WIN_JANELA: AtomicU32 = AtomicU32::new(0);
+static WIN_JANELA_AT: AtomicU32 = AtomicU32::new(0);
+/// pedido de 07/12/2026: com a Central de Notificações aberta (janela nossa em primeiro plano), a tecla Windows e a
+/// Captura (Win+Shift+S/3/4) iam para o Windows: o gancho do teclado não recebe as teclas enquanto uma janela do Shell
+/// está em foco (o mesmo do Spotlight/Launchpad, ver shell::win_no_painel; o log mostra "o gancho do teclado parou de
+/// receber as teclas" e "o Iniciar/Pesquisa do Windows abriu com o Win" com a Central aberta). A janela chama isto no
+/// WM_KEYDOWN: a tecla muda (0xE8) com o Win apertado (o Windows não abre o Iniciar no soltar) e o aviso ao gancho,
+/// que trata as próximas teclas como se tivesse visto o Win descer. A janela tem de sair da frente logo em seguida
+/// (as próximas teclas só passam pelo gancho com ela fora). Devolve true se a tecla era o Win e foi tratada.
+pub fn win_na_janela(vk: u16) -> bool {
+    if vk != VK_LWIN.0 && vk != VK_RWIN.0 {
+        return false;
+    }
+    if !FULL_HOOK.load(Ordering::Relaxed) || bloqueio::active() {
+        return false; // a tecla Windows deixada para o Windows (tecla_windows_launchpad=0): como com a janela fechada
+    }
+    inject(0xE8, false);
+    inject(0xE8, true);
+    WIN_JANELA_AT.store(unsafe { GetTickCount() }, Ordering::Relaxed);
+    WIN_JANELA.store(vk as u32, Ordering::Relaxed);
+    log_fora("teclado: Win numa janela do Shell em foco (o gancho não a viu); repassado ao gancho".into());
+    true
+}
 /// a tecla do atalho próprio apertada: o soltar dela também é nosso (o app da frente não vê só a metade)
 static TECLA_PROPRIA: AtomicU32 = AtomicU32::new(0);
 /// log de fora do gancho (escrever no disco dentro dele pode estourar o LowLevelHooksTimeout)
@@ -923,6 +956,11 @@ unsafe extern "system" fn vigia_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> 
         } else if e_win && solta {
             if WIN_SOZINHO.swap(false, Ordering::Relaxed) {
                 ULTIMO_WIN.store(GetTickCount(), Ordering::Relaxed);
+                // o Win que desceu numa janela nossa (win_na_janela) e nem o soltar passou pelo gancho (o gancho roda
+                // antes do Raw Input da mesma tecla e teria tirado o aviso): a ação do Win sozinho é feita daqui
+                if WIN_JANELA.swap(0, Ordering::Relaxed) != 0 && GetTickCount().wrapping_sub(WIN_JANELA_AT.load(Ordering::Relaxed)) <= 1500 {
+                    dispara_acao(crate::teclas::win_sozinha());
+                }
             }
         } else if !solta {
             WIN_SOZINHO.store(false, Ordering::Relaxed);

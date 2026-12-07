@@ -2344,14 +2344,25 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
             animate();
             return LRESULT(0);
         }
-        WM_KEYDOWN => {
-            if w.0 == VK_ESCAPE.0 as usize {
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            // pedido de 07/12/2026: com a Central em foco o gancho do teclado não vê as teclas e o Win (e o Win+Shift+S
+            // da Captura) ia para o Windows. O Win chega aqui: o gancho fica sabendo dele e a Central sai da frente na
+            // hora (sem o deslize), para as próximas teclas passarem pelo gancho como com ela fechada
+            if crate::principal::win_na_janela(w.0 as u16) {
+                close("tecla Windows");
+                hide();
+                return LRESULT(0);
+            }
+            if m == WM_KEYDOWN && w.0 == VK_ESCAPE.0 as usize {
                 close("Esc");
+            }
+            if m == WM_SYSKEYDOWN {
+                return DefWindowProcW(h, m, w, l); // Alt+F4 e afins seguem como antes
             }
             return LRESULT(0);
         }
         WM_ACTIVATE => {
-            if w.0 & 0xFFFF == WA_INACTIVE as usize && !st.menu {
+            if w.0 & 0xFFFF == WA_INACTIVE as usize && !st.menu && st.open {
                 // a ativação foi para outra janela do próprio Shell (o vidro, o banner, a barra): não fecha
                 let to = HWND(l.0 as *mut c_void);
                 let mut pid = 0;
