@@ -1512,10 +1512,17 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
         } else {
             col(0.0, 0.0, 0.0, 0.18)
         });
-        rt.FillEllipse(&ell(c, lr, lr), b);
+        // Golden Gate: a imagem do botão já traz a borda; o disco liso por baixo e o aro escuro por cima apareciam na
+        // borda semitransparente dela (contorno escuro, "anti-aliasing errado" no Chrome)
+        let gg = semaforo::aqua() && !leopard::on();
+        if !gg {
+            rt.FillEllipse(&ell(c, lr, lr), b);
+        }
         semaforo::gloss(rt, c, lr, b);
-        b.SetColor(&col(0.0, 0.0, 0.0, 0.12));
-        rt.DrawEllipse(&ell(c, lr - 0.25, lr - 0.25), b, 0.5, None);
+        if !gg {
+            b.SetColor(&col(0.0, 0.0, 0.0, 0.12));
+            rt.DrawEllipse(&ell(c, lr - 0.25, lr - 0.25), b, 0.5, None);
+        }
         if !i.hover_lights || !can[k] {
             continue;
         }
