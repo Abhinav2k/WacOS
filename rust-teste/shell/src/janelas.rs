@@ -130,6 +130,9 @@ const EXCLUDED_EXE: &[&str] = &[
     // Foxit PDF Reader/Editor (Discord 06/12/2026): a caixa da busca (Ctrl+F) não fechava mais; fechava com o WacOS parado.
     // A janela principal desenha a própria barra (sem os botões do Mac de qualquer jeito)
     "foxitpdfreader.exe", "foxitreader.exe", "foxitpdfeditor.exe", "foxitphantompdf.exe",
+    // Paint do Windows (Discord 07/12/2026): a barra do Mac ficava por cima da linha Arquivo/Editar/Exibir dele, e a faixa
+    // de ferramentas clara com o Windows escuro. Com a barra dele mesmo fica como no Windows puro
+    "mspaint.exe",
     // NVIDIA App e Painel de Controle NVIDIA (issue #423): a janela travava sem mover e o painel ficava instável
     "nvidia app.exe", "nvcplui.exe",
     "explorer.exe", "dwm.exe", "shell.exe", "arquivos.exe", "ajustes.exe", "monitoratividade.exe", "terminal.exe", "calculadora.exe", "notas.exe",
