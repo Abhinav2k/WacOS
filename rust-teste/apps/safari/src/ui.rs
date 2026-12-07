@@ -2403,15 +2403,20 @@ static CAMADA: Global<bool> = Global::new(false);
 
 /// o fio de 1 px em volta da janela (no Mac: escuro por fora e, no escuro, um brilho claro por dentro)
 fn borda_janela(l: &Layout) {
-    let r = raio_janela();
+    // tudo em pixel físico: o fio ocupa exatamente a 1ª coluna/linha de pixels (e o brilho do escuro a 2ª), que é
+    // a margem que a página (janela do motor, posta em pixels) deixa livre. Em pontos (0,5 pt / 1 pt) o fio caía
+    // entre dois pixels com escala acima de 100% e ficava desalinhado com a borda da página
+    let s_ = sc();
+    let px = 1.0 / s_;
+    let rr = (raio_janela() * s_).round();
     let e = crate::escuro();
     unsafe {
-        if let Some(g) = comum::squircle::squircle(d2d(), rf(0.5, 0.5, l.w - 0.5, l.h - 0.5), r - 0.5) {
-            draw_geo(&g, if e { col(0.0, 0.0, 0.0, 0.85) } else { col(0.0, 0.0, 0.0, 0.22) }, 1.0);
+        if let Some(g) = comum::squircle::squircle(d2d(), rf(0.5 * px, 0.5 * px, l.w - 0.5 * px, l.h - 0.5 * px), (rr - 0.5) * px) {
+            draw_geo(&g, if e { col(0.0, 0.0, 0.0, 0.85) } else { col(0.0, 0.0, 0.0, 0.22) }, px);
         }
         if e {
-            if let Some(g) = comum::squircle::squircle(d2d(), rf(1.5, 1.5, l.w - 1.5, l.h - 1.5), r - 1.5) {
-                draw_geo(&g, col(1.0, 1.0, 1.0, 0.13), 1.0);
+            if let Some(g) = comum::squircle::squircle(d2d(), rf(1.5 * px, 1.5 * px, l.w - 1.5 * px, l.h - 1.5 * px), (rr - 1.5) * px) {
+                draw_geo(&g, col(1.0, 1.0, 1.0, 0.13), px);
             }
         }
     }
@@ -2513,7 +2518,7 @@ fn corpo() {
     let mascara = if cantos {
         let l0 = layout();
         clear(col(0.0, 0.0, 0.0, 0.0));
-        unsafe { comum::squircle::squircle(d2d(), rf(0.0, 0.0, l0.w, l0.h), raio_janela()) }
+        unsafe { comum::squircle::squircle(d2d(), rf(0.0, 0.0, l0.w, l0.h), (raio_janela() * sc()).round() / sc()) }
     } else {
         None
     };
