@@ -4091,12 +4091,30 @@ pub fn foto(tela_w: f32, detalhe: Option<&str>, editando: bool) {
     read_fast_agora();
     // a mídia numa thread própria, com prazo: o .get() das chamadas assíncronas do GSMTC nesta thread (STA, sem
     // laço de mensagens no modo foto) podia esperar para sempre e a foto não saía
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        read_media_agora();
-        let _ = tx.send(());
-    });
-    let _ = rx.recv_timeout(std::time::Duration::from_secs(3));
+    if crate::foto::exemplo() {
+        // --exemplo: uma faixa e uma rede de exemplo (nada do que toca no PC nem o nome do Wi-Fi)
+        let art = (0..96 * 96u32).flat_map(|p| [(200 - p / 96) as u8, (90 + p % 96) as u8, (120 + p / 96) as u8, 255]).collect();
+        with_st(|st| {
+            st.has_media = true;
+            st.playing = true;
+            st.title = tr("Música de exemplo");
+            st.artist = tr("Artista");
+            st.art = art;
+            st.art_w = 96;
+            st.art_h = 96;
+            st.art_new = true;
+            st.ssid = "Home".into();
+            st.radio = [1, 1];
+            st.airdrop = 1;
+        });
+    } else {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            read_media_agora();
+            let _ = tx.send(());
+        });
+        let _ = rx.recv_timeout(std::time::Duration::from_secs(3));
+    }
     let b = ler_brilho();
     with_st(|s| s.bright = b);
     cs.open = true;

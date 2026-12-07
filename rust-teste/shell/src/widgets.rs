@@ -251,6 +251,9 @@ fn cidade_padrao() -> (String, String, String) {
 }
 /// sem cidade: a do fuso do Windows
 fn city() -> String {
+    if crate::foto::exemplo() {
+        return "Cupertino".into();
+    }
     shell::setting("tempoCidade", &cidade_padrao().0)
 }
 /// Para a Siri (issue #38: ela não sabia nada do PC): o tempo de agora em uma frase, em inglês (o modelo responde no
@@ -410,6 +413,22 @@ fn fetch() {
         }
         FETCHING.store(false, Ordering::SeqCst);
     });
+}
+/// --exemplo: um dia de sol em Cupertino (23°, máxima 26°, mínima 14°), sem ler o tempo.json
+fn tempo_exemplo() -> Weather {
+    let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let off = -7 * 3600;
+    let dia0 = ((agora + off as f64) / 86400.0).floor() * 86400.0 - off as f64;
+    let hours = (0..48)
+        .map(|i| {
+            let t = (agora / 3600.0).floor() * 3600.0 + i as f64 * 3600.0;
+            let hl = (((t + off as f64) / 3600.0).floor() as i64).rem_euclid(24) as f32;
+            let temp = 20.0 + 6.0 * ((hl - 15.0) / 24.0 * std::f32::consts::TAU).cos();
+            let day = (7.0..19.0).contains(&hl);
+            Hour { t, temp, code: if day && i % 7 == 3 { 1 } else { 0 }, day }
+        })
+        .collect();
+    Weather { ok: true, temp: 23.0, code: 0, day: true, hi: 26.0, lo: 14.0, sunrise: [dia0 + 6.6 * 3600.0, dia0 + 86400.0 + 6.6 * 3600.0], sunset: [dia0 + 19.4 * 3600.0, dia0 + 86400.0 + 19.4 * 3600.0], utc_offset: off, hours }
 }
 fn load_cache() {
     if let Ok(b) = std::fs::read(cache_path()) {
@@ -1170,6 +1189,12 @@ fn nota_unesc(s_: &str) -> String {
 /// a nota mais recente (fora de Apagadas Recentemente e não vazia): %APPDATA%\Shell\Notas\*.nota, só leitura.
 /// Formato: "chave=valor" até "---", depois um parágrafo por linha "estilo,lista,recuo,marcado,recolhido[,tipo]|atributos|texto"
 fn nota_recente() -> Option<NotaW> {
+    if crate::foto::exemplo() {
+        let agora = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) / 60) as i64;
+        return Some(NotaW { titulo: tr("Ideias para o fim de semana"), corpo: format!("• {}
+• {}
+• {}", tr("Trilha no parque"), tr("Testar o tema Tahoe"), tr("Café com os amigos")), quando: agora - 12 });
+    }
     let dir = data_path("Notas");
     let mut fs: Vec<(u64, std::path::PathBuf)> = std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("nota"))).map(|p| (mtime_de(&p), p)).collect();
     fs.sort_by(|a, b| b.0.cmp(&a.0));
@@ -1270,6 +1295,10 @@ struct LembreteW {
 /// os lembretes não concluídos (sem as subtarefas), com data primeiro e pela data: %APPDATA%\Shell\lembretes.txt,
 /// só leitura. "L id nome cor" e "R id lista feito data título notas sinal repetição pai" (app Lembretes)
 fn lembretes_abertos() -> Vec<LembreteW> {
+    if crate::foto::exemplo() {
+        let agora = app2d::now_min();
+        return [(tr("Comprar flores"), agora + 90, 1), (tr("Ligar para a Ana"), agora + 60 * 26, 0), (tr("Atualizar o WacOS"), agora + 60 * 50, 4), (tr("Levar o carro à revisão"), 0, 2)].into_iter().map(|(titulo, due, cor)| LembreteW { titulo, due, cor }).collect();
+    }
     let linhas: Vec<Vec<String>> = app2d::read_lines(&data_path("lembretes.txt")).iter().map(|l| app2d::split(l)).collect();
     let cores: Vec<(&str, i32)> = linhas.iter().filter(|f| f.len() >= 4 && f[0] == "L").map(|f| (f[1].as_str(), f[3].parse().unwrap_or(0))).collect();
     let mut v: Vec<LembreteW> = Vec::new();
@@ -2657,7 +2686,11 @@ pub fn foto(tela_w: f32, tela_h: f32, barra_h: f32, dock_h: f32, todos: bool) {
     st.foto_work = RECT { left: 0, top: (barra_h * k) as i32, right: (tela_w * k) as i32, bottom: ((tela_h - dock_h) * k) as i32 };
     st.w = lista();
     st.dark = ui::dark();
-    load_cache();
+    if crate::foto::exemplo() {
+        *WX.lock().unwrap() = Some(tempo_exemplo());
+    } else {
+        load_cache();
+    }
     for i in 0..st.w.len() {
         let t = shell::setting(&format!("widget.{}.tam", st.w[i].id), "");
         if let Some(ch) = t.chars().next() {
@@ -2668,10 +2701,10 @@ pub fn foto(tela_w: f32, tela_h: f32, barra_h: f32, dock_h: f32, todos: bool) {
             position(i, false, false);
         }
     }
-    if todos {
+    if todos || crate::foto::exemplo() {
         // uma faixa de exemplo: a foto não fala com os apps de mídia
         let art = (0..64 * 64u32).flat_map(|p| [(90 + p / 64 * 2) as u8, (60 + p % 64) as u8, 220 - (p / 64) as u8, 255]).collect();
-        st.musica = ilha::Tocando { has: true, playing: true, title: "Uma música com o nome bem comprido".into(), artist: "Artista".into(), art, aw: 64, ah: 64, ..Default::default() };
+        st.musica = ilha::Tocando { has: true, playing: true, title: if crate::foto::exemplo() { tr("Música de exemplo") } else { "Uma música com o nome bem comprido".into() }, artist: tr("Artista"), art, aw: 64, ah: 64, ..Default::default() };
     }
     let g = grid_now(HWND::default());
     for i in 0..st.w.len() {

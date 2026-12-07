@@ -1246,6 +1246,9 @@ fn wallpaper_top_dark_file(fallback: bool) -> bool {
 }
 /// o caminho do papel de parede do Windows (o que a mesa desenha)
 pub fn papel_de_parede() -> String {
+    if let Some(p) = crate::foto::papel() {
+        return p;
+    }
     unsafe {
         let mut path = [0u16; 260];
         let mut cb = (path.len() * 2) as u32;

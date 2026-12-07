@@ -1338,10 +1338,14 @@ pub fn foto(tela_w: f32, tela_h: f32, texto: &str) {
     st.sel = -1;
     let k = ui::foto_scale();
     st.s.foto_pos = ((tela_w - W) / 2.0 * k, tela_h * 0.22 * k);
-    pedir(texto.to_string());
+    if !crate::foto::exemplo() {
+        pedir(texto.to_string());
+    } else {
+        st.sugs.clear();
+    }
     if st.sugs.is_empty() && texto.is_empty() {
         // sem histórico (outro usuário, ou o registro virtualizado do teste): um de exemplo
-        st.sugs = ["cmd", "%LOCALAPPDATA%\\SpliceSettings\\license\\", "regedit", "https://www.apple.com"].iter().map(|t| Sug { texto: t.to_string(), tipo: if e_site(t) { Tipo::Site } else { Tipo::Historico }, img: None }).collect();
+        st.sugs = ["cmd", "notepad", "regedit", "https://github.com/renzyxreal/WacOS"].iter().map(|t| Sug { texto: t.to_string(), tipo: if e_site(t) { Tipo::Site } else { Tipo::Historico }, img: None }).collect();
     }
     if !st.sugs.is_empty() {
         st.sel = 0;
