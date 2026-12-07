@@ -1286,7 +1286,28 @@ pub fn paint(i: &mut Info) {
             if i.custom {
                 let f = frame_rect(i.owner);
                 let (ox, oy) = (f.left - r.left, f.top - r.top);
-                let rg = CreateRectRgn(0, 0, w_.min((patch_left(i) * sc).ceil() as i32), h);
+                let abas = !GetPropW(i.owner, w!("MacJanelaAbas")).0.is_null();
+                let pl = w_.min((patch_left(i) * sc).ceil() as i32);
+                // Chrome com o gancho: o "pé" curvo da 1ª aba (embaixo, ~8 pt de altura) entra na área reservada antes
+                // dela e a faixa cortava a curva num degrau quadrado (07/12/2026). Embaixo, abaixo do ˅ escondido, a
+                // faixa só vai até o fim do verde; o resto é do Chrome (mesma cor da linha, sem degrau)
+                let (lx0, lp, lr) = lights_layout(i);
+                let fim_verde = ((lx0 + 2.0 * lp + lr + 1.0) * sc).ceil() as i32;
+                let pe = if abas && i.bar_h > 0 && fim_verde < pl {
+                    let mut t0 = oy + i.bar_h - (10.0 * sc).ceil() as i32;
+                    if i.seta_w > 0 {
+                        t0 = t0.max(oy + i.seta_y + i.seta_h);
+                    }
+                    t0.clamp(0, h)
+                } else {
+                    h
+                };
+                let rg = CreateRectRgn(0, 0, pl, pe);
+                if pe < h {
+                    let p = CreateRectRgn(0, pe, fim_verde, h);
+                    let _ = CombineRgn(rg, rg, p, RGN_OR);
+                    let _ = DeleteObject(p);
+                }
                 let add = |l: i32, t: i32, rr: i32, bb: i32| {
                     let (l, t, rr, bb) = (l.max(0), t.max(0), rr.min(w_), bb.min(h));
                     if rr <= l || bb <= t {
@@ -1298,7 +1319,6 @@ pub fn paint(i: &mut Info) {
                 };
                 // a da direita: só a linha das abas no Chrome com o gancho; nos outros, a altura toda da faixa (os botões
                 // do Windows desenhados pelo app vão até embaixo, e a ponta vermelha do Fechar aceso aparecia por baixo)
-                let abas = !GetPropW(i.owner, w!("MacJanelaAbas")).0.is_null();
                 // (no Chrome, até o fim do Fechar dele: sobrava a linha de baixo do Fechar aceso, um risco vermelho)
                 add(w_ - (patch_r(i) * sc).ceil() as i32, 0, w_, if i.bar_h > 0 && abas { h.min(i.bar_h.max(i.botoes_h)) } else { h });
                 if i.chunk_w > 0 {
