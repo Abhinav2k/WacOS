@@ -1732,6 +1732,7 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
                     c.rt.DrawBitmap(&pic, Some(&rf(mc.x - 17.0, mc.y - 17.0, mc.x + 17.0, mc.y + 17.0)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                     c.rt.PopLayer();
                 }
+                _ if modo_foto() => paginas::avatar_exemplo(c, mc, 17.0),
                 _ => {
                     fill_ellipse(c, mc, 17.0, if dark { col(0.55, 0.55, 0.58, 1.0) } else { col(0.62, 0.62, 0.65, 1.0) });
                     text(c, &g1(0xE77B), rf(mc.x - 17.0, mc.y - 17.0, mc.x + 17.0, mc.y + 17.0), &c.glyph, col(1.0, 1.0, 1.0, 1.0));

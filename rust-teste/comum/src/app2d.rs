@@ -553,9 +553,27 @@ extern "system" fn foto_pre(_: HWND, _: u32, id: usize, _: u32) {
     }
 }
 
+static FOTO_OCUPADO: std::sync::OnceLock<fn() -> bool> = std::sync::OnceLock::new();
+static FOTO_INICIO: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+/// modo foto: enquanto `f()` disser que ainda está carregando (busca na rede...), a foto espera mais, até 15 s
+pub fn foto_aguardar(f: fn() -> bool) {
+    let _ = FOTO_OCUPADO.set(f);
+}
+
 extern "system" fn foto_tick(_: HWND, _: u32, id: usize, _: u32) {
     unsafe {
         let _ = KillTimer(None, id);
+        let t0 = *FOTO_INICIO.get_or_init(std::time::Instant::now);
+        if let Some(f) = FOTO_OCUPADO.get() {
+            if t0.elapsed().as_millis() < 15000 {
+                // um desenho para o app pedir o que falta e ver se já chegou
+                SendMessageW(wnd(), WM_PAINT, WPARAM(0), LPARAM(0));
+                if f() {
+                    SetTimer(None, 0, 250, Some(foto_tick));
+                    return;
+                }
+            }
+        }
         foto_target();
         let path = foto_path().unwrap_or_default();
         if s().foto_rt.is_some() {

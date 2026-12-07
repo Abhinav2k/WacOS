@@ -2704,7 +2704,7 @@ pub fn foto(tela_w: f32, tela_h: f32, barra_h: f32, dock_h: f32, todos: bool) {
     if todos || crate::foto::exemplo() {
         // uma faixa de exemplo: a foto não fala com os apps de mídia
         let art = (0..64 * 64u32).flat_map(|p| [(90 + p / 64 * 2) as u8, (60 + p % 64) as u8, 220 - (p / 64) as u8, 255]).collect();
-        st.musica = ilha::Tocando { has: true, playing: true, title: if crate::foto::exemplo() { tr("Música de exemplo") } else { "Uma música com o nome bem comprido".into() }, artist: tr("Artista"), art, aw: 64, ah: 64, ..Default::default() };
+        st.musica = ilha::Tocando { has: true, playing: true, title: if crate::foto::exemplo() { tr("Música de exemplo") } else { tr("Uma música com o nome bem comprido") }, artist: tr("Artista"), art, aw: 64, ah: 64, ..Default::default() };
     }
     let g = grid_now(HWND::default());
     for i in 0..st.w.len() {

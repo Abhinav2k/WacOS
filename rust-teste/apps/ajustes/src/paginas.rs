@@ -266,6 +266,18 @@ pub fn minute_index(m: i32) -> i32 {
     }
     MINUTES[..MINUTES.len() - 1].iter().position(|&x| x >= m).map(|x| x as i32).unwrap_or(MINUTES.len() as i32 - 2)
 }
+/// o avatar do perfil de exemplo das fotos ("Alex"): a inicial num círculo colorido, nunca a foto da conta
+pub fn avatar_exemplo(c: &Ctx, m: Ponto, r: f32) {
+    unsafe {
+        fill_ellipse(c, m, r, col(0.35, 0.56, 0.98, 1.0));
+    }
+    if let Some(tf) = display_fmt(r * 0.95, DWRITE_FONT_WEIGHT_SEMI_BOLD) {
+        unsafe {
+            let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        }
+        crate::text_raw(c, "A", rf(m.x - r, m.y - r, m.x + r, m.y + r), &tf, col(1.0, 1.0, 1.0, 1.0));
+    }
+}
 pub fn account_picture() -> Option<ID2D1Bitmap> {
     let p = sys::account_picture_path();
     if p.is_empty() {
@@ -287,6 +299,8 @@ pub fn conta() -> Page {
                 c.rt.DrawBitmap(&pic, Some(&rf(m.x - 40.0, m.y - 40.0, m.x + 40.0, m.y + 40.0)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                 c.rt.PopLayer();
             }
+        } else if crate::modo_foto() {
+            avatar_exemplo(c, m, 40.0);
         } else {
             fill_ellipse(c, m, 40.0, col(0.6, 0.6, 0.63, 1.0));
         }

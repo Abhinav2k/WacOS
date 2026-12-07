@@ -147,6 +147,8 @@ struct App {
     tf: HashMap<&'static str, IDWriteTextFormat>,
     sb: f32,
     tick: u32,
+    /// o último desenho mostrou "Carregando…" (o modo foto espera a resposta)
+    carregando: bool,
 }
 static A: Global<Option<App>> = Global::new(None);
 fn a() -> &'static mut App {
@@ -592,6 +594,9 @@ fn grade(itens: &[Produto], x: f32, y: f32, larg: f32, max_linhas: usize) -> f32
 }
 fn carregando(x: f32, y: f32, larg: f32, k: &str) -> f32 {
     let c = cores();
+    if !a().falhas.contains(k) {
+        a().carregando = true;
+    }
     let t = if a().falhas.contains(k) { tr("Não foi possível carregar. Verifique a conexão.") } else { tr("Carregando…") };
     text(&t, tf("sub_c"), rf(x, y, x + larg, y + 60.0), c.cinza);
     y + 60.0
@@ -735,6 +740,9 @@ fn tela_atualizacoes(x: f32, mut y: f32, larg: f32) -> f32 {
 }
 /// o nome completo da conta (como no Ajustes: GetUserNameEx NameDisplay; sem ele, o nome de login)
 fn usuario() -> String {
+    if app2d::modo_foto() {
+        return "Alex".into(); // as fotos (vídeo, guia) com um perfil de exemplo, nunca a conta de verdade
+    }
     static N: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     N.get_or_init(|| unsafe {
         let mut b = [0u16; 256];
@@ -791,6 +799,12 @@ fn foto_conta() -> String {
 }
 /// a foto num círculo (sem foto: o círculo cinza com o símbolo de pessoa, como no Ajustes)
 fn avatar(c: Ponto, r: f32) {
+    if app2d::modo_foto() {
+        // o perfil de exemplo: a inicial num círculo colorido, nunca a foto da conta
+        circle(c, r, rgb(89, 143, 250, 1.0), true, 1.0);
+        text("A", tf(if r > 20.0 { "ini_g" } else { "ini_p" }), rf(c.x - r, c.y - r, c.x + r, c.y + r), rgb(255, 255, 255, 1.0));
+        return;
+    }
     let f = foto_conta();
     let b = if f.is_empty() { None } else { img(&format!("file:{f}"), if r > 20.0 { 256 } else { 96 }) };
     match b {
@@ -1147,6 +1161,7 @@ fn paint() {
     if !begin_paint() {
         return;
     }
+    a().carregando = false;
     // os bitmaps são do render target: trocou (foto, recriação), refaz
     let rp = app2d::s().rt.as_ref().map(|r| r.as_raw() as usize).unwrap_or(0);
     if rp != a().rt_atual {
@@ -1866,6 +1881,7 @@ fn main() {
         ("nota", f(52.0, bd, L, Some(&disp))),
         ("ini", f(22.0, sbd, C, None)),
         ("ini_g", f(28.0, sbd, C, None)),
+        ("ini_p", f(13.0, sbd, C, None)),
         ("icon", f(15.0, n, C, Some(&ic))),
         ("icon_p", f(13.0, n, C, Some(&ic))),
         ("icon_strip", f(19.0, n, C, Some(&ic))),
@@ -1887,6 +1903,8 @@ fn main() {
         ler_estado();
     }
     teste_acao();
+    // modo foto: a busca e as listas vêm da rede; a foto espera sair o "Carregando…" e as imagens pedidas (até 15 s)
+    app2d::foto_aguardar(|| a().carregando || a().imgs.values().any(|i| i.px.is_none() && i.bmp.is_none()));
     show(h, SW_SHOWNORMAL);
     std::process::exit(run());
 }

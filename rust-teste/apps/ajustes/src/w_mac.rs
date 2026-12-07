@@ -312,6 +312,9 @@ pub fn senhas() -> Page {
 // ================= Usuários e Grupos: o tipo de cada conta
 pub fn tipo_conta(nome: &str) -> String {
     use comum::windows::Win32::NetworkManagement::NetManagement::*;
+    if crate::modo_foto() {
+        return tr("Administrador"); // o perfil de exemplo ("Alex") das fotos
+    }
     unsafe {
         let n = wz(nome);
         let mut buf: *mut u8 = std::ptr::null_mut();

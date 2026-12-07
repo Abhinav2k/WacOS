@@ -1284,8 +1284,8 @@ pub fn foto(tela_w: f32, tela_h: f32) {
     let st = s();
     st.foto = true;
     st.visible = true;
-    let t1 = Tile { start: "Copying 3 items from ".into(), from: "Downloads".into(), to: "Documentos".into(), summary: "44% complete".into(), time: "About 3 minutes".into(), remaining: "2 (509 MB)".into(), pause_name: "Pause".into(), ..Default::default() };
-    let t2 = Tile { start: "Moving 1 item from ".into(), from: "Mesa".into(), to: "Projetos".into(), item: "Relatorio.pdf".into(), ..Default::default() };
+    let t1 = Tile { start: "Copying 3 items from ".into(), from: "Downloads".into(), to: tr("Documentos"), summary: "44% complete".into(), time: "About 3 minutes".into(), remaining: "2 (509 MB)".into(), pause_name: "Pause".into(), ..Default::default() };
+    let t2 = Tile { start: "Moving 1 item from ".into(), from: tr("Mesa"), to: tr("Projetos"), item: "Relatorio.pdf".into(), ..Default::default() };
     st.rows = vec![make_row(&t1), make_row(&t2)];
     for r in st.rows.iter_mut() {
         r.shown = r.pct.max(0.0);

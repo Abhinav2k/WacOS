@@ -25,6 +25,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
 
 const URL: &str = "https://maps.apple.com/";
+const URL_FOTO: &str = "https://maps.apple.com/?center=37.7955,-122.4130&span=0.06,0.08";
 const WM_FOTO: u32 = WM_APP + 90;
 const PAGINA: &str = include_str!("pagina.js");
 
@@ -86,10 +87,11 @@ fn config() -> String {
     let luzes = bar() > 0.0 || (app2d::modo_foto() && if teste.is_some() { modo != "plano" } else { semaforo::liquid() });
     let (nome, email, foto) = conta();
     format!(
-        "window.__wacos={{modo:{},luzes:{},fahrenheit:{},conta:{{nome:{},email:{},foto:{}}},t:{{{}}}}};\n",
+        "window.__wacos={{modo:{},luzes:{},fahrenheit:{},exemplo:{},conta:{{nome:{},email:{},foto:{}}},t:{{{}}}}};\n",
         js_str(modo),
         luzes,
         f,
+        app2d::modo_foto(),
         js_str(&nome),
         js_str(&email),
         js_str(&foto),
@@ -105,6 +107,12 @@ fn conta() -> (String, String, String) {
     use comum::windows::Win32::Security::*;
     use comum::windows::Win32::System::Registry::*;
     use comum::windows::Win32::System::Threading::*;
+    if app2d::modo_foto() {
+        // as fotos (vídeo, guia): o perfil de exemplo, com a inicial num círculo colorido no lugar da foto da conta
+        let svg = "data:image/svg+xml;base64,".to_string()
+            + &base64(b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='32' fill='#598ffa'/><text x='32' y='43' text-anchor='middle' font-family='Segoe UI,Arial' font-weight='600' font-size='30' fill='#fff'>A</text></svg>");
+        return ("Alex".into(), String::new(), svg);
+    }
     unsafe {
         let mut b = [0u16; 256];
         let mut n = 256u32;
@@ -212,8 +220,15 @@ fn mesmo_site(url: &str) -> bool {
 
 const SEM_WEBVIEW2: &str = "O Mapas precisa do WebView2 Runtime da Microsoft. Instale-o em go.microsoft.com/fwlink/p/?LinkId=2124703 e abra o app de novo.";
 
+fn foto_perfil() -> Option<std::path::PathBuf> {
+    app2d::modo_foto().then(|| std::env::temp_dir().join(format!("wacos-mapas-perfil-{}", std::process::id())))
+}
 fn criar_web(h: HWND) {
-    let pasta = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("WacOS").join("Maps");
+    // a foto usa um perfil temporário (apagado no fim): não lê os Recentes da pessoa nem grava no perfil dela
+    let pasta = match foto_perfil() {
+        Some(p) => p,
+        None => std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("WacOS").join("Maps"),
+    };
     let _ = std::fs::create_dir_all(&pasta);
     let dados = wz(&pasta.to_string_lossy());
     let opts = CoreWebView2EnvironmentOptions::default();
@@ -350,7 +365,9 @@ unsafe fn configurar(c: ICoreWebView2Controller) -> comum::windows::core::Result
             if let Some(args) = args {
                 let mut k = COREWEBVIEW2_PERMISSION_KIND::default();
                 if unsafe { args.PermissionKind(&mut k) }.is_ok() && k == COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION {
-                    if uri_de(|u| unsafe { args.Uri(u) }).is_some_and(|u| mesmo_site(&u)) {
+                    if app2d::modo_foto() {
+                        let _ = args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY); // a foto nunca mostra onde a pessoa está
+                    } else if uri_de(|u| unsafe { args.Uri(u) }).is_some_and(|u| mesmo_site(&u)) {
                         let _ = args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
                     }
                 }
@@ -383,7 +400,9 @@ unsafe fn configurar(c: ICoreWebView2Controller) -> comum::windows::core::Result
     let _ = w.AddScriptToExecuteOnDocumentCreated(
         pc(&s),
         &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, _| {
-            let u = wz(&arg_valor("--url").filter(|u| mesmo_site(u)).unwrap_or_else(|| URL.to_string()));
+            // a foto abre em São Francisco (os Recentes de exemplo), nunca perto de onde a pessoa está
+            let padrao = if app2d::modo_foto() { URL_FOTO } else { URL };
+            let u = wz(&arg_valor("--url").filter(|u| mesmo_site(u)).unwrap_or_else(|| padrao.to_string()));
             unsafe { w2.Navigate(pc(&u)) }
         })),
     );
@@ -584,8 +603,24 @@ fn main() {
         }
         0
     };
+    // o WebView2 solta a foto temporária e os arquivos do perfil logo depois de fechar
+    a().foto_bmp = None;
+    a().web = None;
     if let Some(p) = &a().foto_png {
-        let _ = std::fs::remove_file(p);
+        for _ in 0..20 {
+            if std::fs::remove_file(p).is_ok() || !p.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    }
+    if let Some(p) = foto_perfil() {
+        for _ in 0..20 {
+            if std::fs::remove_dir_all(&p).is_ok() || !p.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
     }
     std::process::exit(code);
 }

@@ -101,7 +101,9 @@ fn consulta() -> String {
 pub fn pasta() -> std::path::PathBuf {
     let la = std::env::var_os("LOCALAPPDATA").unwrap_or_default();
     let d = std::path::PathBuf::from(la).join("WacOS").join("AppStore");
-    let _ = std::fs::create_dir_all(d.join("img"));
+    if !modo_foto() {
+        let _ = std::fs::create_dir_all(d.join("img"));
+    }
     d
 }
 fn hash(s: &str) -> String {
@@ -133,7 +135,7 @@ fn pegar_json(caminho: &str) -> Option<Value> {
     let v = b.as_ref().and_then(|b| serde_json::from_slice::<Value>(b).ok());
     match v {
         Some(v) => {
-            if v.get("Payload").is_some() {
+            if v.get("Payload").is_some() && !modo_foto() {
                 let _ = std::fs::write(&arq, b.unwrap());
             }
             Some(v)
@@ -378,7 +380,9 @@ fn imagem(url: &str, lado: u32) -> Option<(u32, u32, Vec<u8>)> {
             if b.len() < 64 {
                 return None;
             }
-            let _ = std::fs::write(&arq, &b);
+            if !modo_foto() {
+                let _ = std::fs::write(&arq, &b); // a foto não grava nada além do PNG
+            }
             b
         }
     };

@@ -214,7 +214,15 @@
 
   // ------------------------------------------------------------------ dados (localStorage do perfil do app)
   const CH = 'wacos-mapas';
+  // modo foto (--foto): Recentes de exemplo (lugares famosos), nunca os da pessoa, e nada é gravado
+  const EXEMPLO = { recentes: [
+    { n: 'Apple Park', u: '/search?query=Apple%20Park', c: '#8e8e93' },
+    { n: 'Golden Gate Bridge', u: '/search?query=Golden%20Gate%20Bridge', c: '#ff3b30' },
+    { n: 'Ferry Building', u: '/search?query=Ferry%20Building%20San%20Francisco', c: '#ff9500' },
+    { n: 'Golden Gate Park', u: '/search?query=Golden%20Gate%20Park', c: '#34c759' },
+  ], fixados: [], salvos: [], lateral: true };
   const ler = () => {
+    if (C.exemplo) return JSON.parse(JSON.stringify(EXEMPLO));
     let d;
     try { d = Object.assign({ recentes: [], fixados: [], salvos: [], lateral: true }, JSON.parse(localStorage.getItem(CH) || '{}')); } catch (e) { d = { recentes: [], fixados: [], salvos: [], lateral: true }; }
     // versões antigas gravavam o título da página inicial ("Apple Maps: Directions...") como lugar
@@ -222,7 +230,7 @@
     for (const k of ['recentes', 'fixados', 'salvos']) for (const v of d[k]) v.n = semSufixo(v.n);
     return d;
   };
-  const gravar = (d) => { try { localStorage.setItem(CH, JSON.stringify(d)); } catch (e) {} };
+  const gravar = (d) => { if (C.exemplo) return; try { localStorage.setItem(CH, JSON.stringify(d)); } catch (e) {} };
   // "New York, NY, United States - Map & Directions": o sufixo do título do site não é do nome
   const semSufixo = (t) => String(t).replace(/\s*[-–]\s*Map & Directions\s*$/i, '').trim();
   const lugarAtual = () => {
