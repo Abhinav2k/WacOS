@@ -1233,6 +1233,8 @@ fn finish() {
         st.pick = HWND::default();
     }
     st.wall = None;
+    crate::ilha::set_overview(false);
+    crate::menubar::set_overview(HMONITOR::default());
 }
 fn px_of(l: LPARAM) -> Ponto {
     pt(get_x_lparam(l) as f32, get_y_lparam(l) as f32)
@@ -1716,7 +1718,7 @@ fn formats() {
         let _ = tt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         // títulos longos são cortados (uma linha só)
         let trim = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
-        let _ = tt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let _ = comum::cjk::quebrar(&tt, DWRITE_WORD_WRAPPING_NO_WRAP);
         let _ = tt.SetTrimming(&trim, None);
     }
     st.tf_desk = Some(td);
@@ -1799,6 +1801,8 @@ pub fn toggle() {
     layout(0.0);
     st.open = true;
     st.closing = false;
+    crate::ilha::set_overview(true);
+    crate::menubar::set_overview(unsafe { MonitorFromRect(&st.mon, MONITOR_DEFAULTTONEAREST) });
     st.hover = -1;
     L_DOWN.store(false, std::sync::atomic::Ordering::Relaxed);
     st.pick = HWND::default();
