@@ -20,6 +20,19 @@ mod sistema;
 mod storage;
 mod storage_cache;
 mod storage_scan;
+mod w_apps;
+mod w_comum;
+mod w_energia;
+mod w_hora;
+mod w_mac;
+mod w_mapa;
+mod w_notif;
+mod w_priv;
+mod w_rede;
+mod w_som;
+mod w_tela;
+mod w_teste;
+mod w_update;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::c_void;
@@ -72,6 +85,8 @@ const T_ANIM: usize = 2;
 const WM_QUADRO: u32 = WM_APP + 77;
 static RELOGIO: AtomicBool = AtomicBool::new(false);
 static QUADRO_PENDENTE: AtomicBool = AtomicBool::new(false);
+// o último passo da animação de rolagem (T_ANIM), para medir o tempo real entre quadros
+thread_local!(static ANIM_ULT: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) });
 fn liga_relogio(h: HWND) {
     if RELOGIO.swap(true, Ordering::SeqCst) {
         return;
@@ -391,6 +406,13 @@ pub fn open_uri(u: &str) {
         return;
     }
     if u.starts_with("ms-settings:") {
+        // o Shell deixa este Configurações do Windows aberto (com "ajustes_no_lugar_windows" ligado, ele trocaria
+        // pelo nosso Ajustes): foi pedido daqui, de propósito
+        if let Some(sh) = paginas2::shell_msg_window() {
+            unsafe {
+                let _ = PostMessageW(sh, reg_msg("WacOSConfiguracoesDoWindows"), WPARAM(0), LPARAM(0));
+            }
+        }
         unsafe {
             let ok = (|| -> Result<()> {
                 let am: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)?;
@@ -432,7 +454,21 @@ pub fn select_side_id(id: &str) {
 }
 /// todo texto das páginas passa por aqui: o idioma (Geral > Idioma) se aplica no desenho
 pub fn text(c: &Ctx, s: &str, r: RectF, tf: &IDWriteTextFormat, cor: Cor) {
+    anota_sem_traducao(s);
     text_raw(c, &tr(s), r, tf, cor);
+}
+/// --foto ... --textos-faltando=<arquivo>: guarda os textos desenhados que não têm tradução na língua da foto (os que já
+/// chegam traduzidos, números e nomes ficam de fora)
+static FALTANDO: Global<Option<std::collections::BTreeSet<String>>> = Global::new(None);
+fn anota_sem_traducao(s: &str) {
+    let Some(set) = FALTANDO.get().as_mut() else { return };
+    if idioma::pt() || !s.chars().any(|c| c.is_alphabetic()) || idioma::lookup(s).is_some() {
+        return;
+    }
+    let ja_traduzido = idioma::map_for(idioma::current()).map(|m| m.values().any(|v| *v == s)).unwrap_or(false);
+    if !ja_traduzido {
+        set.insert(s.to_string());
+    }
 }
 /// o texto já traduzido (ou que não se traduz: números, nomes); a !43 chamava de text_literal
 fn text_literal(c: &Ctx, s: &str, r: RectF, tf: &IDWriteTextFormat, cor: Cor) {
@@ -759,9 +795,9 @@ pub fn ask_text(title: &str, message: &str, ok_label: &str, password: bool, ok: 
 fn format(family: &str, size: f32, weight: DWRITE_FONT_WEIGHT, al: DWRITE_TEXT_ALIGNMENT, wrap: bool) -> IDWriteTextFormat {
     let f = cjk::format(dw(), family, weight, DWRITE_FONT_STYLE_NORMAL, size, "pt-br").expect("fonte");
     unsafe {
-        let _ = f.SetTextAlignment(al);
+        let _ = comum::cjk::alinhar(&f, al);
         let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        let _ = f.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
+        let _ = comum::cjk::quebrar(&f, if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
         if !wrap {
             if let Ok(e) = dw().CreateEllipsisTrimmingSign(&f) {
                 let t = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
@@ -785,7 +821,7 @@ fn create_formats() -> Fonts {
         let f = format("Lucida Sans Unicode", size, if bold { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL }, al, false);
         if wrap {
             unsafe {
-                let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+                let _ = comum::cjk::quebrar(&f, DWRITE_WORD_WRAPPING_WRAP);
                 let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
             }
         }
@@ -977,6 +1013,10 @@ fn select_side(i: usize) {
     set_setting("ajustes_pagina", &id);
     invalidate();
 }
+/// volta uma página (o botão ‹ da barra)
+pub fn go_back() {
+    go(-1);
+}
 fn go(delta: i32) {
     let to = a().hist_at + delta;
     if to < 0 || to as usize >= a().hist.len() {
@@ -1067,7 +1107,8 @@ fn row_height(r: &Row, w_: f32) -> f32 {
     if !r.detail.is_empty() {
         let tw = w_ - 20.0 - if r.icon != 0 { 34.0 } else { 0.0 } - match r.kind {
             Kind::Toggle => 50.0,
-            Kind::Button => 120.0,
+            // o botão de verdade (o "Abrir no Windows…" é mais largo que os 120 de antes: a explicação estourava a caixa)
+            Kind::Button => (text_width(&r.button, &a().f.center) + 28.0).max(60.0) + 22.0,
             _ => 0.0,
         };
         h = h.max(12.0 + 17.0 + text_height(&r.detail, &a().f.small, tw) + 9.0);
@@ -1318,9 +1359,9 @@ fn draw_slider(c: &Ctx, r: &Row, row: RectF, arrastando: bool) {
             let dx = (t.left + slider_default(r) * (t.right - t.left)).round() + 0.5;
             c.br.SetColor(&c.text3);
             c.rt.DrawLine(pt(dx, t.bottom + 5.0), pt(dx, t.bottom + 10.0), &c.br, 1.0, None);
-            let _ = small.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = comum::cjk::alinhar(&small, DWRITE_TEXT_ALIGNMENT_CENTER);
             text(c, "Padrão", rf(dx - 40.0, t.bottom + 10.0, dx + 40.0, t.bottom + 24.0), &small, c.text2);
-            let _ = small.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+            let _ = comum::cjk::alinhar(&small, DWRITE_TEXT_ALIGNMENT_LEADING);
         }
         // botão: círculo branco com sombra, como no Mac
         fill_ellipse(c, pt(kx, cy + 0.6), 9.6, col(0.0, 0.0, 0.0, if dark { 0.45 } else { 0.18 }));
@@ -1336,9 +1377,9 @@ fn draw_slider(c: &Ctx, r: &Row, row: RectF, arrastando: bool) {
             if glyph {
                 text(c, s, r_, &c.glyph_small, c.text2);
             } else {
-                let _ = small.SetTextAlignment(if left { DWRITE_TEXT_ALIGNMENT_TRAILING } else { DWRITE_TEXT_ALIGNMENT_LEADING });
+                let _ = comum::cjk::alinhar(&small, if left { DWRITE_TEXT_ALIGNMENT_TRAILING } else { DWRITE_TEXT_ALIGNMENT_LEADING });
                 text(c, s, r_, &small, c.text2);
-                let _ = small.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                let _ = comum::cjk::alinhar(&small, DWRITE_TEXT_ALIGNMENT_LEADING);
             }
         };
         end(&r.min_glyph, true);
@@ -1486,10 +1527,10 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
                         draw_up_down(c, right - 4.0, cy, tx2);
                     }
                     let w_ = text_width(&v, &body);
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_TRAILING);
                     let gap = if a().tahoe { 6.0 } else { 0.0 }; // o círculo é mais largo que as setinhas
                     text(c, &v, rf(right - 16.0 - gap - w_.min(260.0) - 2.0, rr_.top, right - 14.0 - gap, rr_.bottom), &body, tx);
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_LEADING);
                     a().hits.push(hit(H::Popup, rf(right - 30.0 - w_, rr_.top, right + 6.0, rr_.bottom), gi_, ri_));
                     right -= 30.0 + w_;
                 }
@@ -1505,9 +1546,9 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
                 draw_chevron_right(c, right - 3.0, cy, c.text3);
                 let v = r.value.as_ref().map(|f| f()).unwrap_or_default();
                 if !v.is_empty() {
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_TRAILING);
                     text(c, &v, rf(rr_.left + 160.0, rr_.top, right - 16.0, rr_.bottom), &body, tx2);
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_LEADING);
                     right -= text_width(&v, &body) + 10.0;
                 }
                 a().hits.push(hit(H::Link, rr_, gi_, ri_));
@@ -1522,11 +1563,11 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
             Kind::Value => {
                 let v = r.value.as_ref().map(|f| f()).unwrap_or_default();
                 if !v.is_empty() {
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_TRAILING);
                     let display = if r.literal_value { v } else { tr(&v) };
                     let w_ = text_width_literal(&display, &body).min((rr_.right - rr_.left) * 0.62);
                     text_literal(c, &display, rf(right - w_ - 1.0, rr_.top, right, rr_.bottom), &body, tx2);
-                    let _ = body.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                    let _ = comum::cjk::alinhar(&body, DWRITE_TEXT_ALIGNMENT_LEADING);
                     right -= w_ + 12.0;
                 }
                 if r.click.is_some() {
@@ -1674,6 +1715,7 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
     };
     let cs = sdc.as_ref().map(|d| make_ctx(&d.cast().unwrap(), &c0.br, pal));
     let c = cs.as_ref().unwrap_or(c0);
+    let clipped = tahoe && !golden() && unsafe { push_round(c0, panel, panel_r()) };
     unsafe {
         c.rt.PushAxisAlignedClip(&rf(0.0, if sdc.is_some() { panel.top } else { m.search_y + SEARCH_H + 6.0 }, m.side_w, hh - if tahoe && !golden() { 9.0 } else { 0.0 }), D2D1_ANTIALIAS_MODE_ALIASED);
     }
@@ -1690,6 +1732,7 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
                     c.rt.DrawBitmap(&pic, Some(&rf(mc.x - 17.0, mc.y - 17.0, mc.x + 17.0, mc.y + 17.0)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                     c.rt.PopLayer();
                 }
+                _ if modo_foto() => paginas::avatar_exemplo(c, mc, 17.0),
                 _ => {
                     fill_ellipse(c, mc, 17.0, if dark { col(0.55, 0.55, 0.58, 1.0) } else { col(0.62, 0.62, 0.65, 1.0) });
                     text(c, &g1(0xE77B), rf(mc.x - 17.0, mc.y - 17.0, mc.x + 17.0, mc.y + 17.0), &c.glyph, col(1.0, 1.0, 1.0, 1.0));
@@ -1697,8 +1740,8 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
             }
         }
         text(c, &inf.full_name, rf(54.0, y + 8.0, m.side_w - 12.0, y + 26.0), &a().f.bold.clone(), pal.text);
-        // issue #193: com "Ocultar menções ao Windows" (ocultar_windows=1), só "Conta"
-        text(c, if setting("ocultar_windows", "0") == "1" { "Conta" } else { "Conta do Windows" }, rf(54.0, y + 25.0, m.side_w - 12.0, y + 41.0), &a().f.body.clone(), pal.text2);
+        // como no Mac (pedido de 05/12/2026): "Conta Apple" embaixo do nome, sem falar em Windows
+        text(c, "Conta Apple", rf(54.0, y + 25.0, m.side_w - 12.0, y + 41.0), &a().f.body.clone(), pal.text2);
         a().hits.push(hit(H::Account, ar, -1, -1));
         y += ACCOUNT_H + 10.0;
     } else {
@@ -1755,6 +1798,9 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
             comum::tahoe::scene_end(1);
             comum::tahoe::scene_draw(d, 1, panel, m.search_y + SEARCH_H + 12.0 - panel.top, col(0.0, 0.0, 0.0, 0.0));
         }
+    }
+    if clipped {
+        unsafe { c0.rt.PopLayer(); }
     }
     draw_lights(c0);
     draw_search(c0, pal);
@@ -2243,11 +2289,17 @@ fn render_pagina(rt: &ID2D1RenderTarget) {
     unsafe {
         // fundo: barra lateral translúcida (com a Composição, o acrílico do sistema; sem ela, chapado) e conteúdo opaco
         let hw = a().hwnd;
-        let win_r = if tahoe && main_dc.is_some() { comum::tahoe::radius(hw, golden()) } else { 0.0 };
+        let win_r = if tahoe && main_dc.is_some() {
+            comum::tahoe::radius(hw, golden())
+        } else if main_dc.is_some() && cantos_win10() && !IsZoomed(hw).as_bool() {
+            10.0 // Sequoia
+        } else {
+            0.0
+        };
         let win_clip = match &main_dc {
             Some(d) => {
                 rt.Clear(Some(&col(0.0, 0.0, 0.0, 0.0)));
-                tahoe && comum::tahoe::push_window_clip(d, sw, sh, win_r)
+                comum::tahoe::push_window_clip(d, sw, sh, win_r) // raio 0 (sem recorte): false
             }
             None => false,
         };
@@ -2286,7 +2338,9 @@ fn render_pagina(rt: &ID2D1RenderTarget) {
                 fill_rr(&c, panel, panel_r(), if dark { col(0.0, 0.0, 0.0, 0.1) } else { col(1.0, 1.0, 1.0, 0.18) });
             }
         } else {
-            if main_dc.is_none() {
+            // sem a Composição, ou no Windows 10 com os cantos desenhados (cantos_win10: sem o quadro do DWM não há mais
+            // fundo atrás da lateral translúcida, que ficava quase transparente): o acrílico chapado por baixo
+            if main_dc.is_none() || cantos_win10() {
                 br.SetColor(&acrilico());
                 rt.FillRectangle(&rf(0.0, 0.0, m.side_w, sh), &br);
             }
@@ -2449,7 +2503,11 @@ fn render_pagina(rt: &ID2D1RenderTarget) {
     if win_clip {
         unsafe {
             rt.PopLayer();
-            comum::tahoe::window_rim(rt, &br, sw, sh, win_r, dark);
+            if tahoe {
+                comum::tahoe::window_rim(rt, &br, sw, sh, win_r, dark);
+            } else {
+                comum::tahoe::sequoia_rim(rt, &br, sw, sh, win_r, dark);
+            }
         }
     }
     if !a().toggle_anim.is_empty() && !a().hwnd.0.is_null() {
@@ -2865,6 +2923,24 @@ fn apply_window_theme() {
             let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(38), &backdrop as *const _ as *const c_void, 4);
         }
     }
+    if !comum::squircle::win11() {
+        // Windows 10: sem o quadro do DWM quando a janela desenha os próprios cantos (senão ele pinta o retângulo inteiro
+        // por trás dos cantos transparentes); a sombra própria acompanha o raio
+        let w10 = cantos_win10();
+        let p = if w10 { DWMNCRP_DISABLED } else { DWMNCRP_USEWINDOWSTYLE };
+        unsafe {
+            let _ = DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &p as *const _ as *const c_void, 4);
+        }
+        if let Some(sh) = SOMBRA.get().as_mut() {
+            sh.set_radius(if w10 { 10.0 } else { 0.0 });
+        }
+    }
+}
+/// Windows 10 no Sequoia: o DWMWCP_ROUND acima só existe no Windows 11 e a janela ficava com cantos retos. Com a
+/// Composição (swap chain com transparência) ela mesma recorta o conteúdo no canto contínuo de 10 pt, com borda
+/// suavizada, e desenha o contorno do Mac (tahoe::sequoia_rim), como o Tahoe já fazia. No Windows 11 nada muda.
+fn cantos_win10() -> bool {
+    !comum::squircle::win11() && !a().tahoe && GFX.get().is_some() && !leo() && !modo_foto()
 }
 /// Renomear um app (pedido no Discord, 24/11/2026): o Dock e o Launchpad abrem os Ajustes com
 /// --pagina="renomear:<nome atual>|<chave>|<chave>...". O nome novo vai para %APPDATA%\Shell\nomes-apps.txt
@@ -3147,10 +3223,21 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             }
             WM_MOUSEWHEEL => {
                 let p_ = app2d::screen_to_client(h, l);
-                let d = -app2d::wheel_delta(w_) / 120.0 * 48.0;
+                // a rolagem do Windows (3 linhas por dente, por padrão) a ~40 pt por linha; eram 48 pt por dente, quase nada
+                let linhas = {
+                    let mut n = 3u32;
+                    let _ = SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, Some(&mut n as *mut u32 as *mut c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+                    if n == 0 || n > 20 { 3.0 } else { n as f32 }
+                };
+                let d = -app2d::wheel_delta(w_) / 120.0 * linhas * 40.0;
                 if (p_.x as f32 / s) < a().m.side_w {
                     a().side_scroll = (a().side_scroll + d).clamp(0.0, side_max_scroll());
                 } else {
+                    if a().scroll == a().scroll_target {
+                        // parada: o relógio da animação recomeça daqui (o último quadro era de muito antes e o
+                        // primeiro passo pulava quase tudo de uma vez, e a rolagem parecia travar)
+                        ANIM_ULT.with(|u| u.set(None));
+                    }
                     a().scroll_target = (a().scroll_target + d).clamp(0.0, max_scroll());
                     a().barra_ate = GetTickCount() + 900;
                     SetTimer(h, T_BARRA, 950, None);
@@ -3202,9 +3289,8 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                         // passo pelo tempo real
                         // relógio fino (o GetTickCount anda de 15,6 em 15,6 ms: com um passo por quadro a 144 Hz, o
                         // tempo vinha 0 ou 16 e a rolagem andava aos saltos)
-                        thread_local!(static ULT: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) });
                         let agora = std::time::Instant::now();
-                        let dt = ULT.with(|u| u.replace(Some(agora))).map(|t| agora.duration_since(t).as_secs_f64() * 1000.0).unwrap_or(15.0).clamp(1.0, 60.0);
+                        let dt = ANIM_ULT.with(|u| u.replace(Some(agora))).map(|t| agora.duration_since(t).as_secs_f64() * 1000.0).unwrap_or(15.0).clamp(1.0, 60.0);
                         let diff = a().scroll_target - a().scroll;
                         if diff.abs() < 0.5 {
                             a().scroll = a().scroll_target;
@@ -3345,6 +3431,7 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     let id = String::from_utf16_lossy(std::slice::from_raw_parts(cd.lpData as *const u16, cd.cbData as usize / 2));
                     let i = sidebar_index_for(&id);
                     if pedido_renomear(&id) {
+                    } else if w_mapa::abrir(&id) {
                     } else if id == "armazenamento" {
                         select_side_id("geral");
                         storage::open();
@@ -3442,6 +3529,9 @@ fn foto(pasta: &str, so: Option<String>) {
         a().scroll = 0.0;
         a().scroll_target = 0.0;
         show_page();
+        if so.is_some() {
+            w_mapa::abre_sub(id);
+        }
         let nome = format!("{:02}-{id}", n + 1);
         println!("{nome}: {:?}", shot(&nome));
         if rolar {
@@ -3517,6 +3607,12 @@ fn instala_panico() {
 fn main() {
     instala_panico();
     let args: Vec<String> = std::env::args().collect();
+    if let Some(out) = args.iter().find_map(|x| x.strip_prefix("--teste-ajustes=")) {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        std::process::exit(w_teste::rodar(out));
+    }
     let foto_dir = args.iter().position(|x| x == "--foto").and_then(|i| args.get(i + 1).cloned());
     let new_window = args.iter().any(|arg| arg == "--nova-janela");
     FOTO.store(foto_dir.is_some(), Ordering::Relaxed);
@@ -3610,6 +3706,12 @@ fn main() {
     if let Some(l) = SETTINGS.get().get("idioma").cloned() {
         idioma::set(idioma::from_code(&l));
     }
+    // --foto --idioma=<código>: a foto noutra língua (só na memória, o ajustes.txt fica como está)
+    if foto_dir.is_some() {
+        if let Some(l) = args.iter().find_map(|x| x.strip_prefix("--idioma=")) {
+            idioma::set(idioma::from_code(l));
+        }
+    }
     apply_window_theme();
     update_side_visible();
     let start = {
@@ -3626,11 +3728,25 @@ fn main() {
     a().leo_all = page.is_empty(); // Leopard: abre no Mostrar Todos, a não ser que tenham pedido um painel
     if let Some(dir) = foto_dir {
         let so = if page.is_empty() { None } else { Some(page.clone()) };
+        let faltando = args.iter().find_map(|x| x.strip_prefix("--textos-faltando=")).map(|s| s.to_string());
+        if faltando.is_some() {
+            *FALTANDO.get() = Some(Default::default());
+        }
         foto(&dir, so);
+        if let (Some(arq), Some(set)) = (faltando, FALTANDO.get().take()) {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(arq) {
+                for s in set {
+                    let _ = writeln!(f, "{}\t{}", page, s.replace('\n', " / "));
+                }
+            }
+        }
         return;
     }
     if page == "atualizacao" {
         open_update_page();
+    } else if !page.is_empty() {
+        w_mapa::abre_sub(&page); // ms-settings:... e ids como "apps": a subpágina equivalente
     }
     pedido_renomear(&page);
     unsafe {

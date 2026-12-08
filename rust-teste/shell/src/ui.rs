@@ -506,6 +506,11 @@ pub fn gpu_end_sujo(s: &mut GpuSurface, sujo: Option<RECT>) {
     }
 }
 /// EndDraw + Present (sem esperar a tela: o ritmo vem do FrameClock)
+/// Dispositivo gráfico caído (D2DERR_RECREATE_TARGET 8899000C, dispositivo removido 887A0005, reiniciado 887A0007):
+/// sem tratamento, TODO EndDraw falha para sempre e a UI fica branca até reiniciar o Shell na mão. Aqui: depois de
+/// 30 quadros seguidos em erro, o Shell sai com o código de abort; o vigia da mesa vê a queda e abre ele de novo
+/// com o dispositivo novo (o mesmo caminho de um pânico). Um erro isolado só é anotado.
+static GPU_FALHAS: AtomicU32 = AtomicU32::new(0);
 pub fn gpu_end(s: &mut GpuSurface) {
     unsafe {
         if let Some(f) = foto() {
@@ -513,15 +518,36 @@ pub fn gpu_end(s: &mut GpuSurface) {
             return;
         }
         let Some(g) = GPU.get().as_ref() else { return };
+        let mut caiu = false;
         if let Err(e) = g.dc.EndDraw(None, None) {
-            log!("erro: EndDraw {:08X}", e.code().0 as u32);
+            let codigo = e.code().0 as u32;
+            let n = GPU_FALHAS.fetch_add(1, Ordering::Relaxed) + 1;
+            if n == 1 {
+                log!("erro: EndDraw {:08X}", codigo);
+            }
+            caiu = n >= 30;
+        } else {
+            GPU_FALHAS.store(0, Ordering::Relaxed);
         }
         if let Some(sw) = &s.swap {
-            let _ = sw.Present(0, DXGI_PRESENT(0));
+            let hr = sw.Present(0, DXGI_PRESENT(0));
+            if hr.is_err() {
+                let codigo = hr.0 as u32;
+                if codigo == 0x887A_0005 || codigo == 0x887A_0007 {
+                    // DEVICE_REMOVED / DEVICE_RESET: o EndDraw seguinte falha; só o registro vale aqui
+                    log!("erro: Present {:08X} (dispositivo gráfico)", codigo);
+                }
+            }
         }
         g.dc.SetTarget(None);
         ULTIMO_DESENHO.store(GetTickCount() | 1, Ordering::Relaxed);
         diag::quadro_termina(s.hwnd);
+        if caiu {
+            let n = GPU_FALHAS.load(Ordering::Relaxed);
+            log!("erro: {n} quadros seguidos sem desenhar: o dispositivo gráfico caiu; o vigia abre o Shell de novo");
+            crate::shell::log_descarrega();
+            std::process::abort(); // código 3: o vigia da mesa reinicia o Shell sozinho
+        }
     }
 }
 pub fn gpu_free(s: &mut GpuSurface) {
@@ -1424,9 +1450,9 @@ pub fn format(size: f32, wt: DWRITE_FONT_WEIGHT, icons: bool, a: DWRITE_TEXT_ALI
     let fam = if icons { icon_family() } else { family() };
     let tf = cjk::format(dw(), &fam, wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br").or_else(|| cjk::format(dw(), "Segoe UI", wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br")).expect("fonte");
     unsafe {
-        let _ = tf.SetTextAlignment(a);
+        let _ = comum::cjk::alinhar(&tf, a);
         let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
     }
     tf
 }
@@ -1438,7 +1464,7 @@ pub fn format_face(face: &str, size: f32, wt: DWRITE_FONT_WEIGHT) -> IDWriteText
     match cjk::format(dw(), face, wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br") {
         Some(tf) => unsafe {
             let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
             tf
         },
         None => fmt(size, wt),
@@ -1478,9 +1504,225 @@ pub struct Img {
     pub h: u32,
     pub px: Vec<u8>,
 }
-unsafe fn imagem_do_item(f: &IShellItemImageFactory, px: i32, icon_only: bool) -> Option<Img> {
-    let flags = SIIGBF_RESIZETOFIT | if icon_only { SIIGBF_ICONONLY } else { SIIGBF(0) };
-    let hb = f.GetImage(SIZE { cx: px, cy: px }, flags).ok()?;
+unsafe fn imagem_do_item(f: &IShellItemImageFactory, px: i32, icon_only: bool, nome: Option<&str>) -> Option<Img> {
+    // acima de 48 px: o quadro grande do ícone (256) como está e a redução aqui, uma vez só e com filtro bom (reduz). Com
+    // RESIZETOFIT num tamanho quebrado (128 × escala = 160) o próprio Windows reduzia o 256 e o ícone do Dock saía mole
+    let grande = px > 48;
+    let pedido = if grande { px.max(256) } else { px };
+    let flags = (if grande { SIIGBF_BIGGERSIZEOK } else { SIIGBF_RESIZETOFIT }) | if icon_only { SIIGBF_ICONONLY } else { SIIGBF(0) };
+    let hb = f.GetImage(SIZE { cx: pedido, cy: pedido }, flags).ok()?;
+    let img = bitmap_em_img(hb)?;
+    let (w, h) = (img.w, img.h);
+    if grande && (w as i32 > px || h as i32 > px) {
+        // sem o quadro de 256 o Windows põe o ícone de 48 no meio de uma tela de 256, quase toda vazia (com uma moldura
+        // quase invisível em volta, que não conta): aí o ícone vem do próprio arquivo (fonte_do_icone) ou, sem ele, do
+        // pedido antigo (o Windows amplia o ícone até px). Senão o ícone ficava minúsculo no Dock
+        if pequeno_na_tela(&img) {
+            if let Some((arq, idx, i)) = nome.map(fontes_do_icone).unwrap_or_default().into_iter().find_map(|(arq, idx)| icone_do_arquivo(&arq, idx).map(|i| (arq, idx, i))) {
+                log!("ícone: {} pequeno no Windows, tirado de {arq},{idx}", nome.unwrap_or_default());
+                return Some(reduz(i, px as u32));
+            }
+            let flags = SIIGBF_RESIZETOFIT | if icon_only { SIIGBF_ICONONLY } else { SIIGBF(0) };
+            if let Ok(hb) = f.GetImage(SIZE { cx: px, cy: px }, flags) {
+                if let Some(i) = bitmap_em_img(hb) {
+                    return Some(i);
+                }
+            }
+        }
+        return Some(reduz(img, px as u32));
+    }
+    Some(img)
+}
+/// o desenho ocupa menos da metade da imagem: um ícone pequeno no meio de uma tela grande. A moldura fina que o Windows
+/// desenha rente às bordas nesse caso (e os pixels quase transparentes) não conta
+fn pequeno_na_tela(img: &Img) -> bool {
+    let (w, h) = (img.w, img.h);
+    let (mx, my) = (w / 16, h / 16);
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0u32, 0u32);
+    for y in my..h - my {
+        for x in mx..w - mx {
+            if img.px[((y * w + x) * 4 + 3) as usize] > 64 {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+            }
+        }
+    }
+    x1 > x0 && (x1 - x0).max(y1 - y0) * 2 < w.max(h)
+}
+/// de onde o ícone de um item pode vir de verdade, na ordem de tentar: o ícone escolhido no atalho (ou o programa dele);
+/// o próprio programa; nos jogos da Unreal (`Jogo-Win64-Shipping.exe`), o `Jogo.exe` da pasta do jogo; e o atalho do
+/// menu Iniciar com o mesmo nome, que muitas vezes traz um .ico grande à parte (os lançadores de jogos fazem isso)
+fn fontes_do_icone(nome: &str) -> Vec<(String, i32)> {
+    let mut v: Vec<(String, i32)> = Vec::new();
+    let baixo = nome.to_lowercase();
+    if baixo.ends_with(".lnk") {
+        let (icone, alvo) = icone_do_atalho(nome);
+        if let Some(i) = icone {
+            v.push(i);
+        }
+        if let Some(a) = alvo.filter(|a| a.to_lowercase().ends_with(".exe")) {
+            v.extend(fontes_do_icone(&a));
+        }
+        return v;
+    }
+    if !baixo.ends_with(".exe") {
+        return v;
+    }
+    v.push((nome.to_string(), 0));
+    let arq = std::path::Path::new(nome);
+    let Some(base) = arq.file_stem().map(|b| b.to_string_lossy().to_string()) else { return v };
+    let jogo = base.strip_suffix("-Win64-Shipping").or_else(|| base.strip_suffix("-win64-shipping")).map(str::to_string);
+    if let Some(jogo) = &jogo {
+        let mut pasta = arq.parent();
+        for _ in 0..5 {
+            let Some(d) = pasta else { break };
+            let lancador = d.join(format!("{jogo}.exe"));
+            if lancador.is_file() {
+                v.push((lancador.to_string_lossy().to_string(), 0));
+                break;
+            }
+            pasta = d.parent();
+        }
+    }
+    let chave = so_letras(jogo.as_deref().unwrap_or(&base));
+    if !chave.is_empty() {
+        for lnk in atalhos_do_iniciar().iter().filter(|(k, _)| *k == chave).map(|(_, l)| l.clone()).collect::<Vec<_>>() {
+            if let (Some(i), _) = icone_do_atalho(&lnk) {
+                v.push(i);
+            }
+        }
+    }
+    v
+}
+/// o ícone escolhido num atalho (com as variáveis de ambiente expandidas) e o programa que ele abre
+fn icone_do_atalho(lnk: &str) -> (Option<(String, i32)>, Option<String>) {
+    unsafe {
+        let Ok(sl) = CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER) else { return (None, None) };
+        let Ok(pf) = sl.cast::<IPersistFile>() else { return (None, None) };
+        let ln = wz(lnk);
+        if pf.Load(pc(&ln), STGM_READ).is_err() {
+            return (None, None);
+        }
+        let mut icone = None;
+        let mut p = [0u16; 260];
+        let mut idx = 0i32;
+        if sl.GetIconLocation(&mut p, &mut idx).is_ok() && p[0] != 0 {
+            let mut e = [0u16; 520];
+            let n = comum::windows::Win32::System::Environment::ExpandEnvironmentStringsW(PCWSTR(p.as_ptr()), Some(&mut e));
+            icone = Some((if n > 1 { from_w(&e) } else { from_w(&p) }, idx));
+        }
+        let mut t = [0u16; 260];
+        let alvo = if sl.GetPath(&mut t, std::ptr::null_mut(), 0).is_ok() && t[0] != 0 { Some(from_w(&t)) } else { None };
+        (icone, alvo)
+    }
+}
+/// só as letras e os números, em minúsculas ("Meu-Jogo" e "Meu Jogo" viram "meujogo")
+fn so_letras(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+/// os atalhos do menu Iniciar (do PC e do usuário) pelo nome, lidos uma vez
+fn atalhos_do_iniciar() -> &'static Vec<(String, String)> {
+    static LISTA: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    LISTA.get_or_init(|| {
+        fn varre(d: &std::path::Path, nivel: u32, v: &mut Vec<(String, String)>) {
+            let Ok(rd) = std::fs::read_dir(d) else { return };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    if nivel < 4 {
+                        varre(&p, nivel + 1, v);
+                    }
+                } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+                    if let Some(st) = p.file_stem() {
+                        v.push((so_letras(&st.to_string_lossy()), p.to_string_lossy().to_string()));
+                    }
+                }
+            }
+        }
+        let mut v = Vec::new();
+        for raiz in ["ProgramData", "APPDATA"] {
+            if let Ok(r) = std::env::var(raiz) {
+                varre(&std::path::Path::new(&r).join("Microsoft\\Windows\\Start Menu\\Programs"), 0, &mut v);
+            }
+        }
+        v
+    })
+}
+/// o maior quadro do ícone no arquivo (.ico, ou o grupo `idx` de um .exe/.dll: >= 0 é a posição, < 0 o número do
+/// recurso), lido do cabeçalho; None se não der para saber
+fn maior_quadro(arq: &str, idx: i32) -> Option<u32> {
+    let lado = |b: u8| if b == 0 { 256 } else { b as u32 };
+    if arq.to_lowercase().ends_with(".ico") {
+        let b = std::fs::read(arq).ok()?;
+        let n = u16::from_le_bytes([*b.get(4)?, *b.get(5)?]) as usize;
+        return (0..n).filter_map(|i| b.get(6 + 16 * i).map(|w| lado(*w))).max();
+    }
+    unsafe {
+        use comum::windows::Win32::System::LibraryLoader::*;
+        let an = wz(arq);
+        let m = LoadLibraryExW(pc(&an), None, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE).ok()?;
+        unsafe extern "system" fn junta(_: HMODULE, _: PCWSTR, nome: PCWSTR, l: isize) -> BOOL {
+            let v = &mut *(l as *mut Vec<usize>);
+            v.push(nome.0 as usize); // só os números servem de volta; os nomes em texto valem só durante a enumeração
+            BOOL(1)
+        }
+        let mut nomes: Vec<usize> = Vec::new();
+        let _ = EnumResourceNamesW(m, RT_GROUP_ICON, Some(junta), &mut nomes as *mut _ as isize);
+        let alvo = if idx >= 0 { nomes.get(idx as usize).copied() } else { Some((-idx) as usize) };
+        let mut r = None;
+        if let Some(n) = alvo.filter(|n| *n >> 16 == 0) {
+            let h = FindResourceW(m, PCWSTR(n as *const u16), RT_GROUP_ICON);
+            if !h.is_invalid() {
+                if let Ok(g) = LoadResource(m, h) {
+                    let (dados, tam) = (LockResource(g) as *const u8, SizeofResource(m, h) as usize);
+                    if !dados.is_null() && tam >= 6 {
+                        let b = std::slice::from_raw_parts(dados, tam);
+                        let n = u16::from_le_bytes([b[4], b[5]]) as usize;
+                        r = (0..n).filter_map(|i| b.get(6 + 14 * i).map(|w| lado(*w))).max();
+                    }
+                }
+            }
+        }
+        let _ = FreeLibrary(m);
+        r
+    }
+}
+/// o ícone tirado direto do arquivo (.ico, .exe, .dll) em 256 px, o maior quadro dele reduzido pelo próprio Windows;
+/// só vale se o desenho encher a imagem (um ícone que só existe pequeno fica com o pedido antigo)
+fn icone_do_arquivo(arq: &str, idx: i32) -> Option<Img> {
+    // um ícone que só existe em 48 o Windows amplia até 256 sem avisar: o cabeçalho diz o tamanho de verdade
+    if maior_quadro(arq, idx).is_some_and(|m| m < 128) {
+        return None;
+    }
+    let mut nome = [0u16; 260];
+    for (i, c) in arq.encode_utf16().take(259).enumerate() {
+        nome[i] = c;
+    }
+    unsafe {
+        let mut hi = [HICON::default()];
+        if PrivateExtractIconsW(&nome, idx, 256, 256, Some(&mut hi), None, 0) != 1 || hi[0].is_invalid() {
+            return None;
+        }
+        let mut info = ICONINFO::default();
+        let ok = GetIconInfo(hi[0], &mut info).is_ok();
+        let _ = DestroyIcon(hi[0]);
+        if !ok {
+            return None;
+        }
+        if !info.hbmMask.is_invalid() {
+            let _ = DeleteObject(info.hbmMask);
+        }
+        if info.hbmColor.is_invalid() {
+            return None;
+        }
+        let img = bitmap_em_img(info.hbmColor)?;
+        if img.w < 128 || pequeno_na_tela(&img) {
+            return None;
+        }
+        Some(img)
+    }
+}
+/// o HBITMAP de 32 bits do shell em BGRA pré-multiplicado (e o bitmap apagado)
+unsafe fn bitmap_em_img(hb: HBITMAP) -> Option<Img> {
     let mut bm = BITMAP::default();
     GetObjectW(hb, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut c_void));
     let (w, h) = (bm.bmWidth as u32, bm.bmHeight.unsigned_abs());
@@ -1491,7 +1733,11 @@ unsafe fn imagem_do_item(f: &IShellItemImageFactory, px: i32, icon_only: bool) -
     ReleaseDC(None, screen);
     let _ = DeleteObject(hb);
     let any_alpha = v.chunks_exact(4).any(|p| p[3] != 0);
-    let straight = v.chunks_exact(4).any(|p| p[0] > p[3] || p[1] > p[3] || p[2] > p[3]);
+    // alfa "reto" só quando muitos pixels passam do alfa: um ícone já pré-multiplicado com uns poucos arredondamentos
+    // para cima era pré-multiplicado de novo e as bordas escureciam (ficavam sujas e moles); esses só são aparados
+    let semi = v.chunks_exact(4).filter(|p| p[3] > 0 && p[3] < 255).count();
+    let acima = v.chunks_exact(4).filter(|p| p[0] > p[3] || p[1] > p[3] || p[2] > p[3]).count();
+    let straight = acima > (semi / 50).max(8);
     if !any_alpha {
         v.chunks_exact_mut(4).for_each(|p| p[3] = 255);
     } else if straight {
@@ -1501,16 +1747,45 @@ unsafe fn imagem_do_item(f: &IShellItemImageFactory, px: i32, icon_only: bool) -
                 p[c] = (p[c] as u32 * p[3] as u32 / 255) as u8;
             }
         }
+    } else {
+        for p in v.chunks_exact_mut(4) {
+            for c in 0..3 {
+                p[c] = p[c].min(p[3]);
+            }
+        }
     }
     Some(Img { w, h, px: v })
+}
+/// reduz a imagem (BGRA pré-multiplicado) para caber em lado × lado com o cúbico de alta qualidade do WIC, numa
+/// passada só; sem o WIC, fica como veio
+fn reduz(img: Img, lado: u32) -> Img {
+    let k = lado as f64 / img.w.max(img.h) as f64;
+    let (nw, nh) = (((img.w as f64 * k).round() as u32).max(1), ((img.h as f64 * k).round() as u32).max(1));
+    let r = (|| unsafe {
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let src = wic.CreateBitmapFromMemory(img.w, img.h, &GUID_WICPixelFormat32bppPBGRA, img.w * 4, &img.px).ok()?;
+        let sc = wic.CreateBitmapScaler().ok()?;
+        sc.Initialize(&src, nw, nh, WICBitmapInterpolationModeHighQualityCubic).ok()?;
+        let mut out = vec![0u8; (nw * nh * 4) as usize];
+        sc.CopyPixels(std::ptr::null(), nw * 4, &mut out).ok()?;
+        Some(Img { w: nw, h: nh, px: out })
+    })();
+    r.unwrap_or(img)
 }
 /// issue #499: app da Loja com fundo "transparent" (WhatsApp): o Windows entrega o ícone "com placa", o logo pequeno num
 /// quadrado da cor de destaque (vermelho no PC de quem relatou). A barra de tarefas usa o logo sem placa do pacote
 /// (<logo>.targetsize-N_altform-unplated.png): o mesmo aqui, o menor que cubra px (ou o maior que houver)
 fn logo_sem_placa(aumid: &str, px: i32) -> Option<Img> {
-    use comum::windows::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
     let (familia, app_id) = aumid.split_once('!')?;
-    let dir = unsafe {
+    let dir = pasta_do_pacote(familia)?;
+    let man = std::fs::read_to_string(format!("{dir}\\AppxManifest.xml")).ok()?;
+    logo_do_manifesto(&man, app_id, &dir, px)
+}
+/// a pasta instalada agora do pacote desta família (Nome_editor): muda a cada atualização do app
+/// (WindowsApps\Nome_versão_arquitetura__editor)
+pub fn pasta_do_pacote(familia: &str) -> Option<String> {
+    use comum::windows::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
+    unsafe {
         let fam = wz(familia);
         let (mut n, mut buf) = (0u32, 0u32);
         let _ = GetPackagesByPackageFamily(pc(&fam), &mut n, None, &mut buf, PWSTR::null());
@@ -1531,9 +1806,11 @@ fn logo_sem_placa(aumid: &str, px: i32) -> Option<Img> {
         if GetPackagePathByFullName(PCWSTR(nomes[0].0), &mut len, PWSTR(p.as_mut_ptr())).is_err() {
             return None;
         }
-        from_w(&p)
-    };
-    let man = std::fs::read_to_string(format!("{dir}\\AppxManifest.xml")).ok()?;
+        Some(from_w(&p))
+    }
+}
+fn logo_do_manifesto(man: &str, app_id: &str, dir: &str, px: i32) -> Option<Img> {
+    let dir = dir.to_string();
     // o Square44x44Logo da <Application Id="..."> deste app (ou o primeiro do manifesto)
     let bloco = man.find(&format!("Id=\"{app_id}\"")).map(|i| &man[i..]).unwrap_or(&man);
     let k = bloco.find("Square44x44Logo=\"")? + "Square44x44Logo=\"".len();
@@ -1566,7 +1843,7 @@ pub fn shell_image(name: &str, px: i32, icon_only: bool) -> Option<Img> {
     unsafe {
         let wn = wz(name);
         let f: IShellItemImageFactory = SHCreateItemFromParsingName(pc(&wn), None).ok()?;
-        imagem_do_item(&f, px, icon_only)
+        imagem_do_item(&f, px, icon_only, Some(name))
     }
 }
 /// o mesmo pelos bytes do PIDL (itens cujo nome não volta a virar item)
@@ -1576,7 +1853,7 @@ pub fn shell_image_id(id_list: &[u8], px: i32) -> Option<Img> {
     }
     unsafe {
         let f: IShellItemImageFactory = SHCreateItemFromIDList(id_list.as_ptr() as *const comum::windows::Win32::UI::Shell::Common::ITEMIDLIST).ok()?;
-        imagem_do_item(&f, px, true)
+        imagem_do_item(&f, px, true, None)
     }
 }
 pub fn doc_ext(name: &str) -> String {
@@ -1675,9 +1952,9 @@ pub fn doc_pixels(name: &str, px: i32) -> Option<Img> {
         let mx = (pg.left + pg.right) / 2.0;
         let text = |t: &str, fam: &str, size: f32, wt: DWRITE_FONT_WEIGHT, bx: RectF| {
             let Some(tf) = cjk::format(&dwf, fam, wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br") else { return };
-            let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
             let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
             let ws = w(t);
             rt.DrawText(&ws, &tf, &bx, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         };
@@ -1729,7 +2006,7 @@ pub fn doc_pixels(name: &str, px: i32) -> Option<Img> {
             }
             if glyph != 0 {
                 br.SetColor(&gc);
-                text(&String::from_utf16_lossy(&[glyph]), "Segoe Fluent Icons", (0.34 * s).round(), DWRITE_FONT_WEIGHT_NORMAL, rf(pg.left, pg.top + 0.15 * ph, pg.right, pg.top + 0.65 * ph));
+                text(&String::from_utf16_lossy(&[glyph]), &icon_family(), (0.34 * s).round(), DWRITE_FONT_WEIGHT_NORMAL, rf(pg.left, pg.top + 0.15 * ph, pg.right, pg.top + 0.65 * ph));
             }
             let label: String = ext.chars().take(4).collect::<String>().to_uppercase();
             if !label.is_empty() && s >= 28.0 {

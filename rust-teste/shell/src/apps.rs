@@ -178,11 +178,30 @@ fn exe_of_window(h: HWND) -> String {
     if !d.exe.is_empty() || d.pid == 0 {
         return d.exe;
     }
-    let exe = exe_of_process(d.pid);
+    let mut exe = exe_of_process(d.pid);
+    if let Some(s) = steam_de_helper(&exe) {
+        exe = s;
+    }
     if !exe.is_empty() {
         guarda(h, &d, |g| g.exe = exe.clone());
     }
     exe
+}
+/// Discord (Kappo, "Steam apps won't run from dock"): as janelas da Steam são do steamwebhelper.exe (Steam\bin\cef\...),
+/// e o Dock guardava ele ("Steam Client WebHelper"), que aberto sozinho não faz nada. Conta como o steam.exe da pasta da Steam.
+fn steam_de_helper(exe: &str) -> Option<String> {
+    if !exe.to_lowercase().ends_with("\\steamwebhelper.exe") {
+        return None;
+    }
+    let mut p = std::path::Path::new(exe).parent();
+    while let Some(d) = p {
+        let s = d.join("steam.exe");
+        if s.is_file() {
+            return Some(s.to_string_lossy().into_owned());
+        }
+        p = d.parent();
+    }
+    None
 }
 fn aumid_of_window(h: HWND) -> String {
     let d = guardado(h);
@@ -246,6 +265,7 @@ pub fn our_name(exe: &str) -> String {
         ("wacosclock.exe", "Relógio", "Clock"),
         ("wacosweather.exe", "Clima", "Weather"),
         ("wacosmaps.exe", "Mapas", "Maps"),
+        ("wacosappstore.exe", "App Store", "App Store"),
         ("wacossafari.exe", "Safari", "Safari"),
         ("wacoscontacts.exe", "Contatos", "Contacts"),
         ("wacosphotos.exe", "Fotos", "Photos"),
@@ -287,7 +307,12 @@ fn exe_name(exe: &str) -> String {
     if !o.is_empty() {
         return o;
     }
-    if let Some(d) = version_description(exe) {
+    let d = version_description(exe);
+    // o Helium e outros Chromium (chrome.exe que não é o da Google): o nome da pasta, não "Chrome"
+    if let Some(n) = comum::util::nome_chromium(exe, d.as_deref().unwrap_or("")) {
+        return n;
+    }
+    if let Some(d) = d {
         return d;
     }
     let f = base_name(exe);
@@ -843,10 +868,11 @@ pub fn refresh() -> bool {
     if salvar_perfis {
         save();
     }
-    if chrome_mudou {
-        crate::dock::icons_changed();
+    let changed = chrome_mudou || before != assinatura();
+    if changed {
+        crate::dock::apps_changed(chrome_mudou);
     }
-    chrome_mudou || before != assinatura()
+    changed
 }
 fn norm(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
@@ -963,6 +989,38 @@ pub fn custom_icon(name: &str, exe: &str) -> String {
 pub fn has_custom_icon(name: &str, exe: &str) -> bool {
     !custom_icon(name, exe).is_empty()
 }
+/// "Usar Ícone do App" (Dock > Opções): o app fica com o ícone dele mesmo em vez do ícone do tema (icones\sequoia,
+/// tahoe...). Antes não havia como: quem gostava do ícone do Spotify perdia ele para o Spotify.png do pacote, e
+/// "Restaurar Ícone Original" só apagava o ícone escolhido. Desligado por padrão; ajuste icone_do_app = "|chave|chave|"
+fn app_icon_key(name: &str, exe: &str) -> String {
+    custom_keys(name, exe).first().map(|k| format!("|{}|", lower(k))).unwrap_or_default()
+}
+pub fn uses_app_icon(name: &str, exe: &str) -> bool {
+    let k = app_icon_key(name, exe);
+    !k.is_empty() && shell::setting("icone_do_app", "").contains(&k)
+}
+/// avisa "ShellIconeMudou" (todo mundo relê os ícones)
+pub fn set_uses_app_icon(name: &str, exe: &str, on: bool) {
+    let k = app_icon_key(name, exe);
+    if k.is_empty() || uses_app_icon(name, exe) == on {
+        return;
+    }
+    let mut v = shell::setting("icone_do_app", "");
+    if on {
+        if v.is_empty() {
+            v.push('|');
+        }
+        v += &k[1..];
+    } else if let Some(at) = v.find(&k) {
+        v.replace_range(at..at + k.len() - 1, "");
+    }
+    if v == "|" {
+        v.clear();
+    }
+    shell::set_setting("icone_do_app", &v);
+    log!("ícone: {name} usa o ícone {}", if on { "do próprio app" } else { "do tema" });
+    avisar_icone_mudou();
+}
 /// PNG (BGRA pré-multiplicado na memória; o arquivo vai com alfa normal)
 pub fn save_png(path: &str, w_: u32, h: u32, pbgra: &[u8]) -> bool {
     let mut px = pbgra.to_vec();
@@ -1009,8 +1067,9 @@ pub fn save_png(path: &str, w_: u32, h: u32, pbgra: &[u8]) -> bool {
 fn save_custom_icon(name: &str, exe: &str, src: &str) -> bool {
     let ext = src.to_lowercase();
     let icon = [".ico", ".exe", ".dll", ".lnk"].iter().any(|e| ext.ends_with(e));
-    let mut img = if icon { ui::shell_image(src, 256, true) } else { ui::load_photo(src, 512) };
-    if img.is_none() && !icon {
+    let icns = ext.ends_with(".icns"); // ícone do macOS: a maior imagem de dentro (icns.rs)
+    let mut img = if icns { crate::icns::load(src, 512) } else if icon { ui::shell_image(src, 256, true) } else { ui::load_photo(src, 512) };
+    if img.is_none() && !icon && !icns {
         img = ui::shell_image(src, 256, true);
     }
     let Some(mut img) = img.filter(|i| i.w > 0 && i.h > 0 && i.px.len() >= (i.w * i.h * 4) as usize) else {
@@ -1113,10 +1172,14 @@ pub fn choose_icon(name: &str, exe: &str) {
             let res = std::env::temp_dir().join(format!("ico{}.tmp", GetTickCount()));
             let res = res.to_string_lossy().into_owned();
             let start = crate::menubar::known_folder(&FOLDERID_Pictures);
-            let q = |s: &str| format!("\"{s}\"");
-            let tipos = format!("{}|*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic||{}|*.ico;*.exe;*.dll", tr("Imagens"), tr("Ícones e programas"));
-            let cmd = format!("{} {} --escolher abrir --tipos {} --tipo 0 --ok {} --resultado {}", q(&finder), q(&start), q(&tipos), q(&tr("Escolher")), q(&res));
-            if let Ok(mut ch) = std::process::Command::new(&finder).raw_arg(cmd.splitn(2, ' ').nth(1).unwrap_or("")).spawn() {
+            let tipos = format!("{}|*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.icns||{}|*.icns;*.ico;*.exe;*.dll", tr("Imagens"), tr("Ícones e programas"));
+            if let Ok(mut ch) = std::process::Command::new(&finder)
+                .arg(&start)
+                .args(["--escolher", "abrir", "--tipos", &tipos, "--tipo", "0"])
+                .arg("--ok").arg(tr("Escolher"))
+                .arg("--resultado").arg(&res)
+                .spawn()
+            {
                 let _ = AllowSetForegroundWindow(ch.id());
                 let code = ch.wait().ok().and_then(|s| s.code()).unwrap_or(1);
                 let mut path = String::new();
@@ -1137,7 +1200,7 @@ pub fn choose_icon(name: &str, exe: &str) {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         if let Ok(dlg) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) {
             let (imgs, icos) = (wz(&tr("Imagens")), wz(&tr("Ícones e programas")));
-            let f = [COMDLG_FILTERSPEC { pszName: pc(&imgs), pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic") }, COMDLG_FILTERSPEC { pszName: pc(&icos), pszSpec: w!("*.ico;*.exe;*.dll") }];
+            let f = [COMDLG_FILTERSPEC { pszName: pc(&imgs), pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.icns") }, COMDLG_FILTERSPEC { pszName: pc(&icos), pszSpec: w!("*.icns;*.ico;*.exe;*.dll") }];
             let _ = dlg.SetFileTypes(&f);
             let t = wz(&tr("Escolha o novo ícone de “%ls”").replace("%ls", &name));
             let _ = dlg.SetTitle(pc(&t));
@@ -1188,6 +1251,10 @@ fn pack_icon_for(a: &App) -> String {
     let own = custom_icon(if a.finder { "Finder" } else { &a.name }, if a.finder { "" } else if a.exe.is_empty() { &a.id } else { &a.exe });
     if !own.is_empty() {
         return own;
+    }
+    // "Usar Ícone do App": sem o ícone do tema, fica o do próprio programa (ensure_icon segue para o ícone do Windows)
+    if !a.finder && uses_app_icon(&a.name, if a.exe.is_empty() { &a.id } else { &a.exe }) {
+        return String::new();
     }
     static PACK: Global<(i32, Option<HashMap<String, String>>)> = Global::new((-1, None));
     let (loaded, pack) = PACK.get();
@@ -1388,12 +1455,21 @@ fn expand_known_folder(p: &str) -> String {
 }
 /// app empacotado ("shell:AppsFolder\<AUMID com !>") pelo ativador do Windows, numa thread
 pub fn activate_packaged(target: &str, args: &str) -> bool {
+    activate_packaged_inner(target, args, true)
+}
+
+pub(crate) fn activate_packaged_retry(target: &str) -> bool {
+    activate_packaged_inner(target, "", false)
+}
+
+fn activate_packaged_inner(target: &str, args: &str, allow_explorer: bool) -> bool {
     let Some(id) = target.strip_prefix("shell:AppsFolder\\") else { return false };
     if !id.contains('!') {
         return false;
     }
     let done = Arc::new(AtomicBool::new(false));
-    if mesa::standalone() {
+    let retry = allow_explorer && args.is_empty() && mesa::standalone();
+    if retry {
         let (id, done) = (id.to_string(), done.clone());
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(2500));
@@ -1413,7 +1489,10 @@ pub fn activate_packaged(target: &str, args: &str) -> bool {
         done.store(true, Ordering::Relaxed);
         match r {
             Ok(pid) => log!("app empacotado aberto em {} ms (pid {pid}): {id}", GetTickCount() - t0),
-            Err(e) => log!("app empacotado não abriu pelo ativador (0x{:08X}, {} ms): {id}", e.code().0 as u32, GetTickCount() - t0),
+            Err(ref e) => log!("app empacotado não abriu pelo ativador (0x{:08X}, {} ms): {id}", e.code().0 as u32, GetTickCount() - t0),
+        }
+        if r.is_err() && retry {
+            shell::na_interface(Box::new(move || mesa::need_explorer(&id)));
         }
         CoUninitialize();
     });
@@ -1517,7 +1596,7 @@ pub fn launch_no_occlusion(target: &str, args: &str, exe_hint: &str) -> bool {
     true
 }
 /// app da Loja guardado pelo caminho do .exe dentro de WindowsApps: o AUMID pelo nome da pasta e o AppxManifest
-fn packaged_aumid(path: &str) -> String {
+pub(crate) fn packaged_aumid(path: &str) -> String {
     let low = path.to_lowercase();
     let Some(w_) = low.find("\\windowsapps\\") else { return String::new() };
     let f0 = w_ + 13;
@@ -1530,7 +1609,14 @@ fn packaged_aumid(path: &str) -> String {
     let pfn = format!("{}_{}", &folder[..u], &folder[pubi + 2..]);
     let want = base_name(path).to_lowercase();
     let mut app_id = String::new();
-    if let Ok(x) = std::fs::read(format!("{}\\AppxManifest.xml", &path[..f1])) {
+    // a pasta gravada pode ser de uma versão que a atualização do app já apagou (Claude 8.x no Dock com o 18.x
+    // instalado): o manifesto vem então da pasta instalada agora. Sem manifesto, nada de chutar "App": o id errado não
+    // abre (0x80270254) e o Dock nem chegava a tentar o destino gravado, que estava certo
+    let manifesto = std::fs::read(format!("{}\\AppxManifest.xml", &path[..f1]))
+        .ok()
+        .or_else(|| ui::pasta_do_pacote(&pfn).and_then(|d| std::fs::read(format!("{d}\\AppxManifest.xml")).ok()));
+    let Some(x) = manifesto else { return String::new() };
+    {
         if x.len() <= 16 * 1024 * 1024 {
             let x = String::from_utf8_lossy(&x).into_owned();
             let lx = x.to_lowercase();
@@ -1649,13 +1735,36 @@ fn our_app(path: &str) -> String {
     }
     mine
 }
+/// app da Loja: WindowsApps\Nome_versão_arquitetura__editor muda a cada atualização e a pasta antiga some; a
+/// WindowsApps não deixa listar (o newest_version não acha a nova), então a pasta de agora vem do pacote instalado
+fn windowsapps_atual(path: &str) -> String {
+    let low = path.to_lowercase();
+    let Some(w_) = low.find("\\windowsapps\\") else { return path.into() };
+    if exists(path) {
+        return path.into();
+    }
+    let f0 = w_ + 13;
+    let Some(f1) = path[f0..].find('\\').map(|x| x + f0) else { return path.into() };
+    let folder = &path[f0..f1];
+    let (Some(u), Some(pubi)) = (folder.find('_'), folder.rfind("__")) else { return path.into() };
+    if pubi <= u {
+        return path.into();
+    }
+    let Some(dir) = ui::pasta_do_pacote(&format!("{}_{}", &folder[..u], &folder[pubi + 2..])) else { return path.into() };
+    let novo = format!("{dir}{}", &path[f1..]);
+    if exists(&novo) {
+        novo
+    } else {
+        path.into()
+    }
+}
 fn heal(a: &mut App) -> bool {
     if a.finder {
         return false;
     }
-    let exe = if a.exe.is_empty() { String::new() } else { our_app(&newest_version(&a.exe)) };
+    let exe = if a.exe.is_empty() { String::new() } else { our_app(&newest_version(&windowsapps_atual(&a.exe))) };
     let launch_is_path = a.launch.len() > 4 && a.launch.as_bytes()[1] == b':' && a.launch.to_lowercase().ends_with(".exe");
-    let launch = if launch_is_path { our_app(&newest_version(&a.launch)) } else { a.launch.clone() };
+    let launch = if launch_is_path { our_app(&newest_version(&windowsapps_atual(&a.launch))) } else { a.launch.clone() };
     if lower(&exe) == lower(&a.exe) && launch == a.launch {
         return false;
     }
@@ -1787,7 +1896,12 @@ fn launch_now(mut a: App, args: &str) {
         }
     }
     for c in [&a.launch, &a.exe] {
-        let aumid = packaged_aumid(c);
+        // o AUMID já guardado em launch vale mais que o deduzido do caminho do exe: depois de uma atualização da Loja a
+        // pasta antiga some, o AppxManifest não abre e packaged_aumid cai no "!App" (0x80270254 no ativador)
+        let aumid = match c.strip_prefix("shell:AppsFolder\\") {
+            Some(id) if id.contains('!') => id.to_string(),
+            _ => packaged_aumid(c),
+        };
         if aumid.is_empty() {
             continue;
         }
@@ -1812,9 +1926,18 @@ fn launch_now(mut a: App, args: &str) {
         log!("dock: abrindo {}", a.name);
         return;
     }
-    let (lw2, aw) = (wz(&a.launch), wz(args));
+    // fixado antes desta build pelo steamwebhelper.exe: abre a Steam de verdade
+    let alvo = steam_de_helper(&a.launch).unwrap_or_else(|| a.launch.clone());
+    // Discord (Kappo): jogos fixados pelo .exe abriam com a pasta do Shell como pasta atual e muitos não iniciam
+    // (procuram os arquivos ao lado). Um .exe abre na pasta dele, como o atalho do Windows faz.
+    let pasta = if alvo.to_lowercase().ends_with(".exe") && alvo.contains('\\') {
+        alvo[..alvo.rfind('\\').unwrap_or(0)].to_string()
+    } else {
+        String::new()
+    };
+    let (lw2, aw, dw) = (wz(&alvo), wz(args), wz(&pasta));
     unsafe {
-        ShellExecuteW(None, w!("open"), pc(&lw2), if args.is_empty() { PCWSTR::null() } else { pc(&aw) }, PCWSTR::null(), SW_SHOWNORMAL);
+        ShellExecuteW(None, w!("open"), pc(&lw2), if args.is_empty() { PCWSTR::null() } else { pc(&aw) }, if pasta.is_empty() { PCWSTR::null() } else { pc(&dw) }, SW_SHOWNORMAL);
     }
     log!("dock: abrindo {}", a.name);
 }
