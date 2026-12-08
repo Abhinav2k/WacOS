@@ -186,12 +186,14 @@ fn apply(on: bool) {
         // Fortnite, 07/12/2026: com a placa de vídeo cheia (8 GB) o jogo jogava texturas na RAM e travava (HITCHHUNTER:
         // "Hitch in GPU" de 300 ms). O Shell guardava ~1 GB de vídeo e o Whisper da escuta do nome mais 1 GB: o jogo
         // fica com a placa (a escuta do nome pausa no modo jogo e volta sozinha depois)
+        crate::aviso_jogo::mostrar(unsafe { GetForegroundWindow() });
         crate::ui::gpu_soltar_escondidas_agora();
         std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_millis(800)); // a escuta do nome sai antes (vê o modo jogo)
             crate::voz::whisper_fecha_jogo();
         });
     } else {
+        crate::aviso_jogo::sumir();
         mesa::depois_do_jogo(); // a troca de tela que ficou para depois
     }
 }

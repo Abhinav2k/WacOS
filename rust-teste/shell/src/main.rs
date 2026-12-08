@@ -25,6 +25,7 @@ mod copiados; // histórico da área de transferência no Win+V (pedido do Disco
 mod dashboard;
 mod desempenho; // medições de quadros, timers e CPU (diag_desempenho=1)
 mod dica;
+mod aviso_jogo; // o aviso "Modo Jogo ligado" no alto da tela
 mod dialogs;
 mod dock;
 mod encaixe;
