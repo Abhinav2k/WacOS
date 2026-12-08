@@ -284,6 +284,47 @@ pub fn ativo() -> bool {
 pub fn vidro_pausado() -> bool {
     ON.load(Ordering::Relaxed) && FRENTE.load(Ordering::Relaxed)
 }
+/// a janela do jogo que cobre o monitor inteiro (visível e não minimizada)
+fn janela_tela_cheia(pid: u32) -> Option<HWND> {
+    let mut c = (pid, HWND::default());
+    unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
+        let c = &mut *(l.0 as *mut (u32, HWND));
+        let mut p = 0;
+        GetWindowThreadProcessId(h, Some(&mut p));
+        if p == c.0 && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && covers_monitor(h) {
+            c.1 = h;
+            return FALSE;
+        }
+        TRUE
+    }
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut c as *mut _ as isize));
+    }
+    (!c.1 .0.is_null()).then_some(c.1)
+}
+/// Fortnite, 07/12/2026 ("o alt tab ainda tá um pouco bugado"): um jogo em tela cheia exclusiva não larga a tela só
+/// com outro app ativado e continua por cima. Antes de ativar `alvo`, o jogo do modo jogo que cobre o mesmo monitor é
+/// minimizado, como faz o Alt+Tab do Windows. Não olha a janela da frente: logo depois de o jogo voltar, ela ainda podia
+/// ser outra e o jogo ficava (log 22:04:56). Escolher o jogo de novo o restaura.
+pub fn minimizar_para(alvo: HWND) {
+    if !ON.load(Ordering::Relaxed) || alvo.0.is_null() {
+        return;
+    }
+    let st = s();
+    let mut p = 0u32;
+    unsafe { GetWindowThreadProcessId(alvo, Some(&mut p)) };
+    if p == st.pid {
+        return;
+    }
+    let Some(j) = janela_tela_cheia(st.pid) else { return };
+    unsafe {
+        if MonitorFromWindow(j, MONITOR_DEFAULTTONEAREST) != MonitorFromWindow(alvo, MONITOR_DEFAULTTONEAREST) {
+            return; // o app vai para outro monitor: o jogo fica
+        }
+        log!("modo jogo: {} minimizado para trocar de app", st.name);
+        let _ = ShowWindowAsync(j, SW_MINIMIZE);
+    }
+}
 /// a janela da frente agora é do jogo detectado (issue #360: o Alt+Tab vai ao Windows)
 pub fn na_frente() -> bool {
     if !ON.load(Ordering::Relaxed) {

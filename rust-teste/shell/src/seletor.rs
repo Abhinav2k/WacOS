@@ -363,17 +363,6 @@ fn commit() {
     hide();
     let Some(a) = id.and_then(|i| apps::find_by_id(&i)) else { return };
     log!("seletor: {}", a.name);
-    // jogo em tela cheia exclusiva na frente (Fortnite, 07/12/2026): ele não larga a tela só com outro app ativado e
-    // voltava por cima; minimiza antes, como o Alt+Tab do Windows (escolher o jogo de novo o restaura)
-    if crate::jogo::na_frente() {
-        let fg = unsafe { GetForegroundWindow() };
-        let mut pid = 0u32;
-        unsafe { GetWindowThreadProcessId(fg, Some(&mut pid)) };
-        if !a.wins.iter().any(|w_| w_.hwnd == fg) {
-            log!("seletor: jogo na frente (pid {pid}) minimizado para trocar de app");
-            let _ = unsafe { ShowWindowAsync(fg, SW_MINIMIZE) };
-        }
-    }
     if a.wins.is_empty() {
         apps::launch(a, ""); // o Finder sem janela: abre uma
     } else {

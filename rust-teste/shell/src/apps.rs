@@ -1971,6 +1971,8 @@ pub fn activate(a: &mut App) {
         launch(a, "");
         return;
     }
+    // jogo em tela cheia no mesmo monitor (Fortnite, 07/12/2026): sai da frente antes (seletor, Dock, Launchpad)
+    crate::jogo::minimizar_para(a.wins[0].hwnd);
     unsafe {
         let back: Vec<HWND> = a.wins.iter().filter(|w_| is_hidden(w_.hwnd)).map(|w_| w_.hwnd).collect();
         if !back.is_empty() {
