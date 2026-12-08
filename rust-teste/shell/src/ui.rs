@@ -832,13 +832,35 @@ pub fn gpu_slide(s: &GpuSurface, fx: f32, fy: f32, tx: f32, ty: f32, ms: f32) {
         let _ = g.Commit();
     }
 }
+struct Soltavel {
+    s: *mut GpuSurface,
+    escondida: u64,
+}
+static LISTA_SOLTAVEL: Global<Vec<Soltavel>> = Global::new(Vec::new());
+/// modo jogo (Fortnite, 07/12/2026: a placa de 8 GB cheia fazia o jogo travar): solta já os buffers dos painéis de tela
+/// cheia escondidos (Mission Control, Launchpad, Espaços, Dashboard), sem esperar os 2 min. Chamar na thread da interface
+pub fn gpu_soltar_escondidas_agora() {
+    let mut n = 0;
+    for x in LISTA_SOLTAVEL.get().iter_mut() {
+        let s = unsafe { &mut *x.s };
+        if s.swap.is_none() || s.hwnd.0.is_null() || unsafe { IsWindowVisible(s.hwnd) }.as_bool() {
+            continue;
+        }
+        gpu_free(s);
+        x.escondida = 0;
+        n += 1;
+    }
+    if n > 0 {
+        if let Some(g) = comp() {
+            let _ = unsafe { g.Commit() };
+        }
+    }
+    soltar_gpu();
+    log!("GPU: modo jogo: {n} painéis escondidos soltos");
+}
 /// painéis de tela cheia: solta os buffers depois de 2 min escondidos (a próxima pintura cria de novo)
 pub fn gpu_soltar_escondida(s: *mut GpuSurface) {
-    struct Soltavel {
-        s: *mut GpuSurface,
-        escondida: u64,
-    }
-    static LISTA: Global<Vec<Soltavel>> = Global::new(Vec::new());
+    use LISTA_SOLTAVEL as LISTA;
     if LISTA.get().iter().any(|x| x.s == s) {
         return;
     }

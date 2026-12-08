@@ -345,6 +345,14 @@ fn transcreve_cadeia(pcm: &[u8], cad: &[Fonte]) -> std::result::Result<String, S
     }
     Err(format!("{} {}", tr("O serviço não transcreveu o áudio:"), ultimo.chars().take(120).collect::<String>()))
 }
+/// modo jogo: fecha o servidor do Whisper (1 GB na placa de vídeo com o CUDA); abre de novo no próximo uso
+pub fn whisper_fecha_jogo() {
+    if let Some(mut w) = WSERV.lock().unwrap().take() {
+        let _ = w.ch.kill();
+        let _ = w.ch.wait();
+        log!("voz: Whisper fechado (modo jogo: a placa de vídeo fica com o jogo)");
+    }
+}
 /// fecha o servidor do Whisper (antes de apagar o modelo)
 pub fn whisper_fecha() {
     if let Some(mut w) = WSERV.lock().unwrap().take() {
@@ -459,6 +467,10 @@ fn acha_nome(texto: &str, nome: &str) -> Option<String> {
 }
 /// a escuta do nome pelo Whisper; devolve quanto esperar para tentar de novo (0 = parada)
 fn escuta_palavra_whisper(to: isize, msg: u32, nome: &str, gen: i32) -> u32 {
+    // modo jogo: a escuta do nome pausa (o Whisper fica fora da placa de vídeo) e volta quando o jogo fechar
+    if crate::jogo::ativo() {
+        return 5000;
+    }
     if whisper_abre().is_err() {
         return 30000;
     }
@@ -488,7 +500,13 @@ fn escuta_palavra_whisper(to: isize, msg: u32, nome: &str, gen: i32) -> u32 {
         let mut pre: std::collections::VecDeque<Vec<u8>> = std::collections::VecDeque::new(); // 0,3 s antes da fala
         let mut fala: Vec<u8> = Vec::new();
         let (mut falando, mut seguidos, mut silencio) = (false, 0, 0);
+        let mut jogo = false;
         while gen == PAL_GEN.load(Ordering::SeqCst) {
+            if crate::jogo::ativo() {
+                log!("voz: escuta do nome pausada (modo jogo)");
+                jogo = true;
+                break;
+            }
             std::sync::atomic::compiler_fence(Ordering::SeqCst);
             let flags = std::ptr::addr_of!((*hd.as_ptr().add(idx)).dwFlags).read_unaligned();
             if flags & WHDR_DONE == 0 {
@@ -561,6 +579,9 @@ fn escuta_palavra_whisper(to: isize, msg: u32, nome: &str, gen: i32) -> u32 {
             waveInUnprepareHeader(wi, h, tam);
         }
         waveInClose(wi);
+        if jogo {
+            return 5000;
+        }
     }
     0
 }
