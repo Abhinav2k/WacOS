@@ -1038,6 +1038,7 @@ pub fn teclado() -> Page {
     p.groups.push(g(vec![
         flag1("Atalhos do Mac para apps", "atalhos_mac", "1"),
         flag("Alt+Tab: seletor de apps do Mac", "seletor_mac", "1", ""),
+        flag("Alt+Tab: seletor do Mac também em jogos", "seletor_jogo", "1", "Desligado, com um jogo na frente o Alt+Tab usa o seletor do Windows."),
         // GitLab #12: Alt+` passa pelas janelas do app da frente, como o Cmd+` do Mac
         flag("Alt+`: alternar entre as janelas do app", "alternar_janelas_app", "1", "Alt+Shift+` volta para a janela anterior. Janelas minimizadas ficam de fora."),
         popup("Win+H", &["Ocultar o app", "Digitação por voz do Windows"], || (setting("atalho_win_h", "ocultar") == "voz") as i32, |i| set_setting("atalho_win_h", if i == 1 { "voz" } else { "ocultar" })),
