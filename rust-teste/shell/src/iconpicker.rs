@@ -577,7 +577,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
         let sec_txt = if p.local_icons.is_empty() {
             tr_pick("Nenhum ícone salvo localmente ainda. Clique em Arquivo Local… para escolher .icns, .png ou .ico.", "No saved local icons yet. Click Local File… to pick .icns, .png, or .ico.")
         } else {
-            tr_pick("Ícones locais salvos (%APPDATA%\\Shell\\icones):", "Saved local icons (%APPDATA%\\Shell\\icones):")
+            tr_pick("Ícones locais salvos (%APPDATA%\\Shell\\icones-dock):", "Saved local icons (%APPDATA%\\Shell\\icones-dock):")
         };
         ui::text(&rt, &sec_txt, &tf_sec, rf(24.0, sec_y, W - 24.0, sec_y + 22.0), &br.cast().unwrap());
 
