@@ -1434,11 +1434,19 @@ unsafe fn regiao_da_entrada(i: &mut Info, e: HWND) {
     let sc = scale(i.owner);
     // o canto dos botões do Mac (e do grupo levado para depois deles), em coordenadas da janela de entrada
     let fora = RECT { left: ov.left - er.left, top: ov.top - er.top, right: ov.left - er.left + (patch_left(i) * sc).ceil() as i32, bottom: ov.bottom - er.top };
-    // sem cache: o WinUI repõe a região da janela dele a qualquer momento sem mudar a chave, e o recorte
-    // sumia até a janela mudar de tamanho (botões do Mac visíveis mas mortos; IggY, Discord)
+    // o WinUI repõe a região da janela dele a qualquer momento sem mudar a chave, e o recorte sumia até a janela mudar
+    // de tamanho (botões do Mac visíveis mas mortos; IggY, Discord). Compara com a região que a janela tem agora: igual,
+    // não mexe (nada de SetWindowRgn a cada pintura da faixa); diferente ou sem região, põe de novo
     let rg = CreateRectRgn(0, 0, er.right - er.left, er.bottom - er.top);
     let tira = CreateRectRgn(fora.left, fora.top, fora.right, fora.bottom);
     let _ = CombineRgn(rg, rg, tira, RGN_DIFF);
     let _ = DeleteObject(tira);
-    let _ = SetWindowRgn(e, rg, false); // o Windows fica com a região
+    let atual = CreateRectRgn(0, 0, 0, 0);
+    let igual = GetWindowRgn(e, atual) != GDI_REGION_TYPE(0) && EqualRgn(atual, rg).as_bool();
+    let _ = DeleteObject(atual);
+    if igual {
+        let _ = DeleteObject(rg);
+    } else {
+        let _ = SetWindowRgn(e, rg, false); // o Windows fica com a região
+    }
 }
