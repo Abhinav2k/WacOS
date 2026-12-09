@@ -58,6 +58,7 @@ const WM_IL_IA: u32 = WM_APP + 8;
 const WM_IL_PALAVRA: u32 = WM_APP + 9;
 const WM_IL_VOZ: u32 = WM_APP + 10;
 const WM_IL_IARESP: u32 = WM_APP + 11;
+const WM_IL_LETRA: u32 = WM_APP + 32;
 const TM_IA: usize = 15;
 const TM_IAFIM: usize = 16;
 const TM_IAMUSICA: usize = 17;
@@ -425,8 +426,6 @@ struct S {
     s: ui::GpuSurface,
     on: bool,
     letra_on: bool,
-    letra_t: String,
-    letra_a: String,
     notes_on: bool,
     vol_on: bool,
     hover_open: bool,
@@ -528,8 +527,6 @@ fn s() -> &'static mut S {
         s: ui::GpuSurface::default(),
         on: false,
         letra_on: false,
-        letra_t: String::new(),
-        letra_a: String::new(),
         notes_on: true,
         vol_on: true,
         hover_open: true,
@@ -7466,6 +7463,16 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             }
             return LRESULT(0);
         }
+        WM_IL_LETRA => {
+            if st.letra_on {
+                update();
+                menubar::update();
+                if !st.running && st.shown {
+                    paint();
+                }
+            }
+            return LRESULT(0);
+        }
         WM_IL_MEDIA => {
             let was = st.m.playing;
             let md = with_m(|x| x.md.clone());
@@ -7476,10 +7483,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             }
             let _ = KillTimer(h, TM_GONE);
             st.m = md;
-            // #342: faixa nova, letra nova. Só com a letra ligada: a busca manda o título e o artista para o NetEase
-            if st.letra_on && (st.m.title != st.letra_t || st.m.artist != st.letra_a) {
-                st.letra_t = st.m.title.clone();
-                st.letra_a = st.m.artist.clone();
+            // #342: faixa nova, letra nova. A busca online só é feita com a letra ligada.
+            if st.letra_on && st.m.has {
                 crate::letra::pedir(&st.m.title, &st.m.artist, if st.m.len > 1.0 { st.m.len } else { 0.0 });
             }
             if was && !st.m.playing && st.m.has {
@@ -9005,11 +9010,7 @@ pub fn letra_toggle() {
     let st = s();
     st.letra_on = !st.letra_on;
     shell::set_setting("ilha_letra", if st.letra_on { "1" } else { "0" });
-    st.letra_t.clear(); // ligada agora: procura a letra da música que já está tocando
-    st.letra_a.clear();
     if st.letra_on && st.m.has {
-        st.letra_t = st.m.title.clone();
-        st.letra_a = st.m.artist.clone();
         crate::letra::pedir(&st.m.title, &st.m.artist, if st.m.len > 1.0 { st.m.len } else { 0.0 });
     }
     update();
@@ -9017,6 +9018,9 @@ pub fn letra_toggle() {
     if !st.running && st.shown {
         paint();
     }
+}
+pub fn letra_pronta() {
+    post(WM_IL_LETRA, 0, 0);
 }
 /// a linha da letra agora (vazio: sem faixa, sem letra ou desligada)
 pub fn letra_texto() -> String {
