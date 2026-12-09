@@ -775,3 +775,7 @@
 { L"Zero KB", L"Zéro Ko" },
 { L"Modificado em ", L"Modifié le " },
 { L"Manter os cantos arredondados ao maximizar", L"Garder les coins arrondis en plein écran" },
+{ L"Estilo da bateria na barra de menus", L"Style de la batterie dans la barre des menus" },
+{ L"Ícone com porcentagem dentro", L"Icône avec le pourcentage à l’intérieur" },
+{ L"Ícone com porcentagem ao lado", L"Icône avec le pourcentage à côté" },
+{ L"Só o ícone", L"Icône seule" },

@@ -775,3 +775,7 @@
 { L"Zero KB", L"Ноль КБ" },
 { L"Modificado em ", L"Изменено: " },
 { L"Manter os cantos arredondados ao maximizar", L"Сохранять скруглённые углы при развёртывании" },
+{ L"Estilo da bateria na barra de menus", L"Вид батареи в строке меню" },
+{ L"Ícone com porcentagem dentro", L"Значок с процентом внутри" },
+{ L"Ícone com porcentagem ao lado", L"Значок с процентом рядом" },
+{ L"Só o ícone", L"Только значок" },

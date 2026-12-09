@@ -775,3 +775,7 @@
 { L"Zero KB", L"Zero KB" },
 { L"Modificado em ", L"Zmodyfikowano: " },
 { L"Manter os cantos arredondados ao maximizar", L"Zachowaj zaokrąglone rogi po maksymalizacji" },
+{ L"Estilo da bateria na barra de menus", L"Styl baterii na pasku menu" },
+{ L"Ícone com porcentagem dentro", L"Ikona z procentem wewnątrz" },
+{ L"Ícone com porcentagem ao lado", L"Ikona z procentem obok" },
+{ L"Só o ícone", L"Tylko ikona" },

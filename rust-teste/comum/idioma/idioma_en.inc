@@ -1052,3 +1052,7 @@
 { L" itens", L" items" },
 { L"Zero KB", L"Zero KB" },
 { L"Modificado em ", L"Last modified " },
+{ L"Estilo da bateria na barra de menus", L"Menu bar battery style" },
+{ L"Ícone com porcentagem dentro", L"Icon with percentage inside" },
+{ L"Ícone com porcentagem ao lado", L"Icon with percentage beside it" },
+{ L"Só o ícone", L"Icon only" },

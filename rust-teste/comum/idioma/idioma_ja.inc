@@ -775,3 +775,7 @@
 { L"Zero KB", L"ゼロ KB" },
 { L"Modificado em ", L"変更日: " },
 { L"Manter os cantos arredondados ao maximizar", L"最大化時に角を丸いままにする" },
+{ L"Estilo da bateria na barra de menus", L"メニューバーのバッテリー表示" },
+{ L"Ícone com porcentagem dentro", L"アイコン内に残量を表示" },
+{ L"Ícone com porcentagem ao lado", L"アイコンの横に残量を表示" },
+{ L"Só o ícone", L"アイコンのみ" },

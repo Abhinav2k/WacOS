@@ -940,3 +940,7 @@
 { L"1 item", L"1 个项目" },
 { L"Zero KB", L"零 KB" },
 { L"Modificado em ", L"修改日期：" },
+{ L"Estilo da bateria na barra de menus", L"菜单栏电池显示样式" },
+{ L"Ícone com porcentagem dentro", L"在图标内显示百分比" },
+{ L"Ícone com porcentagem ao lado", L"在图标旁显示百分比" },
+{ L"Só o ícone", L"仅显示图标" },

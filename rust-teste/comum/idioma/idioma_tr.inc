@@ -1011,3 +1011,7 @@
 { L"Zero KB", L"Sıfır KB" },
 { L"Modificado em ", L"Son değiştirme: " },
 { L"Manter os cantos arredondados ao maximizar", L"Büyütürken köşeleri yuvarlak tut" },
+{ L"Estilo da bateria na barra de menus", L"Menü çubuğunda pil görünümü" },
+{ L"Ícone com porcentagem dentro", L"Yüzde simgenin içinde" },
+{ L"Ícone com porcentagem ao lado", L"Yüzde simgenin yanında" },
+{ L"Só o ícone", L"Yalnızca simge" },

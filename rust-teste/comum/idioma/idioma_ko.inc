@@ -775,3 +775,7 @@
 { L"Zero KB", L"0KB" },
 { L"Modificado em ", L"수정일: " },
 { L"Manter os cantos arredondados ao maximizar", L"최대화할 때 둥근 모서리 유지" },
+{ L"Estilo da bateria na barra de menus", L"메뉴 막대 배터리 표시 방식" },
+{ L"Ícone com porcentagem dentro", L"아이콘 안에 백분율 표시" },
+{ L"Ícone com porcentagem ao lado", L"아이콘 옆에 백분율 표시" },
+{ L"Só o ícone", L"아이콘만 표시" },

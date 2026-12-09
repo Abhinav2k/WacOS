@@ -842,3 +842,7 @@
 { L"Zero KB", L"0 KB" },
 { L"Modificado em ", L"Sửa đổi: " },
 { L"Manter os cantos arredondados ao maximizar", L"Giữ góc bo tròn khi phóng to" },
+{ L"Estilo da bateria na barra de menus", L"Kiểu hiển thị pin trên thanh menu" },
+{ L"Ícone com porcentagem dentro", L"Biểu tượng có phần trăm bên trong" },
+{ L"Ícone com porcentagem ao lado", L"Biểu tượng có phần trăm bên cạnh" },
+{ L"Só o ícone", L"Chỉ biểu tượng" },
