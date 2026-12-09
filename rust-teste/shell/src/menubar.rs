@@ -3194,6 +3194,19 @@ pub fn hwnd() -> HWND {
     s().bar
 }
 /// quantas ondas do ícone de som ficam acesas (0 a 3) para um volume
+/// (fica no shell, não em jogos.rs: jogos.rs também entra na DLL das janelas e no WacOSTitleBars, sem crate::shell/apps)
+/// a janela em tela cheia é de um jogo (ou o Windows está em Direct3D exclusivo)? Na dúvida, sim: a barra de menus e a
+/// Ilha não põem nada por cima, porque isso pode tirar o jogo da tela cheia
+pub fn janela_de_jogo(h: HWND) -> bool {
+    let d3d = unsafe { SHQueryUserNotificationState() }.map(|q| q == QUNS_RUNNING_D3D_FULL_SCREEN).unwrap_or(false);
+    if d3d || h.0.is_null() || crate::jogos::classe_de_jogo(&crate::shell::class_name(h)) {
+        return true;
+    }
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    let path = crate::apps::exe_of_pid(pid);
+    path.is_empty() || crate::jogos::programa_de_jogo(&path)
+}
 fn ondas(v: f32) -> u8 {
     if v < 0.01 {
         0
@@ -3460,7 +3473,7 @@ pub fn set_fullscreen(on: bool, mon: HMONITOR, janela: HWND) {
     unsafe {
         if on && !mon.0.is_null() && !bloqueio::active() && shell::setting("barra_tela_cheia", "1") == "1" {
             // o app em tela cheia, mesmo com o foco em outro monitor (issue #126)
-            rev = !crate::jogos::janela_de_jogo(if janela.0.is_null() { GetForegroundWindow() } else { janela });
+            rev = !janela_de_jogo(if janela.0.is_null() { GetForegroundWindow() } else { janela });
         }
         if on && (!s().fs_on || s().fs_mon != mon || rev != s().fs_revela) {
             s().revelada = false; // entrou em tela cheia: começa escondida
