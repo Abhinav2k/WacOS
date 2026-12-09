@@ -947,9 +947,18 @@ unsafe extern "system" fn iniciar_evento(_: HWINEVENTHOOK, _ev: u32, h: HWND, ob
     }
     ULTIMO_WIN.store(0, Ordering::Relaxed);
     log_fora("teclado: o Iniciar/Pesquisa do Windows abriu com o Win; fechado".into());
-    crate::spotlight::fecha_iniciar_windows();
     if !PAINEL_NO_WIN.load(Ordering::Relaxed) && !crate::launchpad::is_open() && !crate::spotlight::is_open() {
-        dispara_win_sozinha();
+        // uma vez por aperto (#122), e só depois que o Iniciar do Windows saiu da frente (#183): a vez é marcada já,
+        // para outro vigia do mesmo aperto não disparar enquanto o Iniciar fecha
+        if !WIN_ACAO_FEITA.swap(true, Ordering::Relaxed) {
+            let acao = crate::teclas::win_sozinha();
+            crate::spotlight::fecha_iniciar_windows_e(move || dispara_acao(acao));
+        } else {
+            log_fora("teclado: a ação do Win já foi feita neste aperto; ignorada".into());
+            crate::spotlight::fecha_iniciar_windows();
+        }
+    } else {
+        crate::spotlight::fecha_iniciar_windows();
     }
 }
 unsafe extern "system" fn vigia_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {

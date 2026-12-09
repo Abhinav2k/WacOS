@@ -4406,7 +4406,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
 /// fecha o Iniciar/Pesquisa do Windows que um Win não visto pelo gancho abriu por cima do nosso painel: Esc enquanto ele
 /// estiver na frente (o 1º Esc às vezes chega antes de ele aceitar teclas), por até ~1,5 s
 pub fn fecha_iniciar_windows() {
-    std::thread::spawn(|| unsafe {
+    fecha_iniciar_windows_e(|| {});
+}
+/// o mesmo, e faz `depois` só quando o do Windows saiu da frente: aberto junto, o Spotlight não ganhava o teclado e os
+/// dois fechavam
+pub fn fecha_iniciar_windows_e(depois: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || unsafe {
+        let mut depois = Some(depois);
         let do_windows = || {
             let mut pid = 0u32;
             GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
@@ -4426,11 +4432,19 @@ pub fn fecha_iniciar_windows() {
                 std::thread::sleep(std::time::Duration::from_millis(250));
             } else {
                 fora += 1;
+                if fora == 2 {
+                    if let Some(f) = depois.take() {
+                        f();
+                    }
+                }
                 if fora >= 4 {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
+        }
+        if let Some(f) = depois {
+            f(); // ele não saiu em ~1,5 s: faz mesmo assim
         }
     });
 }
