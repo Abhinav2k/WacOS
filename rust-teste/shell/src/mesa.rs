@@ -3915,26 +3915,31 @@ fn show_desktop_toggle() {
                     let _ = ShowWindowAsync(*h, SW_RESTORE);
                 }
             }
-            st.shown.clear();
+            let todas: Vec<isize> = st.shown.drain(..).rev().map(|h| h.0 as isize).collect();
             // issue #297: cada ShowWindowAsync roda na thread do próprio app e a ordem de chegada não é garantida; uma
             // maximizada de outro app podia terminar na frente da janela pequena que estava ativa
             let f = std::mem::take(&mut st.frente_antes);
-            if f != 0 && IsWindow(HWND(f as _)).as_bool() {
-                std::thread::spawn(move || {
-                    let h = HWND(f as _);
-                    for _ in 0..10 {
-                        if !IsIconic(h).as_bool() {
-                            break;
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(50));
+            std::thread::spawn(move || {
+                for _ in 0..10 {
+                    if todas.iter().all(|h| !IsIconic(HWND(*h as _)).as_bool()) {
+                        break;
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(150));
-                    if IsWindow(h).as_bool() && !IsIconic(h).as_bool() && GetForegroundWindow() != h {
-                        let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-                        crate::shell::traz_pra_frente(h);
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                // o Windows restaura sem subir quem não tem a vez: sobe uma a uma, de trás para a frente, senão as
+                // outras ficavam embaixo da mesa (atrás dos ícones e widgets)
+                for h in todas.iter().map(|h| HWND(*h as _)) {
+                    if IsWindow(h).as_bool() && !IsIconic(h).as_bool() {
+                        let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     }
-                });
-            }
+                }
+                let h = HWND(f as _);
+                if f != 0 && IsWindow(h).as_bool() && !IsIconic(h).as_bool() && GetForegroundWindow() != h {
+                    let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                    crate::shell::traz_pra_frente(h);
+                }
+            });
             return;
         }
         {
@@ -3952,7 +3957,9 @@ fn show_desktop_toggle() {
             if (ex & WS_EX_TOOLWINDOW.0 != 0 && ex & WS_EX_APPWINDOW.0 == 0) || (!GetWindow(h, GW_OWNER).unwrap_or_default().0.is_null() && ex & WS_EX_APPWINDOW.0 == 0) {
                 return TRUE;
             }
-            if GetWindowLongW(h, GWL_STYLE) as u32 & WS_MINIMIZEBOX.0 == 0 || GetWindowTextLengthW(h) == 0 {
+            // a barra do Mac tira o WS_MINIMIZEBOX da janela que enfeita: sem isto o Win+D a deixava na tela
+            let sem_botao = GetWindowLongW(h, GWL_STYLE) as u32 & WS_MINIMIZEBOX.0 == 0 && GetPropW(h, w!("MacJanela")).is_invalid();
+            if sem_botao || GetWindowTextLengthW(h) == 0 {
                 return TRUE;
             }
             let c = class_of(h);
