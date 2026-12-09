@@ -1728,6 +1728,20 @@ fn paint_back() {
     }
 }
 /// onde fica a miniatura de uma janela minimizada (pt, na janela dos ícones, em pé)
+/// a borda de redimensionar invisível de uma janela do Windows 10/11 (esquerda, topo, direita, baixo, em px da
+/// janela): faz parte da janela, mas é transparente, e a miniatura do DWM a mostra como um vão em volta
+fn borda_invisivel(h: HWND) -> (i32, i32, i32, i32) {
+    unsafe {
+        let st = GetWindowLongW(h, GWL_STYLE) as u32;
+        if st & WS_THICKFRAME.0 == 0 || st & WS_CAPTION.0 != WS_CAPTION.0 {
+            return (0, 0, 0, 0);
+        }
+        let dpi = comum::windows::Win32::UI::HiDpi::GetDpiForWindow(h).max(96);
+        let f = comum::windows::Win32::UI::HiDpi::GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + comum::windows::Win32::UI::HiDpi::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) - 1;
+        let f = f.max(0);
+        (f, 0, f, f)
+    }
+}
 fn min_thumb_rect(it: &It, baseline: f32) -> RectF {
     let bx = it.size * 0.92;
     let (mut ww, mut wh) = (16.0f32, 10.0f32);
@@ -1753,6 +1767,9 @@ fn min_thumb_rect(it: &It, baseline: f32) -> RectF {
             }
         }
     }
+    // sem a borda invisível da janela (transparente): por ela aparecia o que está atrás, como a borda do Dock
+    let (ml, mt, mr, mb) = borda_invisivel(it.win);
+    let (ww, wh) = ((ww - (ml + mr) as f32).max(8.0), (wh - (mt + mb) as f32).max(8.0));
     let k = (bx / ww).min(bx / wh);
     let (w, h) = (ww * k, wh * k);
     let c = to_win(it.cx, baseline - it.size / 2.0);
@@ -1819,9 +1836,14 @@ fn update_thumbs(baseline: f32) {
         }
         for (w, px) in rects {
             let Some(&th) = st.thumbs.get(&(w.0 as isize)) else { continue };
+            // a fonte sem a borda invisível (min_thumb_rect já mede sem ela)
+            let (ml, mt, mr, mb) = borda_invisivel(w);
+            let fonte = DwmQueryThumbnailSourceSize(th).map(|sz| RECT { left: ml, top: mt, right: sz.cx - mr, bottom: sz.cy - mb }).unwrap_or_default();
+            let tem_fonte = fonte.right > fonte.left && fonte.bottom > fonte.top && (ml | mt | mr | mb) != 0;
             let tp = DWM_THUMBNAIL_PROPERTIES {
-                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
+                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY | if tem_fonte { DWM_TNP_RECTSOURCE } else { 0 },
                 rcDestination: RECT { left: px.left - strip.left, top: px.top - strip.top, right: px.right - strip.left, bottom: px.bottom - strip.top },
+                rcSource: fonte,
                 fVisible: TRUE,
                 opacity: 255,
                 fSourceClientAreaOnly: FALSE,
@@ -2083,6 +2105,14 @@ fn paint_v() {
     let lbox = label_geom(if st.dragging { -1 } else { st.hover });
     let bgw = rect_to_win(st.bg);
     let mut want = RECT { left: (bgw.left * k).floor() as i32 - 2, top: (bgw.top * k).floor() as i32 - 2, right: (bgw.right * k).ceil() as i32 + 2, bottom: (bgw.bottom * k).ceil() as i32 + 2 };
+    if pos() == 0 && !leo() {
+        // a neve em cima do Dock (barrancos de até 4 vezes a altura): justa no Dock, a janela cortava os barrancos e o
+        // monte parecia voltar a ficar liso quando o ponteiro saía
+        let alto = crate::neve::dock_altura(st.bg, dock_radius());
+        if alto > 0.0 {
+            want.top = want.top.min(((bgw.top - alto) * k).floor() as i32);
+        }
+    }
     unsafe {
         if !st.icons.0.is_null() {
             // o vidro do Dock (px da janela) para os menus não passarem por cima dele
@@ -2234,6 +2264,31 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
         rt.SetTransform(&old);
         rt.PopLayer();
     };
+    // as miniaturas das janelas minimizadas ficam numa janela do DWM atrás desta: a borda do Dock e a neve, desenhadas
+    // aqui, passavam por cima delas e as deixavam com cara de transparentes. Elas ficam fora do que vem a seguir
+    let buracos: Vec<RectF> = st.items.iter().filter(|it| it.kind == Kind::MinWin && slot_settled(it)).map(|it| min_thumb_rect(it, bg.top + pad_top() + tile)).collect();
+    let mascara = if buracos.is_empty() {
+        None
+    } else {
+        let fab = rt.GetFactory().ok();
+        let mut gs: Vec<Option<ID2D1Geometry>> = Vec::new();
+        if let Some(f) = &fab {
+            if let Ok(g) = f.CreateRectangleGeometry(&rf(-1e5, -1e5, 1e5, 1e5)) {
+                gs.push(g.cast().ok());
+            }
+            for b in &buracos {
+                if let Ok(g) = f.CreateRectangleGeometry(b) {
+                    gs.push(g.cast().ok());
+                }
+            }
+        }
+        fab.and_then(|f| f.CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, &gs).ok())
+    };
+    if let Some(m) = &mascara {
+        let lp = D2D1_LAYER_PARAMETERS { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(m.cast().ok()), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
+        rt.PushLayer(&lp, None);
+        drop(std::mem::ManuallyDrop::into_inner(lp.geometricMask));
+    }
     if !leo && !(st.glass && backdrop::liquid()) {
         // bordas do vidro (como no Sequoia): 1 px escuro por fora, 1 px claro logo por dentro
         br.SetColor(&if dark { col(0.0, 0.0, 0.0, 0.40) } else { col(0.0, 0.0, 0.0, 0.10) });
@@ -2243,7 +2298,10 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
     }
     if !leo && pos() == 0 {
         // a neve na borda de cima (neve=1), antes dos ícones: o ícone ampliado passa por cima dela
-        crate::neve::dock_desenha(rt, bg, rad, !dark, bg.bottom + 8.0);
+        crate::neve::dock_desenha(rt, bg, rad, !dark, bg.bottom + 8.0, anim::ease_in_out(st.reveal));
+    }
+    if mascara.is_some() {
+        rt.PopLayer();
     }
     let baseline = bg.top + pad_top() + tile;
     let l = apps::list();
@@ -3274,7 +3332,9 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             }
             st.sep_hover = hit_sep(x, y);
             // o ponteiro empurra a neve do Dock; o trecho limpo volta a nevar num relógio que se desliga sozinho
-            if pos() == 0 && crate::neve::dock_varre(x, y, st.bg, dock_radius()) {
+            // só com o Dock inteiro à mostra: escondido (ou escondendo), a borda dele fica rente à borda da tela e o
+            // ponteiro passando ali para chamar o Dock varria o monte inteiro
+            if pos() == 0 && st.reveal >= 0.99 && crate::neve::dock_varre(x, y, st.bg, dock_radius()) {
                 SetTimer(h, TIMER_NEVE, crate::neve::CRESCE_MS, None);
                 ui::frame_clock(st.icons, WM_DOCKFRAME, true);
             }

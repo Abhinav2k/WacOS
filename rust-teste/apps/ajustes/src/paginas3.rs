@@ -1292,9 +1292,18 @@ pub fn experimental() -> Page {
     );
     p.groups.push(g(vec![shell_win, sem_win], "Sistema", ""));
     // neve: flocos na barra de menus e um monte na borda do Dock que o ponteiro empurra; para com jogo ou tela cheia
-    let mut neve = flag1("Neve na barra de menus e no Dock", "neve", "0");
-    neve.detail = "Flocos caem pela barra de menus e um monte de neve fica na borda do Dock: passe o ponteiro para empurrá-lo. Para sozinho com um jogo ou um app em tela cheia.".into();
-    p.groups.push(g(vec![neve], "Efeitos", ""));
+    let neve = popup("Efeito de neve", &["Desligada", "Na barra de menus e no Dock", "Só na barra de menus", "Só no Dock"], || match setting("neve", "0").as_str() {
+        "1" => 1,
+        "barra" => 2,
+        "dock" => 3,
+        _ => 0,
+    }, |i| set_setting("neve", match i {
+        1 => "1",
+        2 => "barra",
+        3 => "dock",
+        _ => "0",
+    }));
+    p.groups.push(g(vec![neve], "Efeitos", "Flocos caem pela barra de menus e um monte de neve fica na borda do Dock: passe o ponteiro para empurrá-lo. Para sozinho com um jogo ou um app em tela cheia."));
     // build-63: a tela de bloqueio e de login do Mac (AuthUX), EXPERIMENTAL e desligada por padrão. Só aparece com a pasta
     // tools\authux do pacote; ligar roda o instalar.ps1 dela como administrador (com as proteções do AuthUX), desligar o
     // desinstalar.ps1, que devolve a tela do Windows
