@@ -100,6 +100,8 @@ struct Item {
     loading: bool,
     stack: bool,
     kind: i32,
+    /// a parte vazia embaixo do desenho do ícone (fração da altura), medida quando o bitmap é criado
+    vazio_baixo: f32,
     /// disco na mesa (GitHub #10): 0 não é disco, 1 interno, 2 externo (USB, cartão), 3 CD/DVD
     disco: u8,
 }
@@ -1419,6 +1421,18 @@ fn item_cell(it: &Item) -> RectF {
     }
     c
 }
+/// a margem embaixo do desenho da pasta do Sequoia (fração da caixa do ícone): todo ícone termina nela
+const MARGEM_BAIXO: f32 = 0.09;
+/// a fração da altura sem nada desenhado embaixo do ícone (BGRA)
+fn vazio_embaixo(px: &[u8], w: u32, h: u32) -> f32 {
+    for y in (0..h).rev() {
+        let linha = &px[(y * w * 4) as usize..((y + 1) * w * 4) as usize];
+        if linha.chunks_exact(4).any(|p| p[3] > 24) {
+            return (h - 1 - y) as f32 / h as f32;
+        }
+    }
+    0.0
+}
 fn icon_box(it: &Item) -> RectF {
     let (c, k, ic) = (item_cell(it), sc(), s().m.icon);
     let (x, y) = ((c.left + c.right) / 2.0 - ic * k / 2.0, c.top + 4.0 * k);
@@ -1529,11 +1543,22 @@ unsafe fn draw_icons(rt: &ID2D1RenderTarget) {
             let it = &mut st.items[i];
             if it.bmp.is_none() && !it.px.is_empty() {
                 it.bmp = ui::bitmap(rt, it.iw, it.ih, &it.px);
+                it.vazio_baixo = vazio_embaixo(&it.px, it.iw, it.ih);
             }
             if let (Some(b), true) = (&it.bmp, it.iw > 0 && it.ih > 0) {
                 let f = ((ib.right - ib.left) / it.iw as f32).min((ib.bottom - ib.top) / it.ih as f32);
-                let (w, h) = (it.iw as f32 * f, it.ih as f32 * f);
-                let (x, y) = ((ib.left + ib.right - w) / 2.0, ib.bottom - h - (ib.bottom - ib.top - h) / 2.0);
+                let (mut w, mut h) = (it.iw as f32 * f, it.ih as f32 * f);
+                let (mut x, y) = ((ib.left + ib.right - w) / 2.0, ib.bottom - h - (ib.bottom - ib.top - h) / 2.0);
+                // como no Mac, o nome fica à mesma distância do desenho em pastas e arquivos: a pasta traz ~9% de margem
+                // embaixo, um arquivo (a folha, uma miniatura) costuma vir sem nenhuma e o nome ficava colado nele
+                let limite = ib.bottom - (ib.bottom - ib.top) * MARGEM_BAIXO;
+                let fim = y + h * (1.0 - it.vazio_baixo);
+                if fim > limite && it.vazio_baixo < 0.95 {
+                    let novo_h = (limite - y) / (1.0 - it.vazio_baixo);
+                    let k2 = (novo_h / h).clamp(0.5, 1.0);
+                    (w, h) = (w * k2, h * k2);
+                    x = (ib.left + ib.right - w) / 2.0;
+                }
                 rt.DrawBitmap(b, Some(&rf(x, y, x + w, y + h)), if it.hidden { 0.5 } else { 1.0 }, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
             }
         }
