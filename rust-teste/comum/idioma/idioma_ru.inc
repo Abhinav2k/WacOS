@@ -774,3 +774,4 @@
 { L"1 item", L"1 объект" },
 { L"Zero KB", L"Ноль КБ" },
 { L"Modificado em ", L"Изменено: " },
+{ L"Manter os cantos arredondados ao maximizar", L"Сохранять скруглённые углы при развёртывании" },

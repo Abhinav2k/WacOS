@@ -1211,3 +1211,4 @@
 { L"1 item", L"عنصر واحد" },
 { L"Zero KB", L"صفر ك.ب" },
 { L"Modificado em ", L"آخر تعديل " },
+{ L"Manter os cantos arredondados ao maximizar", L"الإبقاء على الزوايا المستديرة عند التكبير" },

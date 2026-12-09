@@ -841,3 +841,4 @@
 { L"1 item", L"1 mục" },
 { L"Zero KB", L"0 KB" },
 { L"Modificado em ", L"Sửa đổi: " },
+{ L"Manter os cantos arredondados ao maximizar", L"Giữ góc bo tròn khi phóng to" },

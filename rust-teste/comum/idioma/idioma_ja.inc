@@ -774,3 +774,4 @@
 { L"1 item", L"1 項目" },
 { L"Zero KB", L"ゼロ KB" },
 { L"Modificado em ", L"変更日: " },
+{ L"Manter os cantos arredondados ao maximizar", L"最大化時に角を丸いままにする" },

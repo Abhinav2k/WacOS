@@ -774,3 +774,4 @@
 { L"1 item", L"1 Objekt" },
 { L"Zero KB", L"Null KB" },
 { L"Modificado em ", L"Geändert: " },
+{ L"Manter os cantos arredondados ao maximizar", L"Abgerundete Ecken beim Maximieren beibehalten" },

@@ -774,3 +774,4 @@
 { L"1 item", L"1 élément" },
 { L"Zero KB", L"Zéro Ko" },
 { L"Modificado em ", L"Modifié le " },
+{ L"Manter os cantos arredondados ao maximizar", L"Garder les coins arrondis en plein écran" },

@@ -774,3 +774,4 @@
 { L"1 item", L"1개 항목" },
 { L"Zero KB", L"0KB" },
 { L"Modificado em ", L"수정일: " },
+{ L"Manter os cantos arredondados ao maximizar", L"최대화할 때 둥근 모서리 유지" },

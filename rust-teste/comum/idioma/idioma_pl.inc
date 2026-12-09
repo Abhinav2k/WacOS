@@ -774,3 +774,4 @@
 { L"1 item", L"1 rzecz" },
 { L"Zero KB", L"Zero KB" },
 { L"Modificado em ", L"Zmodyfikowano: " },
+{ L"Manter os cantos arredondados ao maximizar", L"Zachowaj zaokrąglone rogi po maksymalizacji" },

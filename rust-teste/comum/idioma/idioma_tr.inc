@@ -1010,3 +1010,4 @@
 { L" itens", L" öğe" },
 { L"Zero KB", L"Sıfır KB" },
 { L"Modificado em ", L"Son değiştirme: " },
+{ L"Manter os cantos arredondados ao maximizar", L"Büyütürken köşeleri yuvarlak tut" },
