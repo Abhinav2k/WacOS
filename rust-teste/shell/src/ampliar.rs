@@ -791,6 +791,26 @@ pub fn fechar(h: HWND, bar: isize) -> bool {
     if !make_layer(&mut layer, h, vis, an.flags, &mut w, &mut hh, &mut bar_c, None) {
         return false;
     }
+    let radius = 12.0 * dpi_of(h) / 96.0;
+    unsafe {
+        let Some(clip) = ui::comp().and_then(|dev| dev.CreateRectangleClip().ok()) else { return false };
+        let Some(visual) = &layer.v else { return false };
+        if clip.SetRight2(w as f32).is_err() || clip.SetBottom2(hh as f32).is_err() {
+            return false;
+        }
+        let _ = clip.SetTopLeftRadiusX2(radius);
+        let _ = clip.SetTopLeftRadiusY2(radius);
+        let _ = clip.SetTopRightRadiusX2(radius);
+        let _ = clip.SetTopRightRadiusY2(radius);
+        let _ = clip.SetBottomLeftRadiusX2(radius);
+        let _ = clip.SetBottomLeftRadiusY2(radius);
+        let _ = clip.SetBottomRightRadiusX2(radius);
+        let _ = clip.SetBottomRightRadiusY2(radius);
+        if visual.SetClip(&clip).is_err() {
+            return false;
+        }
+        layer.clip = Some(clip);
+    }
     an.a = layer;
     // Tahoe (guia, seção 44): some com fade e encolhe para 98 % numa cubic-bezier(0.25, 1, 0.5, 1) de 0,21 s
     let th = liquid::on();
