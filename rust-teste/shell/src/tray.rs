@@ -518,18 +518,28 @@ fn retorno_no_explorador(hwnd: HWND, uid: u32) -> u32 {
             TRUE
         }
         let _ = EnumChildWindows(barra, Some(junta), LPARAM(&mut barras as *mut _ as isize));
+        if barras.is_empty() {
+            return 0; // a barra do Windows 11 não tem a ToolbarWindow32: fica o caminho de antes
+        }
         let mut pid = 0;
         GetWindowThreadProcessId(barra, Some(&mut pid));
         let Ok(proc_) = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_QUERY_INFORMATION, false, pid) else { return 0 };
         let mem = VirtualAllocEx(proc_, None, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
         let mut achado = 0u32;
         if !mem.is_null() {
+            // roda na thread da barra (o clique): 300 ms no total, um Explorador lento não segura o clique
+            let prazo = std::time::Instant::now() + std::time::Duration::from_millis(300);
             'fora: for tb in barras {
                 let mut n = 0usize;
-                let _ = SendMessageTimeoutW(tb, 0x0418 /* TB_BUTTONCOUNT */, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut n));
+                if SendMessageTimeoutW(tb, 0x0418 /* TB_BUTTONCOUNT */, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut n)).0 == 0 {
+                    continue;
+                }
                 for i in 0..n.min(256) {
+                    if std::time::Instant::now() >= prazo {
+                        break 'fora;
+                    }
                     let mut r = 0usize;
-                    if SendMessageTimeoutW(tb, 0x0417 /* TB_GETBUTTON */, WPARAM(i), LPARAM(mem as isize), SMTO_ABORTIFHUNG, 200, Some(&mut r)).0 == 0 {
+                    if SendMessageTimeoutW(tb, 0x0417 /* TB_GETBUTTON */, WPARAM(i), LPARAM(mem as isize), SMTO_ABORTIFHUNG, 100, Some(&mut r)).0 == 0 || r == 0 {
                         continue;
                     }
                     let mut botao = [0u8; 32];
