@@ -1714,6 +1714,11 @@ static LS_THREAD: AtomicBool = AtomicBool::new(false);
 fn label_key(lb: &RectF) -> (i32, i32) {
     (lb.left.round() as i32, lb.top.round() as i32)
 }
+/// o nome está à vista? Com uma janela por cima, a cópia da tela mede a janela, e ao minimizá-la o nome piscava escuro
+fn a_vista(r: &RECT) -> bool {
+    let c = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+    class_of(unsafe { GetAncestor(WindowFromPoint(c), GA_ROOT) }) == "SequoiaMesa"
+}
 fn live_sampler() {
     unsafe {
         let dc = CreateCompatibleDC(None);
@@ -1747,6 +1752,7 @@ fn live_sampler() {
                     (bw, bh) = if bits.is_null() { (0, 0) } else { (w_, h) };
                 }
                 if !bits.is_null() {
+                    let antes: Vec<bool> = pedido.iter().map(|(_, r)| a_vista(r)).collect();
                     let scr = GetDC(None);
                     let ok = !scr.is_invalid() && BitBlt(dc, 0, 0, w_, h, scr, u.left, u.top, SRCCOPY).is_ok(); // sem CAPTUREBLT
                     if !scr.is_invalid() {
@@ -1756,7 +1762,11 @@ fn live_sampler() {
                         let _ = GdiFlush();
                         let px = std::slice::from_raw_parts(bits, (w_ * h * 4) as usize);
                         let mut res = BTreeMap::new();
-                        for (k, r) in &pedido {
+                        for ((k, r), antes) in pedido.iter().zip(antes) {
+                            // coberto antes ou depois da cópia: sem medida, o nome fica com a cor que tinha
+                            if !antes || !a_vista(r) {
+                                continue;
+                            }
                             let mut hist = [0u32; 256];
                             let mut n = 0u32;
                             for y in r.top.max(u.top)..r.bottom.min(u.bottom) {
