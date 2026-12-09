@@ -43,6 +43,8 @@ struct LApp {
     mac: bool,
     /// app nosso sem atalho no Menu Iniciar: parsing é o caminho do exe (issue #174)
     proprio: bool,
+    /// item adicionado manualmente pelo usuário (%APPDATA%\Shell\launchpad-extras.txt)
+    extra: bool,
 }
 fn exe_de(p: &str) -> String {
     if p.to_lowercase().ends_with(".exe") {
@@ -233,6 +235,9 @@ struct S {
     arr: Option<ArrDock>,
     fant: HWND,
     fant_s: ui::Surface,
+    /// itens recém-adicionados pelo menu de contexto (balançam por 5 s ao abrir para destacar a posição)
+    novos: std::collections::HashSet<String>,
+    novos_at: f64,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
@@ -264,7 +269,13 @@ fn s() -> &'static mut S {
         arr: None,
         fant: HWND::default(),
         fant_s: ui::Surface::default(),
+        novos: std::collections::HashSet::new(),
+        novos_at: 0.0,
     })
+}
+fn pulsando_novo(now: f64) -> bool {
+    let st = s();
+    !st.novos.is_empty() && st.novos_at > 0.0 && now - st.novos_at < 5000.0
 }
 fn page_now() -> f32 {
     let st = s();
@@ -334,6 +345,33 @@ pub fn ocultar(name: &str) {
     shell::set_setting("launchpad_ocultos", &if cur.is_empty() { name.to_string() } else { format!("{cur}|{name}") });
     log!("launchpad: \"{name}\" oculto");
 }
+fn remover_extra(parsing: &str) {
+    comum::novoarq::remover_do_launchpad(parsing);
+    let d = dados();
+    d.fixados.retain(|f| !f.eq_ignore_ascii_case(parsing));
+    for p in d.pastas.iter_mut() {
+        p.apps.retain(|a| !a.eq_ignore_ascii_case(parsing));
+    }
+    d.pastas.retain(|p| p.apps.len() >= 2);
+    salvar_dados();
+    let st = s();
+    st.novos.remove(&parsing.to_lowercase());
+    if let Some(pos) = st.all.iter().position(|a| a.extra && a.parsing.eq_ignore_ascii_case(parsing)) {
+        st.all.remove(pos);
+        st.bmps.clear();
+    }
+    log!("launchpad: \"{parsing}\" removido");
+}
+pub fn recarregar_extras() {
+    let st = s();
+    for p in comum::novoarq::extras_launchpad() {
+        if !st.all.iter().any(|a| a.parsing.eq_ignore_ascii_case(&p)) {
+            st.novos.insert(p.to_lowercase());
+        }
+    }
+    dados().lido = false;
+    rescan();
+}
 /// atalhos que não são apps (desinstaladores, manuais, sites)
 fn skip(n: &str) -> bool {
     let l = n.to_lowercase();
@@ -384,6 +422,21 @@ fn loader() {
             }
         }
     }
+    // itens adicionados manualmente pelo menu de contexto (Mesa / Finder)
+    for caminho in comum::novoarq::extras_launchpad() {
+        let p = std::path::Path::new(&caminho);
+        if !p.exists() || found.iter().any(|a| a.parsing.eq_ignore_ascii_case(&caminho)) {
+            continue;
+        }
+        let nome = if p.is_dir() {
+            p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| caminho.clone())
+        } else {
+            p.file_stem().or_else(|| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| caminho.clone())
+        };
+        if !nome.is_empty() {
+            found.push(LApp { name: nome, parsing: caminho, proprio: true, extra: true, ..Default::default() });
+        }
+    }
     // os nossos apps no idioma escolhido (os atalhos do Menu Iniciar e a lista acima têm o nome em inglês). O nome
     // traduzido pode bater com um app do Windows de mesmo nome (Clima → "Hava Durumu", o MSN Weather): no dedup abaixo
     // fica o nosso, senão o do Windows ficava e era escondido como app do sistema
@@ -401,7 +454,7 @@ fn loader() {
         }
     }
     found.sort_by_key(|a| (a.name.to_lowercase(), !(a.proprio || nossos.contains(&a.parsing))));
-    found.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+    found.dedup_by(|a, b| !a.extra && !b.extra && a.name.eq_ignore_ascii_case(&b.name));
     // tamanho em que os ícones aparecem (108 de 1080 da altura da tela, com folga): guardar a 256 px custava ~90 MB
     let keep = ((unsafe { GetSystemMetrics(SM_CYSCREEN) } as f32 * 0.1 * 1.15).ceil() as u32).clamp(96, 256);
     // nova leitura: os ícones de quem já estava na lista são reaproveitados (menos quando um ícone próprio mudou)
@@ -436,7 +489,8 @@ fn loader() {
             (a.w, a.h, a.px, a.mac) = (i.w, i.h, i.px, true);
             continue;
         }
-        if let Some(mut i) = ui::shell_image(&format!("shell:AppsFolder\\{}", a.parsing), 256, false) {
+        let src = if a.proprio { a.parsing.clone() } else { format!("shell:AppsFolder\\{}", a.parsing) };
+        if let Some(mut i) = ui::shell_image(&src, 256, false) {
             ui::trim_to_square(&mut i);
             ui::downscale(&mut i, keep);
             (a.w, a.h, a.px) = (i.w, i.h, i.px);
@@ -580,6 +634,8 @@ fn dados() -> &'static mut Dados {
     let d = DADOS.get();
     if !d.lido {
         d.lido = true;
+        d.pastas.clear();
+        d.fixados.clear();
         // arquivos pequenos (uns poucos KB): ler aqui, na primeira abertura, não atrasa nada
         if let Ok(t) = std::fs::read_to_string(data_path("launchpad-pastas.txt")) {
             for l in t.lines() {
@@ -1172,10 +1228,12 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
                 let ai = vi;
                 let art = if st.all[ai].mac { g.icon } else { g.icon * 0.80 };
                 let dr = rf(c.x - art / 2.0, c.y - art / 2.0, c.x + art / 2.0, c.y + art / 2.0);
-                if st.jiggle {
-                    // balança uns 2 graus, cada um no seu ritmo
-                    let tt = ((now - st.jiggle_at) / 1000.0) as f32;
-                    let ang = 2.0 * (tt * 6.2832 * 3.4 + k as f32 * 1.7).sin();
+                let novo_balanco = !st.jiggle && st.novos.contains(&st.all[ai].parsing.to_lowercase()) && pulsando_novo(now);
+                if st.jiggle || novo_balanco {
+                    // balança uns 2 graus, cada um no seu ritmo (no novo, desacelera no fim até parar)
+                    let tt = ((now - if st.jiggle { st.jiggle_at } else { st.novos_at }) / 1000.0) as f32;
+                    let amp = if st.jiggle { 2.0 } else { 2.0 * ((5.0 - tt) / 0.5).clamp(0.0, 1.0) };
+                    let ang = amp * (tt * 6.2832 * 3.4 + k as f32 * 1.7).sin();
                     dc.SetTransform(&mat::mul(&mat::rot(ang, c.x, c.y), &zb));
                 }
                 if let Some(b) = bmp(&rt, ai) {
@@ -1183,7 +1241,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
                     // qualidade em ~35 ícones girados engasgava em notebook com duas GPUs; girando, o linear não se vê.
                     // O app sendo arrastado para o Dock fica apagado no lugar dele.
                     let op = if st.arr.as_ref().is_some_and(|a| a.vi == first + k) { 0.3 } else { 1.0 };
-                    dc.DrawBitmap(&b, Some(&dr), op, if st.jiggle { D2D1_INTERPOLATION_MODE_LINEAR } else { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC }, None, None);
+                    dc.DrawBitmap(&b, Some(&dr), op, if st.jiggle || novo_balanco { D2D1_INTERPOLATION_MODE_LINEAR } else { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC }, None, None);
                 }
                 if st.jiggle {
                     let r = 12.0 * g.k;
@@ -1210,7 +1268,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
                     txt(&nome, &tf_label, rf(lr.left, lr.top + 1.0, lr.right, lr.bottom + 1.0), col(0.0, 0.0, 0.0, 0.35));
                     txt(&nome, &tf_label, lr, col(1.0, 1.0, 1.0, 0.96));
                 }
-                if st.jiggle {
+                if st.jiggle || novo_balanco {
                     dc.SetTransform(&zb);
                 }
             }
@@ -1366,6 +1424,7 @@ fn launch(i: usize) {
     if i >= st.all.len() {
         return;
     }
+    st.novos.remove(&st.all[i].parsing.to_lowercase());
     if st.all[i].proprio {
         // app nosso sem atalho: o exe direto
         unsafe {
@@ -1599,9 +1658,12 @@ fn right_click(h: HWND, l: LPARAM) {
         return;
     }
     let i = st.view[hit as usize];
-    let (name, exe) = (st.all[i].name.clone(), exe_de(&st.all[i].parsing));
+    let (name, exe, is_proprio, is_extra) = (st.all[i].name.clone(), exe_de(&st.all[i].parsing), st.all[i].proprio, st.all[i].extra);
     // ícone próprio (como o Obter Informações do Mac): escolher outro ou voltar ao original
-    let mut extra = vec![MItem::new(tr("Ocultar do Launchpad"), 2).icon(0xED1A), MItem::new(tr("Alterar Ícone…"), 3).icon(0xEB9F)];
+    let mut extra = vec![
+        if is_extra { MItem::new(tr("Remover do Launchpad"), 2).icon(0xE77A) } else { MItem::new(tr("Ocultar do Launchpad"), 2).icon(0xED1A) },
+        MItem::new(tr("Alterar Ícone…"), 3).icon(0xEB9F),
+    ];
     if apps::has_custom_icon(&name, &exe) {
         extra.push(MItem::new(tr("Restaurar Ícone Original"), 4).icon(0xE7A7));
     }
@@ -1614,10 +1676,15 @@ fn right_click(h: HWND, l: LPARAM) {
     // pedido no Discord (The Reaper): os mais usados no começo da primeira página
     let fix = fixado(&parsing);
     extra.push(if fix { MItem::new(tr("Desafixar do Início"), 7).icon(0xE77A) } else { MItem::new(tr("Fixar no Início"), 7).icon(0xE840) });
-    let path = format!("shell:AppsFolder\\{}", st.all[i].parsing);
+    let (dir_menu, path) = if is_proprio {
+        let dir = std::path::Path::new(&parsing).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        (dir, parsing.clone())
+    } else {
+        ("shell:AppsFolder".to_string(), format!("shell:AppsFolder\\{}", parsing))
+    };
     ctxmenu::extra_next(extra);
     let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
-    let res = ctxmenu::show(h, sp, "shell:AppsFolder", &[path], shift);
+    let res = ctxmenu::show(h, sp, &dir_menu, &[path], shift);
     ctxmenu::extra_next(Vec::new());
     log!("launchpad: menu de {name}{}", if res.chosen { " (comando escolhido)" } else { "" });
     if res.chosen && res.extra == 0 {
@@ -1626,7 +1693,11 @@ fn right_click(h: HWND, l: LPARAM) {
     }
     match res.extra {
         2 => {
-            ocultar(&name);
+            if is_extra {
+                remover_extra(&parsing);
+            } else {
+                ocultar(&name);
+            }
             filter();
             paint();
         }
@@ -1640,7 +1711,13 @@ fn right_click(h: HWND, l: LPARAM) {
             apps::renomear(&name, &exe);
         }
         6 => {
-            let ok = apps::pin_apps_folder(&parsing, &name, -1);
+            let ok = if is_proprio && apps::is_program_file(&parsing) {
+                apps::pin_path(&parsing, -1)
+            } else if is_proprio && std::path::Path::new(&parsing).is_dir() {
+                dock::fixar_pastas(&[parsing.clone()]) > 0
+            } else {
+                apps::pin_apps_folder(&parsing, &name, -1)
+            };
             log!("launchpad: {name} {} no Dock", if ok { "fixado" } else { "não pôde ser fixado" });
             if ok {
                 dock::update();
@@ -1760,7 +1837,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
                 let _ = ShowWindow(h, SW_HIDE);
                 return LRESULT(0);
             }
-            if !st.closing && now - st.opened_at >= 650.0 && !sliding() && !st.jiggle && !pn_animando() {
+            if !st.novos.is_empty() && st.novos_at > 0.0 && !pulsando_novo(now) {
+                st.novos.clear();
+                st.novos_at = 0.0;
+            }
+            if !st.closing && now - st.opened_at >= 650.0 && !sliding() && !st.jiggle && !pn_animando() && !pulsando_novo(now) {
                 ui::frame_clock(h, WM_LP_FRAME, false); // a mola assenta
             }
             paint();
@@ -2005,8 +2086,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
                 let hit = hit_icon(&g, p);
                 let pasta = (hit >= 0).then(|| e_pasta(st.view[hit as usize])).flatten();
                 if let Some(r) = removed {
-                    let name = st.all[r].name.clone();
-                    ocultar(&name);
+                    if st.all[r].extra {
+                        let parsing = st.all[r].parsing.clone();
+                        remover_extra(&parsing);
+                    } else {
+                        let name = st.all[r].name.clone();
+                        ocultar(&name);
+                    }
                     filter();
                 } else if let Some(k) = pasta {
                     abrir_pasta(k, false); // tremendo, a pasta abre e continua no modo de editar
@@ -2309,6 +2395,10 @@ pub fn toggle() {
     DESCEU.store(false, std::sync::atomic::Ordering::Relaxed);
     st.closing = false;
     st.opened_at = anim::now();
+    if !st.novos.is_empty() {
+        st.novos_at = st.opened_at;
+        ui::frame_clock(st.wnd, WM_LP_FRAME, true);
+    }
     if *COMP_ON.get() {
         // a grade pronta (parada) e as curvas entregues antes de a janela aparecer: o primeiro quadro já é o certo
         unsafe {

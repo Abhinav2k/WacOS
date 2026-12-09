@@ -2737,8 +2737,16 @@ fn item_menu(h: HWND, screen: POINT, idx: usize) {
     // issue #556: "Adicionar ao Dock" também para programas e atalhos (.exe, .lnk), não só pastas
     let progs = paths.iter().all(|p| apps::is_program_file(p));
     let pastas = paths.iter().all(|p| std::path::Path::new(p).is_dir());
+    let lp = paths.iter().all(|p| comum::novoarq::is_launchpad_item(p));
+    let mut extra_menu = Vec::new();
     if progs || pastas {
-        ctxmenu::extra_next(vec![MItem::new(tr("Adicionar ao Dock"), 1).icon(0xE718)]);
+        extra_menu.push(MItem::new(tr("Adicionar ao Dock"), 1).icon(0xE718));
+    }
+    if lp {
+        extra_menu.push(MItem::new(tr("Adicionar ao Launchpad"), 2).icon(0xE80A));
+    }
+    if !extra_menu.is_empty() {
+        ctxmenu::extra_next(extra_menu);
     }
     let r = ctxmenu::show(h, screen, &folder, &paths, shift);
     ctxmenu::extra_next(Vec::new());
@@ -2746,6 +2754,11 @@ fn item_menu(h: HWND, screen: POINT, idx: usize) {
         let n = if progs { paths.iter().filter(|p| apps::pin_path(p, -1)).count() } else { dock::fixar_pastas(&paths) };
         log!("mesa: {n} de {} itens adicionados ao Dock", paths.len());
         dock::update();
+        return;
+    }
+    if r.extra == 2 {
+        let n = comum::novoarq::fixar_no_launchpad(&paths);
+        log!("mesa: {n} de {} itens adicionados ao Launchpad", paths.len());
         return;
     }
     if r.chosen || r.rename {

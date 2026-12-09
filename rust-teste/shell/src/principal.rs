@@ -2174,6 +2174,15 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         log!("dock: pastas fixadas pelo Finder");
         return LRESULT(0);
     }
+    if m == reg_msg("ShellLaunchpadExtras") {
+        let n = w_.0;
+        if n > 0 {
+            launchpad::recarregar_extras();
+            log!("launchpad: {n} itens adicionados");
+        }
+        ilha::aviso(&comum::tr(if n > 0 { "Adicionado ao Launchpad" } else { "Já está no Launchpad" }));
+        return LRESULT(0);
+    }
     if m == reg_msg("ShellJanelasExcluidas") {
         // Ajustes mudou a lista dos programas sem a barra do Mac (janelas-excluidas.txt)
         crate::janelas::lista_mudou();

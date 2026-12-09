@@ -188,6 +188,7 @@ enum Hud {
     Copy,
     Shot,
     Bri,
+    Aviso,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Theme {
@@ -432,6 +433,7 @@ struct S {
     copy_on: bool,
     copy_files: bool,
     shot_clip: bool,
+    aviso_txt: String,
     copy_at: u32,
     style: Style,
     bar_pt: f32,
@@ -533,6 +535,7 @@ fn s() -> &'static mut S {
         copy_on: true,
         copy_files: false,
         shot_clip: false,
+        aviso_txt: String::new(),
         copy_at: 0,
         style: Style::Notch,
         bar_pt: 24.0,
@@ -6683,6 +6686,10 @@ unsafe fn draw_content(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, m: Mo
                     sym(dc, br, if st.copy_files { "folder.fill" } else { "checkmark" }, rf(wing_l + 2.0, cy - 6.0, wing_l + 16.0, cy + 6.0), GREEN);
                     text(dc, br, &tr("Copiado"), &f.wing_r, rf(rr - 120.0, cy - 8.0, rr, cy + 8.0), WHITE);
                 }
+                Hud::Aviso => {
+                    sym(dc, br, "checkmark", rf(wing_l + 2.0, cy - 6.0, wing_l + 16.0, cy + 6.0), GREEN);
+                    text(dc, br, &st.aviso_txt, &f.wing_r, rf((rr - 140.0).max(wing_l + 22.0), cy - 8.0, rr, cy + 8.0), WHITE);
+                }
                 Hud::Bat => {
                     let c = if st.bat_ac {
                         GREEN
@@ -8977,6 +8984,15 @@ pub fn captura(copiada: bool) {
     st.shot_clip = copiada;
     st.copy_at = unsafe { GetTickCount() };
     show_hud(Hud::Shot, 1600);
+}
+/// aviso curto na Ilha, no mesmo formato do "Copiado"
+pub fn aviso(texto: &str) {
+    let st = s();
+    if st.wnd.0.is_null() || !st.on || st.full || st.peek_on || st.mode == Mode::Open {
+        return;
+    }
+    st.aviso_txt = texto.to_string();
+    show_hud(Hud::Aviso, 1400);
 }
 pub fn on() -> bool {
     s().on

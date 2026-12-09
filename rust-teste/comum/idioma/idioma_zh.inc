@@ -953,3 +953,7 @@
 { L"Lista de Wi‑Fi do Windows…", L"Windows Wi-Fi 列表…" },
 { L"Ativar Localização…", L"位置设置…" },
 { L"Não foi possível conectar. Verifique a senha.", L"无法连接。请检查密码。" },
+{ L"Adicionar ao Launchpad", L"添加到启动台" },
+{ L"Adicionado ao Launchpad", L"已添加到启动台" },
+{ L"Já está no Launchpad", L"已在启动台中" },
+{ L"Remover do Launchpad", L"从启动台移除" },
