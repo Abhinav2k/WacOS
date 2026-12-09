@@ -1242,7 +1242,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
     dc.SetTransform(&base);
     dc.PopLayer();
 }
-/// o ícone da pasta: um quadrado claro translúcido com os 9 primeiros apps em miniatura (3 × 3), como no Mac
+/// o ícone da pasta: um quadrado claro translúcido com os apps em miniatura (2 × 2 até 4 apps, 3 × 3 acima disso)
 unsafe fn desenha_pasta(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, dr: RectF, k: usize) {
     let a = dr.right - dr.left;
     br.SetColor(&col(1.0, 1.0, 1.0, 0.24));
@@ -1250,11 +1250,12 @@ unsafe fn desenha_pasta(dc: &ID2D1DeviceContext, rt: &ID2D1RenderTarget, br: &ID
     br.SetColor(&col(1.0, 1.0, 1.0, 0.30));
     dc.DrawRoundedRectangle(&comum::rr(dr, a * 0.24, a * 0.24), br, 1.0, None);
     let membros = dados().membros.get(k).cloned().unwrap_or_default();
+    let grade = if membros.len() <= 4 { 2 } else { 3 };
     let m = a * 0.13;
-    let cel = (a - m * 2.0) / 3.0;
+    let cel = (a - m * 2.0) / grade as f32;
     let ic = cel * 0.84;
-    for (j, &ai) in membros.iter().take(9).enumerate() {
-        let (cx, cy) = (dr.left + m + cel * ((j % 3) as f32 + 0.5), dr.top + m + cel * ((j / 3) as f32 + 0.5));
+    for (j, &ai) in membros.iter().take(grade * grade).enumerate() {
+        let (cx, cy) = (dr.left + m + cel * ((j % grade) as f32 + 0.5), dr.top + m + cel * ((j / grade) as f32 + 0.5));
         if let Some(b) = bmp(rt, ai) {
             dc.DrawBitmap(&b, Some(&rf(cx - ic / 2.0, cy - ic / 2.0, cx + ic / 2.0, cy + ic / 2.0)), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None);
         }
