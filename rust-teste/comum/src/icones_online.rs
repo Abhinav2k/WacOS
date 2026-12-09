@@ -15,7 +15,8 @@ use crate::{ajustes, data_path, pc, wz};
 pub const DEFAULT_CATALOG_URL: &str = "https://badalemo.github.io/wacos-macos-icons/index.json";
 pub const KEY_ONLINE: &str = "icones_online";
 pub const KEY_CATALOG_URL: &str = "icones_catalogo_url";
-pub const MACOSICONS_KEY_SLOT: usize = 102;
+/// Siri key vault slot (siri-chave-110.bin); 100 Azure, 101 Groq, 102/103 Fish Audio/ElevenLabs are taken
+pub const MACOSICONS_KEY_SLOT: usize = 110;
 pub const MACOSICONS_PER_PAGE: u32 = 100;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -119,8 +120,31 @@ pub fn has_macosicons_key() -> bool {
     !le_chave(MACOSICONS_KEY_SLOT).trim().is_empty()
 }
 
+/// The key goes into an HTTP header: printable ASCII only (no CR/LF header injection).
+pub fn valid_macosicons_key(key: &str) -> bool {
+    let k = key.trim();
+    k.len() <= 256 && k.bytes().all(|b| b.is_ascii_graphic())
+}
+
 pub fn save_macosicons_key(key: &str) -> bool {
+    if !valid_macosicons_key(key) {
+        return false;
+    }
     grava_chave(MACOSICONS_KEY_SLOT, key.trim())
+}
+
+/// macosicons.com: the API (api.macosicons.com) and its image hosts (its CDN and Back4App, where the site stores files).
+fn host_macosicons(host: &str) -> bool {
+    host == "macosicons.com" || host.ends_with(".macosicons.com") || host == "parsefiles.back4app.com"
+}
+
+/// The only hosts ever contacted: macosicons.com and the host of the opt-in catalog URL (GitHub Pages by default).
+pub fn host_allowed(host: &str) -> bool {
+    host_macosicons(host) || parse_https_url(&catalog_url()).is_some_and(|(h, _, _)| h == host)
+}
+
+fn url_host(url: &str) -> Option<String> {
+    parse_https_url(url).map(|(h, _, _)| h)
 }
 
 pub fn cache_dir() -> PathBuf {
@@ -166,13 +190,44 @@ fn resolve_url(base_url: &str, raw: &str) -> String {
     format!("{b}/{rel}")
 }
 
-fn http_request(
-    method: &str,
-    url: &str,
-    headers: &str,
-    body: &[u8],
-    max_bytes: usize,
-) -> Result<Vec<u8>, String> {
+enum Reply {
+    Body(Vec<u8>),
+    Redirect(String),
+}
+
+const MAX_REDIRECTS: usize = 3;
+
+/// HTTPS only, to an allow-listed host on a public address. Redirects are not followed by WinHTTP: each hop is
+/// checked against the same allow-list here, only for GET, and request headers (the API key) never leave the
+/// original host.
+fn http_request(method: &str, url: &str, headers: &str, body: &[u8], max_bytes: usize) -> Result<Vec<u8>, String> {
+    let first_host = url_host(url).ok_or_else(|| "Invalid HTTPS URL".to_string())?;
+    let mut cur = url.trim().to_string();
+    for _ in 0..=MAX_REDIRECTS {
+        let host = url_host(&cur).ok_or_else(|| "Invalid HTTPS URL".to_string())?;
+        if !host_allowed(&host) {
+            return Err("Blocked host".into());
+        }
+        let hdrs = if host == first_host { headers } else { "" };
+        match http_once(method, &cur, hdrs, body, max_bytes)? {
+            Reply::Body(b) => return Ok(b),
+            Reply::Redirect(loc) => {
+                if method != "GET" {
+                    return Err("Unexpected redirect".into());
+                }
+                let loc = loc.trim();
+                cur = if loc.starts_with('/') && !loc.starts_with("//") {
+                    format!("https://{host}{loc}")
+                } else {
+                    loc.to_string()
+                };
+            }
+        }
+    }
+    Err("Too many redirects".into())
+}
+
+fn http_once(method: &str, url: &str, headers: &str, body: &[u8], max_bytes: usize) -> Result<Reply, String> {
     use std::net::ToSocketAddrs;
     let (host, port, path) = parse_https_url(url).ok_or_else(|| "Invalid HTTPS URL".to_string())?;
     let addrs: Vec<_> = (host.as_str(), port)
@@ -198,6 +253,7 @@ fn http_request(
         let con = WinHttpConnect(ses, pc(&hw), port, 0);
         let mut out = Vec::new();
         let mut err: Option<String> = None;
+        let mut redirect: Option<String> = None;
 
         if con.is_null() {
             err = Some("Connection failed".into());
@@ -216,7 +272,8 @@ fn http_request(
             if req.is_null() {
                 err = Some("WinHttpOpenRequest failed".into());
             } else {
-                let policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+                // redirects are handled (and checked) by http_request, never followed automatically
+                let policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
                 let _ = WinHttpSetOption(Some(req), WINHTTP_OPTION_REDIRECT_POLICY, Some(&policy.to_ne_bytes()));
                 let cab: Vec<u16> = headers.encode_utf16().collect();
                 let sent = WinHttpSendRequest(
@@ -242,7 +299,23 @@ fn http_request(
                         &mut sz,
                         std::ptr::null_mut(),
                     );
-                    if !(200..300).contains(&status) {
+                    if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                        let mut buf = vec![0u16; 2048];
+                        let mut len = (buf.len() * 2) as u32;
+                        let got = WinHttpQueryHeaders(
+                            req,
+                            WINHTTP_QUERY_LOCATION,
+                            PCWSTR::null(),
+                            Some(buf.as_mut_ptr() as *mut c_void),
+                            &mut len,
+                            std::ptr::null_mut(),
+                        );
+                        let n = (len as usize / 2).min(buf.len());
+                        match got {
+                            Ok(()) if n > 0 => redirect = Some(String::from_utf16_lossy(&buf[..n])),
+                            _ => err = Some(format!("HTTP {status}")),
+                        }
+                    } else if !(200..300).contains(&status) {
                         err = Some(format!("HTTP {status}"));
                     } else {
                         let mut avail = 0u32;
@@ -258,7 +331,7 @@ fn http_request(
                             {
                                 break;
                             }
-                            out.extend_from_slice(&chunk[..got as usize]);
+                            out.extend_from_slice(&chunk[..(got as usize).min(chunk.len())]);
                         }
                     }
                 }
@@ -267,9 +340,10 @@ fn http_request(
             let _ = WinHttpCloseHandle(con);
         }
         let _ = WinHttpCloseHandle(ses);
-        match err {
-            Some(e) => Err(e),
-            None => Ok(out),
+        match (err, redirect) {
+            (Some(e), _) => Err(e),
+            (None, Some(loc)) => Ok(Reply::Redirect(loc)),
+            (None, None) => Ok(Reply::Body(out)),
         }
     }
 }
@@ -707,8 +781,10 @@ pub fn search_macosicons_page(
     sort: MacOSiconsSort,
     force_refresh: bool,
 ) -> Result<MacOSiconsPage, String> {
-    let q = query.trim();
-    let page = page.max(1);
+    // only the search text (capped) goes to macosicons.com
+    let q: String = query.trim().chars().filter(|c| !c.is_control()).take(100).collect();
+    let q = q.as_str();
+    let page = page.max(1).min(1000);
     if q.is_empty() {
         return Ok(MacOSiconsPage { page: 1, ..Default::default() });
     }
@@ -730,7 +806,7 @@ pub fn search_macosicons_page(
 
     let key = le_chave(MACOSICONS_KEY_SLOT);
     let key = key.trim();
-    if key.is_empty() {
+    if key.is_empty() || !valid_macosicons_key(key) {
         return Err("No macOSicons.com API key configured".into());
     }
     let headers = format!("Content-Type: application/json\r\nx-api-key: {key}\r\n");
@@ -944,6 +1020,26 @@ mod testes {
         assert_eq!(MacOSiconsSort::Relevance.next(), MacOSiconsSort::Popular);
         assert_eq!(MacOSiconsSort::Popular.next(), MacOSiconsSort::Newest);
         assert_eq!(MacOSiconsSort::Newest.next(), MacOSiconsSort::Relevance);
+    }
+
+    #[test]
+    fn only_macosicons_and_catalog_hosts() {
+        assert!(host_macosicons("api.macosicons.com"));
+        assert!(host_macosicons("macosicons.com"));
+        assert!(host_macosicons("parsefiles.back4app.com"));
+        assert!(!host_macosicons("evilmacosicons.com"));
+        assert!(!host_macosicons("macosicons.com.evil.net"));
+        assert!(!host_macosicons("back4app.com"));
+        assert!(host_allowed("api.macosicons.com"));
+        assert!(!host_allowed("example.com"));
+    }
+
+    #[test]
+    fn api_key_cannot_inject_headers() {
+        assert!(valid_macosicons_key("abc-123_XYZ"));
+        assert!(!valid_macosicons_key("abc\r\nX-Evil: 1"));
+        assert!(!valid_macosicons_key("a b"));
+        assert!(!valid_macosicons_key(&"k".repeat(300)));
     }
 
     #[test]

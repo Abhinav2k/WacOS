@@ -2168,6 +2168,10 @@ pub fn png_pixels(file: &std::path::Path) -> Option<(u32, u32, Vec<u8>)> {
         cv.Initialize(&fr, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
         let (mut w, mut h) = (0, 0);
         cv.GetSize(&mut w, &mut h).ok()?;
+        // a imagem pode vir da internet (seletor de ícones, GitHub #69): tamanho absurdo não vira alocação gigante
+        if w == 0 || h == 0 || w as u64 * h as u64 > 80_000_000 {
+            return None;
+        }
         let mut px = vec![0u8; (w * h * 4) as usize];
         cv.CopyPixels(std::ptr::null(), w * 4, &mut px).ok()?;
         Some((w, h, px))
@@ -2465,7 +2469,7 @@ pub fn normalize_mac_icon(img: &mut Img) {
     const TARGET_BODY: f32 = 824.0 / 1024.0;
 
     let (w, h) = (img.w, img.h);
-    if w == 0 || h == 0 || img.px.len() < (w * h * 4) as usize {
+    if w == 0 || h == 0 || img.px.len() < w as usize * h as usize * 4 {
         return;
     }
 
