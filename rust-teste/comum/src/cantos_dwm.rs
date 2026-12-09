@@ -7,7 +7,8 @@ use std::path::PathBuf;
 
 /// muda quando o ajudante muda: o Shell/Ajustes pedem a instalação de novo (UAC) só quando não bate
 pub const VERSAO: &str = "1";
-pub const TAREFA: &str = "WacOS\\Cantos";
+/// na raiz do Agendador (numa pasta própria o schtasks /Create falhou com "caminho não encontrado")
+pub const TAREFA: &str = "WacOS Cantos";
 
 /// pasta só de administrador (o ajudante roda elevado: não pode ficar onde o usuário escreve)
 pub fn pasta() -> PathBuf {

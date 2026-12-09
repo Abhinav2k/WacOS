@@ -6,7 +6,7 @@
 //! bytes do deslocamento da instrução para ler dali. Nada roda dentro do DWM (sem DLL, sem gancho); desfazer é devolver
 //! os 4 bytes, e um DWM reiniciado volta limpo. Se o padrão não bater (outra versão do Windows), não mexe em nada.
 //!
-//!   --vigiar     a tarefa WacOS\Cantos (no login, elevada): aplica o raio do tema, segue as trocas de tema, devolve 8
+//!   --vigiar     a tarefa "WacOS Cantos" (no login, elevada): aplica o raio do tema, segue as trocas de tema, devolve 8
 //!                com o WacOS fechado ou o ajuste desligado, e reaplica se o DWM reiniciar
 //!   --instalar   (pelo UAC, a partir do Shell/Ajustes) copia este programa para Arquivos de Programas\WacOS e cria a tarefa
 //!   --remover    apaga a tarefa e a pasta e devolve o raio do Windows
@@ -341,7 +341,17 @@ fn vigiar() {
 }
 
 fn schtasks(args: &[&str]) -> bool {
-    std::process::Command::new("schtasks.exe").args(args).creation_flags(SEM_JANELA).status().map(|s| s.success()).unwrap_or(false)
+    match std::process::Command::new("schtasks.exe").args(args).creation_flags(SEM_JANELA).output() {
+        Ok(o) if o.status.success() => true,
+        Ok(o) => {
+            log(&format!("schtasks {}: {}{}", args.first().unwrap_or(&""), String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr).trim()));
+            false
+        }
+        Err(e) => {
+            log(&format!("schtasks: {e}"));
+            false
+        }
+    }
 }
 fn xml_esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
