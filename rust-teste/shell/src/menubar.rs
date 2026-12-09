@@ -1776,14 +1776,13 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 }
             }
             "barra_bateria" => {
-                let estilo = EstiloBateria::ler(&shell::setting(BARRA_BATERIA_ESTILO, ""));
+                let estilo = EstiloBateria::ler(&shell::setting(BARRA_BATERIA_ESTILO, ""), liquid::golden());
                 let pct = st.pct.clamp(0, 100);
                 let inside = estilo == EstiloBateria::Interno;
                 let body_width = if inside { 25.0 } else { 22.0 };
                 let label = (estilo == EstiloBateria::Separado).then(|| format!("{pct}%"));
                 let icon_width = body_width + 3.5;
-                let extra = label.as_ref().map_or(0.0, |text| 4.0 + ui::text_width(&tf_n, text).ceil());
-                let bx = slot(icon_width + extra, Kind::Batt, 0, &mut r);
+                let bx = slot(largura_bateria(&tf_n), Kind::Batt, 0, &mut r);
                 let body = rf(bx.left, hh / 2.0 - 6.0, bx.left + body_width, hh / 2.0 + 6.0);
                 draw_battery(rt, &br, body, fg_or_lit(), pct, st.charging, inside);
                 if let Some(label) = label {
@@ -2344,13 +2343,23 @@ fn render_principal() {
     render();
     s().cur = keep;
 }
+/// a largura do ícone da bateria no estilo escolhido (o mesmo no desenho e no vão do arrasto)
+fn largura_bateria(tf: &IDWriteTextFormat) -> f32 {
+    let estilo = EstiloBateria::ler(&shell::setting(BARRA_BATERIA_ESTILO, ""), liquid::golden());
+    let icon_width = (if estilo == EstiloBateria::Interno { 25.0 } else { 22.0 }) + 3.5;
+    if estilo == EstiloBateria::Separado {
+        icon_width + 4.0 + ui::text_width(tf, &format!("{}%", s().st.pct.clamp(0, 100))).ceil()
+    } else {
+        icon_width
+    }
+}
 /// a largura que o item ocupa na barra (o vão que se abre para ele)
 fn largura_item(chave: &str) -> f32 {
     let st = &s().st;
     let w = match chave {
         "barra_wifi" => 18.0,
         "barra_som" => if st.phones { 16.0 } else { 21.0 },
-        "barra_bateria" => if liquid::golden() { 29.0 } else { 27.0 },
+        "barra_bateria" => s().tf.clone().map(|tf| largura_bateria(&tf)).unwrap_or(27.0),
         "barra_spotlight" => 15.0,
         "barra_siri" => 16.0,
         "barra_teclado" => s().tf_badge.clone().map(|tfb| 15f32.max(ui::text_width(&tfb, &input_badge(st.hkl)) + 7.0)).unwrap_or(15.0),

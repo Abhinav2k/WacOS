@@ -137,11 +137,14 @@ pub enum EstiloBateria {
 impl EstiloBateria {
     pub const OPCOES: [Self; 3] = [Self::Interno, Self::Separado, Self::Icone];
 
-    pub fn ler(valor: &str) -> Self {
+    /// sem escolha guardada fica o visual de antes: a porcentagem dentro no Golden Gate, só o ícone nos outros temas
+    pub fn ler(valor: &str, golden: bool) -> Self {
         match valor {
+            "interno" => Self::Interno,
             "separado" => Self::Separado,
             "icone" => Self::Icone,
-            _ => Self::Interno,
+            _ if golden => Self::Interno,
+            _ => Self::Icone,
         }
     }
 

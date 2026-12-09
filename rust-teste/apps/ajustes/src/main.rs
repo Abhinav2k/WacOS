@@ -361,7 +361,7 @@ pub fn tahoe_on() -> bool {
 fn leo_theme() -> bool {
     !tahoe_on() && setting("leopard", "0") == "1"
 }
-fn golden() -> bool {
+pub(crate) fn golden() -> bool {
     a().tahoe && setting("golden_gate", "0") == "1"
 }
 fn leo() -> bool {

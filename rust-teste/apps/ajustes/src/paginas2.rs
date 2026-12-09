@@ -433,7 +433,7 @@ pub(crate) fn estilo_bateria() -> Row {
     popup(
         "Estilo da bateria na barra de menus",
         &["Ícone com porcentagem dentro", "Ícone com porcentagem ao lado", "Só o ícone"],
-        || EstiloBateria::ler(&setting(BARRA_BATERIA_ESTILO, "")).indice(),
+        || EstiloBateria::ler(&setting(BARRA_BATERIA_ESTILO, ""), crate::golden()).indice(),
         |i| {
             if let Some(estilo) = EstiloBateria::OPCOES.get(i as usize) {
                 set_setting(BARRA_BATERIA_ESTILO, estilo.valor());
