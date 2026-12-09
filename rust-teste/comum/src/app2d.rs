@@ -735,14 +735,12 @@ pub fn read_lines(path: &std::path::Path) -> Vec<String> {
     }
 }
 pub fn write_lines(path: &std::path::Path, lines: &[String]) -> bool {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
     let mut s_ = String::from('\u{feff}');
     for l in lines {
         s_.push_str(l);
         s_.push('\n');
     }
-    std::fs::write(&tmp, s_).is_ok() && std::fs::rename(&tmp, path).is_ok()
+    crate::ajustes::gravar_texto_atomico_sem_trava(path, s_.as_bytes()).is_ok()
 }
 pub fn esc(s_: &str) -> String {
     let mut o = String::with_capacity(s_.len());
