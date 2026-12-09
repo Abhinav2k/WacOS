@@ -1878,6 +1878,7 @@ fn ajustes_mudaram() {
     ensure_key_thread((ALT_TAB_SEMPRE.load(Ordering::Relaxed) && SELETOR_MAC.load(Ordering::Relaxed)) || SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed));
     let u = ULT.get().get_or_insert_with(|| Ultimos { liquid: theme_now(), theme: theme_now(), all: "?".into(), baixo: "?".into(), ocultar: "?".into(), altura: "?".into(), logo: "?".into(), lang: idioma::current() as i32 });
     shell::load_settings();
+    janelas::sincronizar_zen();
     backdrop::reload();
     anim::REDUCE_MOTION.store(shell::setting("reduzir_movimento", "0") == "1", Ordering::Relaxed);
     ilha::reload();

@@ -738,7 +738,9 @@ pub fn attach(h: HWND, mode: i32) {
             i.dark = dark(); // barra própria: os botões do Mac e a faixa por cima dos botões do app
             i.cromo = class_name(h) == "Chrome_WidgetWin_1" && processo_chromium();
             let _ = SetPropW(h, w!("MacJanelaPropria"), HANDLE(1 as *mut _));
-            i.patch_r = *G_ULTIMO_PATCH.get();
+            if exe_name() != "zen.exe" {
+                i.patch_r = *G_ULTIMO_PATCH.get();
+            }
             lead_w_set(lead_w(i) - *G_SETA_AJUSTE.get());
             if i.cromo && gancho_abas(true) {
                 let _ = SetPropW(h, w!("MacJanelaAbas"), HANDLE(1 as *mut _));
@@ -758,6 +760,9 @@ pub fn attach(h: HWND, mode: i32) {
             comum::util::set_wlp(i.overlay, GWLP_USERDATA, ip as isize);
             i.fast_until = tick().wrapping_add(900);
             SetTimer(i.overlay, 1, 16, None);
+            if i.custom && exe_name() == "zen.exe" {
+                medir_botoes(i);
+            }
         }
         let corner: u32 = if leopard::on() { 3 } else { 2 }; // DWMWCP_ROUND (Leopard: ROUNDSMALL)
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const _, 4);

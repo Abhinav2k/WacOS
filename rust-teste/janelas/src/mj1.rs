@@ -189,6 +189,11 @@ pub struct Info {
     pub sobre_x: i32,
     /// altura (px) dos botões do Windows que o app desenha embaixo da faixa, pelo hit-test dele (HTCLOSE); 0 = não medida
     pub botoes_h: i32,
+    /// Zen Browser sem botões nativos do Windows à direita (zen.view.experimental-no-window-controls / userChrome):
+    /// não pinta a faixa da direita por cima da página web e não recusa por falta dos botões da direita
+    pub sem_botoes_dir: bool,
+    /// Zen Browser em Compact Mode com a barra lateral recolhida: esconde os semáforos até a barra aparecer
+    pub oculto_compact: bool,
     pub n_cor: u32,
     /// os botões do WinUI escondidos de novo (o app tirou a região) e a faixa posta de volta no topo das filhas
     pub n_regiao: u32,
@@ -320,6 +325,8 @@ impl Info {
             n_geo: 0,
             sobre_x: 0,
             botoes_h: 0,
+            sem_botoes_dir: false,
+            oculto_compact: false,
             n_cor: 0,
             n_regiao: 0,
             n_topo: 0,
@@ -587,9 +594,12 @@ pub fn mode(h: HWND, showing: bool) -> i32 {
     // dos botões do Windows, SEM converter o maximizar (o F11 continua o dele) e sem recorte. barra_mac_propria=1 liga.
     // interface da direita para a esquerda (Spotify em árabe): o Chromium espelha a janela inteira (WS_EX_LAYOUTRTL), a
     // faixa filha e as cópias saíam no lado errado e o app parava de responder aos cliques. Fica a barra do app
-    if (cap as f32) < 20.0 * sc && ex & WS_EX_LAYOUTRTL.0 == 0 && barra_propria() && st & WS_THICKFRAME.0 != 0 && st & WS_MAXIMIZEBOX.0 != 0 && ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0 && !fullscreen(h) {
+    if (cap as f32) < 20.0 * sc && ex & WS_EX_LAYOUTRTL.0 == 0 && barra_propria() && ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0 && !fullscreen(h) {
         let cls = class_name(h);
-        if ((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls)) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
+        // Zen Browser: diálogos com barra própria sem redimensionar (ex. Zen Settings = MozillaDialogClass, resizable=no) também ganham os semáforos do Mac
+        let zen_dialog = matches!(cls.as_str(), "MozillaWindowClass" | "MozillaDialogClass") && exe_name() == "zen.exe" && ex & WS_EX_TOPMOST.0 == 0 && wr.right - wr.left >= 400 && wr.bottom - wr.top >= 300;
+        let redim = st & WS_THICKFRAME.0 != 0 && st & WS_MAXIMIZEBOX.0 != 0;
+        if ((redim && ((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls))) || zen_dialog) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
             return 2;
         }
     }
@@ -872,6 +882,9 @@ pub const PATCH_L: f32 = 80.0;
 pub const PATCH_R: f32 = 3.0 * 46.0 + 6.0;
 /// a medida do app, quando já se sabe (e o grupo levado para a borda direita, coberto)
 pub fn patch_r(i: &Info) -> f32 {
+    if i.sem_botoes_dir {
+        return 0.0;
+    }
     let mut b = if i.patch_r > 0.0 { i.patch_r } else { PATCH_R };
     if i.gr_w > 0 {
         let f = frame_rect(i.owner);
@@ -902,9 +915,13 @@ pub fn lights_layout(i: &Info) -> (f32, f32, f32) {
     if leopard::on() && !i.tool && u == 0 {
         (lx0, lpitch, lr) = (14.5, 21.0, 7.0); // Leopard (medido)
     }
-    // barra própria (Chrome e afins): como o Chrome do Mac
+    // barra própria (Chrome e afins): como o Chrome do Mac; Zen sem botões à direita usa o espaçamento compacto do macOS
     if i.custom && !i.tool && !leopard::on() {
-        (lx0, lpitch, lr) = (19.0, 23.0, 7.0);
+        if i.sem_botoes_dir {
+            (lx0, lpitch, lr) = (16.0, 20.0, 6.0);
+        } else {
+            (lx0, lpitch, lr) = (19.0, 23.0, 7.0);
+        }
     }
     (lx0 + win_app_inset(i), lpitch, lr)
 }
@@ -1317,7 +1334,10 @@ pub fn paint(i: &mut Info) {
                 // a da direita: só a linha das abas no Chrome com o gancho; nos outros, a altura toda da faixa (os botões
                 // do Windows desenhados pelo app vão até embaixo, e a ponta vermelha do Fechar aceso aparecia por baixo)
                 // (no Chrome, até o fim do Fechar dele: sobrava a linha de baixo do Fechar aceso, um risco vermelho)
-                add(w_ - (patch_r(i) * sc).ceil() as i32, 0, w_, if i.bar_h > 0 && abas { h.min(i.bar_h.max(i.botoes_h)) } else { h });
+                let pr = patch_r(i);
+                if pr > 0.0 {
+                    add(w_ - (pr * sc).ceil() as i32, 0, w_, if i.bar_h > 0 && abas { h.min(i.bar_h.max(i.botoes_h)) } else { h });
+                }
                 if i.chunk_w > 0 {
                     add(ox + i.chunk_dst, oy + i.chunk_top, ox + i.chunk_dst + i.chunk_w, oy + i.chunk_top + i.chunk_h);
                 }
@@ -1409,13 +1429,16 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
                 rt.FillGeometry(&g, b, None);
             }
         };
-        if patch_left(i) > 0.0 {
+        if !i.sem_botoes_dir && patch_left(i) > 0.0 {
             fill(i.left_color, rf(0.0, 0.0, patch_left(i), hh), true);
         }
         // por cima dos botões do Windows: canto reto. Quem arredonda a janela é o DWM; o nosso arco de 8 pt não casava com o
         // dele e a ponta do Fechar aceso (vermelho) aparecia no canto (Chrome, 06/12/2026)
-        b.SetColor(&cor_d2d(i.right_color, 1.0));
-        rt.FillRectangle(&rf(ww - patch_r(i), 0.0, ww, hh), b);
+        let pr = patch_r(i);
+        if pr > 0.0 {
+            b.SetColor(&cor_d2d(i.right_color, 1.0));
+            rt.FillRectangle(&rf(ww - pr, 0.0, ww, hh), b);
+        }
         if i.filho {
             // o grupo movido e o ˅ (cópias da foto do app), no lugar deles na faixa
             let fr = frame_rect(owner);
@@ -1466,6 +1489,9 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
             for side in 0..2 {
                 let pl = patch_left(i);
                 let pr = patch_r(i);
+                if (side == 0 && pl <= 0.0) || (side == 1 && pr <= 0.0) {
+                    continue;
+                }
                 if let Some(g) = geo(|sk| {
                     if side == 0 {
                         sk.BeginFigure(pt(o, hh), D2D1_FIGURE_BEGIN_HOLLOW);
@@ -2220,8 +2246,50 @@ pub fn medir_botoes(i: &mut Info) {
         y += 1;
     }
     MEDINDO_BOTOES.store(false, std::sync::atomic::Ordering::SeqCst);
-    if fim != i.botoes_h {
+    let sem_dir = fim == 0 && exe_name() == "zen.exe";
+    if fim != i.botoes_h || sem_dir != i.sem_botoes_dir {
         i.botoes_h = fim;
+        i.sem_botoes_dir = sem_dir;
+        if sem_dir {
+            i.patch_r = 0.0;
+            i.bar_glyph = 0;
+            i.chunk_w = 0;
+            i.img_grupo.clear();
+            if !i.overlay.0.is_null() {
+                unsafe {
+                    SetTimer(i.overlay, 12, 80, None);
+                }
+            }
+        } else if !i.overlay.0.is_null() {
+            unsafe {
+                let _ = KillTimer(i.overlay, 12);
+            }
+            i.oculto_compact = false;
+        }
+        place_overlay(i);
+    }
+}
+/// Zen Browser (Compact Mode): testa se a barra lateral (região arrastável HTCAPTION) está visível sob os semáforos.
+/// Quando recolhida no Compact Mode, o ponto cai na página web (HTCLIENT) e escondemos os semáforos; ao passar o mouse
+/// na borda esquerda e a barra reaparecer, os semáforos voltam junto com ela.
+pub fn zen_compact_check(i: &mut Info) {
+    if !i.custom || !i.sem_botoes_dir || i.hover_lights || i.press >= 0 || class_name(i.owner) != "MozillaWindowClass" {
+        return;
+    }
+    if !visible(i.owner) || iconic(i.owner) || fullscreen(i.owner) {
+        return;
+    }
+    let f = frame_rect(i.owner);
+    let sc = scale(i.owner);
+    let x = f.left + (36.0 * sc) as i32;
+    let ht = |dy: f32| -> u32 {
+        let y = f.top + (dy * sc) as i32;
+        let l = LPARAM(((x as u16 as u32) | ((y as u16 as u32) << 16)) as i32 as isize);
+        unsafe { SendMessageW(i.owner, WM_NCHITTEST, WPARAM(0), l) }.0 as u32
+    };
+    let oculto = ht(18.0) != HTCAPTION && ht(26.0) != HTCAPTION;
+    if oculto != i.oculto_compact {
+        i.oculto_compact = oculto;
         place_overlay(i);
     }
 }
