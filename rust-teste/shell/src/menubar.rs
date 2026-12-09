@@ -2774,6 +2774,42 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             s().cur = keep;
             return LRESULT(0);
         }
+        WM_MOUSEWHEEL => {
+            let mut sp = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
+            let _ = ScreenToClient(h, &mut sp);
+            let sc = ui::scale(h);
+            let p = pt(sp.x as f32 / sc, sp.y as f32 / sc);
+            let over_sound = s()
+                .state
+                .get(&(h.0 as isize))
+                .is_some_and(|b| b.hits.iter().any(|t| t.kind == Kind::Sound && p.x >= t.r.left && p.x < t.r.right && p.y >= t.r.top && p.y < t.r.bottom));
+            if !over_sound {
+                return DefWindowProcW(h, m, w_, l);
+            }
+            let delta = ((w_.0 >> 16) as u16 as i16) as i32;
+            if delta == 0 {
+                return LRESULT(0);
+            }
+            static WHEEL_ACCUM: Global<i32> = Global::new(0);
+            let acc = WHEEL_ACCUM.get();
+            if (*acc > 0 && delta < 0) || (*acc < 0 && delta > 0) {
+                *acc = 0;
+            }
+            *acc += delta;
+            let steps = *acc / 120;
+            if steps != 0 {
+                *acc -= steps * 120;
+                let fine = GetAsyncKeyState(VK_SHIFT.0 as i32) < 0;
+                let vk = if steps > 0 { VK_VOLUME_UP.0 as u32 } else { VK_VOLUME_DOWN.0 as u32 };
+                let keep = s().cur;
+                s().cur = h;
+                for _ in 0..steps.abs().min(8) {
+                    som::key(vk, fine);
+                }
+                s().cur = keep;
+            }
+            return LRESULT(0);
+        }
         WM_LBUTTONUP | WM_CAPTURECHANGED if DRAG.get().0 >= 0 => {
             if m == WM_LBUTTONUP && GetCapture() == h {
                 let _ = ReleaseCapture();
