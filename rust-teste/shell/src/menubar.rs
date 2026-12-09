@@ -2792,6 +2792,8 @@ fn click(p: Ponto, right: bool) {
 /// desenha todas as barras (a principal por último)
 /// PR #358: o ícone da bandeja sendo arrastado com Ctrl (índice, barra); -1 = nenhum
 static DRAG: Global<(i32, isize)> = Global::new((-1, 0));
+/// (índice, barra) do ícone da bandeja apertado com o esquerdo: o clique vai ao app no soltar
+static TRAY_DOWN: Global<(i32, isize)> = Global::new((-1, 0));
 pub fn render_all() {
     let keep = s().cur;
     for b in s().extras.clone() {
@@ -3033,6 +3035,17 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                     return LRESULT(0);
                 }
             }
+            if m == WM_LBUTTONDOWN {
+                // ícone da bandeja: o clique vai ao app quando o botão sobe, como na barra do Windows. Mandado no descer, o
+                // app recebia descer/subir/NIN_SELECT com o botão ainda apertado e a janela ou o menu dele às vezes fechava
+                let hits = s().state.get(&(h.0 as isize)).map(|b| b.hits.clone()).unwrap_or_default();
+                if let Some(t) = hits.iter().find(|t| t.kind == Kind::Tray && p.x >= t.r.left && p.x < t.r.right && p.y >= t.r.top && p.y < t.r.bottom) {
+                    *TRAY_DOWN.get() = (t.index, h.0 as isize);
+                    SetCapture(h);
+                    s().cur = keep;
+                    return LRESULT(0);
+                }
+            }
             click(p, m == WM_RBUTTONUP);
             s().cur = keep;
             return LRESULT(0);
@@ -3070,6 +3083,25 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                     som::key(vk, fine);
                 }
                 s().cur = keep;
+            }
+            return LRESULT(0);
+        }
+        WM_LBUTTONUP | WM_CAPTURECHANGED if TRAY_DOWN.get().0 >= 0 => {
+            let (idx, dono) = *TRAY_DOWN.get();
+            *TRAY_DOWN.get() = (-1, 0);
+            if m == WM_LBUTTONUP {
+                if GetCapture() == h {
+                    let _ = ReleaseCapture();
+                }
+                // soltou no mesmo ícone: o clique; arrastou para fora, nada (como um botão)
+                let p = lp_dip(h, l);
+                let hits = s().state.get(&(h.0 as isize)).map(|b| b.hits.clone()).unwrap_or_default();
+                if dono == h.0 as isize && hits.iter().any(|t| t.kind == Kind::Tray && t.index == idx && p.x >= t.r.left && p.x < t.r.right && p.y >= t.r.top && p.y < t.r.bottom) {
+                    let keep = s().cur;
+                    s().cur = h;
+                    click(p, false);
+                    s().cur = keep;
+                }
             }
             return LRESULT(0);
         }
