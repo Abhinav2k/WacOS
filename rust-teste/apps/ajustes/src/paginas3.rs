@@ -1071,6 +1071,8 @@ pub fn teclado() -> Page {
                 rebuild();
             }),
             note("Win+Shift+3 tela inteira, Win+Shift+4 região, Win+Shift+5 a barra de Captura de Tela (com as mesmas opções em Opções). Segure Ctrl para copiar em vez de salvar."),
+            flag1("Usar a Captura de Tela do WacOS", "captura_mac", "1"),
+            note("Desligado, Win+Shift+S, Win+Shift+3, 4 e 5 voltam para a ferramenta de captura do Windows."),
         ], "Capturas de Tela", ""));
     }
     p.groups.push(g0(vec![

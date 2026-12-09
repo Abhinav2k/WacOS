@@ -932,6 +932,8 @@
 { L"Usar o Utilitário de Arquivamento", L"使用归档实用工具" },
 { L"Abrir, comprimir e expandir ZIP, 7z e tar no Utilitário de Arquivamento. Desligado, o Finder comprime e expande ZIP sozinho e os outros abrem no app do Windows.", L"在归档实用工具中打开、压缩和展开 ZIP、7z 和 tar 文件。关闭时，访达自行压缩和展开 ZIP，其他文件用 Windows 应用打开。" },
 { L"Ícones coloridos no painel", L"面板中使用彩色图标" },
+{ L"Usar a Captura de Tela do WacOS", L"使用 WacOS 截屏工具" },
+{ L"Desligado, Win+Shift+S, Win+Shift+3, 4 e 5 voltam para a ferramenta de captura do Windows.", L"关闭后，Win+Shift+S、Win+Shift+3、4 和 5 将回到 Windows 截图工具。" },
 { L"Na barra de menus e no Dock", L"菜单栏和程序坞" },
 { L"Só na barra de menus", L"仅菜单栏" },
 { L"Só no Dock", L"仅程序坞" },

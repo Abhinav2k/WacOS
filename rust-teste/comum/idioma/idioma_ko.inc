@@ -766,6 +766,8 @@
 { L"Usar o Utilitário de Arquivamento", L"아카이브 유틸리티 사용" },
 { L"Abrir, comprimir e expandir ZIP, 7z e tar no Utilitário de Arquivamento. Desligado, o Finder comprime e expande ZIP sozinho e os outros abrem no app do Windows.", L"ZIP, 7z, tar 파일을 아카이브 유틸리티에서 열고 압축하고 풀기. 끄면 Finder가 ZIP을 직접 압축·해제하고 나머지는 Windows 앱에서 열립니다." },
 { L"Ícones coloridos no painel", L"패널에 컬러 아이콘" },
+{ L"Usar a Captura de Tela do WacOS", L"WacOS 스크린샷 도구 사용" },
+{ L"Desligado, Win+Shift+S, Win+Shift+3, 4 e 5 voltam para a ferramenta de captura do Windows.", L"끄면 Win+Shift+S, Win+Shift+3, 4, 5가 Windows 캡처 도구로 돌아갑니다." },
 { L"Na barra de menus e no Dock", L"메뉴 막대 및 Dock" },
 { L"Só na barra de menus", L"메뉴 막대만" },
 { L"Só no Dock", L"Dock만" },

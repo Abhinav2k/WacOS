@@ -1088,6 +1088,8 @@
 { L"Usar o Utilitário de Arquivamento", L"Use Archive Utility" },
 { L"Abrir, comprimir e expandir ZIP, 7z e tar no Utilitário de Arquivamento. Desligado, o Finder comprime e expande ZIP sozinho e os outros abrem no app do Windows.", L"Open, compress and expand ZIP, 7z and tar files in Archive Utility. When off, Finder compresses and expands ZIP files itself and other archives open in the Windows app." },
 { L"Ícones coloridos no painel", L"Colored icons in the panel" },
+{ L"Usar a Captura de Tela do WacOS", L"Use the WacOS Screenshot tool" },
+{ L"Desligado, Win+Shift+S, Win+Shift+3, 4 e 5 voltam para a ferramenta de captura do Windows.", L"When off, Win+Shift+S, Win+Shift+3, 4 and 5 go back to the Windows screenshot tool." },
 { L"nenhum item", L"no items" },
 { L"1 item", L"1 item" },
 { L" itens", L" items" },

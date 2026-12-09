@@ -1203,6 +1203,8 @@
 { L"Usar o Utilitário de Arquivamento", L"استخدام أداة الأرشيف" },
 { L"Abrir, comprimir e expandir ZIP, 7z e tar no Utilitário de Arquivamento. Desligado, o Finder comprime e expande ZIP sozinho e os outros abrem no app do Windows.", L"فتح ملفات ZIP و7z وtar وضغطها وفكها في أداة الأرشيف. عند الإيقاف، يضغط Finder ملفات ZIP ويفكها بنفسه وتفتح الملفات الأخرى في تطبيق Windows." },
 { L"Ícones coloridos no painel", L"أيقونات ملونة في اللوحة" },
+{ L"Usar a Captura de Tela do WacOS", L"استخدام أداة لقطة الشاشة في WacOS" },
+{ L"Desligado, Win+Shift+S, Win+Shift+3, 4 e 5 voltam para a ferramenta de captura do Windows.", L"عند الإيقاف، تعود Win+Shift+S وWin+Shift+3 و4 و5 إلى أداة لقطة الشاشة في Windows." },
 { L"Na barra de menus e no Dock", L"في شريط القوائم وDock" },
 { L"Só na barra de menus", L"شريط القوائم فقط" },
 { L"Só no Dock", L"Dock فقط" },

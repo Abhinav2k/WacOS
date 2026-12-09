@@ -833,6 +833,8 @@
 { L"Usar o Utilitário de Arquivamento", L"Dùng Tiện ích Lưu trữ" },
 { L"Abrir, comprimir e expandir ZIP, 7z e tar no Utilitário de Arquivamento. Desligado, o Finder comprime e expande ZIP sozinho e os outros abrem no app do Windows.", L"Mở, nén và giải nén ZIP, 7z và tar trong Tiện ích Lưu trữ. Khi tắt, Finder tự nén và giải nén ZIP, các tệp khác mở bằng ứng dụng Windows." },
 { L"Ícones coloridos no painel", L"Biểu tượng màu trong bảng" },
+{ L"Usar a Captura de Tela do WacOS", L"Dùng công cụ Chụp màn hình của WacOS" },
+{ L"Desligado, Win+Shift+S, Win+Shift+3, 4 e 5 voltam para a ferramenta de captura do Windows.", L"Khi tắt, Win+Shift+S, Win+Shift+3, 4 và 5 trở lại công cụ chụp màn hình của Windows." },
 { L"Na barra de menus e no Dock", L"Thanh menu và Dock" },
 { L"Só na barra de menus", L"Chỉ thanh menu" },
 { L"Só no Dock", L"Chỉ Dock" },

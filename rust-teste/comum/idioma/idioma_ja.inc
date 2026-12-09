@@ -766,6 +766,8 @@
 { L"Usar o Utilitário de Arquivamento", L"アーカイブユーティリティを使用" },
 { L"Abrir, comprimir e expandir ZIP, 7z e tar no Utilitário de Arquivamento. Desligado, o Finder comprime e expande ZIP sozinho e os outros abrem no app do Windows.", L"ZIP、7z、tarをアーカイブユーティリティで開く・圧縮・展開します。オフの場合、FinderがZIPを自分で圧縮・展開し、その他はWindowsのアプリで開きます。" },
 { L"Ícones coloridos no painel", L"パネルのアイコンをカラーで表示" },
+{ L"Usar a Captura de Tela do WacOS", L"WacOS のスクリーンショットを使う" },
+{ L"Desligado, Win+Shift+S, Win+Shift+3, 4 e 5 voltam para a ferramenta de captura do Windows.", L"オフにすると、Win+Shift+S、Win+Shift+3、4、5 は Windows のキャプチャツールに戻ります。" },
 { L"Na barra de menus e no Dock", L"メニューバーとDock" },
 { L"Só na barra de menus", L"メニューバーのみ" },
 { L"Só no Dock", L"Dockのみ" },

@@ -766,6 +766,8 @@
 { L"Usar o Utilitário de Arquivamento", L"Utiliser l’Utilitaire d’archive" },
 { L"Abrir, comprimir e expandir ZIP, 7z e tar no Utilitário de Arquivamento. Desligado, o Finder comprime e expande ZIP sozinho e os outros abrem no app do Windows.", L"Ouvrir, compresser et développer les fichiers ZIP, 7z et tar dans l’Utilitaire d’archive. Désactivé, le Finder compresse et développe les ZIP lui-même et les autres s’ouvrent dans l’app Windows." },
 { L"Ícones coloridos no painel", L"Icônes en couleur dans le panneau" },
+{ L"Usar a Captura de Tela do WacOS", L"Utiliser l’outil Capture d’écran de WacOS" },
+{ L"Desligado, Win+Shift+S, Win+Shift+3, 4 e 5 voltam para a ferramenta de captura do Windows.", L"Désactivé, Win+Maj+S, Win+Maj+3, 4 et 5 reviennent à l’outil de capture de Windows." },
 { L"Na barra de menus e no Dock", L"Barre des menus et Dock" },
 { L"Só na barra de menus", L"Barre des menus uniquement" },
 { L"Só no Dock", L"Dock uniquement" },
