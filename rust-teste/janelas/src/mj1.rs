@@ -2255,7 +2255,8 @@ pub fn medir_botoes(i: &mut Info) {
             i.bar_glyph = 0;
             i.chunk_w = 0;
             i.img_grupo.clear();
-            if !i.overlay.0.is_null() {
+            // o teste do Compact Mode (80 ms) só na janela principal do Zen: o diálogo de Ajustes não tem barra lateral
+            if !i.overlay.0.is_null() && class_name(i.owner) == "MozillaWindowClass" {
                 unsafe {
                     SetTimer(i.overlay, 12, 80, None);
                 }
