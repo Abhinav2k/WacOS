@@ -564,13 +564,21 @@ fn tglass_end(opacity: f32, visible: bool) {
     let _ = root.SetOpacity(opacity);
     let _ = root.SetIsVisible(visible);
 }
-// ---- véu do Tahoe (central_veu=1): em volta da Central embaça, forte no canto de cima à direita
+// ---- véu suave (central_veu=1, ligado por padrão): em volta da Central embaça levemente, forte no canto de cima à direita
 struct Veil {
     w: HWND,
     target: Option<DesktopWindowTarget>,
     root: Option<ContainerVisual>,
+    blur_mask: Option<CompositionMaskBrush>,
+    tint: Option<CompositionColorBrush>,
 }
-static VEIL: Global<Veil> = Global::new(Veil { w: HWND(std::ptr::null_mut()), target: None, root: None });
+static VEIL: Global<Veil> = Global::new(Veil {
+    w: HWND(std::ptr::null_mut()),
+    target: None,
+    root: None,
+    blur_mask: None,
+    tint: None,
+});
 unsafe extern "system" fn veil_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if m == WM_MOUSEACTIVATE {
         return LRESULT(MA_NOACTIVATE as isize);
@@ -580,6 +588,9 @@ unsafe extern "system" fn veil_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         return LRESULT(0);
     }
     DefWindowProcW(h, m, w, l)
+}
+fn veil_enabled() -> bool {
+    shell::setting("central_veu", "1") != "0" && !liquid::leopard() && !backdrop::current().reduce && !backdrop::sem_transparencia()
 }
 fn veil_create(hi: HINSTANCE) {
     let v = VEIL.get();
@@ -594,6 +605,7 @@ fn veil_create(hi: HINSTANCE) {
         let none = 0xFFFF_FFFEu32;
         let _ = DwmSetWindowAttribute(v.w, DWMWINDOWATTRIBUTE(34), &none as *const _ as *const c_void, 4);
     }
+    apps::ours().push(v.w);
     let r = (|| -> Result<()> {
         let comp = backdrop::compositor().ok_or(Error::from(E_FAIL))?;
         unsafe {
@@ -604,44 +616,79 @@ fn veil_create(hi: HINSTANCE) {
         let target = unsafe { interop.CreateDesktopWindowTarget(v.w, false)? };
         let root = comp.CreateContainerVisual()?;
         root.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
-        let mask = |a0: f32, a1: f32, a2: f32| -> Result<CompositionRadialGradientBrush> {
+        root.SetOpacity(0.0)?;
+        let make_mask = || -> Result<CompositionRadialGradientBrush> {
             let rg = comp.CreateRadialGradientBrush()?;
             rg.SetEllipseCenter(Vector2 { X: 1.0, Y: 0.0 })?;
             rg.SetEllipseRadius(Vector2 { X: 1.0, Y: 1.0 })?;
-            for (o, a) in [(0.0, a0), (0.5, a1), (1.0, a2)] {
-                rg.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(o, Color { A: (a * 255.0) as u8, R: 255, G: 255, B: 255 })?)?;
+            for (o, a) in [(0.0, 1.0f32), (0.52, 0.85), (0.80, 0.35), (1.0, 0.0)] {
+                rg.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(o, Color { A: (a * 255.0).round() as u8, R: 255, G: 255, B: 255 })?)?;
             }
             Ok(rg)
         };
         let blur = comp.CreateSpriteVisual()?;
         blur.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
         let mb = comp.CreateMaskBrush()?;
-        if let Some(f) = backdrop::frost() {
+        if let Some(f) = backdrop::soft_blur(9.0) {
             mb.SetSource(&f)?;
         }
-        mb.SetMask(&mask(1.0, 0.9, 0.0)?)?;
+        mb.SetMask(&make_mask()?)?;
         blur.SetBrush(&mb)?;
         root.Children()?.InsertAtTop(&blur)?;
+
+        let tv = comp.CreateSpriteVisual()?;
+        tv.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
+        let t_brush = comp.CreateColorBrushWithColor(Color { A: 30, R: 12, G: 12, B: 15 })?;
+        let t_mask = comp.CreateMaskBrush()?;
+        t_mask.SetSource(&t_brush)?;
+        t_mask.SetMask(&make_mask()?)?;
+        tv.SetBrush(&t_mask)?;
+        root.Children()?.InsertAtTop(&tv)?;
+
         target.SetRoot(&root)?;
         v.target = Some(target);
         v.root = Some(root);
+        v.blur_mask = Some(mb);
+        v.tint = Some(t_brush);
         Ok(())
     })();
     if let Err(e) = r {
         log!("central: véu indisponível (0x{:08X})", e.code().0 as u32);
     }
 }
+fn veil_update_style() {
+    let v = VEIL.get();
+    if let Some(t) = &v.tint {
+        let col_ = if ui::dark() { Color { A: 30, R: 12, G: 12, B: 15 } } else { Color { A: 24, R: 245, G: 245, B: 248 } };
+        let _ = t.SetColor(col_);
+    }
+    if let Some(mb) = &v.blur_mask {
+        if let Some(f) = backdrop::soft_blur(9.0) {
+            let _ = mb.SetSource(&f);
+        }
+    }
+}
 fn veil_show(cc: RECT, below: HWND) {
     let v = VEIL.get();
-    if v.root.is_none() {
+    if v.root.is_none() || !veil_enabled() {
+        veil_hide();
         return;
     }
+    veil_update_style();
     unsafe {
+        let mon = MonitorFromPoint(POINT { x: cc.right - 1, y: cc.top }, MONITOR_DEFAULTTOPRIMARY);
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: cc.right - 1, y: cc.top }, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        let _ = GetMonitorInfoW(mon, &mut mi);
         let (ww, hh) = (cc.right - cc.left, cc.bottom - cc.top);
-        let top = mi.rcMonitor.top + (menubar::top_inset() as f32 * comum::windows::Win32::UI::HiDpi::GetDpiForWindow(v.w) as f32 / 96.0).round() as i32;
-        let r = RECT { left: mi.rcMonitor.left.max(cc.left - ww * 3 / 2), top, right: mi.rcMonitor.right, bottom: mi.rcMonitor.bottom.min(cc.bottom + hh * 2 / 3) };
+        let barra = if mi.dwFlags & MONITORINFOF_PRIMARY != 0 { menubar::top_inset() } else { menubar::reserved_on(mon) };
+        let top = mi.rcMonitor.top + barra;
+        let bottom_lim = mi.rcMonitor.bottom - menubar::reserved_bottom(mon);
+        let r = RECT {
+            left: mi.rcMonitor.left.max(cc.left - ww * 5 / 4),
+            top,
+            right: mi.rcMonitor.right,
+            bottom: bottom_lim.min(cc.bottom + hh / 2).max(top + 100),
+        };
         let _ = SetWindowPos(v.w, below, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 }
@@ -1773,6 +1820,7 @@ fn paint() {
     if cs.glass && !liquid::leopard() {
         backdrop::fade(cs.back, mo.fade, mo.scale, pvx, pvy);
     }
+    veil_opacity(mo.fade);
 }
 unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, _wpx: i32) {
     let cs = c();
@@ -1989,8 +2037,8 @@ fn place() {
         }
         let _ = SetWindowPos(cs.wnd, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
         let _ = SetWindowPos(cs.back, cs.wnd, x, y, wpx, hpx, SWP_NOACTIVATE | if liquid::leopard() { SET_WINDOW_POS_FLAGS(0) } else { SWP_SHOWWINDOW });
-        if tahoe() && shell::setting("central_veu", "0") == "1" {
-            veil_opacity(0.0);
+        if veil_enabled() {
+            veil_opacity(motion().fade);
             veil_show(RECT { left: x, top: y, right: x + wpx, bottom: y + hpx }, cs.back);
         } else {
             veil_hide();
