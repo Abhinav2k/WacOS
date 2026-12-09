@@ -586,13 +586,11 @@ fn barra_menus() -> Page {
     })), 0xE8C1, C_GRAY);
     let ia_5h = with_icon(toggle("Mostrar a cota de 5 horas", not0("barra_ia_5h", "1"), flag_set("barra_ia_5h"), ""), 0xE916, C_GRAY);
     let ia_semana = with_icon(toggle("Mostrar a cota semanal", not0("barra_ia_semana", "1"), flag_set("barra_ia_semana"), ""), 0xE787, C_GRAY);
-    // os limites reais do Claude: pedidos à Anthropic com o login do Claude Code; desligado por padrão
-    let ia_oauth = with_icon(toggle("Limites do Claude pelo login do Claude", is1("barra_ia_limites_claude", "0"), flag_set("barra_ia_limites_claude"), "Os limites reais do Claude são lidos com o login que o Claude Code já guarda neste computador e só são enviados à Anthropic. Desligue isto numa conta que você não queira que um app de terceiros leia."), 0xE72E, C_ORANGE);
-    let mut ia_rows = vec![with_icon(toggle("Uso de IA", is1("barra_ia", "0"), flag_set_rb("barra_ia"), ""), 0xE945, C_PURPLE), ia_estilo, ia_5h, ia_semana, ia_oauth];
+    let mut ia_rows = vec![with_icon(toggle("Uso de IA", is1("barra_ia", "0"), flag_set_rb("barra_ia"), ""), 0xE945, C_PURPLE), ia_estilo, ia_5h, ia_semana];
     for r in ia_rows.iter_mut().skip(1) {
         r.enabled = ia_on;
     }
-    p.groups.push(g(ia_rows, "Uso de IA na Barra de Menus", "Mostra quanto o Claude Code e o Codex estão gastando: tokens por segundo, as últimas 24 horas, as sessões e os limites. Lido dos arquivos deles neste PC; nada é enviado, a não ser com os limites reais do Claude ligados. Sem eles, o orçamento de 5 horas dá uma estimativa da porcentagem do Claude."));
+    p.groups.push(g(ia_rows, "Uso de IA na Barra de Menus", "Mostra quanto o Claude Code e o Codex estão gastando: tokens por segundo, as últimas 24 horas, as sessões e os limites. Lido só dos arquivos deles neste PC; nada é enviado pela rede. O Codex informa os próprios limites; o Claude Code não, então o Claude aparece só com os tokens."));
     p
 }
 

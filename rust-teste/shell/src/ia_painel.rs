@@ -295,17 +295,15 @@ impl Pintor<'_> {
         let lab_h = self.line_h(11.0, 500);
         let sub_h = self.line_h(10.5, 400);
         let val_h = self.line_h(16.0, 600);
-        let nota_h = if p.nota.is_some() { lab_h + 6.0 } else { 0.0 };
-        let limites_h: f32 = nota_h
-            + if p.limites.is_empty() {
-                if p.bloco.is_some() {
-                    lab_h + 6.0
-                } else {
-                    0.0
-                }
+        let limites_h: f32 = if p.limites.is_empty() {
+            if p.bloco.is_some() {
+                lab_h + 6.0
             } else {
-                p.limites.iter().map(|l| lab_h + 5.0 + 5.0 + 6.0 + if l.zera_em > agora { sub_h } else { 0.0 } + 10.0).sum()
-            };
+                0.0
+            }
+        } else {
+            p.limites.iter().map(|l| lab_h + 5.0 + 5.0 + 6.0 + if l.zera_em > agora { sub_h } else { 0.0 } + 10.0).sum()
+        };
         let blocos_h = 7.0 + lab_h + 2.0 + val_h + 8.0;
         let cartao_h = 11.0 + titulo_h + 10.0 + limites_h + blocos_h + 12.0;
         self.fill(0.0, y, w, cartao_h, 12.0, self.tinta(0x0E));
@@ -332,10 +330,6 @@ impl Pintor<'_> {
         cy += titulo_h + 10.0;
 
         // limites
-        if let Some(n) = &p.nota {
-            self.text(x0, cy, &tr("Limites: %1").replace("%1", n), 11.0, 500, a(AMBAR, 255), iw);
-            cy += lab_h + 6.0;
-        }
         if p.limites.is_empty() {
             if let Some((ini, tok)) = p.bloco {
                 let t = tr("Bloco de 5 horas  ·  %1 tokens  ·  termina em %2").replace("%1", &compacto(tok as f64)).replace("%2", &tempo(ini + 5 * 3600 - agora));

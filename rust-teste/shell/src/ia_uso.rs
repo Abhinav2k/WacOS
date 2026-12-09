@@ -3,19 +3,18 @@
 //!
 //! - Claude Code: `%USERPROFILE%\.claude\projects\**\*.jsonl`, uma linha por mensagem da API com `message.usage`. A
 //!   mesma mensagem em vários blocos repete o uso: conta uma vez por `message.id` + `requestId`. Tokens = entrada +
-//!   escrita no cache + saída (a leitura do cache é barata e encobriria o resto). O Claude Code não grava o limite: a
-//!   porcentagem só existe com `barra_ia_limites_claude` ligado, vinda do próprio servidor da Anthropic (veja
-//!   `limites_oauth`). Os blocos de 5 h
-//!   seguem o ccusage: começam na hora da primeira mensagem e duram 5 h.
+//!   escrita no cache + saída (a leitura do cache é barata e encobriria o resto). O Claude Code não grava o limite, e
+//!   nada aqui pergunta a ninguém: o Claude fica sem porcentagem, só com os tokens. Os blocos de 5 h seguem o ccusage:
+//!   começam na hora da primeira mensagem e duram 5 h.
 //! - Codex: `%USERPROFILE%\.codex\sessions\**\*.jsonl`, linhas `token_count` com o uso da vez e os limites do próprio
 //!   servidor (`rate_limits`: porcentagem usada, janela, quando zera). Tokens = entrada fora do cache + saída.
 //!
 //! Uma thread relê a cada 10 s (30 s na bateria), só o que foi acrescentado desde a última vez (posição por arquivo), e só
-//! com o ajuste ligado; guarda 7 dias de eventos e publica um `Resumo` que a barra e o painel leem.
+//! com o ajuste ligado (desligado, a thread termina); guarda 7 dias de eventos e publica um `Resumo` que a barra e o
+//! painel leem. Só arquivos locais são lidos: nada vai para a rede.
 #![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::c_void;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -63,8 +62,6 @@ pub struct Provedor {
     pub bloco: Option<(i64, u64)>,
     pub limites: Vec<Limite>,
     pub plano: Option<String>,
-    /// por que os limites faltam (erros do pedido dos limites reais do Claude)
-    pub nota: Option<String>,
     /// tokens por hora, do mais antigo ao mais novo; o último é a hora atual
     pub por_hora: [u64; 24],
 }
@@ -168,11 +165,11 @@ pub fn start() {
         let mut ultima = None;
         loop {
             if !ligado() {
-                // desligado: nada é lido e a memória dos eventos é solta
-                if e.take().is_some() {
-                    *RESUMO.lock().unwrap() = None;
-                    ultima = None;
-                }
+                // desligado: nada é lido, a memória dos eventos é solta e a thread termina (a barra a sobe de novo
+                // quando o ajuste voltar a ser ligado)
+                *RESUMO.lock().unwrap() = None;
+                VIVA.store(false, Ordering::SeqCst);
+                return;
             } else if !crate::jogo::vidro_pausado() {
                 let r = e.get_or_insert_with(Estado::novo).passada();
                 let k = r.chave();
@@ -231,7 +228,7 @@ fn fuso() -> i64 {
 }
 
 // ================= leitura
-/// um relato de limite (do próprio Codex, ou o pedido dos limites reais do Claude)
+/// um relato de limite (do próprio Codex)
 #[derive(Clone, Copy)]
 struct Amostra {
     ts: i64,
@@ -273,9 +270,6 @@ struct Estado {
     /// arquivo do Codex -> o id da conversa (da linha session_meta)
     codex_ids: HashMap<PathBuf, String>,
     codex_titulos: HashMap<String, String>,
-    oauth_prox: i64,
-    oauth_erro: Option<String>,
-    claude_rl: Vec<Amostra>,
     pos: HashMap<PathBuf, u64>,
     claude: Vec<(i64, u64)>,
     claude_ids: HashSet<String>,
@@ -296,9 +290,6 @@ impl Estado {
             sessoes: HashMap::new(),
             codex_ids: HashMap::new(),
             codex_titulos: HashMap::new(),
-            oauth_prox: 0,
-            oauth_erro: None,
-            claude_rl: Vec::new(),
             pos: HashMap::new(),
             claude: Vec::new(),
             claude_ids: HashSet::new(),
@@ -385,35 +376,9 @@ impl Estado {
             });
         }
         r.sessoes.sort_by(|a, b| b.ultimo.cmp(&a.ultimo));
-        // os limites reais do Claude: só com o ajuste ligado; sem ele, nada é pedido e o que veio antes é esquecido
-        let oauth = shell::setting("barra_ia_limites_claude", "0") == "1";
-        if !oauth {
-            self.claude_rl.clear();
-            self.oauth_erro = None;
-            self.oauth_prox = 0;
-        } else if agora >= self.oauth_prox {
-            match limites_oauth(&self.casa, agora) {
-                Ok(js) => {
-                    for (i, j) in js.iter().enumerate() {
-                        self.claude_rl.push(Amostra { ts: agora, vaga: i as u8, rotulo: j.0, usado: j.2, janela_min: j.1, zera_em: j.3 });
-                    }
-                    self.oauth_erro = None;
-                    self.oauth_prox = agora + 120;
-                }
-                Err(e) => {
-                    self.oauth_erro = Some(e);
-                    self.oauth_prox = agora + 600;
-                }
-            }
-            self.claude_rl.retain(|e| e.ts >= corte);
-        }
         if tem_claude && !self.claude.is_empty() {
             let mut p = provedor("Claude Code", &self.claude, agora, off);
             p.bloco = bloco_atual(&self.claude, agora);
-            p.nota = if oauth { self.oauth_erro.clone() } else { None };
-            if oauth && !self.claude_rl.is_empty() {
-                p.limites = limites(&self.claude_rl, agora);
-            }
             r.claude = Some(p);
         }
         if tem_codex && (!self.codex.is_empty() || !self.rl.is_empty()) {
@@ -703,100 +668,6 @@ fn limites(rl: &[Amostra], agora: i64) -> Vec<Limite> {
         out.push(Limite { rotulo, n, usado: ult.usado, zera_em: ult.zera_em, d5: d(300), d30: d(1800) });
     }
     out
-}
-
-// ================= limites reais do Claude (opcional, `barra_ia_limites_claude`, desligado por padrão)
-// O Claude Code guarda o login dele em `%USERPROFILE%\.claude\.credentials.json`; o mesmo token lê
-// `GET https://api.anthropic.com/api/oauth/usage` (o que o /usage do próprio Claude Code mostra). O endereço não é
-// documentado, então qualquer campo pode sumir: tudo aqui falha em silêncio. O token só vai para api.anthropic.com e
-// nunca é renovado aqui (isso trocaria o token de renovação por baixo do Claude Code): vencido, espera o Claude Code
-// abrir e renovar.
-
-/// (nome, minutos da janela, % usado, quando zera); Err traz o motivo curto, já traduzido, para o painel
-fn limites_oauth(casa: &Path, agora: i64) -> Result<Vec<(&'static str, i64, f64, i64)>, String> {
-    let cred = std::fs::read_to_string(casa.join(".claude").join(".credentials.json")).map_err(|_| tr("sem login do Claude Code"))?;
-    let v: Value = serde_json::from_str(&cred).map_err(|_| tr("credenciais ilegíveis"))?;
-    let o = &v["claudeAiOauth"];
-    let token = o["accessToken"].as_str().ok_or_else(|| tr("sem token OAuth (login com chave de API?)"))?;
-    if o["expiresAt"].as_i64().is_some_and(|ms| ms / 1000 <= agora) {
-        return Err(tr("login vencido; abra o Claude Code para renová-lo"));
-    }
-    let (status, corpo) = https_get("api.anthropic.com", "/api/oauth/usage", &format!("Authorization: Bearer {token}\r\nanthropic-beta: oauth-2025-04-20\r\nAccept: application/json"))?;
-    if status == 401 || status == 403 {
-        return Err(tr("login recusado; abra o Claude Code para renová-lo"));
-    }
-    if status == 429 {
-        return Err(tr("pedidos demais, tentando de novo mais tarde"));
-    }
-    if status != 200 {
-        return Err(tr("o servidor de uso respondeu %1").replace("%1", &status.to_string()));
-    }
-    let v: Value = serde_json::from_str(&corpo).map_err(|_| tr("resposta inesperada"))?;
-    let mut out = Vec::new();
-    for (chave, rotulo, min) in [("five_hour", ROT_5H, 300), ("seven_day", ROT_SEMANA, 10080), ("seven_day_opus", "Limite semanal (Opus)", 10080), ("seven_day_sonnet", "Limite semanal (Sonnet)", 10080)] {
-        let w = &v[chave];
-        if let Some(usado) = w["utilization"].as_f64() {
-            out.push((rotulo, min, usado, w["resets_at"].as_str().and_then(iso).unwrap_or(0)));
-        }
-    }
-    if out.is_empty() {
-        return Err(tr("nenhum limite na resposta"));
-    }
-    Ok(out)
-}
-/// GET por HTTPS com o WinHTTP (proxy do sistema, 10 s de espera), com cabeçalhos; devolve (status, corpo)
-fn https_get(host: &str, caminho: &str, cabecalhos: &str) -> Result<(u32, String), String> {
-    use comum::windows::core::{w, PCWSTR};
-    use comum::windows::Win32::Networking::WinHttp::*;
-    struct H(*mut c_void);
-    impl Drop for H {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                unsafe {
-                    let _ = WinHttpCloseHandle(self.0);
-                }
-            }
-        }
-    }
-    let largo = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    let (host_w, caminho_w) = (largo(host), largo(caminho));
-    let cab: Vec<u16> = cabecalhos.encode_utf16().collect();
-    unsafe {
-        let s = H(WinHttpOpen(w!("WacOS"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0));
-        if s.0.is_null() {
-            return Err(tr("sem rede"));
-        }
-        let _ = WinHttpSetTimeouts(s.0, 10_000, 10_000, 10_000, 10_000);
-        let c = H(WinHttpConnect(s.0, PCWSTR(host_w.as_ptr()), 443, 0));
-        if c.0.is_null() {
-            return Err(tr("sem rede"));
-        }
-        let r = H(WinHttpOpenRequest(c.0, w!("GET"), PCWSTR(caminho_w.as_ptr()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE));
-        if r.0.is_null() {
-            return Err(tr("sem rede"));
-        }
-        WinHttpSendRequest(r.0, Some(&cab), None, 0, 0, 0).map_err(|_| tr("sem conexão"))?;
-        WinHttpReceiveResponse(r.0, std::ptr::null_mut()).map_err(|_| tr("sem resposta"))?;
-        let mut status = 0u32;
-        let mut tam = 4u32;
-        WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut status as *mut u32 as *mut c_void), &mut tam, std::ptr::null_mut()).map_err(|_| tr("resposta inesperada"))?;
-        let mut corpo = Vec::new();
-        let mut buf = [0u8; 8192];
-        loop {
-            let mut n = 0u32;
-            if WinHttpReadData(r.0, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut n).is_err() {
-                return Err(tr("sem resposta")); // um corpo pela metade não é a resposta
-            }
-            if n == 0 {
-                break;
-            }
-            corpo.extend_from_slice(&buf[..n as usize]);
-            if corpo.len() > 1 << 20 {
-                return Err(tr("resposta inesperada"));
-            }
-        }
-        Ok((status, String::from_utf8_lossy(&corpo).into_owned()))
-    }
 }
 
 // ================= formatação
