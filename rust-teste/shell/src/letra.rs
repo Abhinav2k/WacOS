@@ -1,9 +1,9 @@
 //! letra.cpp (PR #349, issue #342): a letra da música na Ilha Dinâmica e na barra de menus. O Windows (SMTC) manda o
 //! título e o artista, mas quase nenhum app manda a letra, e o KuGou nem manda o tempo da música. Então: 1) um .lrc
-//! local ou em cache; depois consulta LRCLIB, YouTube Music e NetEase com a letra ligada na Ilha.
+//! local ou em cache; depois consulta LRCLIB e NetEase com a letra ligada na Ilha.
 use std::sync::{Condvar, Mutex};
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use comum::windows::core::PCWSTR;
 use comum::windows::Win32::Globalization::{MultiByteToWideChar, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
 use comum::windows::Win32::Networking::WinHttp::*;
@@ -305,7 +305,6 @@ fn http_json(host: &str, caminho: &str, body: Option<&[u8]>) -> Option<Vec<u8>> 
             if !req.is_null() {
                 let headers = match host {
                     "music.163.com" => "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)\r\nReferer: https://music.163.com/\r\nAccept: application/json\r\n",
-                    "music.youtube.com" => "Origin: https://music.youtube.com\r\nContent-Type: application/json\r\n",
                     _ => "Accept: application/json\r\n",
                 };
                 let hdr: Vec<u16> = headers.encode_utf16().collect();
@@ -621,112 +620,6 @@ fn tem_tempos(linhas: &[Linha]) -> bool {
     })
 }
 
-fn campo_json<'a>(valor: &'a Value, campo: &str, encontrados: &mut Vec<&'a Value>) {
-    match valor {
-        Value::Object(obj) => {
-            if let Some(campo) = obj.get(campo) {
-                encontrados.push(campo);
-            }
-            for valor in obj.values() {
-                campo_json(valor, campo, encontrados);
-            }
-        }
-        Value::Array(v) => {
-            for valor in v {
-                campo_json(valor, campo, encontrados);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn youtube(endpoint: &str, mut pedido: Value, mobile: bool) -> Option<Value> {
-    let (client, version) = if mobile { ("ANDROID_MUSIC", "7.21.50") } else { ("WEB_REMIX", "1.20260501.01.00") };
-    pedido["context"] = json!({"client": {
-        "clientName": client, "clientVersion": version, "hl": "en", "gl": "US"
-    }});
-    let body = serde_json::to_vec(&pedido).ok()?;
-    let dados = http_json("music.youtube.com", &format!("/youtubei/v1/{endpoint}"), Some(&body))?;
-    serde_json::from_slice(&dados).ok()
-}
-
-fn youtube_music(t: &str, a: &str, dur: f64) -> Option<(Vec<Linha>, f64)> {
-    if a.is_empty() {
-        return None;
-    }
-    // O SMTC só fornece metadados: busca a faixa, depois abre a aba Lyrics do resultado.
-    let busca = youtube("search", json!({
-        "query": format!("{a} {t}"),
-        "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
-    }), false)?;
-    let mut itens = Vec::new();
-    campo_json(&busca, "musicResponsiveListItemRenderer", &mut itens);
-    let titulo = identidade(t);
-    let mut videos: Vec<_> = itens.into_iter().filter_map(|item| {
-        let colunas = item["flexColumns"].as_array()?;
-        let nome = colunas.first()?.pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text")?.as_str()?;
-        let artistas = colunas.get(1)?.pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs")?.as_array()?;
-        let confere = artistas.iter().filter_map(|r| r["text"].as_str()).any(|nome| artista_confere(nome, a));
-        if identidade(nome) != titulo || !confere {
-            return None;
-        }
-        let segundos = artistas.iter().rev().filter_map(|r| r["text"].as_str())
-            .filter(|s| s.contains(':'))
-            .find_map(|s| s.split(':').try_fold(0.0, |total, parte| Some(total * 60.0 + parte.parse::<f64>().ok()?)))
-            .unwrap_or(0.0);
-        Some((item["playlistItemData"]["videoId"].as_str()?, segundos))
-    }).collect();
-    videos.sort_by(|(_, a), (_, b)| {
-        let distancia = |s: f64| if s > 0.0 { (dur - s).abs() } else { f64::INFINITY };
-        if dur > 1.0 { distancia(*a).total_cmp(&distancia(*b)) } else { std::cmp::Ordering::Equal }
-    });
-    let mut vistos = std::collections::HashSet::new();
-    videos.retain(|(video, _)| vistos.insert(*video));
-    let mut primeiro = None;
-    for (video, segundos) in videos.into_iter().take(3) {
-        let tentar_tempo = segundos > 0.0
-            && ((dur <= 1.0 && !ao_vivo(t)) || (dur > 1.0 && (segundos - dur).abs() <= 3.0));
-        if !tentar_tempo && primeiro.is_some() {
-            continue;
-        }
-        let Some(id) = youtube_id_letra(video) else { continue };
-        if tentar_tempo {
-            if let Some(linhas) = youtube_tempos(&id) {
-                return Some((linhas, segundos));
-            }
-        }
-        primeiro.get_or_insert(id);
-    }
-    let letras = youtube("browse", json!({"browseId": primeiro?}), false)?;
-    let mut paineis = Vec::new();
-    campo_json(&letras, "musicDescriptionShelfRenderer", &mut paineis);
-    let runs = paineis.first()?.pointer("/description/runs")?.as_array()?;
-    trecho(&runs.iter().filter_map(|r| r["text"].as_str()).collect::<String>())
-}
-
-fn youtube_id_letra(video: &str) -> Option<String> {
-    let fila = youtube("next", json!({"videoId": video}), false)?;
-    let mut abas = Vec::new();
-    campo_json(&fila, "tabRenderer", &mut abas);
-    abas.into_iter().find_map(|aba| {
-        let id = aba.pointer("/endpoint/browseEndpoint/browseId")?.as_str()?;
-        id.starts_with("MPLY").then(|| id.to_owned())
-    })
-}
-
-fn youtube_tempos(id: &str) -> Option<Vec<Linha>> {
-    let letras = youtube("browse", json!({"browseId": id}), true)?;
-    let mut dados = Vec::new();
-    campo_json(&letras, "timedLyricsData", &mut dados);
-    let mut linhas = dados.first()?.as_array()?.iter().map(|v| {
-        let tempo = v.pointer("/cueRange/startTimeMilliseconds")?;
-        let ms = tempo.as_f64().or_else(|| tempo.as_str()?.parse().ok())?;
-        Some(Linha { t: ms / 1000.0, s: v["lyricLine"].as_str()?.into() })
-    }).collect::<Option<Vec<_>>>()?;
-    linhas.sort_by(|a, b| a.t.total_cmp(&b.t));
-    tem_tempos(&linhas).then_some(linhas)
-}
-
 fn buscar(t: &str, a: &str, dur_pedido: f64) -> Option<(Vec<Linha>, f64)> {
     let cache = nome_cache(t, a, dur_pedido);
     if let Some(txt) = ler_arquivo(&cache) {
@@ -745,16 +638,8 @@ fn buscar(t: &str, a: &str, dur_pedido: f64) -> Option<(Vec<Linha>, f64)> {
             return Some((ls, d));
         }
     }
-    let mut youtube = youtube_music(t, a, dur_pedido);
-    let lrclib = if youtube.as_ref().is_some_and(|(_, dur)| *dur > 0.0) {
-        LetrasLrclib::default()
-    } else {
-        lrclib(t, a, dur_pedido)
-    };
-    let (ls, dur) = if let Some(resultado) = youtube.take_if(|(_, dur)| *dur > 0.0) {
-        log!("letra: sincronizada via YouTube Music");
-        resultado
-    } else if let Some(resultado) = lrclib.sincronizada {
+    let lrclib = lrclib(t, a, dur_pedido);
+    let (ls, dur) = if let Some(resultado) = lrclib.sincronizada {
         log!("letra: sincronizada via LRCLIB");
         resultado
     } else if let Some(resultado) = online(t, a, dur_pedido) {
@@ -775,7 +660,7 @@ fn buscar(t: &str, a: &str, dur_pedido: f64) -> Option<(Vec<Linha>, f64)> {
                 }
             }
         }
-        return youtube.or_else(|| lrclib.trecho.as_deref().and_then(trecho));
+        return lrclib.trecho.as_deref().and_then(trecho);
     };
     let mut saida = String::new();
     for x in &ls {
