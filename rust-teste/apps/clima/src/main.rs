@@ -17,6 +17,7 @@ use comum::*;
 
 const SB_W: f32 = 230.0;
 const WM_DATA: u32 = WM_APP + 5;
+const WM_LISTA: u32 = WM_APP + 6; // várias cidades com o mesmo nome (Vec<(String, Place)>)
 const WM_FIELDLOST: u32 = WM_APP + 77;
 
 #[derive(Clone, Default)]
@@ -71,6 +72,9 @@ struct App {
     file: std::path::PathBuf,
     status: String,
     meu_local: bool,
+    /// (região e país, lugar) à espera da escolha; vazio = sem lista
+    achados: Vec<(String, Place)>,
+    achado: usize,
     hits: Vec<Hit>,
     g_scroll: f32,
     g_total: f32,
@@ -273,24 +277,111 @@ fn search(q: String) {
     invalidate();
     let h = wnd().0 as usize;
     std::thread::spawn(move || {
-        let path = format!("/v1/search?count=1&language={}&name={}", idioma::code(), rede::url_encode(&q));
-        let body = String::from_utf8_lossy(&rede::get("geocoding-api.open-meteo.com", &path, "SequoiaClima/1.0", 512 * 1024).unwrap_or_default()).into_owned();
-        let mut p = Place::default();
-        if body.contains("\"results\"") {
-            let (la, lo) = (number(&body, "latitude"), number(&body, "longitude"));
-            if !la.is_nan() {
-                p.name = rede::json_field(&body, "name");
-                p.lat = format!("{la:.4}");
-                p.lon = format!("{lo:.4}");
-            }
-        }
-        let ptr = Box::into_raw(Box::new(p));
-        unsafe {
-            if PostMessageW(HWND(h as *mut _), WM_DATA, WPARAM(usize::MAX), LPARAM(ptr as isize)).is_err() {
-                drop(Box::from_raw(ptr));
-            }
+        let path = format!("/v1/search?count=10&language={}&name={}", idioma::code(), rede::url_encode(&q));
+        let mut v = achados(&String::from_utf8_lossy(&rede::get("geocoding-api.open-meteo.com", &path, "SequoiaClima/1.0", 512 * 1024).unwrap_or_default()));
+        if v.len() > 1 {
+            postar(h, WM_LISTA, 0, v);
+        } else {
+            postar(h, WM_DATA, usize::MAX, v.pop().map(|x| x.1).unwrap_or_default());
         }
     });
+}
+/// entrega `v` à janela numa caixa; quem recebe a mensagem é o dono
+fn postar<T>(h: usize, m: u32, w: usize, v: T) {
+    let ptr = Box::into_raw(Box::new(v));
+    unsafe {
+        if PostMessageW(HWND(h as *mut _), m, WPARAM(w), LPARAM(ptr as isize)).is_err() {
+            drop(Box::from_raw(ptr));
+        }
+    }
+}
+/// os objetos de "results":[…] (chaves dentro de textos não contam)
+fn objetos(j: &str) -> Vec<&str> {
+    let Some(p) = j.find("\"results\":[") else { return Vec::new() };
+    let (mut v, mut nivel, mut ini, mut texto, mut escape) = (Vec::new(), 0, 0, false, false);
+    for (i, c) in j.bytes().enumerate().skip(p + 11) {
+        if texto {
+            texto = escape || c != b'"';
+            escape = !escape && c == b'\\';
+            continue;
+        }
+        match c {
+            b'"' => texto = true,
+            b'{' => {
+                if nivel == 0 {
+                    ini = i;
+                }
+                nivel += 1;
+            }
+            b'}' if nivel > 0 => {
+                nivel -= 1;
+                if nivel == 0 {
+                    v.push(&j[ini..=i]);
+                }
+            }
+            b']' if nivel == 0 => break,
+            _ => {}
+        }
+    }
+    v
+}
+/// (região e país, lugar) de cada resultado do geocoder
+fn achados(j: &str) -> Vec<(String, Place)> {
+    objetos(j)
+        .into_iter()
+        .filter_map(|o| {
+            let (la, lo, nome) = (number(o, "latitude"), number(o, "longitude"), rede::json_field(o, "name"));
+            if la.is_nan() || lo.is_nan() || nome.is_empty() {
+                return None;
+            }
+            let onde: Vec<String> = ["admin1", "country"].iter().map(|k| rede::json_field(o, k)).filter(|s| !s.is_empty()).collect();
+            Some((onde.join(", "), Place { name: nome, lat: format!("{la:.4}"), lon: format!("{lo:.4}"), ..Default::default() }))
+        })
+        .collect()
+}
+#[cfg(test)]
+mod testes_busca {
+    use super::achados;
+    #[test]
+    fn resultados_do_geocoder() {
+        let j = r#"{"results":[{"name":"Mansoûra","latitude":34.86158,"longitude":-1.33935,"admin1":"Tlemcen Province","country":"Algeria","postcodes":["13000"]},{"name":"A } {","latitude":31.0,"longitude":31.0,"country":"Egypt"},{"name":"sem ponto"}],"generationtime_ms":0.1}"#;
+        let v = achados(j);
+        assert_eq!(v.len(), 2);
+        assert_eq!((v[0].0.as_str(), v[0].1.name.as_str(), v[0].1.lat.as_str()), ("Tlemcen Province, Algeria", "Mansoûra", "34.8616"));
+        assert_eq!((v[1].0.as_str(), v[1].1.name.as_str()), ("Egypt", "A } {"));
+        assert!(achados("{\"generationtime_ms\":0.1}").is_empty());
+    }
+}
+/// a escolhida volta pelo WM_DATA, como se a busca só tivesse achado ela
+fn escolher(i: usize) {
+    if i < a().achados.len() {
+        let p = a().achados.swap_remove(i).1;
+        a().achados.clear();
+        postar(wnd().0 as usize, WM_DATA, usize::MAX, p);
+        invalidate();
+    }
+}
+fn fechar_lista() {
+    if !a().achados.is_empty() {
+        a().achados.clear();
+        a().meu_local = false;
+        invalidate();
+    }
+}
+/// a lista de escolha no lugar dos cartões
+// ponytail: sem rolagem; as 10 linhas cabem numa janela de 590 pt, as de baixo ficam cortadas numa menor
+fn lista(top: f32, x0: f32, x1: f32, text_c: Cor, gray: Cor) {
+    for (i, (onde, p)) in a().achados.iter().enumerate() {
+        let r = rf(x0, top + 48.0 * i as f32, x1, top + 48.0 * i as f32 + 44.0);
+        let sel = i == a().achado;
+        if sel {
+            fill(r, rgb(10, 132, 255, 1.0), 10.0);
+        }
+        let white = rgb(255, 255, 255, 1.0);
+        text(&p.name, tf("side"), rf(r.left + 12.0, r.top + 3.0, r.right - 8.0, r.top + 24.0), if sel { white } else { text_c });
+        text(onde, tf("small"), rf(r.left + 12.0, r.top + 24.0, r.right - 8.0, r.bottom - 2.0), if sel { white } else { gray });
+        hit(4, i as i32, r);
+    }
 }
 
 fn cond_text(c: i32) -> String {
@@ -482,9 +573,13 @@ fn paint_golden() {
         hit(2, 0, sr);
         let mut y = 108.0;
         push_clip(rf(0.0, 100.0, sbg, sz.height));
-        for i in 0..a().places.len() {
-            city_card(i, rf(9.0, y, 262.0, y + 70.0), true, dark, text_c, gray);
-            y += 76.0;
+        if a().achados.is_empty() {
+            for i in 0..a().places.len() {
+                city_card(i, rf(9.0, y, 262.0, y + 70.0), true, dark, text_c, gray);
+                y += 76.0;
+            }
+        } else {
+            lista(y, 9.0, 262.0, text_c, gray);
         }
         pop_clip();
         if !a().status.is_empty() {
@@ -679,9 +774,13 @@ fn paint() {
         text("\u{E710}", tf("icon"), add, text_c);
         hit(2, 0, add);
         let mut y = 48.0;
-        for i in 0..a().places.len() {
-            city_card(i, rf(8.0, y, sb - 8.0, y + 70.0), false, dark, text_c, gray);
-            y += 78.0;
+        if a().achados.is_empty() {
+            for i in 0..a().places.len() {
+                city_card(i, rf(8.0, y, sb - 8.0, y + 70.0), false, dark, text_c, gray);
+                y += 78.0;
+            }
+        } else {
+            lista(y, 8.0, sb - 8.0, text_c, gray);
         }
         if !a().status.is_empty() {
             text(&a().status.clone(), tf("small"), rf(12.0, sz.height - 30.0, sb - 10.0, sz.height - 8.0), gray);
@@ -893,6 +992,14 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 invalidate();
                 return LRESULT(0);
             }
+            WM_LISTA => {
+                a().achados = *Box::from_raw(l.0 as *mut Vec<(String, Place)>);
+                a().achado = 0;
+                a().status.clear();
+                a().side = true;
+                invalidate();
+                return LRESULT(0);
+            }
             WM_TIMER => {
                 for i in 0..a().places.len() {
                     fetch(i);
@@ -913,6 +1020,15 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 }
                 let s_ = sc();
                 let (x, y) = (get_x_lparam(l) as f32 / s_, get_y_lparam(l) as f32 / s_);
+                // linha da lista escolhe; qualquer outro clique fecha a lista
+                let linha = a().hits.iter().find(|ht| ht.kind == 4 && in_rect(&ht.r, x, y)).map(|ht| ht.arg);
+                if let Some(i) = linha {
+                    if m == WM_LBUTTONDOWN {
+                        escolher(i as usize);
+                    }
+                    return LRESULT(0);
+                }
+                fechar_lista();
                 for ht in a().hits.clone() {
                     if !in_rect(&ht.r, x, y) {
                         continue;
@@ -978,6 +1094,18 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     for i in 0..a().places.len() {
                         fetch(i);
                     }
+                }
+                if !a().achados.is_empty() {
+                    // o teclado na lista de escolha
+                    match VIRTUAL_KEY(w_.0 as u16) {
+                        VK_UP => a().achado = a().achado.saturating_sub(1),
+                        VK_DOWN => a().achado = (a().achado + 1).min(a().achados.len() - 1),
+                        VK_RETURN => escolher(a().achado),
+                        VK_ESCAPE => fechar_lista(),
+                        _ => {}
+                    }
+                    invalidate();
+                    return LRESULT(0);
                 }
                 if w_.0 == VK_UP.0 as usize && a().sel > 0 {
                     a().sel -= 1;
