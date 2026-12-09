@@ -401,19 +401,47 @@ fn start_scan(force_rescan: bool) {
     });
 }
 
-fn connect_wifi_sync(net: &WifiNet, password: &str) -> bool {
+/// o Windows já tem um perfil salvo com esse nome nesta placa
+unsafe fn perfil_existe(h: HANDLE, g: &GUID, nome: &str) -> bool {
+    let nw = wz(nome);
+    let mut xml = PWSTR::null();
+    let r = WlanGetProfile(h, g, pc(&nw), None, &mut xml, None, None);
+    if !xml.is_null() {
+        WlanFreeMemory(xml.0 as *const c_void);
+    }
+    r == 0
+}
+/// tira o perfil que o painel acabou de criar e não conectou (senha errada): na próxima tentativa ele é escrito de novo
+fn apagar_perfil_criado(g: GUID, nome: &str) {
     unsafe {
         let (mut ver, mut h) = (0u32, HANDLE::default());
         if WlanOpenHandle(2, None, &mut ver, &mut h) != 0 {
-            return false;
+            return;
+        }
+        let nw = wz(nome);
+        let _ = WlanDeleteProfile(h, &g, pc(&nw), None);
+        WlanCloseHandle(h, None);
+    }
+}
+/// conecta; devolve se o pedido foi aceito e, quando o perfil foi criado aqui, a placa onde ele ficou
+fn connect_wifi_sync(net: &WifiNet, password: &str) -> (bool, Option<GUID>) {
+    unsafe {
+        let (mut ver, mut h) = (0u32, HANDLE::default());
+        if WlanOpenHandle(2, None, &mut ver, &mut h) != 0 {
+            return (false, None);
         }
         let mut ok = false;
+        let mut criado = None;
         let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
         if WlanEnumInterfaces(h, None, &mut list) == 0 && !list.is_null() {
             if (*list).dwNumberOfItems > 0 {
                 let g = (*list).InterfaceInfo[0].InterfaceGuid;
                 let profile = if net.known && !net.profile.is_empty() && password.is_empty() {
                     Some(net.profile.clone())
+                } else if perfil_existe(h, &g, &net.ssid) {
+                    // já há um perfil salvo com o nome da rede (pelo Windows ou outro programa, talvez com outra
+                    // segurança ou opções): usa ele em vez de sobrescrever sem avisar
+                    Some(net.ssid.clone())
                 } else {
                     let au = if !net.secure {
                         "open"
@@ -438,7 +466,9 @@ fn connect_wifi_sync(net: &WifiNet, password: &str) -> bool {
                     x += "</security></MSM></WLANProfile>";
                     let xw = wz(&x);
                     let mut reason = 0u32;
-                    if WlanSetProfile(h, &g, 0, pc(&xw), PCWSTR::null(), true, None, &mut reason) == 0 {
+                    // sem sobrescrever (false): o perfil com esse nome não existia logo acima
+                    if WlanSetProfile(h, &g, 0, pc(&xw), PCWSTR::null(), false, None, &mut reason) == 0 {
+                        criado = Some(g);
                         Some(net.ssid.clone())
                     } else {
                         None
@@ -459,7 +489,7 @@ fn connect_wifi_sync(net: &WifiNet, password: &str) -> bool {
             WlanFreeMemory(list as *const c_void);
         }
         WlanCloseHandle(h, None);
-        ok
+        (ok, criado)
     }
 }
 
@@ -508,7 +538,7 @@ fn start_connect(net: WifiNet, password: String) {
     let wnd = st.g.wnd.0 as isize;
     std::thread::spawn(move || {
         let ssid = net.ssid.clone();
-        let mut ok = connect_wifi_sync(&net, &password);
+        let (mut ok, criado) = connect_wifi_sync(&net, &password);
         if ok {
             ok = false;
             // aguarda a associação e autenticação concluírem (até ~6 s) para não limpar "Conectando…" cedo demais
@@ -525,6 +555,11 @@ fn start_connect(net: WifiNet, password: String) {
                 if step >= 5 && disc {
                     break;
                 }
+            }
+        }
+        if !ok {
+            if let Some(g) = criado {
+                apagar_perfil_criado(g, &ssid);
             }
         }
         if CONN_SEQ.load(Ordering::Relaxed) != seq {
@@ -756,8 +791,8 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
 
     // modo senha (para rede desconhecida protegida)
     if let Some(target) = st.pw_target.clone() {
-        let prompt = tr_pick("Digite a senha de “{}”", "Enter password for “{}”").replace("{}", &target.ssid);
-        text(dc, &br, &tr("Wi‑Fi"), rf(PAD, 10.0, mw - PAD, 32.0), &tf[0], p.text);
+        let prompt = tr("Digite a senha de “{}”").replace("{}", &target.ssid);
+        text(dc, &br, "Wi‑Fi", rf(PAD, 10.0, mw - PAD, 32.0), &tf[0], p.text);
         text(dc, &br, &prompt, rf(PAD, 36.0, mw - PAD, 56.0), &tf[2], p.text2);
 
         let fr = rf(PAD, 62.0, mw - PAD, 92.0);
@@ -806,7 +841,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
         let can_join = !st.pw_field.is_empty() && st.connecting_ssid.is_none();
         br.SetColor(&if can_join { BLUE } else { col(BLUE.r, BLUE.g, BLUE.b, 0.45) });
         dc.FillRoundedRectangle(&rr(join_r, 6.0, 6.0), &br);
-        let jlbl = if st.connecting_ssid.is_some() { tr_pick("Conectando…", "Joining…") } else { tr("Conectar") };
+        let jlbl = if st.connecting_ssid.is_some() { tr("Conectando…") } else { tr("Conectar") };
         text(dc, &br, &jlbl, join_r, &tf_c, col(1.0, 1.0, 1.0, 1.0));
 
         st.hits.push((HitId::PwCancel, canc_r));
@@ -818,7 +853,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
     }
 
     // cabeçalho: "Wi-Fi" + atualizar + chave liga/desliga
-    text(dc, &br, &tr("Wi‑Fi"), rf(PAD, 9.0, mw - 110.0, 33.0), &tf[0], p.text);
+    text(dc, &br, "Wi‑Fi", rf(PAD, 9.0, mw - 110.0, 33.0), &tf[0], p.text);
     if st.scan.has_adapter {
         let sw_r = rf(mw - PAD - 40.0, 10.0, mw - PAD, 32.0);
         draw_toggle(dc, &br, sw_r, st.sw_pos, dark);
@@ -844,7 +879,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
         br.SetColor(&BLUE);
         dc.FillEllipse(&ell(pt(PAD + 11.0, cy), 11.0, 11.0), &br);
         central::sym(dc, &br, "cable.connector", 0xE839, rf(PAD + 4.5, cy - 6.5, PAD + 17.5, cy + 6.5), col(1.0, 1.0, 1.0, 1.0));
-        text(dc, &br, &tr_pick("Ethernet — Conectado", "Ethernet — Connected"), rf(PAD + 28.0, er.top, mw - PAD, er.bottom), &tf[2], p.text);
+        text(dc, &br, &tr("Ethernet — Conectado"), rf(PAD + 28.0, er.top, mw - PAD, er.bottom), &tf[2], p.text);
         y += ROW_H + 4.0;
         sep(y);
     }
@@ -894,9 +929,9 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
     };
 
     if !st.scan.has_adapter {
-        text(dc, &br, &tr_pick("Nenhum adaptador Wi‑Fi encontrado", "No Wi-Fi adapter found"), rf(PAD, ly, mw - PAD, ly + ROW_H), &tf[2], p.text2);
+        text(dc, &br, &tr("Nenhum adaptador Wi‑Fi encontrado"), rf(PAD, ly, mw - PAD, ly + ROW_H), &tf[2], p.text2);
     } else if !st.scan.radio_on {
-        text(dc, &br, &tr_pick("O Wi‑Fi está desligado", "Wi-Fi is turned off"), rf(PAD, ly, mw - PAD, ly + ROW_H), &tf[2], p.text2);
+        text(dc, &br, &tr("O Wi‑Fi está desligado"), rf(PAD, ly, mw - PAD, ly + ROW_H), &tf[2], p.text2);
     } else if st.scan.access_denied {
         if st.scan.iface_connected {
             let lbl = if st.scan.current_ssid.is_empty() { format!("Wi-Fi: {}", tr("Conectado")) } else { st.scan.current_ssid.clone() };
@@ -904,15 +939,12 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
             draw_row(dc, &br, &lbl, true, false, None, rlbl.as_deref(), HitId::Disconnect, ly, &mut st.hits);
             ly += ROW_H + 4.0;
         }
-        let msg = tr_pick(
-            "A permissão de localização está desligada; o Windows bloqueia a lista de redes para outros apps.",
-            "Location permission is off — Windows blocks apps from listing nearby Wi-Fi networks.",
-        );
+        let msg = tr("A permissão de localização está desligada; o Windows bloqueia a lista de redes para outros apps.");
         text(dc, &br, &msg, rf(PAD, ly + 2.0, mw - PAD, ly + 40.0), &tf[3], p.text2);
         ly += 42.0;
 
         // botão 1: abre o painel nativo de Wi-Fi do Windows (`ms-availablenetworks:`), que funciona mesmo com localização desligada
-        draw_row(dc, &br, &tr_pick("Lista de Wi‑Fi do Windows…", "Windows Wi-Fi List…"), true, false, None, None, HitId::WinFlyout, ly, &mut st.hits);
+        draw_row(dc, &br, &tr("Lista de Wi‑Fi do Windows…"), true, false, None, None, HitId::WinFlyout, ly, &mut st.hits);
         ly += ROW_H;
 
         // botão 2: abre Permissões de Localização do Windows
@@ -926,7 +958,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
         br.SetColor(&p.circle);
         dc.FillEllipse(&ell(cc2, 11.5, 11.5), &br);
         central::sym(dc, &br, "location.fill", 0xE707, rf(cc2.x - 6.0, cy2 - 6.0, cc2.x + 6.0, cy2 + 6.0), p.circle_glyph);
-        text(dc, &br, &tr_pick("Ativar Localização…", "Location Settings…"), rf(PAD + 28.0, ly, mw - PAD, ly + ROW_H), &tf[2], p.text);
+        text(dc, &br, &tr("Ativar Localização…"), rf(PAD + 28.0, ly, mw - PAD, ly + ROW_H), &tf[2], p.text);
         st.hits.push((HitId::LocationSet, row2));
     } else {
         let (conn, known, other) = list_parts(&st.scan);
@@ -937,7 +969,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
             let rlbl = if st.hover == Some(HitId::Disconnect) {
                 Some(tr("Desconectar"))
             } else if st.connecting_ssid.as_deref() == Some(n.ssid.as_str()) {
-                Some(tr_pick("Conectando…", "Connecting…"))
+                Some(tr("Conectando…"))
             } else {
                 None
             };
@@ -945,11 +977,11 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
             ly += ROW_H + 4.0;
         }
         if !known.is_empty() {
-            text(dc, &br, &tr_pick("Redes Conhecidas", "Known Networks"), rf(PAD, ly, mw - PAD, ly + HEAD_H), &tf[1], p.text2);
+            text(dc, &br, &tr("Redes Conhecidas"), rf(PAD, ly, mw - PAD, ly + HEAD_H), &tf[1], p.text2);
             ly += HEAD_H;
             for idx in known {
                 let n = &st.scan.nets[idx];
-                let rlbl = if st.connecting_ssid.as_deref() == Some(n.ssid.as_str()) { Some(tr_pick("Conectando…", "Connecting…")) } else { None };
+                let rlbl = if st.connecting_ssid.as_deref() == Some(n.ssid.as_str()) { Some(tr("Conectando…")) } else { None };
                 draw_row(dc, &br, &n.ssid, false, n.secure, Some(n.signal), rlbl.as_deref(), HitId::Net(idx), ly, &mut st.hits);
                 ly += ROW_H;
             }
@@ -963,7 +995,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
         } else {
             for idx in other {
                 let n = &st.scan.nets[idx];
-                let rlbl = if st.connecting_ssid.as_deref() == Some(n.ssid.as_str()) { Some(tr_pick("Conectando…", "Connecting…")) } else { None };
+                let rlbl = if st.connecting_ssid.as_deref() == Some(n.ssid.as_str()) { Some(tr("Conectando…")) } else { None };
                 draw_row(dc, &br, &n.ssid, false, n.secure, Some(n.signal), rlbl.as_deref(), HitId::Net(idx), ly, &mut st.hits);
                 ly += ROW_H;
             }
@@ -1203,7 +1235,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                             leave_password_mode();
                         }
                     } else if st.pw_target.as_ref().is_some_and(|n| n.ssid == ssid) {
-                        st.err_msg = Some(tr_pick("Não foi possível conectar. Verifique a senha.", "Could not connect. Check the password."));
+                        st.err_msg = Some(tr("Não foi possível conectar. Verifique a senha."));
                     }
                 }
                 menubar::wifi_changed();
