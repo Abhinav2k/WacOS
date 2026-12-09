@@ -1603,8 +1603,8 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
             b.SetColor(&col(1.0, 1.0, 1.0, if i.active { 0.62 } else { 0.38 }));
             rt.DrawText(&tw, tf, &rf(70.0, 0.0, ww - 70.0, hh), b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
-    } else if !t.is_empty() && !i.custom && !(semaforo::aqua() && own_app()) {
-        // macOS 27: os apps do sistema não mostram o título
+    } else if !t.is_empty() && !i.custom && !((semaforo::aqua() || unified_bar(i.owner) > 0) && own_app()) {
+        // macOS 27, e os nossos apps de barra unificada em qualquer tema (Tahoe, Clima no Sequoia): sem o título
         if let Some(tf) = &f.tf {
             let tfl = if leo { f.tf_leo.as_ref().unwrap_or(tf) } else { tf };
             if leo && !i.dark {

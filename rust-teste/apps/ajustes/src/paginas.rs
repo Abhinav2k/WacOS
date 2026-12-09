@@ -1121,6 +1121,7 @@ pub fn tema_row() -> Row {
         set_setting("leopard", if i == 3 { "1" } else { "0" });
         set_setting("golden_gate", if i == 0 { "1" } else { "0" });
         set_setting("liquid_glass", if i == 0 || i == 1 { "1" } else { "0" });
+        comum::tema::avisar(); // todos os apps abertos trocam junto
         rebuild(); // o papel de parede do usuário nunca muda ao trocar de tema (o usuário pediu)
     })
 }

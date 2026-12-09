@@ -1181,7 +1181,8 @@ fn main() {
         t.insert(k, v);
     }
     set_bar_wanted(52.0);
-    let aq = semaforo::aqua();
+    set_bar_sempre(); // o Clima do macOS 15 também tem a barra unificada, com a busca na lateral
+    let aq = !semaforo::leopard();
     let Some(h) = create_main("ClimaJanela", &tr("Clima"), proc_, if aq { 1070 } else { 1080 }, if aq { 768 } else { 760 }) else { std::process::exit(1) };
     for i in 0..a().places.len() {
         fetch(i);

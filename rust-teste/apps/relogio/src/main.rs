@@ -1157,7 +1157,7 @@ fn main() {
         f(12.0, DWRITE_FONT_WEIGHT_NORMAL, L, None),     // CARDSUBL
     ];
     set_bar_wanted(52.0);
-    let aq = semaforo::aqua();
+    let aq = comum::tema::vidro(); // Tahoe e Golden Gate: o desenho novo (barra unificada)
     let Some(h) = create_main("RelogioJanela", &tr("Relógio"), proc_, if aq { 1046 } else { 720 }, if aq { 768 } else { 640 }) else { std::process::exit(1) };
     if bar() > 0.0 {
         a().tb = 52.0;

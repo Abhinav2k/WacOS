@@ -1452,7 +1452,7 @@ fn main() {
     t.insert("minid", f(12.5, DWRITE_FONT_WEIGHT_MEDIUM, C, None));
     t.insert("miniw", f(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, C, None));
     set_bar_wanted(52.0);
-    let aq = semaforo::aqua();
+    let aq = comum::tema::vidro(); // Tahoe e Golden Gate: o desenho novo (barra unificada)
     if aq {
         a().tb = 112.0;
         a().side_w = 218.5;

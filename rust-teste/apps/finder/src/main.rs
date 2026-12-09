@@ -1502,6 +1502,12 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             on_timer(h, w.0);
             return LRESULT(0);
         }
+        // tema trocado nos Ajustes (comum::tema::avisar): o mesmo do temporizador que confere o tema, já
+        _ if comum::tema::mudou(m) => {
+            on_timer(h, T_TAHOE);
+            let _ = InvalidateRect(h, None, FALSE);
+            return LRESULT(0);
+        }
         quicklook::WM_APP_QLTEXT => {
             // texto do Quick Look lido pela thread (load_ql_text, issue #117)
             quicklook::ql_text_chegou(l);

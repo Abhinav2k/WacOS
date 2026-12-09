@@ -3652,6 +3652,12 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 PostQuitMessage(0);
                 return LRESULT(0);
             }
+        // tema trocado nos Ajustes (comum::tema::avisar)
+            _ if comum::tema::mudou(m) => {
+                reload_theme();
+                invalidate();
+                return LRESULT(0);
+            }
             _ => {}
         }
         DefWindowProcW(h, m, w_, l)

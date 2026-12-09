@@ -2114,7 +2114,7 @@ fn main() {
         JANELA.store(h.0 as isize, Ordering::SeqCst);
         let dk = BOOL::from(dark());
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(20), &dk as *const _ as *const c_void, 4);
-        if (mac || foto.is_some()) && semaforo::aqua() {
+        if (mac || foto.is_some()) && comum::tema::vidro() {
             // macOS 27: barra unificada (a DLL só desenha os três botões)
             a().unified = true;
             if foto.is_none() {

@@ -917,7 +917,7 @@ fn main() {
         t.insert(k, v);
     }
     set_bar_wanted(32.0);
-    let aq = semaforo::aqua();
+    let aq = comum::tema::vidro(); // Tahoe e Golden Gate: o desenho novo (barra unificada)
     let Some(h) = create_main("TextEditJanela", &tr("Sem Título"), proc_, if aq { 586 } else { 760 }, if aq { 488 } else { 860 }) else { std::process::exit(1) };
     ctxmenu::init();
     unsafe {
