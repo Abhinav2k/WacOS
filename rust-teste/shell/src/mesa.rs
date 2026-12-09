@@ -3929,15 +3929,19 @@ fn show_desktop_toggle() {
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 // o Windows restaura sem subir quem não tem a vez: sobe uma a uma, de trás para a frente, senão as
                 // outras ficavam embaixo da mesa (atrás dos ícones e widgets)
-                for h in todas.iter().map(|h| HWND(*h as _)) {
-                    if IsWindow(h).as_bool() && !IsIconic(h).as_bool() {
+                // a que estava ativa sobe por último (issue #297); travada fica de fora, senão o SetWindowPos síncrono prendia a thread
+                for h in todas.iter().map(|h| HWND(*h as _)).filter(|h| h.0 as isize != f) {
+                    if IsWindow(h).as_bool() && !IsIconic(h).as_bool() && !IsHungAppWindow(h).as_bool() {
                         let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     }
                 }
                 let h = HWND(f as _);
-                if f != 0 && IsWindow(h).as_bool() && !IsIconic(h).as_bool() && GetForegroundWindow() != h {
+                if f != 0 && IsWindow(h).as_bool() && !IsIconic(h).as_bool() {
+                    // sobe mesmo se já for a ativa: as de cima acabaram de subir por cima dela
                     let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-                    crate::shell::traz_pra_frente(h);
+                    if GetForegroundWindow() != h {
+                        crate::shell::traz_pra_frente(h);
+                    }
                 }
             });
             return;
