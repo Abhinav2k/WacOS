@@ -3772,11 +3772,37 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
                 cs.press_at = anim::now();
                 ui::frame_clock(h, WM_CC_FRAME, true);
             }
-            click(lp_pt(h, l));
+            // Wi-Fi, Bluetooth e Som podem ser arrastados para a barra de menus, como no Mac: o clique deles espera o
+            // botão subir (sem ter arrastado) para não ligar ou desligar nada só por pegar o módulo
+            let p = lp_pt(h, l);
+            if !cs.editing && cs.detail.is_none() {
+                if let Some(hit) = cs.hits.iter().rev().find(|x| inside(&x.r, p)).copied() {
+                    if let Some((chave, sym, fb)) = item_da_barra(hit.id) {
+                        *ARRASTO.get() = Some(Arrasto { chave, sym, fb, ini: p, ativo: false, caixa: modulo_caixa(hit.id) });
+                        SetCapture(h);
+                        return LRESULT(0);
+                    }
+                }
+            }
+            click(p);
             return LRESULT(0);
         }
         WM_MOUSEMOVE => {
             let p = lp_pt(h, l);
+            if let Some(a) = ARRASTO.get().as_mut() {
+                if w.0 & 1 != 0 {
+                    let mut c_ = POINT::default();
+                    let _ = GetCursorPos(&mut c_);
+                    if !a.ativo && (p.x - a.ini.x).hypot(p.y - a.ini.y) >= 6.0 {
+                        a.ativo = true;
+                    }
+                    if a.ativo {
+                        fantasma_arrasta(a, c_);
+                        crate::menubar::vao(a.chave, Some(c_));
+                    }
+                }
+                return LRESULT(0);
+            }
             if tahoe() {
                 if cs.hover.x < 0.0 {
                     let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
@@ -3805,6 +3831,27 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
                 cs.press = pt(-1.0, -1.0);
                 cs.release_at = anim::now();
                 ui::frame_clock(h, WM_CC_FRAME, true);
+            }
+            if let Some(a) = ARRASTO.get().take() {
+                if GetCapture() == h {
+                    let _ = ReleaseCapture();
+                }
+                if !a.ativo {
+                    click(a.ini); // não arrastou: o clique de sempre
+                    return LRESULT(0);
+                }
+                fantasma_esconde();
+                let mut c_ = POINT::default();
+                let _ = GetCursorPos(&mut c_);
+                let mut rb = RECT::default();
+                let _ = GetWindowRect(crate::menubar::hwnd(), &mut rb);
+                let em_cima = PtInRect(&rb, c_).as_bool();
+                if em_cima {
+                    log!("central: {} posto na barra de menus", a.chave);
+                    shell::set_setting(a.chave, "1");
+                }
+                crate::menubar::vao_fim(em_cima); // no lugar do vão aberto
+                return LRESULT(0);
             }
             if cs.press_idx >= 0 {
                 cs.press_idx = -1;
@@ -4192,6 +4239,194 @@ pub fn bluetooth_batteries() -> Vec<BtDevice> {
 /// modo foto --medir: só repinta (o estado do foto() continua)
 pub fn foto_repinta() {
     paint();
+}
+
+// ---- arrastar um módulo para a barra de menus (como no Mac: Wi-Fi, Bluetooth e Som)
+struct Arrasto {
+    chave: &'static str,
+    sym: &'static str,
+    /// o glifo do Segoe para o símbolo que não é um .svg (o Bluetooth é desenhado à mão)
+    fb: u16,
+    ini: Ponto,
+    ativo: bool,
+    /// o módulo na Central (pt da janela): a cópia sai do lugar dele e o ponteiro a segura no mesmo ponto
+    caixa: RectF,
+}
+static ARRASTO: Global<Option<Arrasto>> = Global::new(None);
+/// o ajuste da barra de menus, o símbolo e o glifo do módulo que pode ir para ela
+fn item_da_barra(id: HitId) -> Option<(&'static str, &'static str, u16)> {
+    match id {
+        HitId::WifiBtn | HitId::Wifi => Some(("barra_wifi", "wifi", 0xE701)),
+        HitId::BtBtn | HitId::Bt => Some(("barra_bluetooth", "proprio.bluetooth", 0xE702)),
+        HitId::Sound => Some(("barra_som", "speaker.wave.3.fill", 0xE767)),
+        _ => None,
+    }
+}
+/// a linha do módulo na Central (o círculo e o nome, juntos): a cópia arrastada tem o tamanho dela
+fn modulo_caixa(id: HitId) -> RectF {
+    let par = match id {
+        HitId::WifiBtn | HitId::Wifi => [HitId::WifiBtn, HitId::Wifi],
+        HitId::BtBtn | HitId::Bt => [HitId::BtBtn, HitId::Bt],
+        _ => [id, id],
+    };
+    let mut r: Option<RectF> = None;
+    for h in c().hits.iter().filter(|h| par.contains(&h.id)) {
+        r = Some(match r {
+            None => h.r,
+            Some(a) => rf(a.left.min(h.r.left), a.top.min(h.r.top), a.right.max(h.r.right), a.bottom.max(h.r.bottom)),
+        });
+    }
+    r.unwrap_or(rf(0.0, 0.0, 170.0, 44.0))
+}
+/// a cópia que acompanha o ponteiro: o módulo meio transparente; em cima da barra de menus, o ícone dele no tamanho e na
+/// cor dos ícones da barra, já no lugar onde vai ficar
+static FANTASMA: Global<isize> = Global::new(0);
+/// o que está desenhado agora: 0 nada, 1 a cópia do módulo, 2 o ícone da barra
+static FANTASMA_MODO: Global<u8> = Global::new(0);
+unsafe extern "system" fn proc_fantasma(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if m == WM_NCHITTEST {
+        return LRESULT(HTTRANSPARENT as isize);
+    }
+    DefWindowProcW(h, m, w, l)
+}
+fn fantasma_janela() -> HWND {
+    unsafe {
+        if *FANTASMA.get() == 0 {
+            let hi = shell::inst();
+            let wc = WNDCLASSW { lpfnWndProc: Some(proc_fantasma), hInstance: hi, lpszClassName: w!("ShellCentralArrasto"), ..Default::default() };
+            RegisterClassW(&wc);
+            let h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, w!("ShellCentralArrasto"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, hi, None).unwrap_or_default();
+            *FANTASMA.get() = h.0 as isize;
+        }
+        HWND(*FANTASMA.get() as *mut c_void)
+    }
+}
+/// desenha num bitmap de `wpt` × `hpt` pt e põe a janela em `pos` (px da tela)
+unsafe fn fantasma_pinta(wpt: f32, hpt: f32, pos: POINT, desenho: &dyn Fn(&ID2D1RenderTarget)) {
+    let h = fantasma_janela();
+    if h.0.is_null() {
+        return;
+    }
+    let k = ui::scale(crate::menubar::hwnd());
+    let (wpx, hpx) = ((wpt * k).round() as i32, (hpt * k).round() as i32);
+    let tela = GetDC(None);
+    let mem = CreateCompatibleDC(tela);
+    let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: wpx, biHeight: -hpx, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+    let mut bits: *mut c_void = std::ptr::null_mut();
+    if let Ok(dib) = CreateDIBSection(tela, &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
+        let velho = SelectObject(mem, dib);
+        let props = D2D1_RENDER_TARGET_PROPERTIES { r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT, pixelFormat: D2D1_PIXEL_FORMAT { format: comum::windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0 * k, dpiY: 96.0 * k, ..Default::default() };
+        if let Ok(rt) = ui::d2d().CreateDCRenderTarget(&props) {
+            if rt.BindDC(mem, &RECT { left: 0, top: 0, right: wpx, bottom: hpx }).is_ok() {
+                rt.BeginDraw();
+                rt.Clear(Some(&col(0.0, 0.0, 0.0, 0.0)));
+                desenho(&rt.cast().unwrap());
+                let _ = rt.EndDraw(None, None);
+            }
+        }
+        let (zero, size) = (POINT::default(), SIZE { cx: wpx, cy: hpx });
+        let bf = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 };
+        let _ = UpdateLayeredWindow(h, None, Some(&pos), Some(&size), mem, Some(&zero), COLORREF(0), Some(&bf), ULW_ALPHA);
+        let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SelectObject(mem, velho);
+        let _ = DeleteObject(dib);
+    }
+    let _ = DeleteDC(mem);
+    ReleaseDC(None, tela);
+}
+/// o símbolo do módulo (o .svg, ou o glifo do Segoe sem ele)
+unsafe fn fantasma_simbolo(rt: &ID2D1RenderTarget, sym: &str, fb: u16, r: RectF, b: &ID2D1SolidColorBrush) {
+    let bb: ID2D1Brush = b.cast().unwrap();
+    if !simbolo::draw(rt, sym, r, &bb) {
+        let tf = ui::format((r.bottom - r.top) * 1.05, DWRITE_FONT_WEIGHT_NORMAL, true, DWRITE_TEXT_ALIGNMENT_CENTER);
+        rt.DrawText(&[fb], &tf, &r, b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    }
+}
+/// o ícone do item da barra embaixo do ponteiro (também usado para tirar um item da barra com Command + arrastar)
+pub fn fantasma_icone(sym: &str, fb: u16, c_: POINT) {
+    let k = ui::scale(crate::menubar::hwnd());
+    let (wpt, hpt) = (28.0f32, crate::menubar::bar_pt());
+    let pos = POINT { x: c_.x - (wpt * k / 2.0) as i32, y: c_.y - (hpt * k / 2.0) as i32 };
+    if *FANTASMA_MODO.get() == 2 {
+        fantasma_leva(pos);
+        return;
+    }
+    *FANTASMA_MODO.get() = 2;
+    let cor = crate::menubar::cor_texto();
+    unsafe {
+        fantasma_pinta(wpt, hpt, pos, &|rt| {
+            if let Ok(b) = rt.CreateSolidColorBrush(&cor, None) {
+                fantasma_simbolo(rt, sym, fb, rf(6.0, hpt / 2.0 - 8.0, wpt - 6.0, hpt / 2.0 + 8.0), &b);
+            }
+        });
+    }
+}
+fn fantasma_leva(pos: POINT) {
+    let h = fantasma_janela();
+    unsafe {
+        let _ = SetWindowPos(h, HWND_TOPMOST, pos.x, pos.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+/// um passo do arrasto: fora da barra, a cópia do módulo presa ao ponteiro no ponto onde foi pega; em cima dela, o ícone
+fn fantasma_arrasta(a: &Arrasto, c_: POINT) {
+    let mut rb = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(crate::menubar::hwnd(), &mut rb);
+    }
+    if unsafe { PtInRect(&rb, c_) }.as_bool() {
+        fantasma_icone(a.sym, a.fb, c_);
+        return;
+    }
+    let k = ui::scale(crate::menubar::hwnd());
+    let (wpt, hpt) = (a.caixa.right - a.caixa.left, a.caixa.bottom - a.caixa.top);
+    let pos = POINT { x: c_.x - ((a.ini.x - a.caixa.left) * k) as i32, y: c_.y - ((a.ini.y - a.caixa.top) * k) as i32 };
+    if *FANTASMA_MODO.get() == 1 {
+        fantasma_leva(pos);
+        return;
+    }
+    *FANTASMA_MODO.get() = 1;
+    let st = snapshot();
+    let escuro = ui::dark();
+    let (titulo, sub, ligado) = match a.chave {
+        "barra_wifi" => ("Wi‑Fi".to_string(), if st.radio[0] == 1 { if st.ssid.is_empty() { tr("Ligado") } else { st.ssid.clone() } } else { tr("Desligado") }, st.radio[0] == 1),
+        "barra_bluetooth" => ("Bluetooth".to_string(), if st.radio[1] == 1 { tr("Ligado") } else { tr("Desligado") }, st.radio[1] == 1),
+        _ => (tr("Som"), String::new(), true),
+    };
+    let (sym, fb) = (a.sym, a.fb);
+    unsafe {
+        fantasma_pinta(wpt, hpt, pos, &|rt| {
+            let Ok(b) = rt.CreateSolidColorBrush(&col(0.0, 0.0, 0.0, 0.0), None) else { return };
+            // como no Mac: a cópia do módulo, meio transparente, num fundo escuro e arredondado
+            b.SetColor(&if escuro { col(0.20, 0.20, 0.21, 0.55) } else { col(0.30, 0.30, 0.32, 0.45) });
+            rt.FillRoundedRectangle(&comum::rr(rf(0.0, 0.0, wpt, hpt), 10.0, 10.0), &b);
+            let d = (hpt - 12.0).min(32.0);
+            let cx = 6.0 + d / 2.0;
+            b.SetColor(&if ligado { col(0.04, 0.52, 1.0, 0.85) } else { col(1.0, 1.0, 1.0, 0.25) });
+            rt.FillEllipse(&comum::ell(pt(cx, hpt / 2.0), d / 2.0, d / 2.0), &b);
+            b.SetColor(&col(1.0, 1.0, 1.0, 0.9));
+            fantasma_simbolo(rt, sym, fb, rf(cx - d * 0.3, hpt / 2.0 - d * 0.3, cx + d * 0.3, hpt / 2.0 + d * 0.3), &b);
+            let tx = 6.0 + d + 9.0;
+            let tf = ui::fmt(13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            let tf2 = ui::fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL);
+            b.SetColor(&col(1.0, 1.0, 1.0, 0.85));
+            if sub.is_empty() {
+                ui::text(rt, &titulo, &tf, rf(tx, 0.0, wpt - 4.0, hpt), &b.cast().unwrap());
+            } else {
+                ui::text(rt, &titulo, &tf, rf(tx, hpt / 2.0 - 16.0, wpt - 4.0, hpt / 2.0), &b.cast().unwrap());
+                b.SetColor(&col(1.0, 1.0, 1.0, 0.6));
+                ui::text(rt, &sub, &tf2, rf(tx, hpt / 2.0, wpt - 4.0, hpt / 2.0 + 14.0), &b.cast().unwrap());
+            }
+        });
+    }
+}
+pub fn fantasma_esconde() {
+    *FANTASMA_MODO.get() = 0;
+    let h = HWND(*FANTASMA.get() as *mut c_void);
+    if !h.0.is_null() {
+        unsafe {
+            let _ = ShowWindow(h, SW_HIDE);
+        }
+    }
 }
 #[cfg(test)]
 mod testes_brilho {

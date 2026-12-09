@@ -1384,6 +1384,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     if liquid::on() && !bg_on0 {
         fgc = if dark { col(1.0, 1.0, 1.0, 0.96) } else { col(0.0, 0.0, 0.0, 0.90) };
     }
+    *COR_TEXTO.get() = fgc;
     let liq = backdrop::liquid();
     let bg_on = bar_background();
     let mut veil = if dark { col(0.06, 0.06, 0.07, 0.18) } else { col(1.0, 1.0, 1.0, 0.26) };
@@ -1572,7 +1573,8 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         }
     }
     // a Siri entre o relógio e a Central de Controle (só com um serviço escolhido; barra_siri=0 tira)
-    if siri::pronta() && shell::setting("barra_siri", "1") != "0" {
+    // movida com Command (Ctrl) + arrastar, ela passa para a fila dos itens que mudam de lugar, à esquerda da Central
+    if siri::pronta() && shell::setting("barra_siri", "1") != "0" && !ordem().contains(&"barra_siri") {
         let bx = slot(16.0, Kind::Siri, 0, &mut r);
         if !sym("apple.intelligence", bx, 16.0) {
             rt.DrawEllipse(&ell(pt((bx.left + bx.right) / 2.0, hh / 2.0), 6.5, 6.5), &br, 1.6, None);
@@ -1584,24 +1586,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             draw_cc(rt, &br, (bx.left + bx.right) / 2.0, hh / 2.0);
         }
     }
-    if !leo && shell::setting("barra_spotlight", "1") == "1" {
-        let bx = slot(15.0, Kind::Spot, 0, &mut r);
-        if !sym("magnifyingglass", bx, 15.0) {
-            glyph(0xE721, bx);
-        }
-    }
     let st = s().st.clone();
-    if shell::setting("barra_teclado", "1") == "1" {
-        // fonte de entrada: a sigla num quadradinho (como o "A" do ABC)
-        let t = input_badge(st.hkl);
-        let tfb = s().tf_badge.clone().unwrap();
-        let tw = 15f32.max(ui::text_width(&tfb, &t) + 7.0);
-        let bx = slot(tw, Kind::Input, 0, &mut r);
-        let kk = rf(bx.left, hh / 2.0 - 7.5, bx.right, hh / 2.0 + 7.5);
-        rt.FillRoundedRectangle(&comum::rr(kk, 3.5, 3.5), &br);
-        br.SetColor(&if dark { col(0.13, 0.13, 0.14, 1.0) } else { col(0.96, 0.96, 0.96, 1.0) });
-        txt(rt, &t, &tfb, rf(kk.left, kk.top - 0.5, kk.right, kk.bottom - 0.5), &br);
-    }
     // PR #178: o Bluetooth e a bateria dos dispositivos escolhidos (menu do Bluetooth > "Mostrar na barra de menus");
     // com baterias o grupo fica logo depois da fonte de entrada; sem elas, o símbolo fica no lugar de antes
     let show_bt = st.bt && shell::setting("barra_bluetooth", "0") == "1";
@@ -1615,7 +1600,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     let mut baterias: Vec<Bateria> = Vec::new();
     let mut bt_w = if show_bt { 9.0f32 } else { 0.0 };
     let escolhidos = shell::setting("barra_baterias_bt", "");
-    let bt_inset = if bs().hits.last().map(|h| h.kind == Kind::Input).unwrap_or(false) { padd.min(2.0) } else { padd };
+    let bt_inset = padd.min(2.0);
     if !escolhidos.is_empty() {
         for d in central::bluetooth_batteries() {
             if !escolhidos.contains(&format!("|{}|", d.address)) {
@@ -1646,7 +1631,8 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     }
     // o rádio e as baterias abrem o mesmo menu e dividem a mesma área de clique
     let draw_bluetooth = |r: &mut f32| {
-        let grupo = slot_in(bt_w, Kind::Bt, 0, r, if baterias.is_empty() { padd } else { bt_inset });
+        let junto = bs().hits.last().map(|h| h.kind == Kind::Input).unwrap_or(false);
+        let grupo = slot_in(bt_w, Kind::Bt, 0, r, if baterias.is_empty() || !junto { padd } else { bt_inset });
         let mut x = grupo.left;
         if show_bt {
             // o símbolo do Bluetooth do Mac (não está no SF Symbols público)
@@ -1673,83 +1659,132 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             x += b.w + device_gap;
         }
     };
-    if !baterias.is_empty() {
-        draw_bluetooth(&mut r);
-    }
     // PR #458 (Enesuygurs, issue #409): o ícone de rede aparece sempre com "Mostrar na Barra de Menus" ligado. Antes sumia
     // no cabo com o Wi-Fi desconectado e em quem não tem placa Wi-Fi, e não havia ícone de Ethernet.
     // Wi-Fi conectado > cabo (Ethernet) > Wi-Fi riscado
-    if shell::setting("barra_wifi", "1") == "1" {
-        let bx = slot(18.0, Kind::Net, 0, &mut r);
-        if st.wired && !st.wifi_on {
-            glyph(0xE839, bx); // Ethernet (Segoe Fluent Icons e MDL2 Assets)
-        } else if !sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, bx, 14.0) {
-            glyph(0xE701, bx);
-        }
-    }
-    if st.batt && shell::setting("barra_bateria", "1") == "1" {
-        let name = if st.charging {
-            "battery.100percent.bolt"
-        } else if st.pct > 87 {
-            "battery.100percent"
-        } else if st.pct > 62 {
-            "battery.75percent"
-        } else if st.pct > 37 {
-            "battery.50percent"
-        } else if st.pct > 12 {
-            "battery.25percent"
-        } else {
-            "battery.0percent"
-        };
-        if liquid::golden() {
-            // macOS 27: a porcentagem DENTRO do ícone (corpo cheio 25 × 12, número vazado, raio quando carrega)
-            let bx = slot(29.0, Kind::Batt, 0, &mut r);
-            let cy = hh / 2.0;
-            let body = rf(bx.left, cy - 6.0, bx.left + 25.0, cy + 6.0);
-            rt.FillRoundedRectangle(&comum::rr(body, 4.0, 4.0), &br);
-            rt.FillRoundedRectangle(&comum::rr(rf(body.right + 1.0, cy - 2.5, body.right + 2.8, cy + 2.5), 1.0, 1.0), &br);
-            let tfb = ui::format(9.5, DWRITE_FONT_WEIGHT_BOLD, false, DWRITE_TEXT_ALIGNMENT_CENTER);
-            br.SetColor(&if dark { col(0.15, 0.13, 0.12, 0.92) } else { col(1.0, 1.0, 1.0, 0.95) });
-            let trr = rf(body.left, body.top - 0.5, body.right - if st.charging { 6.0 } else { 0.0 }, body.bottom - 0.5);
-            txt(rt, &st.pct.clamp(0, 100).to_string(), &tfb, trr, &br);
-            if st.charging {
-                let bx0 = body.right - 6.5;
-                if let Ok(g) = ui::d2d().CreatePathGeometry() {
-                    if let Ok(sk) = g.Open() {
-                        sk.BeginFigure(pt(bx0 + 2.6, cy - 4.5), D2D1_FIGURE_BEGIN_FILLED);
-                        sk.AddLines(&[pt(bx0, cy + 0.6), pt(bx0 + 1.9, cy + 0.6), pt(bx0 + 1.1, cy + 4.5), pt(bx0 + 3.8, cy - 0.8), pt(bx0 + 1.9, cy - 0.8)]);
-                        sk.EndFigure(D2D1_FIGURE_END_CLOSED);
-                        let _ = sk.Close();
-                        rt.FillGeometry(&g, &br, None);
-                    }
+    // Wi-Fi, bateria, som, Bluetooth, fonte de entrada, Spotlight e Siri na ordem guardada (Command/Ctrl + arrastar muda); arrastando um deles (da barra ou da
+    // Central de Controle), o que é arrastado sai do lugar e os vizinhos se afastam para abrir o vão onde ele vai cair
+    let principal = bar == s().bar;
+    let vao = if principal { VAO.get().clone() } else { Vao::default() };
+    let visivel = |k: &str| match k {
+        "barra_wifi" => shell::setting("barra_wifi", "1") == "1",
+        "barra_bateria" => st.batt && shell::setting("barra_bateria", "1") == "1",
+        "barra_som" => st.sound && shell::setting("barra_som", "0") == "1",
+        "barra_bluetooth" => show_bt || !baterias.is_empty(),
+        "barra_teclado" => shell::setting("barra_teclado", "1") == "1",
+        "barra_spotlight" => !leo && shell::setting("barra_spotlight", "1") == "1",
+        "barra_siri" => siri::pronta() && shell::setting("barra_siri", "1") != "0",
+        _ => false,
+    };
+    let vis: Vec<&'static str> = ordem().into_iter().filter(|k| Some(*k) != vao.arrastado && visivel(k)).collect();
+    let mut centros: Vec<(&'static str, f32)> = Vec::new();
+    let mut desloc = 0.0f32;
+    for j in (0..vis.len()).rev() {
+        let v = vao.larg.get(j + 1).copied().unwrap_or(0.0);
+        r -= v;
+        desloc += v;
+        let r0 = r;
+        match vis[j] {
+            "barra_wifi" => {
+                let bx = slot(18.0, Kind::Net, 0, &mut r);
+                if st.wired && !st.wifi_on {
+                    glyph(0xE839, bx); // Ethernet (Segoe Fluent Icons e MDL2 Assets)
+                } else if !sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, bx, 14.0) {
+                    glyph(0xE701, bx);
                 }
             }
-            br.SetColor(&fg_or_lit());
-        } else {
-            let bx = slot(27.0, Kind::Batt, 0, &mut r);
-            sym(name, bx, 13.0);
+            "barra_bateria" => {
+                let name = if st.charging {
+                    "battery.100percent.bolt"
+                } else if st.pct > 87 {
+                    "battery.100percent"
+                } else if st.pct > 62 {
+                    "battery.75percent"
+                } else if st.pct > 37 {
+                    "battery.50percent"
+                } else if st.pct > 12 {
+                    "battery.25percent"
+                } else {
+                    "battery.0percent"
+                };
+                if liquid::golden() {
+                    // macOS 27: a porcentagem DENTRO do ícone (corpo cheio 25 × 12, número vazado, raio quando carrega)
+                    let bx = slot(29.0, Kind::Batt, 0, &mut r);
+                    let cy = hh / 2.0;
+                    let body = rf(bx.left, cy - 6.0, bx.left + 25.0, cy + 6.0);
+                    rt.FillRoundedRectangle(&comum::rr(body, 4.0, 4.0), &br);
+                    rt.FillRoundedRectangle(&comum::rr(rf(body.right + 1.0, cy - 2.5, body.right + 2.8, cy + 2.5), 1.0, 1.0), &br);
+                    let tfb = ui::format(9.5, DWRITE_FONT_WEIGHT_BOLD, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+                    br.SetColor(&if dark { col(0.15, 0.13, 0.12, 0.92) } else { col(1.0, 1.0, 1.0, 0.95) });
+                    let trr = rf(body.left, body.top - 0.5, body.right - if st.charging { 6.0 } else { 0.0 }, body.bottom - 0.5);
+                    txt(rt, &st.pct.clamp(0, 100).to_string(), &tfb, trr, &br);
+                    if st.charging {
+                        let bx0 = body.right - 6.5;
+                        if let Ok(g) = ui::d2d().CreatePathGeometry() {
+                            if let Ok(sk) = g.Open() {
+                                sk.BeginFigure(pt(bx0 + 2.6, cy - 4.5), D2D1_FIGURE_BEGIN_FILLED);
+                                sk.AddLines(&[pt(bx0, cy + 0.6), pt(bx0 + 1.9, cy + 0.6), pt(bx0 + 1.1, cy + 4.5), pt(bx0 + 3.8, cy - 0.8), pt(bx0 + 1.9, cy - 0.8)]);
+                                sk.EndFigure(D2D1_FIGURE_END_CLOSED);
+                                let _ = sk.Close();
+                                rt.FillGeometry(&g, &br, None);
+                            }
+                        }
+                    }
+                    br.SetColor(&fg_or_lit());
+                } else {
+                    let bx = slot(27.0, Kind::Batt, 0, &mut r);
+                    sym(name, bx, 13.0);
+                }
+            }
+            "barra_som" => {
+                let name = if st.muted {
+                    "speaker.slash.fill"
+                } else if st.phones {
+                    "headphones"
+                } else if st.vol < 0.01 {
+                    "speaker.fill"
+                } else if st.vol < 0.34 {
+                    "speaker.wave.1.fill"
+                } else if st.vol < 0.67 {
+                    "speaker.wave.2.fill"
+                } else {
+                    "speaker.wave.3.fill"
+                };
+                let bx = slot(if st.phones { 16.0 } else { 21.0 }, Kind::Sound, 0, &mut r);
+                sym(name, bx, if st.phones { 16.0 } else { 14.0 });
+            }
+            "barra_teclado" => {
+            // fonte de entrada: a sigla num quadradinho (como o "A" do ABC)
+            let t = input_badge(st.hkl);
+            let tfb = s().tf_badge.clone().unwrap();
+            let tw = 15f32.max(ui::text_width(&tfb, &t) + 7.0);
+            let bx = slot(tw, Kind::Input, 0, &mut r);
+            let kk = rf(bx.left, hh / 2.0 - 7.5, bx.right, hh / 2.0 + 7.5);
+            rt.FillRoundedRectangle(&comum::rr(kk, 3.5, 3.5), &br);
+            br.SetColor(&if dark { col(0.13, 0.13, 0.14, 1.0) } else { col(0.96, 0.96, 0.96, 1.0) });
+            txt(rt, &t, &tfb, rf(kk.left, kk.top - 0.5, kk.right, kk.bottom - 0.5), &br);
+            }
+            "barra_spotlight" => {
+                let bx = slot(15.0, Kind::Spot, 0, &mut r);
+                if !sym("magnifyingglass", bx, 15.0) {
+                    glyph(0xE721, bx);
+                }
+            }
+            "barra_siri" => {
+                let bx = slot(16.0, Kind::Siri, 0, &mut r);
+                if !sym("apple.intelligence", bx, 16.0) {
+                    rt.DrawEllipse(&ell(pt((bx.left + bx.right) / 2.0, hh / 2.0), 6.5, 6.5), &br, 1.6, None);
+                }
+            }
+            _ => draw_bluetooth(&mut r),
         }
+        // o centro sem os vãos: é por ele que o arrasto acha entre quais dois itens o vão abre
+        centros.push((vis[j], (r + r0) / 2.0 + desloc));
     }
-    // Som e Bluetooth: no Mac ficam fora da barra por padrão
-    if st.sound && shell::setting("barra_som", "0") == "1" {
-        let name = if st.muted {
-            "speaker.slash.fill"
-        } else if st.phones {
-            "headphones"
-        } else if st.vol < 0.01 {
-            "speaker.fill"
-        } else if st.vol < 0.34 {
-            "speaker.wave.1.fill"
-        } else if st.vol < 0.67 {
-            "speaker.wave.2.fill"
-        } else {
-            "speaker.wave.3.fill"
-        };
-        let bx = slot(if st.phones { 16.0 } else { 21.0 }, Kind::Sound, 0, &mut r);
-        sym(name, bx, if st.phones { 16.0 } else { 14.0 });
-    }
-    if baterias.is_empty() && show_bt {
-        draw_bluetooth(&mut r);
+    r -= vao.larg[0];
+    if principal {
+        centros.reverse();
+        *CENTROS.get() = centros;
     }
     // issue #44: uso do sistema, como os apps de monitor do Mac (o nome pequeno em cima e a porcentagem embaixo)
     {
@@ -2215,6 +2250,162 @@ fn run(id: i32, app: Option<&mut App>) {
                 }
             }
         }
+    }
+}
+/// a cor dos ícones da barra no último desenho (o módulo arrastado da Central vira um ícone nela)
+static COR_TEXTO: Global<Cor> = Global::new(Cor { r: 1.0, g: 1.0, b: 1.0, a: 0.92 });
+pub fn cor_texto() -> Cor {
+    *COR_TEXTO.get()
+}
+/// os itens do sistema que mudam de lugar, da esquerda para a direita (o padrão é a ordem do Mac)
+/// (a Siri não entra no padrão: fica entre a Central e o relógio até ser movida)
+const ORDEM_PADRAO: [&str; 6] = ["barra_bluetooth", "barra_som", "barra_bateria", "barra_wifi", "barra_teclado", "barra_spotlight"];
+const MOVEIS: [&str; 7] = ["barra_bluetooth", "barra_som", "barra_bateria", "barra_wifi", "barra_teclado", "barra_spotlight", "barra_siri"];
+fn ordem() -> Vec<&'static str> {
+    let guardada = shell::setting("barra_ordem", "");
+    let mut o: Vec<&'static str> = guardada.split(',').filter_map(|k| MOVEIS.iter().find(|p| **p == k.trim()).copied()).collect();
+    o.dedup();
+    for (i, k) in ORDEM_PADRAO.iter().enumerate() {
+        if !o.contains(k) {
+            o.insert(i.min(o.len()), k);
+        }
+    }
+    o
+}
+/// o vão aberto na barra durante um arrasto: alvo é a posição entre os itens visíveis (0 = antes do primeiro, à
+/// esquerda) e larg, a largura de agora de cada vão (anima até a do item no alvo e até zero nos outros)
+#[derive(Clone, Default)]
+struct Vao {
+    arrastado: Option<&'static str>,
+    alvo: Option<usize>,
+    w: f32,
+    larg: [f32; 10],
+}
+static VAO: Global<Vao> = Global::new(Vao { arrastado: None, alvo: None, w: 0.0, larg: [0.0; 10] });
+static CENTROS: Global<Vec<(&'static str, f32)>> = Global::new(Vec::new());
+/// os quadros do vão vêm do relógio de quadros (no ritmo da tela), não de um timer de 16 ms que atrasava e dava trancos
+const WM_VAO_QUADRO: u32 = WM_APP + 47;
+static VAO_T: Global<f64> = Global::new(0.0);
+/// só a barra principal tem o vão: redesenha só ela
+fn render_principal() {
+    let keep = s().cur;
+    s().cur = HWND::default();
+    render();
+    s().cur = keep;
+}
+/// a largura que o item ocupa na barra (o vão que se abre para ele)
+fn largura_item(chave: &str) -> f32 {
+    let st = &s().st;
+    let w = match chave {
+        "barra_wifi" => 18.0,
+        "barra_som" => if st.phones { 16.0 } else { 21.0 },
+        "barra_bateria" => if liquid::golden() { 29.0 } else { 27.0 },
+        "barra_spotlight" => 15.0,
+        "barra_siri" => 16.0,
+        "barra_teclado" => s().tf_badge.clone().map(|tfb| 15f32.max(ui::text_width(&tfb, &input_badge(st.hkl)) + 7.0)).unwrap_or(15.0),
+        _ => 9.0,
+    };
+    w + 2.0 * pad()
+}
+/// um passo do arrasto de um item da barra: com o ponteiro em cima da barra principal, o vão abre entre os dois itens
+/// mais perto; fora dela, fecha
+pub fn vao(chave: &'static str, c_: Option<POINT>) {
+    if s().bar.0.is_null() {
+        return;
+    }
+    let v = VAO.get();
+    if v.arrastado != Some(chave) {
+        // começa: o item que já está na barra sai do lugar com o vão do tamanho dele, sem pulo
+        v.arrastado = Some(chave);
+        v.larg = [0.0; 10];
+        if let Some(i) = CENTROS.get().iter().position(|c| c.0 == chave) {
+            v.larg[i] = largura_item(chave);
+        }
+    }
+    v.w = largura_item(chave);
+    v.alvo = None;
+    if let Some(c_) = c_ {
+        let bar = s().bar;
+        let mut wr = RECT::default();
+        unsafe {
+            let _ = GetWindowRect(bar, &mut wr);
+        }
+        if unsafe { PtInRect(&wr, c_) }.as_bool() {
+            let x = (c_.x - wr.left) as f32 / ui::scale(bar);
+            v.alvo = Some(CENTROS.get().iter().filter(|c| c.0 != chave && c.1 < x).count());
+        }
+    }
+    if *VAO_T.get() == 0.0 {
+        *VAO_T.get() = crate::anim::now();
+    }
+    ui::frame_clock(s().bar, WM_VAO_QUADRO, true);
+}
+/// um quadro da animação do vão; para quando todos chegaram
+fn vao_passo() {
+    let v = VAO.get();
+    let agora = crate::anim::now();
+    let dt = (agora - *VAO_T.get()).clamp(0.0, 0.05) as f32;
+    *VAO_T.get() = agora;
+    // aproximação pelo tempo (constante de ~60 ms): igual em qualquer taxa de quadros
+    let k = 1.0 - (-dt / 0.06).exp();
+    let mut parado = true;
+    for (i, l) in v.larg.iter_mut().enumerate() {
+        let alvo = if v.alvo == Some(i) { v.w } else { 0.0 };
+        *l += (alvo - *l) * k;
+        if (alvo - *l).abs() < 0.5 {
+            *l = alvo;
+        } else {
+            parado = false;
+        }
+    }
+    if parado {
+        ui::frame_clock(s().bar, WM_VAO_QUADRO, false);
+        *VAO_T.get() = 0.0;
+    }
+    if s().open < 0 {
+        render_principal();
+    }
+}
+/// o arrasto acabou: soltando em cima da barra (true, com o vão aberto), o item fica no lugar do vão
+pub fn vao_fim(soltar: bool) {
+    let v = VAO.get().clone();
+    if let (true, Some(ch), Some(p)) = (soltar, v.arrastado, v.alvo) {
+        let vis: Vec<&'static str> = CENTROS.get().iter().map(|c| c.0).filter(|k| *k != ch).collect();
+        let mut o = ordem();
+        o.retain(|k| *k != ch);
+        let pos = if let Some(dir) = vis.get(p) {
+            o.iter().position(|k| k == dir).unwrap_or(o.len())
+        } else if let Some(esq) = p.checked_sub(1).and_then(|i| vis.get(i)) {
+            o.iter().position(|k| k == esq).map(|i| i + 1).unwrap_or(o.len())
+        } else {
+            o.len()
+        };
+        o.insert(pos, ch);
+        shell::set_setting("barra_ordem", &o.join(","));
+    }
+    *VAO.get() = Vao::default();
+    ui::frame_clock(s().bar, WM_VAO_QUADRO, false);
+    *VAO_T.get() = 0.0;
+    update();
+    // o update só redesenha se acha que algo mudou (e não olha os ajustes): o item tirado ou movido sumia só no tique
+    // seguinte do relógio; redesenha já
+    if s().open < 0 {
+        render_all();
+    }
+}
+/// Wi-Fi, Bluetooth, Som, bateria, fonte de entrada, Spotlight e Siri na barra: Command (Ctrl) + arrastar para fora da barra tira o item dela, como no Mac;
+/// soltando em cima da barra, muda de lugar
+static TIRAR: Global<Option<(&'static str, &'static str, u16, POINT, bool)>> = Global::new(None);
+fn item_tiravel(k: Kind) -> Option<(&'static str, &'static str, u16)> {
+    match k {
+        Kind::Net => Some(("barra_wifi", "wifi", 0xE701)),
+        Kind::Bt => Some(("barra_bluetooth", "proprio.bluetooth", 0xE702)),
+        Kind::Sound => Some(("barra_som", "speaker.wave.3.fill", 0xE767)),
+        Kind::Batt => Some(("barra_bateria", "battery.100percent", 0xE850)),
+        Kind::Input => Some(("barra_teclado", "keyboard", 0xE765)),
+        Kind::Spot if !liquid::leopard() => Some(("barra_spotlight", "magnifyingglass", 0xE721)),
+        Kind::Siri => Some(("barra_siri", "apple.intelligence", 0xE720)),
+        _ => None,
     }
 }
 fn show_at(hit: i32, items: &[Item]) -> i32 {
@@ -2769,6 +2960,14 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                     s().cur = keep;
                     return LRESULT(0);
                 }
+                if let Some((chave, sym, fb)) = hits.iter().find(|t| p.x >= t.r.left && p.x < t.r.right).and_then(|t| item_tiravel(t.kind)) {
+                    let mut c_ = POINT::default();
+                    let _ = GetCursorPos(&mut c_);
+                    *TIRAR.get() = Some((chave, sym, fb, c_, false));
+                    SetCapture(h);
+                    s().cur = keep;
+                    return LRESULT(0);
+                }
             }
             click(p, m == WM_RBUTTONUP);
             s().cur = keep;
@@ -2816,6 +3015,42 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             }
             *DRAG.get() = (-1, 0);
             render_all();
+            return LRESULT(0);
+        }
+        WM_MOUSEMOVE if TIRAR.get().is_some() => {
+            let mut c_ = POINT::default();
+            let _ = GetCursorPos(&mut c_);
+            if let Some(t) = TIRAR.get().as_mut() {
+                if !t.4 && ((c_.x - t.3.x).abs() + (c_.y - t.3.y).abs()) > 4 {
+                    t.4 = true;
+                }
+                if t.4 {
+                    crate::central::fantasma_icone(t.1, t.2, c_);
+                    vao(t.0, Some(c_));
+                }
+            }
+            return LRESULT(0);
+        }
+        WM_LBUTTONUP | WM_CAPTURECHANGED if TIRAR.get().is_some() => {
+            let (chave, _, _, _, ativo) = TIRAR.get().take().unwrap();
+            if GetCapture() == h {
+                let _ = ReleaseCapture();
+            }
+            crate::central::fantasma_esconde();
+            let mut c_ = POINT::default();
+            let _ = GetCursorPos(&mut c_);
+            let mut rb = RECT::default();
+            let _ = GetWindowRect(h, &mut rb);
+            if !ativo {
+                return LRESULT(0);
+            }
+            if m == WM_LBUTTONUP && !PtInRect(&rb, c_).as_bool() {
+                log!("barra: {chave} tirado da barra de menus");
+                shell::set_setting(chave, "0");
+                vao_fim(false);
+            } else {
+                vao_fim(m == WM_LBUTTONUP);
+            }
             return LRESULT(0);
         }
         WM_MOUSEMOVE if DRAG.get().0 >= 0 && DRAG.get().1 == h.0 as isize => {
@@ -2927,6 +3162,10 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         }
         WM_WINDOWPOSCHANGED => sync_vidro(h),
         WM_DESTROY => drop_vidro(h),
+        WM_VAO_QUADRO => {
+            vao_passo();
+            return LRESULT(0);
+        }
         WM_BARSTATUS => {
             pega_status();
             update();
