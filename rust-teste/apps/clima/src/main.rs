@@ -784,6 +784,27 @@ fn paint() {
     end_paint();
 }
 
+/// campo sobre o nome do cartão `i`; só o Enter grava (Esc ou clique fora deixam o nome como estava)
+fn renomear(i: usize) {
+    if i == 0 || i >= a().places.len() {
+        return; // o "Meu Local" tem o rótulo do app
+    }
+    a().side = true;
+    let g = bar() > 0.0;
+    // as mesmas posições dos cartões em paint_golden() e paint()
+    let (y, x0, x1) = if g { (108.0 + 76.0 * i as f32, 21.0, 202.0) } else { (48.0 + 78.0 * i as f32, 20.0, SB_W - 68.0) };
+    field_open(rf(x0, y + 8.0, x1, y + 30.0), &a().places[i].name.clone(), 13.0, true, move |t, key| {
+        let nome: String = t.trim().chars().take(60).collect();
+        if key == VK_RETURN.0 as i32 && !nome.is_empty() {
+            if let Some(p) = a().places.get_mut(i) {
+                p.name = nome;
+                save();
+            }
+        }
+    });
+    invalidate();
+}
+
 fn open_search() {
     let g = bar() > 0.0;
     let fr = if g { rf(40.0, 71.0, 252.0, 89.0) } else { rf(12.0, 12.0, SB_W - 46.0, 36.0) };
@@ -852,6 +873,11 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                         save();
                         fetch(a().sel as usize);
                         a().status.clear();
+                        // adicionado só pelas coordenadas: já oferece o nome (GitHub #81)
+                        let n = &a().places[a().sel as usize];
+                        if n.name == format!("{}, {}", n.lat, n.lon) {
+                            renomear(a().sel as usize);
+                        }
                     } else {
                         a().status = tr("Cidade não encontrada.");
                     }
@@ -910,11 +936,15 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                                 if let Ok(mm) = CreatePopupMenu() {
                                     if ht.arg > 0 {
                                         append_menu(mm, MF_STRING, 2, &tr("Usar como Meu Local"));
+                                        append_menu(mm, MF_STRING, 3, &tr("Renomear"));
                                     }
                                     append_menu(mm, MF_STRING | if a().places.len() > 1 { MF_ENABLED } else { MF_GRAYED }, 1, &tr("Apagar"));
                                     let k = TrackPopupMenu(mm, TPM_RETURNCMD | TPM_RIGHTBUTTON, scr.x, scr.y, 0, h, None).0;
                                     let _ = DestroyMenu(mm);
-                                    if k == 2 {
+                                    if k == 3 {
+                                        a().sel = ht.arg;
+                                        renomear(ht.arg as usize);
+                                    } else if k == 2 {
                                         a().places.swap(0, ht.arg as usize);
                                         set_my_place(0);
                                         a().sel = 0;
