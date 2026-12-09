@@ -2661,6 +2661,17 @@ pub fn rodar(args: &[String]) -> i32 {
         apps::ours().push(g_msg);
         let _ = ChangeWindowMessageFilterEx(g_msg, RegisterWindowMessageW(w!("WacOSMenuVidro")), MSGFLT_ALLOW, None);
         atualizacao::start(g_msg);
+        // cantos do Mac pelo DWM (cantos_dwm=1): o ajudante elevado desta versão ainda não instalado pede o UAC uma vez,
+        // depois que o Shell subiu; recusado, o ajuste volta a desligado
+        if shell::setting("cantos_dwm", "0") == "1" && !comum::cantos_dwm::instalado() {
+            let _ = std::thread::Builder::new().name("cantos_dwm".into()).spawn(|| {
+                std::thread::sleep(std::time::Duration::from_secs(8));
+                if !comum::cantos_dwm::instalar_se_preciso() {
+                    log!("cantos_dwm: ajudante não instalado (UAC recusado?): ajuste desligado");
+                    shell::set_setting("cantos_dwm", "0");
+                }
+            });
+        }
         boot::progress(0.2);
         let ok = menubar::create(hi) && dock::create(hi) && launchpad::create(hi) && missioncontrol::create(hi) && central::create(hi) && spotlight::create(hi) && alertas::create(hi) && sobre::create(hi) && seletor::create(hi) && som::create(hi);
         if !ok {

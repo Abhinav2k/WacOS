@@ -876,3 +876,5 @@
 { L"Opcional: cole sua chave grátis (50 pedidos/mês) do macosicons.com. Fica cifrada com DPAPI neste PC. Deixe vazio para remover.", L"Optional: Füge deinen kostenlosen Schlüssel (50 Anfragen/Monat) von macosicons.com ein. Er wird auf diesem PC mit DPAPI verschlüsselt. Leer lassen zum Entfernen." },
 { L"Cache de ícones", L"Symbol-Cache" },
 { L"Limpar Cache", L"Cache leeren" },
+{ L"Cantos do Mac em todos os apps", L"Mac-Ecken in allen Apps" },
+{ L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Windows rundet die Ecken aller Fenster mit dem Radius des Designs ab, auch in Chrome und Electron-Apps, mit passendem Rand und Schatten. Fragt einmal nach Administratorrechten." },

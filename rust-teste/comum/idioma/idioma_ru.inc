@@ -876,3 +876,5 @@
 { L"Opcional: cole sua chave grátis (50 pedidos/mês) do macosicons.com. Fica cifrada com DPAPI neste PC. Deixe vazio para remover.", L"Необязательно: вставьте бесплатный ключ (50 запросов в месяц) с macosicons.com. Он хранится на этом ПК в зашифрованном виде (DPAPI). Оставьте пустым, чтобы удалить." },
 { L"Cache de ícones", L"Кэш значков" },
 { L"Limpar Cache", L"Очистить кэш" },
+{ L"Cantos do Mac em todos os apps", L"Углы Mac во всех приложениях" },
+{ L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Windows скругляет углы всех окон с радиусом темы, включая Chrome и приложения Electron, вместе с рамкой и тенью. Один раз запрашивает права администратора." },

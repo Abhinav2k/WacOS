@@ -1112,3 +1112,5 @@
 { L"Opcional: cole sua chave grátis (50 pedidos/mês) do macosicons.com. Fica cifrada com DPAPI neste PC. Deixe vazio para remover.", L"İsteğe bağlı: macosicons.com’daki ücretsiz anahtarınızı (ayda 50 istek) yapıştırın. Bu bilgisayarda DPAPI ile şifrelenmiş olarak saklanır. Kaldırmak için boş bırakın." },
 { L"Cache de ícones", L"Simge önbelleği" },
 { L"Limpar Cache", L"Önbelleği Temizle" },
+{ L"Cantos do Mac em todos os apps", L"Tüm uygulamalarda Mac köşeleri" },
+{ L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Windows, Chrome ve Electron uygulamaları dahil tüm pencerelerin köşelerini temanın yarıçapıyla yuvarlar; kenarlık ve gölge de uyum sağlar. Bir kez yönetici izni ister." },

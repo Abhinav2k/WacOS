@@ -1418,7 +1418,15 @@ pub fn experimental() -> Page {
     let mut direita = flag1("Botões da janela à direita", "semaforos_direita", "0");
     direita.detail = "Para quem vem do Windows: minimizar, ampliar e fechar ficam no canto direito da barra de título, com o fechar na ponta. Não vale nos apps com barra própria.".into();
     // pedido no Discord (IggY): escolher os apps que ficam sem os botões do Mac (janelas-excluidas.txt)
-    p.groups.push(g(vec![tit, propria, direita, crate::excluidas::linha()], "Janelas", ""));
+    // os cantos pelo próprio DWM (comum::cantos_dwm): liga pedindo o UAC para instalar o ajudante; recusado, volta
+    let cantos = toggle("Cantos do Mac em todos os apps", || setting("cantos_dwm", "0") == "1", |v| {
+        set_setting("cantos_dwm", if v { "1" } else { "0" });
+        if v && !comum::cantos_dwm::instalar_se_preciso() {
+            set_setting("cantos_dwm", "0");
+        }
+        rebuild();
+    }, "O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.");
+    p.groups.push(g(vec![tit, propria, direita, cantos, crate::excluidas::linha()], "Janelas", ""));
     // o Configurações do Windows trazido para cá (w_*.rs): os links ms-settings: e a janela dele viram este Ajustes
     let mut no_lugar = flag1("Abrir este Ajustes no lugar das Configurações do Windows", "ajustes_no_lugar_windows", "0");
     no_lugar.detail = "Os links para as Configurações do Windows (de apps, do Spotlight, do menu da área de trabalho) abrem a página equivalente daqui. O que só o Windows muda continua abrindo nele pelo botão \"Abrir no Windows…\".".into();

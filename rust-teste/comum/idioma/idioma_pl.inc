@@ -876,3 +876,5 @@
 { L"Opcional: cole sua chave grátis (50 pedidos/mês) do macosicons.com. Fica cifrada com DPAPI neste PC. Deixe vazio para remover.", L"Opcjonalnie: wklej darmowy klucz (50 zapytań/mies.) z macosicons.com. Jest szyfrowany przez DPAPI na tym komputerze. Zostaw puste, aby usunąć." },
 { L"Cache de ícones", L"Pamięć podręczna ikon" },
 { L"Limpar Cache", L"Wyczyść pamięć podręczną" },
+{ L"Cantos do Mac em todos os apps", L"Narożniki Maca we wszystkich aplikacjach" },
+{ L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Windows zaokrągla narożniki wszystkich okien promieniem motywu, także w Chrome i aplikacjach Electron, razem z ramką i cieniem. Raz prosi o uprawnienia administratora." },

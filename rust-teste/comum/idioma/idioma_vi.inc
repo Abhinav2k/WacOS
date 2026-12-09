@@ -942,3 +942,5 @@
 { L"Opcional: cole sua chave grátis (50 pedidos/mês) do macosicons.com. Fica cifrada com DPAPI neste PC. Deixe vazio para remover.", L"Tùy chọn: dán khóa miễn phí (50 yêu cầu/tháng) từ macosicons.com. Khóa được mã hóa bằng DPAPI trên máy này. Để trống để xóa." },
 { L"Cache de ícones", L"Bộ nhớ đệm biểu tượng" },
 { L"Limpar Cache", L"Xóa bộ nhớ đệm" },
+{ L"Cantos do Mac em todos os apps", L"Góc bo kiểu Mac cho mọi ứng dụng" },
+{ L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Windows bo góc mọi cửa sổ theo bán kính của chủ đề, kể cả Chrome và ứng dụng Electron, với viền và bóng đổ đi kèm. Chỉ hỏi quyền quản trị viên một lần." },

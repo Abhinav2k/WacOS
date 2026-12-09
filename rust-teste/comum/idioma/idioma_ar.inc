@@ -1315,3 +1315,5 @@
 { L"Opcional: cole sua chave grátis (50 pedidos/mês) do macosicons.com. Fica cifrada com DPAPI neste PC. Deixe vazio para remover.", L"اختياري: الصق مفتاحك المجاني (50 طلبًا شهريًا) من macosicons.com. يُحفظ مشفّرًا بـ DPAPI على هذا الكمبيوتر. اتركه فارغًا لإزالته." },
 { L"Cache de ícones", L"ذاكرة التخزين المؤقت للأيقونات" },
 { L"Limpar Cache", L"مسح ذاكرة التخزين المؤقت" },
+{ L"Cantos do Mac em todos os apps", L"زوايا Mac في جميع التطبيقات" },
+{ L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"يقوم Windows بتدوير زوايا جميع النوافذ بنصف قطر السمة، بما في ذلك Chrome وتطبيقات Electron، مع تناسق الحد والظل. يطلب إذن المسؤول مرة واحدة." },

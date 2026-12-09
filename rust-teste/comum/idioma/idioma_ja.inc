@@ -876,3 +876,5 @@
 { L"Opcional: cole sua chave grátis (50 pedidos/mês) do macosicons.com. Fica cifrada com DPAPI neste PC. Deixe vazio para remover.", L"オプション: macosicons.com の無料キー(月50リクエスト)を貼り付けます。この PC で DPAPI により暗号化して保存されます。空欄にすると削除します。" },
 { L"Cache de ícones", L"アイコンのキャッシュ" },
 { L"Limpar Cache", L"キャッシュを消去" },
+{ L"Cantos do Mac em todos os apps", L"すべてのアプリで Mac の角" },
+{ L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Chrome や Electron アプリを含むすべてのウインドウの角を、テーマの半径で Windows が丸めます。枠線と影も合わせて変わります。管理者の許可を一度だけ求めます。" },
