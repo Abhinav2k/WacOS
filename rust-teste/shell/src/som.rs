@@ -820,7 +820,9 @@ fn paint_menu() {
     }
     let k = sc_menu();
     let (wpx, hpx) = ((mw() * k).round() as i32, (menu_h() * k).round() as i32);
-    let mo = if st.foto { anim::Panel { fade: 1.0, scale: 1.0, done: true } } else { anim::panel_in(anim::now() - st.open_at) };
+    // aparece de uma vez, como os menus da bateria, da rede e a Central de Controle: a mola de crescer (96% -> passa de
+    // 100% -> volta) parecia o menu fechando e abrindo de novo
+    let mo = anim::Panel { fade: 1.0, scale: 1.0, done: true };
     let Some(dc) = ui::gpu_begin(&mut st.m.s, wpx, hpx, k) else { return };
     unsafe { paint_menu_on(&dc, mo.fade) };
     ui::gpu_end(&mut st.m.s);
@@ -1478,8 +1480,14 @@ pub fn toggle(icon: RECT) {
     if menubar::embaixo() {
         y = mi.rcMonitor.top.max(icon.top - h - (6.0 * k).round() as i32); // abre para cima
     }
-    glass_place(&st.m, x, y, w_, h, true);
+    // o primeiro quadro (o começo da animação) é desenhado antes de a janela aparecer: ela guardava a imagem do menu
+    // aberto da última vez, que piscava inteira por um instante antes de a animação começar do pequeno
+    unsafe {
+        let _ = SetWindowPos(st.m.back, HWND_TOPMOST, x, y, w_, h, SWP_NOACTIVATE);
+        let _ = SetWindowPos(st.m.wnd, HWND_TOPMOST, x, y, w_, h, SWP_NOACTIVATE);
+    }
     paint_menu();
+    glass_place(&st.m, x, y, w_, h, true);
     unsafe {
         let _ = SetForegroundWindow(st.m.wnd);
         let _ = SetFocus(st.m.wnd);
