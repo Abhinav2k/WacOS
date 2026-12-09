@@ -1961,20 +1961,6 @@ fn force_foreground(h: HWND) {
         let _ = SetForegroundWindow(h);
     }
 }
-/// Cmd+` do Mac (Win+`): passa para outra janela do mesmo app. A de baixo sobe, e apertando de novo percorre todas na
-/// ordem; minimizadas e ocultas ficam de fora. false: o app só tem uma janela à vista.
-pub fn cycle_windows(a: &App) -> bool {
-    let vis: Vec<HWND> = a.wins.iter().filter(|w_| !w_.minimized && !is_hidden(w_.hwnd)).map(|w_| w_.hwnd).collect();
-    if vis.len() < 2 {
-        return false;
-    }
-    let alvo = vis[vis.len() - 1];
-    unsafe {
-        let _ = SetWindowPos(alvo, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-    }
-    force_foreground(alvo);
-    true
-}
 /// janela oculta pelo Ocultar (minimizada por baixo, mas não aparece no Dock)
 pub fn is_hidden(h: HWND) -> bool {
     let k = h.0 as isize;

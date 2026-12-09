@@ -704,10 +704,11 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         eat(st);
         return LRESULT(1);
     }
-    if MAC_KEYS.load(Ordering::Relaxed) && st.win_down && down && vk == VK_OEM_3.0 as u32 && !shift && !ctrl && !alt {
-        // Win+` (Cmd+` do Mac): a próxima janela do mesmo app. Repetindo a tecla segurada não anda de novo
+    if MAC_KEYS.load(Ordering::Relaxed) && st.win_down && down && k.scanCode == 0x29 && !ctrl && !alt {
+        // Win+` (Cmd+` do Mac): a próxima janela do mesmo app, pelo mesmo ciclo do Alt+` (a tecla acima do Tab, scan code
+        // 0x29 em qualquer layout; com Shift, para trás). Repetindo a tecla segurada não anda de novo
         if st.mac_key_vk != vk {
-            post(WM_APP_MACKEY, '`' as usize, 0);
+            post(WM_APP_CICLA, shift as usize, 0);
         }
         st.mac_key_vk = vk;
         eat(st);
@@ -2453,16 +2454,6 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             let fg = GetForegroundWindow();
             let root = if fg.0.is_null() { HWND::default() } else { GetAncestor(fg, GA_ROOT) };
             if root.0.is_null() || apps::is_shell_window(root) || apps::is_shell_window(GetAncestor(root, GA_ROOTOWNER)) {
-                return LRESULT(0);
-            }
-            if w_.0 == '`' as usize {
-                apps::refresh();
-                let a = apps::of_window(GetAncestor(root, GA_ROOTOWNER)).or_else(|| apps::of_window(root));
-                if let Some(a) = a {
-                    if apps::cycle_windows(a) {
-                        log!("atalho Win+`: próxima janela de {}", a.name);
-                    }
-                }
                 return LRESULT(0);
             }
             if w_.0 == 'W' as usize {
