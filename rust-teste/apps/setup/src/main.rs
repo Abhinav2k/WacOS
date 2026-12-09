@@ -576,37 +576,27 @@ fn copy_one(from: &str, to: &str) -> bool {
         return false;
     }
 
+    // o velho sai do caminho por renomeação na mesma pasta, sem copiar (a cópia de segurança da atualização inteira é a
+    // UpdateBackup); um executável ainda aberto também aceita ser renomeado
     let backup = format!("{}\\.wacos-copy-{}-{stamp}.bak", parent(to), st.wSecond);
-    if std::fs::copy(to, &backup).is_err() {
-        del_file(&tmp);
-        return false;
-    }
-    let (a_, b) = (wz(&tmp), wz(to));
-    if unsafe { MoveFileExW(pc(&a_), pc(&b), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED).is_ok() } {
-        del_file(&backup);
-        del_file(&format!("{to}:Zone.Identifier"));
-        return true;
-    }
-
-    // Um executável ainda preso pode aceitar a renomeação, como fazia a cópia anterior.
-    let old = format!("{}\\inst-{:02}{:02}{:02}-{}-{stamp}", old_dir(), st.wHour, st.wMinute, st.wSecond, leaf(to));
-    let (a_, b) = (wz(to), wz(&old));
-    let moved_old = unsafe { MoveFileExW(pc(&a_), pc(&b), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED).is_ok() };
-    if moved_old {
+    let (a_, b) = (wz(to), wz(&backup));
+    if unsafe { MoveFileExW(pc(&a_), pc(&b), MOVE_FILE_FLAGS(0)).is_ok() } {
         let (a_, b) = (wz(&tmp), wz(to));
-        if unsafe { MoveFileExW(pc(&a_), pc(&b), MOVEFILE_COPY_ALLOWED).is_ok() } {
-            del_file(&backup);
+        if unsafe { MoveFileExW(pc(&a_), pc(&b), MOVE_FILE_FLAGS(0)).is_ok() } {
+            if !del_file(&backup) {
+                // preso (exe aberto): vai para a pasta de antigos, como antes
+                let old = format!("{}\\inst-{:02}{:02}{:02}-{}-{stamp}", old_dir(), st.wHour, st.wMinute, st.wSecond, leaf(to));
+                let (a_, b) = (wz(&backup), wz(&old));
+                let _ = unsafe { MoveFileExW(pc(&a_), pc(&b), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) };
+            }
             del_file(&format!("{to}:Zone.Identifier"));
             return true;
         }
-        let (a_, b) = (wz(&old), wz(to));
-        let _ = unsafe { MoveFileExW(pc(&a_), pc(&b), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) };
+        // não entrou: o velho volta para o lugar
+        let (a_, b) = (wz(&backup), wz(to));
+        let _ = unsafe { MoveFileExW(pc(&a_), pc(&b), MOVEFILE_REPLACE_EXISTING) };
     }
     del_file(&tmp);
-    if exists(&backup) && !exists(to) {
-        let _ = std::fs::copy(&backup, to);
-    }
-    del_file(&backup);
     false
 }
 fn copy_trees(trees: &[(String, String)], p0: f32, p1: f32) -> i32 {
