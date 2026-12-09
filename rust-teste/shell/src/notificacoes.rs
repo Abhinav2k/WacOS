@@ -892,7 +892,7 @@ unsafe extern "system" fn veil_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
     DefWindowProcW(h, m, w, l)
 }
 fn veil_enabled() -> bool {
-    shell::setting("notificacoes_veu", "1") != "0" && !liquid::leopard() && !backdrop::current().reduce && !backdrop::sem_transparencia()
+    shell::setting("notificacoes_veu", "0") == "1" && !liquid::leopard() && !backdrop::current().reduce && !backdrop::sem_transparencia()
 }
 fn veil_create(hi: HINSTANCE) {
     let v = VEIL.get();

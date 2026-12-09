@@ -564,7 +564,7 @@ fn tglass_end(opacity: f32, visible: bool) {
     let _ = root.SetOpacity(opacity);
     let _ = root.SetIsVisible(visible);
 }
-// ---- véu suave (central_veu=1, ligado por padrão): em volta da Central embaça levemente, forte no canto de cima à direita
+// ---- véu suave (central_veu=1, desligado por padrão): em volta da Central embaça levemente, forte no canto de cima à direita
 struct Veil {
     w: HWND,
     target: Option<DesktopWindowTarget>,
@@ -590,7 +590,7 @@ unsafe extern "system" fn veil_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
     DefWindowProcW(h, m, w, l)
 }
 fn veil_enabled() -> bool {
-    shell::setting("central_veu", "1") != "0" && !liquid::leopard() && !backdrop::current().reduce && !backdrop::sem_transparencia()
+    shell::setting("central_veu", "0") == "1" && !liquid::leopard() && !backdrop::current().reduce && !backdrop::sem_transparencia()
 }
 fn veil_create(hi: HINSTANCE) {
     let v = VEIL.get();
