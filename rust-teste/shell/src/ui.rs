@@ -408,6 +408,9 @@ pub struct GpuSurface {
     pub foto_pos: (f32, f32),
     /// geração do dispositivo em que a swap chain foi criada (muda quando o dispositivo é recriado)
     pub ger: u32,
+    /// quadros seguidos desta superfície em erro: o contador geral zera quando OUTRA superfície desenha, e uma que
+    /// ficou presa a um recurso do dispositivo morto nunca chegaria aos 30 do abort
+    pub falhas: u32,
 }
 unsafe fn bind_back(s: &mut GpuSurface, dc: &ID2D1DeviceContext) {
     let Some(sw) = &s.swap else { return };
@@ -551,6 +554,8 @@ fn gpu_recria() -> bool {
         dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         let Ok(dcomp) = DCompositionCreateDevice(&dxgi) else { return false };
         log!("GPU: dispositivo recriado ({})", nome_do_adaptador(&d3d));
+        // o dispositivo do processo (menus, vidro real, captura) passa a ser o novo
+        comum::gpu::trocar(d3d.clone());
         *GPU.get() = Some(Gpu { d3d, dxgi, dc, dcomp });
         GPU_GER.fetch_add(1, Ordering::Relaxed);
         true
@@ -570,13 +575,25 @@ pub fn gpu_end(s: &mut GpuSurface) {
             if n == 1 {
                 log!("erro: EndDraw {:08X}", codigo);
             }
-            if n == 3 || n == 10 {
+            s.falhas += 1;
+            if n == 3 || n == 10 || s.falhas == 3 || s.falhas == 10 {
                 // o quadro se perde; no próximo, cada superfície refaz a sua swap chain no dispositivo novo
-                gpu_recria();
+                if gpu_recria() {
+                    // os bitmaps de ícone (Dock, Alt+Tab, Launchpad, Apps, notificações) eram do dispositivo morto:
+                    // usados no contexto novo, o EndDraw falharia para sempre. Os outros caches presos ao morto fazem
+                    // a superfície continuar em erro e caem no abort dos 30 quadros dela (o vigia reabre o Shell)
+                    // fora deste quadro (reload_icons repinta o Dock, que pode ser esta mesma superfície)
+                    unsafe extern "system" fn icones_de_novo(_: HWND, _: u32, id: usize, _: u32) {
+                        let _ = KillTimer(None, id);
+                        crate::apps::reload_icons();
+                    }
+                    let _ = SetTimer(None, 0, 0, Some(icones_de_novo));
+                }
             }
-            caiu = n >= 30;
+            caiu = n >= 30 || s.falhas >= 30;
         } else {
             GPU_FALHAS.store(0, Ordering::Relaxed);
+            s.falhas = 0;
         }
         if let Some(sw) = &s.swap {
             let hr = sw.Present(0, DXGI_PRESENT(0));
@@ -592,7 +609,7 @@ pub fn gpu_end(s: &mut GpuSurface) {
         ULTIMO_DESENHO.store(GetTickCount() | 1, Ordering::Relaxed);
         diag::quadro_termina(s.hwnd);
         if caiu {
-            let n = GPU_FALHAS.load(Ordering::Relaxed);
+            let n = GPU_FALHAS.load(Ordering::Relaxed).max(s.falhas);
             log!("erro: {n} quadros seguidos sem desenhar: o dispositivo gráfico caiu; o vigia abre o Shell de novo");
             crate::shell::log_descarrega();
             std::process::abort(); // código 3: o vigia da mesa reinicia o Shell sozinho
