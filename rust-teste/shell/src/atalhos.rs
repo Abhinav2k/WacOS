@@ -564,12 +564,13 @@ fn em_fundo(chave: String, ler: impl FnOnce() -> Vec<Item> + Send + 'static) -> 
 fn guardada(chave: &str) -> Option<Vec<Item>> {
     GUARDADAS.lock().unwrap().as_ref().and_then(|m| m.get(chave).cloned())
 }
-/// Na primeira vez de um app o menu espera até 1,5 s (a primeira leitura do disco e do COM é lenta); depois espera
-/// 300 ms e, passando disso, usa a lista guardada. A leitura que chega atrasada fica guardada para o próximo menu.
+/// Na primeira vez de um app o menu espera até 400 ms (a primeira leitura do disco e do COM é lenta; esperar 1,5 s
+/// travava o clique direito); depois espera 300 ms e, passando disso, abre com o que já está pronto (a lista guardada,
+/// ou sem esses itens). A leitura que chega atrasada fica guardada e aparece no próximo menu.
 /// Como o Dock já pede a leitura quando o mouse passa pelo ícone (preparar), o primeiro clique quase sempre a acha pronta
 fn com_prazo(chave: String, ler: impl FnOnce() -> Vec<Item> + Send + 'static) -> Vec<Item> {
     let velha = guardada(&chave);
-    let prazo = Duration::from_millis(if velha.is_some() { 300 } else { 1500 });
+    let prazo = Duration::from_millis(if velha.is_some() { 300 } else { 400 });
     match em_fundo(chave.clone(), ler) {
         Some(rx) => {
             if let Ok(r) = rx.recv_timeout(prazo) {
