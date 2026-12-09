@@ -307,6 +307,9 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         let ink = |x: i32| (ba..bb).any(|y| dist3(at(x, y), bg) > 40);
         let lights = (patch_l(i) * sc) as i32;
         let s0 = (x0 + 1..x1.min(x0 + lights)).find(|&x| ink(x)).unwrap_or(-1);
+        // WinUI 3/UWP: a altura da barra às vezes é medida com 30 px em vez dos 48 dos botões do WinUI; o ícone e o título
+        // do app (até ~30 px) passavam do pé e ficavam parados debaixo dos botões do Mac ("App" no WhatsApp, 09/12/2026)
+        let yb = if !i.cromo && matches!(class_name(i.owner).as_str(), "WinUIDesktopWin32WindowClass" | "ApplicationFrameWindow") { yb.max((y0 + (40.0 * sc) as i32).min(hh - 1)) } else { yb };
         if s0 >= 0 {
             let need = (24.0 * sc) as i32;
             // o fim de um grupo que começa em `de`: o último ponto com desenho antes de um vão de 24 pt (e o vão achado)
