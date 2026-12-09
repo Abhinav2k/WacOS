@@ -386,7 +386,7 @@ fn registra_volume() {
 /// relia tudo a cada passo).
 static VOL_WANT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
 pub(crate) static VOL_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static VOL_ULTIMO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(crate) static VOL_ULTIMO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub fn volume_pedir(v: f32) {
     use std::sync::atomic::Ordering::Relaxed;
     VOL_WANT.store(v.to_bits(), Relaxed);
@@ -437,6 +437,7 @@ fn set_volume(v: f32) {
     }
     st.vol = v;
     st.mute = v <= 0.001;
+    menubar::volume_agora(st.vol, st.mute);
     menubar::sound_changed(false);
 }
 fn set_mute(m: bool) {
@@ -446,6 +447,7 @@ fn set_mute(m: bool) {
         }
     }
     s().mute = m;
+    menubar::volume_agora(s().vol, m);
     menubar::sound_changed(false);
 }
 fn set_default(id: &str) {
@@ -1371,6 +1373,9 @@ unsafe extern "system" fn hud_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             }
             let (antes, mudo_antes) = (st.vol, st.mute);
             read(false);
+            if st.ok {
+                menubar::volume_agora(st.vol, st.mute); // o ícone da barra muda já, como o do Windows
+            }
             let em = VOL_REG.get().as_ref().map(|r| r.em).unwrap_or(0);
             if !st.ok || GetTickCount().wrapping_sub(em) < 1500 {
                 return LRESULT(0);

@@ -825,6 +825,11 @@ fn ler_status(st: &mut Status, l: &mut Leitor) {
                 if let (Ok(m), Ok(vl)) = (v.GetMute(), v.GetMasterVolumeLevelScalar()) {
                     st.muted = m.as_bool();
                     st.vol = vl;
+                    if crate::som::VOL_BUSY.load(Ordering::Relaxed) {
+                        // o Shell ainda grava o volume: a leitura não volta atrás
+                        st.vol = f32::from_bits(crate::som::VOL_ULTIMO.load(Ordering::Relaxed));
+                        st.muted = st.vol <= 0.001;
+                    }
                     fresh = true;
                 }
             }
@@ -1737,21 +1742,20 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 }
             }
             "barra_som" => {
-                let name = if st.muted {
-                    "speaker.slash.fill"
-                } else if st.phones {
-                    "headphones"
-                } else if st.vol < 0.01 {
-                    "speaker.fill"
-                } else if st.vol < 0.34 {
-                    "speaker.wave.1.fill"
-                } else if st.vol < 0.67 {
-                    "speaker.wave.2.fill"
-                } else {
-                    "speaker.wave.3.fill"
-                };
                 let bx = slot(if st.phones { 16.0 } else { 21.0 }, Kind::Sound, 0, &mut r);
-                sym(name, bx, if st.phones { 16.0 } else { 14.0 });
+                if st.muted || st.phones {
+                    sym(if st.muted { "speaker.slash.fill" } else { "headphones" }, bx, if st.phones { 16.0 } else { 14.0 });
+                } else {
+                    // como no Mac: as três ondas ficam sempre no lugar e as que passam do volume de agora ficam apagadas (cinza),
+                    // em vez de sumirem uma a uma. Figuras do símbolo: 0 o alto-falante, 1 a 3 as ondas de dentro para fora
+                    let apagadas: &[usize] = match ondas(st.vol) {
+                        0 => &[1, 2, 3],
+                        1 => &[2, 3],
+                        2 => &[3],
+                        _ => &[],
+                    };
+                    simbolo::draw_camadas(rt, "speaker.wave.3.fill", rf(bx.left, hh / 2.0 - 7.0, bx.right, hh / 2.0 + 7.0), &bb, apagadas, 0.35);
+                }
             }
             "barra_teclado" => {
             // fonte de entrada: a sigla num quadradinho (como o "A" do ABC)
@@ -3188,6 +3192,36 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
 }
 pub fn hwnd() -> HWND {
     s().bar
+}
+/// quantas ondas do ícone de som ficam acesas (0 a 3) para um volume
+fn ondas(v: f32) -> u8 {
+    if v < 0.01 {
+        0
+    } else if v < 0.34 {
+        1
+    } else if v < 0.67 {
+        2
+    } else {
+        3
+    }
+}
+/// o volume novo, já sabido por quem o mudou (o Shell ou o aviso do Windows): vai direto para o ícone, sem esperar a
+/// thread de status (que também lê Wi-Fi, bateria e uso, e chegava atrasada). Só redesenha se as ondas ou o mudo mudam
+pub fn volume_agora(v: f32, mudo: bool) {
+    if s().bar.0.is_null() {
+        return;
+    }
+    if let Some(x) = ST_LIDO.lock().unwrap().as_mut() {
+        x.vol = v;
+        x.muted = mudo;
+    }
+    let st = &mut s().st;
+    let mudou = ondas(st.vol) != ondas(v) || st.muted != mudo;
+    st.vol = v;
+    st.muted = mudo;
+    if mudou && s().open < 0 {
+        render_all();
+    }
 }
 /// volume/mudo (ou, com device, a saída padrão) mudou, ou o menu Som abriu/fechou: redesenha
 pub fn sound_changed(device: bool) {

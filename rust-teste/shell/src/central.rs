@@ -3388,6 +3388,7 @@ fn set_volume(v: f32) {
         s.volume = v;
         s.mute = v <= 0.001;
     });
+    menubar::volume_agora(v, v <= 0.001);
 }
 fn drag_to(x: f32) {
     let cs = c();
