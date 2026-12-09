@@ -54,9 +54,10 @@ pub fn instalar_se_preciso() -> bool {
         if ShellExecuteExW(&mut sei).is_err() {
             return false; // recusado no UAC
         }
-        if !sei.hProcess.is_invalid() {
-            let _ = windows::Win32::System::Threading::WaitForSingleObject(sei.hProcess, 30000);
-            let _ = windows::Win32::Foundation::CloseHandle(sei.hProcess);
+        let hp = sei.hProcess; // cópia: no x86 a estrutura é compactada (packed)
+        if !hp.is_invalid() {
+            let _ = windows::Win32::System::Threading::WaitForSingleObject(hp, 30000);
+            let _ = windows::Win32::Foundation::CloseHandle(hp);
         }
     }
     instalado()
