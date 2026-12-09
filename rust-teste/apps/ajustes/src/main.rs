@@ -336,7 +336,6 @@ pub fn modo_foto() -> bool {
 static SETTINGS: Global<BTreeMap<String, String>> = Global::new(BTreeMap::new());
 static SETTINGS_PATH: Global<String> = Global::new(String::new());
 static SLIDE: Global<(bool, u32, String)> = Global::new((false, 0, String::new())); // arrastando, último envio, chave pendente
-static AJUSTES_ERRO_AVISADO: AtomicBool = AtomicBool::new(false);
 fn load_settings() -> bool {
     // sem conseguir abrir (arquivo trocado naquele instante), fica o que já estava lido
     if modo_foto() {
@@ -404,14 +403,12 @@ pub fn set_setting(k: &str, v: &str) {
         m.insert(k.into(), v.into());
     }) {
         Ok(()) => {
-            AJUSTES_ERRO_AVISADO.store(false, Ordering::Relaxed);
             load_settings();
         }
         Err(e) => {
-            if !AJUSTES_ERRO_AVISADO.swap(true, Ordering::Relaxed) {
-                let msg = format!("{}\n\n{e}", tr("Não foi possível salvar os ajustes."));
-                app2d::message_box(&msg, &tr("Ajustes"), MB_OK | MB_ICONERROR);
-            }
+            // sem caixa de mensagem (a gravação vem de um clique, na thread da interface): só o registro
+            let w = wz(&format!("WacOS Ajustes: não foi possível gravar ajustes.txt ({e})\n"));
+            unsafe { comum::windows::Win32::System::Diagnostics::Debug::OutputDebugStringW(pc(&w)) };
         }
     }
     // avisa o Shell; a mudança vai junto (este app pode estar num contêiner que desvia o %APPDATA%)
