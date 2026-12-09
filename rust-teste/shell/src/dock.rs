@@ -2877,6 +2877,31 @@ fn jump_ids(a: &App) -> (String, String) {
     };
     (exe, aumid)
 }
+/// adianta a leitura dos recentes e das tarefas (a primeira leva segundos): na primeira passada do mouse pelo Dock, de
+/// todos os apps; depois, do ícone sob o mouse se ele ainda não foi lido
+fn prepara_menus(hv: i32) {
+    static TODOS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let lista = apps::list();
+    let prepara = |i: usize| {
+        let Some(it) = d().items.get(i) else { return };
+        if it.kind != Kind::App {
+            return;
+        }
+        let Some(a) = lista.get(it.app as usize) else { return };
+        if !a.finder {
+            let (exe, aumid) = jump_ids(a);
+            atalhos::preparar(&aumid, &exe);
+        }
+    };
+    if hv >= 0 {
+        prepara(hv as usize);
+    }
+    if !TODOS.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        for i in 0..d().items.len() {
+            prepara(i);
+        }
+    }
+}
 fn context_menu(i: usize) {
     let it = d().items[i];
     match it.kind {
@@ -3554,6 +3579,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             let hv = hit_test(x, y);
             if hv != st.hover {
                 atualiza_previa(hv);
+                prepara_menus(hv);
             }
             if hv != st.hover || st.magnify {
                 // no próximo quadro da tela, não a cada movimento: um mouse de 1000 Hz pintava o Dock várias vezes por
