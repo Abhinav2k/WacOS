@@ -1024,3 +1024,7 @@
 { L"Lista de Wi‑Fi do Windows…", L"Windows Wi-Fi Listesi…" },
 { L"Ativar Localização…", L"Konum Ayarları…" },
 { L"Não foi possível conectar. Verifique a senha.", L"Bağlanılamadı. Parolayı kontrol edin." },
+{ L"Adicionar ao Launchpad", L"Launchpad’e Ekle" },
+{ L"Adicionado ao Launchpad", L"Launchpad’e eklendi" },
+{ L"Já está no Launchpad", L"Zaten Launchpad’de" },
+{ L"Remover do Launchpad", L"Launchpad’den Kaldır" },

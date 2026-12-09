@@ -788,3 +788,7 @@
 { L"Lista de Wi‑Fi do Windows…", L"Список Wi-Fi Windows…" },
 { L"Ativar Localização…", L"Настройки геолокации…" },
 { L"Não foi possível conectar. Verifique a senha.", L"Не удалось подключиться. Проверьте пароль." },
+{ L"Adicionar ao Launchpad", L"Добавить в Launchpad" },
+{ L"Adicionado ao Launchpad", L"Добавлено в Launchpad" },
+{ L"Já está no Launchpad", L"Уже в Launchpad" },
+{ L"Remover do Launchpad", L"Удалить из Launchpad" },

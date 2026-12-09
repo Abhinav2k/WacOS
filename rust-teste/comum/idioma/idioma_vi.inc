@@ -855,3 +855,7 @@
 { L"Lista de Wi‑Fi do Windows…", L"Danh sách Wi-Fi của Windows…" },
 { L"Ativar Localização…", L"Cài đặt vị trí…" },
 { L"Não foi possível conectar. Verifique a senha.", L"Không thể kết nối. Hãy kiểm tra mật khẩu." },
+{ L"Adicionar ao Launchpad", L"Thêm vào Launchpad" },
+{ L"Adicionado ao Launchpad", L"Đã thêm vào Launchpad" },
+{ L"Já está no Launchpad", L"Đã có trong Launchpad" },
+{ L"Remover do Launchpad", L"Xóa khỏi Launchpad" },

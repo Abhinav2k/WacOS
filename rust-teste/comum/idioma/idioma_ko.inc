@@ -788,3 +788,7 @@
 { L"Lista de Wi‑Fi do Windows…", L"Windows Wi-Fi 목록…" },
 { L"Ativar Localização…", L"위치 설정…" },
 { L"Não foi possível conectar. Verifique a senha.", L"연결할 수 없습니다. 암호를 확인하세요." },
+{ L"Adicionar ao Launchpad", L"Launchpad에 추가" },
+{ L"Adicionado ao Launchpad", L"Launchpad에 추가됨" },
+{ L"Já está no Launchpad", L"이미 Launchpad에 있음" },
+{ L"Remover do Launchpad", L"Launchpad에서 제거" },

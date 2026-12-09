@@ -1228,3 +1228,7 @@
 { L"Lista de Wi‑Fi do Windows…", L"قائمة Wi-Fi في Windows…" },
 { L"Ativar Localização…", L"إعدادات الموقع…" },
 { L"Não foi possível conectar. Verifique a senha.", L"تعذر الاتصال. تحقق من كلمة السر." },
+{ L"Adicionar ao Launchpad", L"إضافة إلى Launchpad" },
+{ L"Adicionado ao Launchpad", L"تمت الإضافة إلى Launchpad" },
+{ L"Já está no Launchpad", L"موجود بالفعل في Launchpad" },
+{ L"Remover do Launchpad", L"إزالة من Launchpad" },

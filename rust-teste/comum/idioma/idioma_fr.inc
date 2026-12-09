@@ -788,3 +788,7 @@
 { L"Lista de Wi‑Fi do Windows…", L"Liste Wi-Fi de Windows…" },
 { L"Ativar Localização…", L"Réglages de localisation…" },
 { L"Não foi possível conectar. Verifique a senha.", L"Connexion impossible. Vérifiez le mot de passe." },
+{ L"Adicionar ao Launchpad", L"Ajouter au Launchpad" },
+{ L"Adicionado ao Launchpad", L"Ajouté au Launchpad" },
+{ L"Já está no Launchpad", L"Déjà dans le Launchpad" },
+{ L"Remover do Launchpad", L"Retirer du Launchpad" },

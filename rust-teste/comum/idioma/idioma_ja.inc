@@ -788,3 +788,7 @@
 { L"Lista de Wi‑Fi do Windows…", L"WindowsのWi-Fi一覧…" },
 { L"Ativar Localização…", L"位置情報の設定…" },
 { L"Não foi possível conectar. Verifique a senha.", L"接続できませんでした。パスワードを確認してください。" },
+{ L"Adicionar ao Launchpad", L"Launchpadに追加" },
+{ L"Adicionado ao Launchpad", L"Launchpadに追加しました" },
+{ L"Já está no Launchpad", L"すでにLaunchpadにあります" },
+{ L"Remover do Launchpad", L"Launchpadから削除" },
