@@ -3760,6 +3760,7 @@ fn instala_panico() {
 }
 fn main() {
     instala_panico();
+    comum::tahoe::texto_cinza(true); // a barra Tahoe do Ajustes com o mesmo texto do resto da janela (GitHub #146)
     let args: Vec<String> = std::env::args().collect();
     if let Some(out) = args.iter().find_map(|x| x.strip_prefix("--teste-ajustes=")) {
         unsafe {

@@ -565,6 +565,11 @@ pub fn scene_error() -> String {
     SCENE_ERR.get().clone()
 }
 /// None: desenhe direto
+/// texto da cena em tons de cinza (o Ajustes pede: o resto da janela dele já é assim); os outros apps Tahoe ficam como estão
+static TEXTO_CINZA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn texto_cinza(on: bool) {
+    TEXTO_CINZA.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 pub unsafe fn scene_begin(main: &ID2D1DeviceContext, slot: usize, w_dip: f32, h_dip: f32, dpi: f32) -> Option<ID2D1DeviceContext> {
     if slot >= 4 {
         return None;
@@ -579,7 +584,9 @@ pub unsafe fn scene_begin(main: &ID2D1DeviceContext, slot: usize, w_dip: f32, h_
         *s = Scene { dev: Some(dev.clone()), ..Default::default() };
         match dev.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE) {
             Ok(dc) => {
-                dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                if TEXTO_CINZA.load(std::sync::atomic::Ordering::Relaxed) {
+                    dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                }
                 s.blur = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok();
                 s.dc = Some(dc);
             }
