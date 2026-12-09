@@ -770,3 +770,7 @@
 { L"Só na barra de menus", L"Tylko pasek menu" },
 { L"Só no Dock", L"Tylko Dock" },
 { L"Efeito de neve", L"Efekt śniegu" },
+{ L"nenhum item", L"brak rzeczy" },
+{ L"1 item", L"1 rzecz" },
+{ L"Zero KB", L"Zero KB" },
+{ L"Modificado em ", L"Zmodyfikowano: " },

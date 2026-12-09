@@ -770,3 +770,7 @@
 { L"Só na barra de menus", L"Только строка меню" },
 { L"Só no Dock", L"Только Dock" },
 { L"Efeito de neve", L"Эффект снега" },
+{ L"nenhum item", L"нет объектов" },
+{ L"1 item", L"1 объект" },
+{ L"Zero KB", L"Ноль КБ" },
+{ L"Modificado em ", L"Изменено: " },

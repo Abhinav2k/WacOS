@@ -1207,3 +1207,7 @@
 { L"Só na barra de menus", L"شريط القوائم فقط" },
 { L"Só no Dock", L"Dock فقط" },
 { L"Efeito de neve", L"تأثير الثلج" },
+{ L"nenhum item", L"لا توجد عناصر" },
+{ L"1 item", L"عنصر واحد" },
+{ L"Zero KB", L"صفر ك.ب" },
+{ L"Modificado em ", L"آخر تعديل " },

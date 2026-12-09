@@ -935,3 +935,7 @@
 { L"Só na barra de menus", L"仅菜单栏" },
 { L"Só no Dock", L"仅程序坞" },
 { L"Efeito de neve", L"雪花效果" },
+{ L"nenhum item", L"无项目" },
+{ L"1 item", L"1 个项目" },
+{ L"Zero KB", L"零 KB" },
+{ L"Modificado em ", L"修改日期：" },

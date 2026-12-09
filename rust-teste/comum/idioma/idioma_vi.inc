@@ -837,3 +837,7 @@
 { L"Só na barra de menus", L"Chỉ thanh menu" },
 { L"Só no Dock", L"Chỉ Dock" },
 { L"Efeito de neve", L"Hiệu ứng tuyết" },
+{ L"nenhum item", L"không có mục nào" },
+{ L"1 item", L"1 mục" },
+{ L"Zero KB", L"0 KB" },
+{ L"Modificado em ", L"Sửa đổi: " },

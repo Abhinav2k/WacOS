@@ -770,3 +770,7 @@
 { L"Só na barra de menus", L"메뉴 막대만" },
 { L"Só no Dock", L"Dock만" },
 { L"Efeito de neve", L"눈 효과" },
+{ L"nenhum item", L"항목 없음" },
+{ L"1 item", L"1개 항목" },
+{ L"Zero KB", L"0KB" },
+{ L"Modificado em ", L"수정일: " },

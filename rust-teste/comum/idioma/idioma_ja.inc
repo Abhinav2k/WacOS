@@ -770,3 +770,7 @@
 { L"Só na barra de menus", L"メニューバーのみ" },
 { L"Só no Dock", L"Dockのみ" },
 { L"Efeito de neve", L"雪のエフェクト" },
+{ L"nenhum item", L"項目なし" },
+{ L"1 item", L"1 項目" },
+{ L"Zero KB", L"ゼロ KB" },
+{ L"Modificado em ", L"変更日: " },

@@ -770,3 +770,7 @@
 { L"Só na barra de menus", L"Solo barra de menús" },
 { L"Só no Dock", L"Solo Dock" },
 { L"Efeito de neve", L"Efecto de nieve" },
+{ L"nenhum item", L"ningún ítem" },
+{ L"1 item", L"1 ítem" },
+{ L"Zero KB", L"Cero KB" },
+{ L"Modificado em ", L"Modificado: " },

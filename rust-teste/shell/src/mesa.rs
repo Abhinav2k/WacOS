@@ -1329,20 +1329,6 @@ fn queue_icons() {
     }
     // os discos (GitHub #10): o HD e o CD do pacote de ícones (o Leopard tem os dele; os outros temas, os do Sequoia)
     let (icone_hd, icone_cd) = if todo.iter().any(|t| t.1 > 0) { (ui::pack_icon("HD"), ui::pack_icon("CD")) } else { (String::new(), String::new()) };
-    // o desktop.ini só conta quando ele troca o ícone (muitos só traduzem o nome)
-    fn icone_proprio(pasta: &str) -> bool {
-        let ini = format!("{pasta}\\desktop.ini");
-        let Ok(t) = std::fs::read(&ini) else { return false };
-        let s = if t.len() >= 2 && t[0] == 0xFF && t[1] == 0xFE {
-            String::from_utf16_lossy(&t[2..].chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect::<Vec<_>>())
-        } else {
-            String::from_utf8_lossy(&t).into_owned()
-        };
-        s.lines().any(|l| {
-            let l = l.trim().to_lowercase();
-            ["iconresource=", "iconfile=", "clsid="].iter().any(|k| l.starts_with(k) && l.len() > k.len())
-        })
-    }
     let job = move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -4637,4 +4623,18 @@ pub fn papel(key: &mut usize) -> Option<(RECT, Option<(i32, i32, Vec<u8>)>)> {
         *key = p.wall.0 as usize;
         Some((tela, Some((bm.bmWidth, bm.bmHeight, px))))
     }
+}
+/// o desktop.ini só conta quando ele troca o ícone (muitos só traduzem o nome)
+pub(crate) fn icone_proprio(pasta: &str) -> bool {
+    let ini = format!("{pasta}\\desktop.ini");
+    let Ok(t) = std::fs::read(&ini) else { return false };
+    let s = if t.len() >= 2 && t[0] == 0xFF && t[1] == 0xFE {
+        String::from_utf16_lossy(&t[2..].chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect::<Vec<_>>())
+    } else {
+        String::from_utf8_lossy(&t).into_owned()
+    };
+    s.lines().any(|l| {
+        let l = l.trim().to_lowercase();
+        ["iconresource=", "iconfile=", "clsid="].iter().any(|k| l.starts_with(k) && l.len() > k.len())
+    })
 }
