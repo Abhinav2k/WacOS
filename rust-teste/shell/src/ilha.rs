@@ -500,6 +500,8 @@ struct S {
     st: Stats,
     last_idle: u64,
     last_kern: u64,
+    /// a última amostra do Sistema (anim::now)
+    stats_at: f64,
     last_user: u64,
     last_net_at: f64,
     net_last: HashMap<u32, (u32, u32)>,
@@ -600,6 +602,7 @@ fn s() -> &'static mut S {
         st: Stats::default(),
         last_idle: 0,
         last_kern: 0,
+        stats_at: 0.0,
         last_user: 0,
         last_net_at: 0.0,
         net_last: HashMap::new(),
@@ -1337,6 +1340,7 @@ fn step_bars() {
 // ================= Sistema
 fn sample_stats() {
     let st = s();
+    st.stats_at = anim::now();
     unsafe {
         let (mut fi, mut fk, mut fu) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
         if GetSystemTimes(Some(&mut fi), Some(&mut fk), Some(&mut fu)).is_ok() {
@@ -1879,6 +1883,8 @@ fn size_of(m: Mode) -> Size {
         Mode::Hidden | Mode::Ia => sz(90.0, 14.0, 7.0, 7.0),
     }
 }
+/// o TM_STATS está armado (GitLab #27: armar uma vez só)
+static STATS_ARMADO: AtomicBool = AtomicBool::new(false);
 /// o período armado do TM_IA (0 = desligado)
 static RITMO_IA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 fn update_timers() {
@@ -1899,12 +1905,17 @@ fn update_timers() {
         } else {
             let _ = KillTimer(st.wnd, TM_TICK);
         }
+        // GitLab #27: o update_timers roda a cada quadro do TM_IA/TM_EQ (66/33 ms); re-armar o TM_STATS a cada chamada
+        // adiava o relógio para sempre (CPU 0%, memória e rede paradas). Arma só quando liga; e, se o WM_TIMER atrasar
+        // (a fila cheia de quadros), a amostra vence aqui mesmo depois de 1 s
         if st.shown && st.mode == Mode::Open && st.tab == TAB_STATS {
-            if st.st.cpu.is_empty() && st.last_kern == 0 {
+            if (st.st.cpu.is_empty() && st.last_kern == 0) || anim::now() - st.stats_at >= 1000.0 {
                 sample_stats();
             }
-            SetTimer(st.wnd, TM_STATS, 1000, None);
-        } else {
+            if !STATS_ARMADO.swap(true, Ordering::Relaxed) {
+                SetTimer(st.wnd, TM_STATS, 1000, None);
+            }
+        } else if STATS_ARMADO.swap(false, Ordering::Relaxed) {
             let _ = KillTimer(st.wnd, TM_STATS);
         }
         // a IA: barrinhas e pontinhos a 30 q/s só enquanto ouve, pensa ou fala
