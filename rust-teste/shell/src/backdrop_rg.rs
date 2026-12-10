@@ -1721,6 +1721,11 @@ pub mod rg {
         };
         if with_tint {
             let mut t = adjust_tint(tint);
+            // vidro pela GPU no claro (Nítido): o material do shader já é o do Dock da Apple; a tinta cinza por cima virava
+            // um véu leitoso (medido contra um print do macOS 26 no mesmo papel). Fica só um resto dela
+            if pela_gpu && !ui::dark() && !s.tinted && min_frost <= 0.0 {
+                t.a *= gpu::tinta_claro();
+            }
             // peças com texto (Spotlight, Central): no mínimo 70 % da tinta normal; daí para cima segue o slider
             if min_frost > 0.0 {
                 t.a = t.a.max(tint.a * (0.70 + 0.6 * s.tint_k).min(1.0));

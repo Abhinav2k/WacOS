@@ -27,6 +27,15 @@ pub(super) mod gpu {
     /// a peça é a lente de um ícone de vidro (Dock, Transparente/Tingido): o material do Dock um tom acima,
     /// como o corpo dos ícones do Clear do macOS 26
     pub(super) static ICONE: AtomicBool = AtomicBool::new(false);
+    /// quanto da tinta da peça fica por cima do vidro pela GPU no claro (diag_vidro_claro, 6º número, troca na hora)
+    pub(super) fn tinta_claro() -> f32 {
+        let d: Vec<f32> = crate::shell::setting("diag_vidro_claro", "").split(',').filter_map(|v| v.trim().parse().ok()).collect();
+        if d.len() == 6 {
+            d[5].clamp(0.0, 1.0)
+        } else {
+            0.2
+        }
+    }
 
     const HLSL: &str = r#"
 Texture2D T0 : register(t0);
@@ -392,7 +401,7 @@ float4 ps_vidro(V i) : SV_Target {
             let icone = ICONE.load(Ordering::Relaxed);
             // diag_vidro_claro=sat,clarear,lmin,lmax,curva: troca o material do claro na hora (para medir contra prints do Mac)
             let diag: Vec<f32> = if escuro { Vec::new() } else { crate::shell::setting("diag_vidro_claro", "").split(',').filter_map(|v| v.trim().parse().ok()).collect() };
-            let (sat, clarear, lmin, lmax, curva) = if !icone && diag.len() == 5 {
+            let (sat, clarear, lmin, lmax, curva) = if !icone && diag.len() >= 5 {
                 (diag[0], diag[1], diag[2], diag[3], diag[4])
             } else if !icone {
                 (sat, clarear, lmin, lmax, 0.5f32)
