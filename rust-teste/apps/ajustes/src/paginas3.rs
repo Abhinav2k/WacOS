@@ -1437,7 +1437,15 @@ pub fn experimental() -> Page {
         }
         rebuild();
     }, "O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.");
-    p.groups.push(g(vec![tit, propria, direita, cantos, crate::excluidas::linha()], "Janelas", ""));
+    // 10/12: as maximizadas também arredondadas (o ajudante tira o teste do DWM que zera o raio delas); só com os cantos ligados
+    let mut maxi = flag1("Arredondar também as janelas maximizadas", "cantos_maximizada", "1");
+    maxi.detail = "Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.".into();
+    let mut linhas = vec![tit, propria, direita, cantos];
+    if setting("cantos_dwm", "0") == "1" {
+        linhas.push(maxi);
+    }
+    linhas.push(crate::excluidas::linha());
+    p.groups.push(g(linhas, "Janelas", ""));
     // o Configurações do Windows trazido para cá (w_*.rs): os links ms-settings: e a janela dele viram este Ajustes
     let mut no_lugar = flag1("Abrir este Ajustes no lugar das Configurações do Windows", "ajustes_no_lugar_windows", "0");
     no_lugar.detail = "Os links para as Configurações do Windows (de apps, do Spotlight, do menu da área de trabalho) abrem a página equivalente daqui. O que só o Windows muda continua abrindo nele pelo botão \"Abrir no Windows…\".".into();
