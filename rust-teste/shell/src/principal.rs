@@ -2864,7 +2864,7 @@ pub fn rodar(args: &[String]) -> i32 {
             });
         }
         boot::progress(0.2);
-        let ok = menubar::create(hi) && dock::create(hi) && launchpad::create(hi) && missioncontrol::create(hi) && central::create(hi) && spotlight::create(hi) && alertas::create(hi) && sobre::create(hi) && seletor::create(hi) && som::create(hi);
+        let ok = menubar::create(hi) && dock::create(hi) && launchpad::create(hi) && missioncontrol::create(hi) && crate::espaco_slide::create(hi) && central::create(hi) && spotlight::create(hi) && alertas::create(hi) && sobre::create(hi) && seletor::create(hi) && som::create(hi);
         if !ok {
             log!("erro criando as janelas");
             restore();
