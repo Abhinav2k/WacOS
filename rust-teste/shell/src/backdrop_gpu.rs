@@ -33,7 +33,7 @@ pub(super) mod gpu {
         if d.len() == 6 {
             d[5].clamp(0.0, 1.0)
         } else {
-            0.2
+            0.0
         }
     }
 
@@ -395,7 +395,9 @@ float4 ps_vidro(V i) : SV_Target {
             let ganho = if brilho { (if escuro { 0.75 } else { 0.85 }) * fio } else { 0.0 };
             let faixa = 3.0 * px;
             // dockLight: saturação 1,8, +0,08, luma 0,30..0,77; dockDark: saturação 1,6, luma 0,08..0,65
-            let (sat, clarear, lmin, lmax) = if escuro { (1.6f32, 0.0f32, 0.08f32, 0.65f32) } else { (1.8, 0.08, 0.30, 0.77) };
+            // claro medido contra um print do macOS 26 (MacStories, tema claro) no mesmo papel de parede: sobre um azul-marinho
+            // o corpo do Dock dele fica (52,64,165); com saturação 1,8 e +0,08 o nosso ficava (101,98,188), lilás e leitoso
+            let (sat, clarear, lmin, lmax) = if escuro { (1.6f32, 0.0f32, 0.08f32, 0.65f32) } else { (1.3, 0.01, 0.23, 0.78) };
             // ícone: o mesmo material do Dock, um pouco mais claro (no Clear do macOS 26 o corpo do ícone é quase tão
             // transparente quanto o Dock; escurecer deixava os ícones pesados)
             let icone = ICONE.load(Ordering::Relaxed);
