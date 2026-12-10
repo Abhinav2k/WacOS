@@ -669,6 +669,26 @@ unsafe extern "system" fn canto_cb(w_: HWND, l: LPARAM) -> BOOL {
 }
 /// a foto da janela (miniatura do DWM numa janela nossa). show: a janela da foto aparece no lugar da janela (ao
 /// minimizar, cobre o instante em que ela já sumiu e o compositor ainda não entrou)
+/// a borda transparente da foto da janela inteira (pontos zerados), em cada lado, até `max` px: só conta a linha ou
+/// coluna em que quase tudo (98%, no miolo) está zerado
+fn medir_margens(px: &[u32], w_: i32, hh: i32, max: i32) -> (i32, i32, i32, i32) {
+    let vazio = |c_: u32| c_ & 0xFF_FFFF == 0;
+    let col = |x: i32| {
+        let (y0, y1) = (hh / 8, hh - hh / 8);
+        let n = (y0..y1).filter(|&y| vazio(px[(y * w_ + x) as usize])).count() as i32;
+        n * 100 >= (y1 - y0) * 98
+    };
+    let row = |y: i32| {
+        let (x0, x1) = (w_ / 8, w_ - w_ / 8);
+        let n = (x0..x1).filter(|&x| vazio(px[(y * w_ + x) as usize])).count() as i32;
+        n * 100 >= (x1 - x0) * 98
+    };
+    let l = (0..max.min(w_ / 4)).take_while(|&x| col(x)).count() as i32;
+    let r = (0..max.min(w_ / 4)).take_while(|&x| col(w_ - 1 - x)).count() as i32;
+    let t = (0..max.min(hh / 4)).take_while(|&y| row(y)).count() as i32;
+    let b = (0..max.min(hh / 4)).take_while(|&y| row(hh - 1 - y)).count() as i32;
+    (l, t, r, b)
+}
 fn snap(h: HWND, show: bool) -> Option<(Vec<u32>, i32, i32)> {
     let st = s();
     if c().cap_th != 0 {
@@ -682,6 +702,17 @@ fn snap(h: HWND, show: bool) -> Option<(Vec<u32>, i32, i32)> {
             let ins = st.a.inset;
             if sz.cx > 2 * ins && sz.cy > 2 * ins {
                 st.a.src = RECT { left: ins, top: if st.a.maxed { ins } else { 0 }, right: sz.cx - ins, bottom: sz.cy - ins };
+            }
+        }
+        // Proton VPN (10/12): já minimizada, a borda invisível é um palpite (7 px). Janelas sem ela (WinUI 3 com barra
+        // própria) perdiam 7 px de conteúdo de cada lado, junto com os cantos arredondados (a foto saía quadrada) e
+        // voltavam num lugar diferente do de verdade. Agora a foto pega a janela inteira e a borda transparente é medida
+        // nela (medir_margens, logo depois da foto)
+        let antes = st.a.src;
+        let medir = !st.a.maxed && antes.left >= 0 && antes.top >= 0;
+        if medir {
+            if let Ok(sz) = DwmQueryThumbnailSourceSize(th) {
+                st.a.src = RECT { left: 0, top: 0, right: sz.cx, bottom: sz.cy };
             }
         }
         let (w_, hh) = (st.a.src.right - st.a.src.left, st.a.src.bottom - st.a.src.top);
@@ -742,6 +773,29 @@ fn snap(h: HWND, show: bool) -> Option<(Vec<u32>, i32, i32)> {
             hide_cap();
             return None;
         };
+        let (mut w_, mut hh) = (w_, hh);
+        if medir {
+            let (l, tp, rt, bt) = medir_margens(&px, w_, hh, muldiv(16, GetDpiForWindow(h).max(96), 96));
+            if l + rt < w_ / 2 && tp + bt < hh / 2 {
+                let (nw, nh) = (w_ - l - rt, hh - tp - bt);
+                if (l, tp, rt, bt) != (0, 0, 0, 0) {
+                    let mut np = Vec::with_capacity((nw * nh) as usize);
+                    for y in tp..tp + nh {
+                        let o = (y * w_ + l) as usize;
+                        np.extend_from_slice(&px[o..o + nw as usize]);
+                    }
+                    px = np;
+                }
+                // a janela de verdade ocupa o retângulo inteiro menos a borda medida
+                let (ox, oy) = (st.a.win.left - antes.left, st.a.win.top - antes.top);
+                st.a.win = RECT { left: ox + l, top: oy + tp, right: ox + w_ - rt, bottom: oy + hh - bt };
+                st.a.src = RECT { left: l, top: tp, right: w_ - rt, bottom: hh - bt };
+                (w_, hh) = (nw, nh);
+                log!("gênio: borda transparente medida {l},{tp},{rt},{bt} (palpite era {},{},{},{})", antes.left, antes.top, w_ + l + rt - antes.right, hh + tp + bt - antes.bottom);
+            } else {
+                st.a.src = antes;
+            }
+        }
         // opaca, com os cantos arredondados das janelas do Windows 11 (maximizada não tem)
         let mut dpi = GetDpiForWindow(h);
         if dpi == 0 {
