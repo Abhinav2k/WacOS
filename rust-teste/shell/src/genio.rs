@@ -518,13 +518,19 @@ fn row_avg(inp: &[u32], w_: i32, h: i32, n: i32) -> Vec<u32> {
                 acc[x * 4 + 3] += c_ >> 24;
             }
         }
-        let cnt = (y1 - y0) as u32;
-        let hf = cnt / 2;
+        // a cor é a média da faixa, mas a forma (o alfa) é a de cada ponto: com o alfa em média, a cópia (que fica por
+        // baixo da faixa) enchia a curva do canto e a janela ficava quadrada no meio do gênio (gravado em 10/12)
         for x in 0..w_ {
-            out[y0 * w_ + x] = (acc[x * 4] + hf) / cnt | ((acc[x * 4 + 1] + hf) / cnt) << 8 | ((acc[x * 4 + 2] + hf) / cnt) << 16 | ((acc[x * 4 + 3] + hf) / cnt) << 24;
-        }
-        for y in y0 + 1..y1 {
-            out.copy_within(y0 * w_..y0 * w_ + w_, y * w_);
+            let sa = acc[x * 4 + 3];
+            for y in y0..y1 {
+                let a = inp[y * w_ + x] >> 24;
+                out[y * w_ + x] = if sa == 0 || a == 0 {
+                    0
+                } else {
+                    let ch = |k: usize| (acc[x * 4 + k] * a + sa / 2) / sa;
+                    ch(0).min(a) | ch(1).min(a) << 8 | ch(2).min(a) << 16 | a << 24
+                };
+            }
         }
         y0 = y1;
     }
