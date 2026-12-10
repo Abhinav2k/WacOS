@@ -56,6 +56,7 @@ mod mesas;
 mod memoria;
 mod migrar;
 mod missioncontrol;
+mod mouse_atalhos;
 mod notarapida;
 mod notificacoes;
 mod palco;

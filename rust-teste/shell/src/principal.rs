@@ -1645,6 +1645,7 @@ pub fn quit(why: &str) {
     if why != "reiniciar" {
         sai_por_inteiro();
         gestos::sair(); // o touchpad volta a ter o gesto do Windows
+        crate::mouse_atalhos::stop();
     }
     pastas::stop();
     limites::stop();
@@ -2183,6 +2184,7 @@ fn ajustes_mudaram() {
     gestos::sync();
     crate::cantos_tela::sync();
     crate::copiados::sync();
+    crate::mouse_atalhos::reload();
     if !shell::so_dock() && !jogo::ativo() {
         revelar::start();
     }
@@ -2918,6 +2920,7 @@ pub fn rodar(args: &[String]) -> i32 {
         crate::neve::start(); // a thread confere o ajuste sozinha; desligado, a janela fica escondida
         brilho::start();
         gestos::sync();
+        crate::mouse_atalhos::start(hi);
         boot::progress(0.7);
         tray::start(Box::new(menubar::update));
         mesa::start(hi, g_msg);
