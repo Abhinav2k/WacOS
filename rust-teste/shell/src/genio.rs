@@ -1060,6 +1060,12 @@ fn comp_start(h: HWND) -> bool {
                     // (no efeito escala ele encolhe nas duas direções: vale a menor das duas)
                     let sk = if escala { sxk.min(syk) } else { sxk };
                     op2[k] = if lvl + 1 < c().levels { smooth(0.5, 0.65, sk) } else { 1.0 };
+                    // o nível menor só aparece quando o de cima começa a sumir. Antes ficava inteiro por baixo desde o
+                    // começo e, com faixas mais altas (bordas retas entre menos pontos), saía pelos cantos arredondados:
+                    // o canto ficava quadrado no meio do gênio (Proton VPN, gravado em 10/12)
+                    if lvl > 0 {
+                        op2[k] *= 1.0 - smooth(0.64, 0.67, sk * 0.5);
+                    }
                     // some quando a faixa fica baixa (a média por baixo assume); no efeito escala não há média
                     op[k] = if escala { op2[k] } else { op2[k] * smooth(0.3, 0.5, syk) };
                     fades2 |= op2[k] < 0.999;
@@ -1152,6 +1158,9 @@ fn comp_start(h: HWND) -> bool {
             job.px[k] = p;
             job.w[k] = w_;
             job.h[k] = h_;
+        }
+        if job.n > 1 {
+            diag_grava("nivel1", &job.px[1], job.w[1], job.h[1]);
         }
         if escala {
             post_medias(wnd, 1, Box::new(job)); // sem as médias de linhas (não há faixas baixas)
