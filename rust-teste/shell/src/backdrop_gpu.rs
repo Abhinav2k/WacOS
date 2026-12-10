@@ -106,6 +106,16 @@ float4 ps_vidro(V i) : SV_Target {
         sd = q.y - r;
         n = float2(0, 1);
     }
+    // g.z = 1: a forma do ícone do macOS (superelipse |x|^n + |y|^n = 1, n = g.w), no lugar do retângulo arredondado:
+    // a lente do ícone com o canto comum ficava como um segundo contorno por dentro do ícone
+    if (g.z > 0.5) {
+        float2 u = max(abs(cp) / hs, 1e-4);
+        float s = pow(pow(u.x, g.w) + pow(u.y, g.w), 1.0 / g.w);
+        float2 gr = pow(u, g.w - 1) / pow(max(s, 1e-4), g.w - 1) / hs;
+        float gl = max(length(gr), 1e-6);
+        sd = (s - 1) / gl;
+        n = gr / gl;
+    }
     n *= float2(cp.x < 0 ? -1 : 1, cp.y < 0 ? -1 : 1);
     float cov = saturate(0.5 - sd);
     float dd = max(-sd, 0);
@@ -394,7 +404,7 @@ float4 ps_vidro(V i) : SV_Target {
                 out,
                 wc,
                 hc,
-                &[[w, h, rad, bezel], [dmax, g.snmax, kk, sat], [sx - x0, sy - y0, ds, lupa], inv, [px, ganho, clarear, faixa], [-1.0, -1.0, lupa_teto, curva], [lmin, lmax, 0.0, 0.0]],
+                &[[w, h, rad, bezel], [dmax, g.snmax, kk, sat], [sx - x0, sy - y0, ds, lupa], inv, [px, ganho, clarear, faixa], [-1.0, -1.0, lupa_teto, curva], [lmin, lmax, if icone { 1.0 } else { 0.0 }, 5.0]],
             );
             ctx.OMSetRenderTargets(Some(&[None]), None);
             let bmp = out.bmp.as_ref().ok_or(Error::from(E_FAIL))?;
