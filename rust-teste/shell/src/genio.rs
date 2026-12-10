@@ -110,6 +110,8 @@ struct Comp {
     active: bool,
     strips: Vec<Strip>,
     gen: u32,
+    /// placa de vídeo integrada/fraca (pouca memória própria): menos faixas (issue #150)
+    leve: bool,
 }
 #[derive(Default)]
 struct S {
@@ -280,9 +282,13 @@ fn comp_init(hi: HINSTANCE) -> bool {
         cm.dev = Some(dev);
         cm.target = Some(target);
         cm.root = Some(root);
+        // issue #150 (Intel HD 630): cada faixa é um visual com uma transformação 3D animada, que o DWM compõe a cada
+        // quadro. Placa integrada (menos de 1 GB de memória própria, como as Intel HD/UHD e o WARP) fica com menos
+        let mem = d3d.cast::<IDXGIDevice>().and_then(|dx| dx.GetAdapter()).and_then(|ad| ad.GetDesc()).map(|d| d.DedicatedVideoMemory).ok();
+        cm.leve = mem.is_some_and(|m| m < 1 << 30);
     }
     cm.ok = true;
-    log!("gênio (compositor): pronto");
+    log!("gênio (compositor): pronto{}", if cm.leve { " (placa integrada: menos faixas)" } else { "" });
     true
 }
 /// curva suave pelos pontos (Hermite com as inclinações de Catmull-Rom): o compositor interpola sozinho
@@ -417,6 +423,20 @@ fn half(inp: &[u32], w_: i32, h: i32) -> (Vec<u32>, i32, i32) {
         }
     }
     (out, ow, h)
+}
+/// metade da altura: cada pixel é a média dos 2 de cima e de baixo (o efeito escala encolhe nas duas direções)
+fn half_v(inp: &[u32], w_: i32, h: i32) -> (Vec<u32>, i32) {
+    let (wu, hu) = (w_ as usize, h as usize);
+    let oh = ((h + 1) / 2).max(1);
+    let mut out = vec![0u32; wu * oh as usize];
+    for y in 0..oh as usize {
+        let (r0, r1) = (2 * y * wu, (2 * y + 1).min(hu - 1) * wu);
+        for x in 0..wu {
+            let (a, b) = (inp[r0 + x], inp[r1 + x]);
+            out[y * wu + x] = (a | b) - (((a ^ b) & 0xFEFE_FEFE) >> 1); // média byte a byte
+        }
+    }
+    (out, oh)
 }
 /// cópia em que as linhas de cada uma das n faixas viram a média delas
 fn row_avg(inp: &[u32], w_: i32, h: i32, n: i32) -> Vec<u32> {
@@ -710,8 +730,23 @@ fn comp_start(h: HWND) -> bool {
     let t_snap = anim::now() - t0;
     // faixas de ~6 px de janela no nível 0 (em trapézio a borda é uma linha quebrada sem degraus); cada nível menor só
     // aparece com a janela já estreita e baixa no funil, com menos faixas
-    let n0 = ((st.a.win.bottom - st.a.win.top) / 6).clamp(24, 110);
-    let strips_of = |lvl: usize| if lvl == 0 { n0 } else { 10.max((n0 as f32 * 0.55f32.powi(lvl as i32)).round() as i32) };
+    // Efeito escala: a janela não se deforma, então uma faixa por nível basta (eram centenas de visuais animados para
+    // uma escala só); os níveis menores encolhem nas duas direções. Placa integrada: faixas de ~10 px (issue #150)
+    let escala = st.a.escala;
+    let leve = match shell::setting("genio_leve", "auto").as_str() {
+        "1" => true,
+        "0" => false,
+        _ => c().leve,
+    };
+    let n0 = if escala {
+        1
+    } else if leve {
+        ((st.a.win.bottom - st.a.win.top) / 10).clamp(16, 64)
+    } else {
+        ((st.a.win.bottom - st.a.win.top) / 6).clamp(24, 110)
+    };
+    let n_min = if leve { 8 } else { 10 };
+    let strips_of = |lvl: usize| if escala { 1 } else if lvl == 0 { n0 } else { n_min.max((n0 as f32 * 0.55f32.powi(lvl as i32)).round() as i32) };
     let cm = c();
     cm.gen = cm.gen.wrapping_add(1);
     // só o nível 0 (a foto inteira) sobe agora; os menores e as médias são feitos na thread
@@ -723,19 +758,22 @@ fn comp_start(h: HWND) -> bool {
     cm.surf[0] = Some(s0);
     let mut md = Medias { gen: cm.gen, n: 0, px: vec![Vec::new(); MAX_LEVELS], w: vec![0; MAX_LEVELS], h: vec![0; MAX_LEVELS], strips: vec![0; MAX_LEVELS] };
     let mut dims = [(0i32, 0i32); MAX_LEVELS];
-    let mut lw = sw;
+    let (mut lw, mut lh) = (sw, sh);
     cm.levels = 0;
     while cm.levels < MAX_LEVELS {
         let k = cm.levels;
-        dims[k] = (lw, sh);
+        dims[k] = (lw, lh);
         md.w[k] = lw;
-        md.h[k] = sh;
+        md.h[k] = lh;
         md.strips[k] = strips_of(k);
         cm.levels += 1;
-        if lw < 24 {
+        if lw < 24 || (escala && lh < 24) {
             break;
         }
         lw = ((lw + 1) / 2).max(1); // as medidas de half
+        if escala {
+            lh = ((lh + 1) / 2).max(1); // as de half_v
+        }
     }
     md.px[0] = px;
     md.n = cm.levels;
@@ -809,11 +847,14 @@ fn comp_start(h: HWND) -> bool {
                     let sxk = (w0 + w1) / 2.0 / lw2;
                     let syk = ((yb - ya) / bh).max(0.0);
                     // escala deste nível na tela: abaixo de ~0,5 o filtro do compositor pula pixels; o nível menor assume
-                    op2[k] = if lvl + 1 < c().levels { smooth(0.5, 0.65, sxk) } else { 1.0 };
-                    op[k] = op2[k] * smooth(0.3, 0.5, syk); // some quando a faixa fica baixa (a média por baixo assume)
+                    // (no efeito escala ele encolhe nas duas direções: vale a menor das duas)
+                    let sk = if escala { sxk.min(syk) } else { sxk };
+                    op2[k] = if lvl + 1 < c().levels { smooth(0.5, 0.65, sk) } else { 1.0 };
+                    // some quando a faixa fica baixa (a média por baixo assume); no efeito escala não há média
+                    op[k] = if escala { op2[k] } else { op2[k] * smooth(0.3, 0.5, syk) };
                     fades2 |= op2[k] < 0.999;
                     fades |= op[k] < 0.999;
-                    low |= syk < 0.5;
+                    low |= !escala && syk < 0.5;
                 }
                 let (Ok(m3), Ok(fx)) = (dev.CreateMatrixTransform3D(), dev.CreateEffectGroup()) else {
                     clear();
@@ -896,9 +937,15 @@ fn comp_start(h: HWND) -> bool {
     std::thread::spawn(move || {
         let mut job = md;
         for k in 1..job.n {
-            let (p, w_, _) = half(&job.px[k - 1], job.w[k - 1], job.h[k - 1]);
+            let (p, w_, h_) = half(&job.px[k - 1], job.w[k - 1], job.h[k - 1]);
+            let (p, h_) = if escala { half_v(&p, w_, h_) } else { (p, h_) };
             job.px[k] = p;
             job.w[k] = w_;
+            job.h[k] = h_;
+        }
+        if escala {
+            post_medias(wnd, 1, Box::new(job)); // sem as médias de linhas (não há faixas baixas)
+            return;
         }
         let niveis = Box::new(Medias { gen: job.gen, n: job.n, px: job.px.clone(), w: job.w.clone(), h: job.h.clone(), strips: job.strips.clone() });
         post_medias(wnd, 1, niveis);
