@@ -28,7 +28,7 @@ pub(super) mod gpu {
     /// como o corpo dos ícones do Clear do macOS 26
     pub(super) static ICONE: AtomicBool = AtomicBool::new(false);
     /// quanto da tinta da peça fica por cima do vidro pela GPU no claro (diag_vidro_claro, 6º número, troca na hora)
-    pub(super) fn tinta_claro() -> f32 {
+    pub fn tinta_claro() -> f32 {
         let d: Vec<f32> = crate::shell::setting("diag_vidro_claro", "").split(',').filter_map(|v| v.trim().parse().ok()).collect();
         if d.len() == 6 {
             d[5].clamp(0.0, 1.0)

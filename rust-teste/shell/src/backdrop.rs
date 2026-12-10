@@ -391,7 +391,12 @@ fn apply(e: &mut Entry) -> Result<()> {
     let dark = ui::dark();
     e.geo.SetSize(v2(w, hgt))?;
     e.geo.SetCornerRadius(v2(radius, radius))?;
-    let t = adjust_tint(e.tint_in);
+    let mut t = adjust_tint(e.tint_in);
+    // vidro pela GPU no claro (Nítido): o material do shader já é o do Dock da Apple; a tinta cinza por cima virava um
+    // véu leitoso (medido contra um print do macOS 26 no mesmo papel). Fica só um resto dela
+    if s.gpu && s.real && !dark && !s.tinted && rg::active() {
+        t.a *= rg::gpu::tinta_claro();
+    }
     e.tint_brush.SetColor(ucol(t.r, t.g, t.b, t.a))?;
     let liq = s.liquid && !s.reduce;
     pecas_sem_real(e, false)?;
