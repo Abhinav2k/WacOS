@@ -2207,9 +2207,13 @@ fn open_selection() {
     }
 }
 fn file_op(f: impl FnOnce(&IFileOperation) -> Result<()>) -> Result<bool> {
+    file_op_em(dono_operacoes(), f)
+}
+/// a operação com a dona já escolhida (serve fora da thread da interface: a dona é criada nela)
+fn file_op_em(dono: HWND, f: impl FnOnce(&IFileOperation) -> Result<()>) -> Result<bool> {
     unsafe {
         let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-        op.SetOwnerWindow(dono_operacoes())?;
+        op.SetOwnerWindow(dono)?;
         f(&op)?;
         op.PerformOperations()?;
         Ok(!op.GetAnyOperationsAborted()?.as_bool())
@@ -2237,19 +2241,32 @@ fn delete_selection(permanent: bool) {
     if paths.is_empty() {
         return;
     }
-    let r = file_op(|op| unsafe {
-        op.SetOperationFlags(if permanent { FOF_WANTNUKEWARNING } else { FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOFX_RECYCLEONDELETE.0 | FOF_NOCONFIRMATION.0) })?;
-        for p in &paths {
-            if let Ok(si) = SHCreateItemFromParsingName::<_, _, IShellItem>(pc(&wz(p)), None) {
-                op.DeleteItem(&si, None)?;
+    // GitHub #199: a operação roda numa thread própria (STA). Na thread da interface o PerformOperations segurava a mesa,
+    // o Dock e a barra (o mesmo processo) até o último arquivo chegar na Lixeira; e com a interface parada o progresso
+    // do Mac (progresso.rs, que também roda nela) não tinha como trocar a janela do Windows.
+    let dono = dono_operacoes().0 as isize;
+    let n = paths.len();
+    std::thread::spawn(move || unsafe {
+        let ci = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let r = file_op_em(HWND(dono as *mut _), |op| {
+            // FOF_WANTNUKEWARNING também na Lixeira: o que não cabe nela (grande demais, disco sem Lixeira) pergunta antes
+            // de apagar de vez, em vez de sumir calado por causa do FOF_NOCONFIRMATION
+            op.SetOperationFlags(if permanent { FOF_WANTNUKEWARNING } else { FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOFX_RECYCLEONDELETE.0 | FOF_NOCONFIRMATION.0 | FOF_WANTNUKEWARNING.0) })?;
+            for p in &paths {
+                if let Ok(si) = SHCreateItemFromParsingName::<_, _, IShellItem>(pc(&wz(p)), None) {
+                    op.DeleteItem(&si, None)?;
+                }
             }
+            Ok(())
+        });
+        if ci.is_ok() {
+            CoUninitialize();
         }
-        Ok(())
+        log!("mesa: {n} item(ns) {} ({:?})", if permanent { "apagados" } else { "para a Lixeira" }, r.as_ref().map(|_| ()));
+        if r.is_ok_and(|feito| feito) && !permanent {
+            shell::na_interface(Box::new(|| shell::sound("move_to_trash")));
+        }
     });
-    if r.is_ok() && !permanent {
-        shell::sound("move_to_trash");
-    }
-    log!("mesa: {} item(ns) {} ({:?})", paths.len(), if permanent { "apagados" } else { "para a Lixeira" }, r.map(|_| ()));
 }
 fn new_folder(client: POINT) {
     let st = s();
