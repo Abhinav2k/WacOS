@@ -1044,3 +1044,5 @@
 { L"Limpar Cache", L"清除缓存" },
 { L"Cantos do Mac em todos os apps", L"所有应用使用 Mac 圆角" },
 { L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Windows 以主题的半径为所有窗口圆角，包括 Chrome 和 Electron 应用，边框和阴影也随之调整。只需一次管理员权限。" },
+{ L"Vidro pela GPU (DirectX)", L"GPU 玻璃 (DirectX)" },
+{ L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"使用 Direct3D 着色器绘制真实玻璃：在边缘的每个点计算透镜，颜色在边沿处分离，高光带有反射。如果显卡拒绝，会自动恢复为通常的玻璃。" },

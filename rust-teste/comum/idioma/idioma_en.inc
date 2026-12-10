@@ -1156,3 +1156,5 @@
 { L"Limpar Cache", L"Clear Cache" },
 { L"Cantos do Mac em todos os apps", L"Mac corners in all apps" },
 { L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Windows rounds the corners of every window with the theme's radius, Chrome and Electron apps included, with the border and shadow following along. Asks for administrator permission once." },
+{ L"Vidro pela GPU (DirectX)", L"GPU glass (DirectX)" },
+{ L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Draws the real glass with a Direct3D shader: the lens is computed at every point of the edge, colors split at the rim and the shine gains a reflection. If the graphics card refuses, it goes back to the usual glass by itself." },

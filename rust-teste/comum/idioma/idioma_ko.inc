@@ -880,3 +880,5 @@
 { L"Limpar Cache", L"캐시 지우기" },
 { L"Cantos do Mac em todos os apps", L"모든 앱에 Mac 모서리" },
 { L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Chrome과 Electron 앱을 포함한 모든 윈도우의 모서리를 Windows가 테마의 반경으로 둥글게 만듭니다. 테두리와 그림자도 함께 맞춰집니다. 관리자 권한을 한 번 요청합니다." },
+{ L"Vidro pela GPU (DirectX)", L"GPU 유리 (DirectX)" },
+{ L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Direct3D 셰이더로 실제 유리를 그립니다. 렌즈가 가장자리의 모든 지점에서 계산되고, 테두리에서 색이 갈라지며, 광택에 반사가 더해집니다. 그래픽 카드가 거부하면 자동으로 평소 유리로 돌아갑니다." },

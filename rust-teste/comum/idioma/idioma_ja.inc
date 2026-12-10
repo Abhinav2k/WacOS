@@ -880,3 +880,5 @@
 { L"Limpar Cache", L"キャッシュを消去" },
 { L"Cantos do Mac em todos os apps", L"すべてのアプリで Mac の角" },
 { L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Chrome や Electron アプリを含むすべてのウインドウの角を、テーマの半径で Windows が丸めます。枠線と影も合わせて変わります。管理者の許可を一度だけ求めます。" },
+{ L"Vidro pela GPU (DirectX)", L"GPU によるガラス (DirectX)" },
+{ L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Direct3D シェーダーで本物のガラスを描画します。レンズは縁のすべての点で計算され、縁で色が分かれ、光沢に反射が加わります。グラフィックカードが対応しない場合は、自動的に通常のガラスに戻ります。" },

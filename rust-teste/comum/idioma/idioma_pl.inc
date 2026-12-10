@@ -880,3 +880,5 @@
 { L"Limpar Cache", L"Wyczyść pamięć podręczną" },
 { L"Cantos do Mac em todos os apps", L"Narożniki Maca we wszystkich aplikacjach" },
 { L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Windows zaokrągla narożniki wszystkich okien promieniem motywu, także w Chrome i aplikacjach Electron, razem z ramką i cieniem. Raz prosi o uprawnienia administratora." },
+{ L"Vidro pela GPU (DirectX)", L"Szkło przez GPU (DirectX)" },
+{ L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Rysuje prawdziwe szkło shaderem Direct3D: soczewka jest liczona w każdym punkcie krawędzi, kolory rozdzielają się na brzegu, a połysk zyskuje odbicie. Jeśli karta graficzna odmówi, samo wraca do zwykłego szkła." },

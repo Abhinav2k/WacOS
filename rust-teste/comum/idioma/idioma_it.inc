@@ -880,3 +880,5 @@
 { L"Limpar Cache", L"Svuota cache" },
 { L"Cantos do Mac em todos os apps", L"Angoli del Mac in tutte le app" },
 { L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Windows arrotonda gli angoli di tutte le finestre con il raggio del tema, anche in Chrome e nelle app Electron, con bordo e ombra coordinati. Chiede una volta l'autorizzazione di amministratore." },
+{ L"Vidro pela GPU (DirectX)", L"Vetro tramite GPU (DirectX)" },
+{ L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Disegna il vetro reale con uno shader Direct3D: la lente viene calcolata in ogni punto del bordo, i colori si separano sul filo e la lucentezza acquista un riflesso. Se la scheda grafica rifiuta, torna da solo al vetro di sempre." },

@@ -238,6 +238,7 @@ pub mod rg {
     }
     /// backdrop::restart (issue #140): as recusas guardadas saem junto, senão o vidro desistia de novo em 3 s
     pub fn reiniciar() {
+        gpu::reiniciar();
         let r = rg();
         log!("vidro real: reiniciado pelo usuário (estava {}{})", if r.active { "ligado" } else { "desligado" }, if r.sem_captura { ", desistido" } else { "" });
         r.sem_captura = false;
@@ -447,6 +448,10 @@ pub mod rg {
                 );
                 r.ms_soma = 0.0;
                 r.ms_max = 0.0;
+                let (gn, gus) = (gpu::N.swap(0, Ordering::Relaxed), gpu::US.swap(0, Ordering::Relaxed));
+                if gn > 0 {
+                    log!("vidro GPU: 10 s: {gn} peças pelo shader (média {:.2} ms de CPU cada)", gus as f64 / 1000.0 / gn as f64);
+                }
                 if r.tick % 240 == 0 {
                     let (n, mb) = capturas_mb();
                     log!("vidro real: {n} capturas segurando ~{mb:.0} MB");
@@ -1609,8 +1614,18 @@ pub mod rg {
         let (mw, mh) = (w.ceil() as i32, h.ceil() as i32);
         let qw = if mw > 2 * STEP { (mw + STEP - 1) / STEP * STEP } else { mw };
         let qh = if mh > 2 * STEP { (mh + STEP - 1) / STEP * STEP } else { mh };
-        let map = map_for(qw, qh, rad, bezel, dmax, scale);
-        let (crop, blur, sat, disp, map_t) = (fx(dc, 0, &CLSID_D2D1Crop), fx(dc, 1, &CLSID_D2D1GaussianBlur), fx(dc, 2, &CLSID_D2D1Saturation), fx(dc, 3, &CLSID_D2D1DisplacementMap), fx(dc, 4, &CLSID_D2D12DAffineTransform));
+        if r.cromatico < 0 {
+            r.cromatico = (shell::setting("vidro_cromatico", "1") != "0") as i32;
+        }
+        // vidro_gpu=1: o shader do Direct3D 11 (backdrop_gpu.rs) faz o fundo, a lente, a dispersão e o brilho da borda
+        // numa passada; se não der, segue pela cadeia do D2D abaixo
+        let pela_gpu = gpu::desenhar(dc, ox, oy, sx, sy, w, h, rad, px, sigma, bezel, dmax, !with_tint, r.cromatico == 1);
+        let map = if pela_gpu { None } else { map_for(qw, qh, rad, bezel, dmax, scale) };
+        let (crop, blur, sat, disp, map_t) = if pela_gpu {
+            (None, None, None, None, None)
+        } else {
+            (fx(dc, 0, &CLSID_D2D1Crop), fx(dc, 1, &CLSID_D2D1GaussianBlur), fx(dc, 2, &CLSID_D2D1Saturation), fx(dc, 3, &CLSID_D2D1DisplacementMap), fx(dc, 4, &CLSID_D2D12DAffineTransform))
+        };
         if let (Some(crop), Some(blur), Some(sat), Some(disp), Some(map_t), Some(map), Some(screen)) = (crop, blur, sat, disp, map_t, map, r.screen.clone()) {
             crop.SetInput(0, &screen.cast::<ID2D1Image>().unwrap(), true);
             set_floats(&crop, D2D1_CROP_PROP_RECT.0 as u32, D2D1_PROPERTY_TYPE_VECTOR4, &[sx - m, sy - m, sx + w + m, sy + h + m]);
@@ -1630,9 +1645,6 @@ pub mod rg {
             set_u32(&disp, D2D1_DISPLACEMENTMAP_PROP_Y_CHANNEL_SELECT.0 as u32, D2D1_CHANNEL_SELECTOR_G.0 as u32);
             // Aberração cromática: na borda da lente cada cor dobra um pouco diferente (vermelho mais forte, azul mais
             // fraco); três deslocamentos, cada um só com o seu canal, somados. vidro_cromatico=0 desliga
-            if r.cromatico < 0 {
-                r.cromatico = (shell::setting("vidro_cromatico", "1") != "0") as i32;
-            }
             let pt0 = pt(ox, oy);
             let src = rf(sx, sy, sx + w, sy + h);
             let extra = if r.cromatico == 1 {
@@ -1694,8 +1706,8 @@ pub mod rg {
                 dc.FillRectangle(&rf(ox, oy, ox + w, oy + h), &nb);
             }
         }
-        if !with_tint {
-            // brilho especular da borda (as peças: quem desenha por cima faz o contorno)
+        if !with_tint && !pela_gpu {
+            // brilho especular da borda (as peças: quem desenha por cima faz o contorno; o shader já desenhou o dele)
             if let Some(sp) = spec_for(w.ceil() as i32, h.ceil() as i32, rad, px, ui::dark()) {
                 dc.DrawBitmap(&sp, Some(&rf(ox, oy, ox + w.ceil(), oy + h.ceil())), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
             }
@@ -1830,4 +1842,6 @@ pub mod rg {
         }
         e.real = false;
     }
+
+    include!("backdrop_gpu.rs");
 }
