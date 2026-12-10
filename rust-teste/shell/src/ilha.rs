@@ -500,6 +500,8 @@ struct S {
     st: Stats,
     last_idle: u64,
     last_kern: u64,
+    /// a última amostra do Sistema (anim::now)
+    stats_at: f64,
     last_user: u64,
     last_net_at: f64,
     net_last: HashMap<u32, (u32, u32)>,
@@ -600,6 +602,7 @@ fn s() -> &'static mut S {
         st: Stats::default(),
         last_idle: 0,
         last_kern: 0,
+        stats_at: 0.0,
         last_user: 0,
         last_net_at: 0.0,
         net_last: HashMap::new(),
@@ -744,6 +747,8 @@ struct MediaShared {
 static MMX: Mutex<Option<MediaShared>> = Mutex::new(None);
 static MCV: Condvar = Condvar::new();
 static M_THREAD: AtomicBool = AtomicBool::new(false);
+/// já há um WM_IL_MEDIA esperando na fila da ilha (GitHub #197)
+static MEDIA_NA_FILA: AtomicBool = AtomicBool::new(false);
 fn with_m<R>(f: impl FnOnce(&mut MediaShared) -> R) -> R {
     let mut g = MMX.lock().unwrap();
     f(g.get_or_insert_with(|| MediaShared { md: Media::default(), wake: false, rebind: false, cmds: Vec::new(), art_hash: 0 }))
@@ -886,17 +891,35 @@ fn capa_da_internet(titulo: &str, artista: &str) -> Option<(u32, u32, Vec<u8>)> 
     let url = j[a..z].replace("100x100bb", "600x600bb");
     decode_bytes(&http_get(&url)?)
 }
+/// GitHub #197: espera um pedido WinRT da mídia no máximo `ms`. O .get() esperava para sempre por um app que não
+/// responde (a thread da mídia parava e a ilha ficava presa no estado antigo); passado o prazo, o pedido é cancelado
+fn espera<T: RuntimeType + 'static>(op: Result<comum::windows::Foundation::IAsyncOperation<T>>, ms: u64) -> Result<T> {
+    use comum::windows::Foundation::AsyncStatus;
+    let op = op?;
+    let t0 = unsafe { GetTickCount64() };
+    while op.Status()? == AsyncStatus::Started {
+        if unsafe { GetTickCount64() } - t0 >= ms {
+            let _ = op.Cancel();
+            return Err(Error::from(E_ABORT));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    op.GetResults()
+}
 fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32, f64)>, last_key: &mut String, ret: &mut Retentar) -> Result<()> {
     let start_now = with_m(|m| m.md.start);
     for (c, v) in cmds {
-        let _ = match c {
-            1 => ses.TryTogglePlayPauseAsync().and_then(|a| a.get()),
-            2 => ses.TrySkipNextAsync().and_then(|a| a.get()),
-            3 => ses.TrySkipPreviousAsync().and_then(|a| a.get()),
-            4 => ses.TryChangeShuffleActiveAsync(v != 0.0).and_then(|a| a.get()),
-            6 => ses.TryChangeAutoRepeatModeAsync(comum::windows::Media::MediaPlaybackAutoRepeatMode(v as i32)).and_then(|a| a.get()),
-            _ => ses.TryChangePlaybackPositionAsync(((v + start_now) * 1e7) as i64).and_then(|a| a.get()),
+        let r = match c {
+            1 => espera(ses.TryTogglePlayPauseAsync(), 1500),
+            2 => espera(ses.TrySkipNextAsync(), 1500),
+            3 => espera(ses.TrySkipPreviousAsync(), 1500),
+            4 => espera(ses.TryChangeShuffleActiveAsync(v != 0.0), 1500),
+            6 => espera(ses.TryChangeAutoRepeatModeAsync(comum::windows::Media::MediaPlaybackAutoRepeatMode(v as i32)), 1500),
+            _ => espera(ses.TryChangePlaybackPositionAsync(((v + start_now) * 1e7) as i64), 1500),
         };
+        if let Err(e) = r {
+            log!("ilha: o app de mídia não atendeu o comando {c} ({})", e.message());
+        }
     }
     use GlobalSystemMediaTransportControlsSessionPlaybackStatus as PS;
     let pi = ses.GetPlaybackInfo()?;
@@ -913,7 +936,7 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
         out.shuffle = sh.Value().unwrap_or(false);
     }
     out.aumid = ses.SourceAppUserModelId()?.to_string();
-    let p = ses.TryGetMediaPropertiesAsync()?.get()?;
+    let p = espera(ses.TryGetMediaPropertiesAsync(), 3000)?;
     out.title = p.Title()?.to_string();
     out.artist = p.Artist()?.to_string();
     if out.title.is_empty() {
@@ -959,7 +982,7 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
     let mut settled = !need_art; // a capa desta faixa já está valendo
     let mut new_hash = 0u64;
     if out.has && need_art {
-        let dec = p.Thumbnail().ok().and_then(|t| t.OpenReadAsync().ok()).and_then(|a| a.get().ok()).and_then(|st| central::decode_thumb(&st));
+        let dec = p.Thumbnail().ok().and_then(|t| espera(t.OpenReadAsync(), 3000).ok()).and_then(|st| central::decode_thumb(&st));
         match dec {
             Some((w, h, px)) => {
                 let mut img = ui::Img { w, h, px };
@@ -1028,6 +1051,8 @@ fn media_thread() {
     let mut toks: (EventRegistrationToken, EventRegistrationToken, EventRegistrationToken) = Default::default();
     let mut last_key = String::new();
     let mut ret = Retentar::default();
+    let mut rajada: VecDeque<u64> = VecDeque::new();
+    let mut avisou_rajada = false;
     loop {
         let (rebind, cmds) = {
             let mut g = MMX.lock().unwrap();
@@ -1054,6 +1079,7 @@ fn media_thread() {
             m.rebind = false;
             (r, std::mem::take(&mut m.cmds))
         };
+        let lido_at = unsafe { GetTickCount64() };
         if rebind {
             let pick = pick_session(&mgr);
             let same = match (&pick, &ses) {
@@ -1074,7 +1100,12 @@ fn media_thread() {
         }
         let ok = match &ses {
             Some(x) => read_session(x, cmds, &mut last_key, &mut ret).is_ok(),
-            None => false,
+            None => {
+                if !cmds.is_empty() {
+                    log!("ilha: nenhuma sessão de mídia para o comando {}", cmds[0].0);
+                }
+                false
+            }
         };
         if !ok {
             // sem sessão, ou ela fechando (o Windows devolve objetos nulos)
@@ -1083,8 +1114,26 @@ fn media_thread() {
                 m.md.playing = false;
             });
         }
-        post(WM_IL_MEDIA, 0, 0);
+        // GitHub #197: um WM_IL_MEDIA na fila por vez (cada um repinta o painel inteiro). Uma rajada de eventos do app
+        // (alguns mandam dezenas ao pausar) enchia a fila da ilha mais rápido do que ela pintava, e o Shell parava de
+        // responder ao mouse ("Não respondendo")
+        if !MEDIA_NA_FILA.swap(true, Ordering::AcqRel) && !post(WM_IL_MEDIA, 0, 0) {
+            MEDIA_NA_FILA.store(false, Ordering::Release);
+        }
         crate::widgets::musica_mudou();
+        // e no máximo ~20 leituras por segundo: os eventos que chegarem neste meio tempo viram uma leitura só
+        let gasto = unsafe { GetTickCount64() } - lido_at;
+        if gasto < 50 {
+            std::thread::sleep(std::time::Duration::from_millis(50 - gasto));
+        }
+        rajada.push_back(lido_at);
+        while rajada.front().is_some_and(|&t| lido_at - t > 5000) {
+            rajada.pop_front();
+        }
+        if rajada.len() >= 60 && !avisou_rajada {
+            avisou_rajada = true;
+            log!("ilha: o app de mídia mandou {} eventos em 5 s (leituras juntadas)", rajada.len());
+        }
     }
 }
 /// o que está tocando, para o widget da mesa
@@ -1337,6 +1386,7 @@ fn step_bars() {
 // ================= Sistema
 fn sample_stats() {
     let st = s();
+    st.stats_at = anim::now();
     unsafe {
         let (mut fi, mut fk, mut fu) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
         if GetSystemTimes(Some(&mut fi), Some(&mut fk), Some(&mut fu)).is_ok() {
@@ -1879,6 +1929,8 @@ fn size_of(m: Mode) -> Size {
         Mode::Hidden | Mode::Ia => sz(90.0, 14.0, 7.0, 7.0),
     }
 }
+/// o TM_STATS está armado (GitLab #27: armar uma vez só)
+static STATS_ARMADO: AtomicBool = AtomicBool::new(false);
 /// o período armado do TM_IA (0 = desligado)
 static RITMO_IA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 fn update_timers() {
@@ -1899,12 +1951,17 @@ fn update_timers() {
         } else {
             let _ = KillTimer(st.wnd, TM_TICK);
         }
+        // GitLab #27: o update_timers roda a cada quadro do TM_IA/TM_EQ (66/33 ms); re-armar o TM_STATS a cada chamada
+        // adiava o relógio para sempre (CPU 0%, memória e rede paradas). Arma só quando liga; e, se o WM_TIMER atrasar
+        // (a fila cheia de quadros), a amostra vence aqui mesmo depois de 1 s
         if st.shown && st.mode == Mode::Open && st.tab == TAB_STATS {
-            if st.st.cpu.is_empty() && st.last_kern == 0 {
+            if (st.st.cpu.is_empty() && st.last_kern == 0) || anim::now() - st.stats_at >= 1000.0 {
                 sample_stats();
             }
-            SetTimer(st.wnd, TM_STATS, 1000, None);
-        } else {
+            if !STATS_ARMADO.swap(true, Ordering::Relaxed) {
+                SetTimer(st.wnd, TM_STATS, 1000, None);
+            }
+        } else if STATS_ARMADO.swap(false, Ordering::Relaxed) {
             let _ = KillTimer(st.wnd, TM_STATS);
         }
         // a IA: barrinhas e pontinhos a 30 q/s só enquanto ouve, pensa ou fala
@@ -7481,6 +7538,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             return LRESULT(0);
         }
         WM_IL_MEDIA => {
+            if wp.0 == 0 {
+                MEDIA_NA_FILA.store(false, Ordering::Release); // o próximo aviso da thread da mídia pode entrar na fila
+            }
             let was = st.m.playing;
             let md = with_m(|x| x.md.clone());
             // a mídia "sumiu": muitos apps passam um instante por "sem sessão" ao trocar de faixa; só vale depois de 1,5 s
