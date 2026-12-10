@@ -1082,6 +1082,9 @@ fn comp_animate() {
         }
         if let (Some(a), Some(fx)) = (ui::comp_curve(&barv, dd), &st.bar_fx) {
             let _ = fx.SetOpacity(&a);
+            if let Some(v) = &st.s.visual {
+                let _ = v.SetEffect(fx); // a barra aparece pela opacidade do compositor, só enquanto anima
+            }
         }
         st.comp_anim = true;
         let _ = cd.Commit();
@@ -1097,9 +1100,7 @@ fn comp_reset(wall_op: f32) {
         if let Some(f) = &st.wall_fx {
             let _ = f.SetOpacity2(wall_op);
         }
-        if let Some(f) = &st.bar_fx {
-            let _ = f.SetOpacity2(1.0);
-        }
+        solta_efeito_barra();
         if let Some(cd) = &st.cd {
             let _ = cd.Commit();
         }
@@ -1117,6 +1118,15 @@ fn comp_stop() {
     st.comp_anim = false;
     comp_reset(0.78);
 }
+/// fim (ou corte) do fade: a barra fica sem efeito nenhum. Só voltar a opacidade a 1 deixava a faixa de Mesas
+/// meio transparente até o próximo desenho
+fn solta_efeito_barra() {
+    if let Some(v) = &s().s.visual {
+        unsafe {
+            let _ = v.SetEffect(None::<&IDCompositionEffect>);
+        }
+    }
+}
 /// as fotos assentaram: as miniaturas vivas entram no mesmo lugar e as fotos saem
 fn comp_settle() {
     let st = s();
@@ -1132,9 +1142,7 @@ fn comp_settle() {
         if let Some(f) = &st.wall_fx {
             let _ = f.SetOpacity2(0.78);
         }
-        if let Some(f) = &st.bar_fx {
-            let _ = f.SetOpacity2(1.0);
-        }
+        solta_efeito_barra();
     }
     paint(); // miniaturas vivas visíveis (e o contorno, se o mouse estiver em cima)
     unsafe {
@@ -2025,11 +2033,6 @@ pub fn toggle() {
     }
     paint(); // primeiro quadro pronto antes de aparecer: as miniaturas cobrem as janelas no mesmo lugar
     if st.comp {
-        unsafe {
-            if let (Some(v), Some(fx)) = (&st.s.visual, &st.bar_fx) {
-                let _ = v.SetEffect(fx); // a barra aparece pela opacidade do compositor
-            }
-        }
         st.anim_at = anim::now();
         st.open_at = st.anim_at;
         comp_animate();
