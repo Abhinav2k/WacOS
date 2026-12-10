@@ -269,6 +269,8 @@ struct D {
     gi: ui::GpuSurface,
     win: RECT,
     last_bg: RectF,
+    /// ícones de vidro com o vidro pela GPU: a lente de cada um (px da janela de fundo, raio) para o backdrop
+    lentes: Vec<(RectF, f32)>,
     items: Vec<It>,
     bmps: HashMap<String, Option<ID2D1Bitmap>>,
     bmp_rt: usize,
@@ -426,6 +428,7 @@ fn new_d() -> D {
         gi: ui::GpuSurface::default(),
         win: RECT::default(),
         last_bg: rf(0.0, 0.0, 0.0, 0.0),
+        lentes: Vec::new(),
         items: Vec::new(),
         bmps: HashMap::new(),
         bmp_rt: 0,
@@ -2363,6 +2366,9 @@ fn paint_v() {
         }
     }
     paint_back();
+    if !st.back.0.is_null() {
+        backdrop::set_lentes(st.back, &st.lentes);
+    }
     update_thumbs(st.bg.top + pad_top() + st.tile);
 }
 /// a barrinha da borda com o Dock oculto (ocultar automático ou inteligente): 1/3 da tela, centrada, a 4 pt da borda,
@@ -2480,6 +2486,11 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
     }
     let baseline = bg.top + pad_top() + tile;
     let l = apps::list();
+    // ícones de vidro (Transparente/Tingido) com o vidro pela GPU: cada ícone ganha uma lente do shader atrás, na
+    // janela de fundo do Dock (o corpo do ícone é 80 % do quadro, cantos de 22,5 %, como a grade do macOS)
+    let com_lentes = !leo && st.glass && st.foto.is_none() && backdrop::real() && backdrop::vidro_gpu() && matches!(ui::icon_style().as_str(), "transparente" | "tingido");
+    let bgw = rect_to_win(bg);
+    st.lentes.clear();
     for i in 0..st.items.len() {
         let it = st.items[i];
         // um app saiu da lista e o Dock pintou antes de refazer os ícones: o índice velho derrubava o Shell
@@ -2613,6 +2624,12 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
         // ícones do pacote já têm a margem do Mac; os do Windows (recortados) ficam com o mesmo corpo visual
         let art = s * if mac { art_pack() } else { art_win() };
         let ir = rf(it.cx - art / 2.0, baseline - (s + art) / 2.0 + dy, it.cx + art / 2.0, baseline - (s - art) / 2.0 + dy);
+        if com_lentes && b.is_some() && matches!(it.kind, Kind::App | Kind::Launchpad) && !(st.dragging && i as i32 == st.press) {
+            let iw = up(ir);
+            let (cx, cy, c) = ((iw.left + iw.right) / 2.0, (iw.top + iw.bottom) / 2.0, s * 0.80 / 2.0);
+            let lr = rf((cx - c - bgw.left) * k, (cy - c - bgw.top) * k, (cx + c - bgw.left) * k, (cy + c - bgw.top) * k);
+            st.lentes.push((lr, 2.0 * c * 0.225 * k));
+        }
         if let Some(bb) = &b {
             reflect(baseline + dy, &|| rt.DrawBitmap(bb, Some(&ir), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None));
         }

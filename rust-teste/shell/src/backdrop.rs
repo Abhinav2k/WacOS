@@ -186,6 +186,9 @@ struct Entry {
     has_set: bool,
     pieces: Vec<Piece>,
     pecas_fosco: Vec<SpriteVisual>,
+    /// vidro pela GPU: lentes extras (retângulo arredondado, px da janela) desenhadas por cima da peça principal; o
+    /// Dock põe uma atrás de cada ícone no estilo Transparente/Tingido (set_lentes)
+    lentes: Vec<(RectF, f32)>,
     piece_tint: Cor,
     piece_frost: f32,
     content: Option<SpriteVisual>,
@@ -702,6 +705,7 @@ pub fn attach(h: HWND) -> bool {
             has_set: false,
             pieces: Vec::new(),
             pecas_fosco: Vec::new(),
+            lentes: Vec::new(),
             piece_tint: col(0.0, 0.0, 0.0, 0.0),
             piece_frost: 0.0,
             content: None,
@@ -907,6 +911,23 @@ pub fn set_pieces(h: HWND, w: f32, hgt: f32, pieces: &[Piece], tint: Cor, min_fr
     e.piece_tint = tint;
     e.piece_frost = min_frost;
     let _ = apply(e);
+}
+/// o vidro pela GPU (shader do Direct3D 11) está desenhando agora (ligado e sem falha)
+pub fn vidro_gpu() -> bool {
+    rg::gpu::ligado()
+}
+/// lentes de vidro por cima da peça da janela (só com o vidro pela GPU: sem ele a lista fica guardada e não aparece).
+/// O Dock chama a cada quadro com os ícones de vidro; redesenha só se mudou
+pub fn set_lentes(h: HWND, lentes: &[(RectF, f32)]) {
+    let Some(e) = entry(h) else { return };
+    let igual = e.lentes.len() == lentes.len() && e.lentes.iter().zip(lentes).all(|(a, b)| a.0.left == b.0.left && a.0.top == b.0.top && a.0.right == b.0.right && a.0.bottom == b.0.bottom && a.1 == b.1);
+    if igual {
+        return;
+    }
+    e.lentes = lentes.to_vec();
+    if e.real && e.has_set && rg::gpu::ligado() {
+        rg::redraw(e);
+    }
 }
 /// avisa (PostMessage(to, msg)) quando o que foi desenhado no vidro já chegou à tela (commit do compositor)
 pub fn after_commit(to: HWND, msg: u32) {

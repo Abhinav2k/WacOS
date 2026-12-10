@@ -1757,6 +1757,21 @@ pub mod rg {
             let (ox, oy) = (off.x as f32, off.y as f32);
             if e.pieces.is_empty() {
                 draw_piece(&dc, ox, oy, wx, wy, e.w, e.h, e.radius, px, e.tint_in, false, 0.0, 0.0);
+                // ícones de vidro (Dock, estilo Transparente/Tingido): uma lente do shader atrás de cada um, lendo a
+                // mesma tela de fundo, com a borda mais grossa que a do Dock (peça pequena e funda, como no macOS 26)
+                if !e.lentes.is_empty() && gpu::ligado() {
+                    let s = current();
+                    let k = s.refraction.clamp(0.0, 1.0);
+                    let sigma = (0.6 + 11.0 * s.tint_k).max(4.0) * px;
+                    for (l, lr) in &e.lentes {
+                        let (lw, lh) = (l.right - l.left, l.bottom - l.top);
+                        if lw < 4.0 || lh < 4.0 {
+                            continue;
+                        }
+                        let hh = lw.min(lh);
+                        gpu::desenhar(&dc, ox + l.left, oy + l.top, wx + l.left, wy + l.top, lw, lh, *lr, px, sigma, hh * 0.30, hh * 0.55 * (0.4 + k), true, r.cromatico == 1);
+                    }
+                }
             } else if let Ok(f) = dc.GetFactory() {
                 for p in &e.pieces {
                     let (pw, ph) = (p.r.right - p.r.left, p.r.bottom - p.r.top);
