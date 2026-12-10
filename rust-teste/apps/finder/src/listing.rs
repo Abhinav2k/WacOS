@@ -287,6 +287,14 @@ pub fn entry_from_path_with(p: &str, emblems: &[(String, u16)]) -> Option<Entry>
     Some(entry)
 }
 
+pub fn search_entry(p: &str, md: &std::fs::Metadata, emblems: &[(String, u16)], show_hidden: bool) -> Option<Entry> {
+    use std::os::windows::fs::MetadataExt;
+    let attributes = md.file_attributes();
+    if is_protected_system(attributes) || (!show_hidden && is_hidden_entry(attributes, &file_name(p))) {
+        return None;
+    }
+    Some(entry_from_metadata(p, md, emblems))
+}
 fn entry_from_metadata(p: &str, md: &std::fs::Metadata, emblems: &[(String, u16)]) -> Entry {
     use std::os::windows::fs::MetadataExt;
     let drive_type = if is_drive_root(p) {
