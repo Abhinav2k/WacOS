@@ -364,7 +364,14 @@ pub fn picker_accept(clicked: i32) {
             navigate(&e.path, true, "", false);
             return;
         }
-        out.push(e.path);
+        // issue #173: duplo clique (ou Ctrl+O / Ctrl+↓, que abrem a seleção um por um e o 1º já fechava a janela) num
+        // dos arquivos selecionados devolve todos eles, como no Windows; antes só voltava o clicado
+        if s().pick.multi && e.sel {
+            out = s().items.iter().filter(|x| x.sel && !x.dir).map(|x| x.path.clone()).collect();
+        }
+        if out.is_empty() {
+            out.push(e.path);
+        }
     } else {
         let m2 = s().pick.mode == 2;
         out = s().items.iter().filter(|e| e.sel && (if m2 { e.dir } else { !e.dir })).map(|e| e.path.clone()).collect();
