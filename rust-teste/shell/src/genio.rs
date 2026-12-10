@@ -1417,8 +1417,32 @@ fn build_replica(except: HWND) {
         }
     }
 }
+/// a sombra do Mac e a faixa da barra (janelas à parte, da DLL das janelas) somem já ao minimizar. Quem as esconde é a
+/// thread do app, quando ela vê a janela minimizada; num app lento (Proton VPN, WinUI 3) a sombra ficava na tela uns
+/// quadros, com o recorte quadrado da janela no meio, por baixo do gênio (o "quadradinho" no canto, 10/12). A DLL as
+/// mostra de novo sozinha quando a janela volta
+unsafe extern "system" fn esconde_anexo(w_: HWND, l: LPARAM) -> BOOL {
+    let dona = HWND(l.0 as *mut _);
+    let mut cl = [0u16; 32];
+    let n = GetClassNameW(w_, &mut cl);
+    let cls = String::from_utf16_lossy(&cl[..n.max(0) as usize]);
+    let dela = match cls.as_str() {
+        "MacJanelaSombra" => GetPropW(w_, w!("MacSombraDono")).0 == dona.0 || GetWindow(w_, GW_OWNER).unwrap_or_default() == dona,
+        "MacJanelaBarra" => GetWindow(w_, GW_OWNER).unwrap_or_default() == dona,
+        _ => false,
+    };
+    if dela && IsWindowVisible(w_).as_bool() {
+        let _ = ShowWindowAsync(w_, SW_HIDE);
+    }
+    TRUE
+}
 fn start(h: HWND, slot: RECT, restore: bool) {
     let st = s();
+    if !restore {
+        unsafe {
+            let _ = EnumWindows(Some(esconde_anexo), LPARAM(h.0 as isize));
+        }
+    }
     if st.running {
         // uma de cada vez
         if c().active {
