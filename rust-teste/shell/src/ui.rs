@@ -1188,6 +1188,7 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
     let n = w_ * h_;
     // 1) cor de fundo do ícone: a média numa faixa a ~14 % da borda do desenho
     let (mut sr, mut sg, mut sb, mut cnt) = (0f64, 0f64, 0f64, 0);
+    let mut amostras: Vec<(f32, f32, f32)> = Vec::new();
     let mut at = |x: usize, y: usize| {
         let q = &px[(y * w_ + x) * 4..(y * w_ + x) * 4 + 4];
         if q[3] < 200 {
@@ -1197,6 +1198,7 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
         sb += q[0] as f64 / 255.0 / a;
         sg += q[1] as f64 / 255.0 / a;
         sr += q[2] as f64 / 255.0 / a;
+        amostras.push(((q[2] as f64 / 255.0 / a) as f32, (q[1] as f64 / 255.0 / a) as f32, (q[0] as f64 / 255.0 / a) as f32));
         cnt += 1;
     };
     let m = (w_ * 14 / 100).max(2);
@@ -1214,6 +1216,9 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
     }
     let (br_, bg_, bb_) = if cnt > 0 { ((sr / cnt as f64) as f32, (sg / cnt as f64) as f32, (sb / cnt as f64) as f32) } else { (1.0, 1.0, 1.0) };
     let bg_l = 0.2126 * br_ + 0.7152 * bg_ + 0.0722 * bb_;
+    // o quanto a borda do ícone varia de cor: num fundo de várias cores (o Mapas: ruas, verde, bege) a média não é
+    // "o fundo" e quase tudo virava desenho branco
+    let espalho = if amostras.is_empty() { 0.0 } else { amostras.iter().map(|&(r, g, b)| ((r - br_).powi(2) + (g - bg_).powi(2) + (b - bb_).powi(2)).sqrt()).sum::<f32>() / amostras.len() as f32 };
     // 2) distância até a borda do formato (chamfer, duas passadas)
     let inf = 1e9f32;
     let mut dist: Vec<f32> = (0..n).map(|i| if px[i * 4 + 3] >= 128 { inf } else { 0.0 }).collect();
@@ -1297,6 +1302,31 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
         // Tingido: o que é claro no original vira branco de verdade (o fundo do ícone escuro vira o vidro colorido)
         if tinted && bg_l < 0.62 {
             fm[i] = fm[i].max(((lm[i] - 0.62) / 0.22).clamp(0.0, 1.0));
+        }
+    }
+    if espalho > 0.25 {
+        // fundo de muitas cores: o desenho é só o que é branco ou cinza-claro (no macOS 26 o Mapas Transparente fica
+        // com o círculo, a seta e as ruas em branco e o resto de vidro); vale se isso pinta menos que a regra da cor
+        let mut claro = vec![0f32; n];
+        let (mut so, mut sc, mut nb) = (0f32, 0f32, 0f32);
+        for i in 0..n {
+            let p = &px[i * 4..i * 4 + 4];
+            let a = p[3] as f32 / 255.0;
+            if a <= 0.004 {
+                continue;
+            }
+            let (b, g, r) = (p[0] as f32 / 255.0 / a, p[1] as f32 / 255.0 / a, p[2] as f32 / 255.0 / a);
+            let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+            let sat = if mx > 1e-3 { (mx - mn) / mx } else { 0.0 };
+            claro[i] = ((lm[i] - 0.70) / 0.15).clamp(0.0, 1.0) * (1.0 - (sat - 0.15) / 0.25).clamp(0.0, 1.0);
+            if p[3] >= 128 {
+                so += fm[i];
+                sc += claro[i];
+                nb += 1.0;
+            }
+        }
+        if nb > 0.0 && sc < so {
+            fm = claro;
         }
     }
     if dark {
