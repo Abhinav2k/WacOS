@@ -326,6 +326,62 @@ fn hide_cap() {
     }
     unsafe {
         let _ = ShowWindow(cm.cap, SW_HIDE);
+        let f = HWND(FOTO.load(std::sync::atomic::Ordering::Relaxed) as *mut _);
+        if !f.0.is_null() {
+            let _ = ShowWindow(f, SW_HIDE);
+        }
+    }
+}
+unsafe extern "system" fn foto_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
+    DefWindowProcW(h, m, w_, l)
+}
+static FOTO: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+/// a foto tratada (cantos do tema, sem margem) no lugar da janela, numa janela em camadas por cima de tudo, até o
+/// compositor entrar; esticada para o tamanho visível da janela, como o compositor a desenha no primeiro quadro
+fn mostra_foto(px: &[u32], w_: i32, hh: i32, vis: RECT) {
+    let (vw, vh) = (vis.right - vis.left, vis.bottom - vis.top);
+    if w_ < 1 || hh < 1 || vw < 1 || vh < 1 || vw > 16384 || vh > 16384 {
+        return;
+    }
+    unsafe {
+        let mut f = HWND(FOTO.load(std::sync::atomic::Ordering::Relaxed) as *mut _);
+        if f.0.is_null() {
+            let hi = shell::inst();
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(foto_proc), hInstance: hi, lpszClassName: w!("ShellGenioFoto"), ..Default::default() });
+            let ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
+            f = CreateWindowExW(ex, w!("ShellGenioFoto"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, hi, None).unwrap_or_default();
+            if f.0.is_null() {
+                return;
+            }
+            apps::ours().push(f);
+            FOTO.store(f.0 as isize, std::sync::atomic::Ordering::Relaxed);
+        }
+        let sdc = GetDC(None);
+        let mdc = CreateCompatibleDC(sdc);
+        let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: vw, biHeight: -vh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+        let mut bits = std::ptr::null_mut();
+        if let Ok(bm) = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            let out = std::slice::from_raw_parts_mut(bits as *mut u32, (vw * vh) as usize);
+            let (wu, vwu) = (w_ as usize, vw as usize);
+            for y in 0..vh as usize {
+                let sy = (y * hh as usize / vh as usize).min(hh as usize - 1);
+                for x in 0..vwu {
+                    out[y * vwu + x] = px[sy * wu + (x * wu / vwu).min(wu - 1)];
+                }
+            }
+            let old = SelectObject(mdc, bm);
+            let pos = POINT { x: vis.left, y: vis.top };
+            let zero = POINT::default();
+            let size = SIZE { cx: vw, cy: vh };
+            let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let _ = UpdateLayeredWindow(f, sdc, Some(&pos), Some(&size), mdc, Some(&zero), COLORREF(0), Some(&bf), ULW_ALPHA);
+            let _ = SetWindowPos(f, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            SelectObject(mdc, old);
+            let _ = DeleteObject(bm);
+        }
+        let _ = DeleteDC(mdc);
+        ReleaseDC(None, sdc);
+        dock::raise();
     }
 }
 fn clear() {
@@ -627,7 +683,10 @@ fn snap(h: HWND, show: bool) -> Option<(Vec<u32>, i32, i32)> {
             hide_cap();
             return None;
         }
-        let cloak: i32 = if show { 0 } else { 1 };
+        // a miniatura crua nunca aparece: de uma janela já minimizada ela vem com margem transparente e sem o canto do
+        // tema (o canto ficava quadrado no começo do gênio, gravado em 10/12). Quem cobre o começo é a foto já tratada
+        // (mostra_foto, logo abaixo)
+        let cloak: i32 = 1;
         let _ = DwmSetWindowAttribute(cap, DWMWA_CLOAK, &cloak as *const _ as *const _, 4);
         // cantos arredondados também na foto (sem isto os cantos "ficavam pontudos" no começo do gênio: issue #28)
         let corner: u32 = if st.a.maxed && !crate::ampliar::canto_na_maximizada() { 1 } else { 2 };
@@ -767,7 +826,9 @@ fn snap(h: HWND, show: bool) -> Option<(Vec<u32>, i32, i32)> {
                 }
             }
         }
-        if !show {
+        if show {
+            mostra_foto(&px, w_, hh, st.a.win);
+        } else {
             hide_cap();
         }
         Some((px, w_, hh))
