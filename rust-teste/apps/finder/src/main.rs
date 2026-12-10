@@ -1300,7 +1300,15 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             mm.ptMinTrackSize = POINT { x: (640.0 * s().scale) as i32, y: (420.0 * s().scale) as i32 };
             return LRESULT(0);
         }
+        // issue #169: o Abrir/Salvar é modal (o programa fica desativado até ele fechar) e, como uma folha do Mac, não
+        // minimiza: minimizado, sumia sem jeito de voltar e o navegador só apitava a cada clique
+        WM_SYSCOMMAND if s().pick.on && (w.0 & 0xFFF0) == SC_MINIMIZE as usize => return LRESULT(0),
         WM_SIZE => {
+            if w.0 == SIZE_MINIMIZED as usize && s().pick.on {
+                // minimizado por fora (ShowWindow de outro programa, Win+↓...): volta na hora
+                let _ = PostMessageW(h, WM_SYSCOMMAND, WPARAM(SC_RESTORE as usize), LPARAM(0));
+                return LRESULT(0);
+            }
             if w.0 != SIZE_MINIMIZED as usize {
                 if let Some(g) = GFX.get().as_mut() {
                     g.resize(loword(l.0 as usize), hiword(l.0 as usize));
@@ -1925,6 +1933,7 @@ unsafe fn on_lbutton_up(h: HWND, w: WPARAM, l: LPARAM) {
                 0 => {
                     let _ = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
+                1 if s().pick.on => {} // issue #169: Abrir/Salvar não minimiza (a bolinha amarela fica apagada)
                 1 => {
                     let _ = ShowWindow(h, SW_MINIMIZE);
                 }
@@ -2608,6 +2617,16 @@ fn apply_launch(l: &Launch) {
         }
     }
     if s().pick.on {
+        if !modo_foto() && !s().hwnd.0.is_null() {
+            unsafe {
+                // issue #169: sem o botão de minimizar (menu da janela, duplo clique no título com "minimizar", Win+↓)
+                let st = GetWindowLongW(s().hwnd, GWL_STYLE) as u32;
+                if st & WS_MINIMIZEBOX.0 != 0 {
+                    SetWindowLongW(s().hwnd, GWL_STYLE, (st & !WS_MINIMIZEBOX.0) as i32);
+                    let _ = SetWindowPos(s().hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+            }
+        }
         if !s().pick.owner.0.is_null() && !modo_foto() {
             unsafe {
                 SetWindowLongPtrW(s().hwnd, GWLP_HWNDPARENT, s().pick.owner.0 as isize); // fica na frente do programa
