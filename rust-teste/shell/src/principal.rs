@@ -1645,6 +1645,7 @@ pub fn quit(why: &str) {
     if why != "reiniciar" {
         sai_por_inteiro();
         gestos::sair(); // o touchpad volta a ter o gesto do Windows
+        crate::mouse_atalhos::stop();
     }
     pastas::stop();
     limites::stop();
@@ -2183,6 +2184,7 @@ fn ajustes_mudaram() {
     gestos::sync();
     crate::cantos_tela::sync();
     crate::copiados::sync();
+    crate::mouse_atalhos::reload();
     if !shell::so_dock() && !jogo::ativo() {
         revelar::start();
     }
@@ -2862,7 +2864,7 @@ pub fn rodar(args: &[String]) -> i32 {
             });
         }
         boot::progress(0.2);
-        let ok = menubar::create(hi) && dock::create(hi) && launchpad::create(hi) && missioncontrol::create(hi) && central::create(hi) && spotlight::create(hi) && alertas::create(hi) && sobre::create(hi) && seletor::create(hi) && som::create(hi);
+        let ok = menubar::create(hi) && dock::create(hi) && launchpad::create(hi) && missioncontrol::create(hi) && crate::espaco_slide::create(hi) && central::create(hi) && spotlight::create(hi) && alertas::create(hi) && sobre::create(hi) && seletor::create(hi) && som::create(hi);
         if !ok {
             log!("erro criando as janelas");
             restore();
@@ -2918,6 +2920,7 @@ pub fn rodar(args: &[String]) -> i32 {
         crate::neve::start(); // a thread confere o ajuste sozinha; desligado, a janela fica escondida
         brilho::start();
         gestos::sync();
+        crate::mouse_atalhos::start(hi);
         boot::progress(0.7);
         tray::start(Box::new(menubar::update));
         mesa::start(hi, g_msg);

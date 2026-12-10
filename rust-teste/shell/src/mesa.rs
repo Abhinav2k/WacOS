@@ -156,6 +156,8 @@ struct S {
     /// os retângulos dos widgets da última arrumação (issue #504)
     widgets_vistos: Vec<RECT>,
     live: bool,
+    // janela posta na frente pelo botao direito com papel de parede animado: o menu abre com ela de dona
+    ctx_dono: HWND,
     live_last: u32,
     force_rebuild: bool,
     rebuild_later: bool,
@@ -228,6 +230,7 @@ fn s() -> &'static mut S {
         blocked: Vec::new(),
         widgets_vistos: Vec::new(),
         live: false,
+        ctx_dono: HWND::default(),
         live_last: 0,
         force_rebuild: false,
         rebuild_later: false,
@@ -292,7 +295,13 @@ fn livre() -> bool {
     shell::setting("mesa_grade", "0") != "1"
 }
 fn icones_on() -> bool {
-    shell::setting("mesa_icones", "1") != "0"
+    if shell::setting("mesa_icones", "1") == "0" {
+        return false;
+    }
+    if crate::palco::on() && shell::setting("palco_mesa_icones", "1") == "0" && !crate::revelar::active() {
+        return false;
+    }
+    true
 }
 fn lower(t: &str) -> String {
     t.to_lowercase()
@@ -755,7 +764,8 @@ fn work() -> RECT {
 }
 fn cols() -> i32 {
     let (w, k, m) = (work(), sc(), &s().m);
-    (((w.right - w.left) as f32 - 2.0 * MARGIN_R * k) / (m.cell_w * k)).max(1.0) as i32
+    // margem só à direita: reservar também à esquerda jogava fora uma coluna inteira por poucos pixels
+    (((w.right - w.left) as f32 - MARGIN_R * k) / (m.cell_w * k)).max(1.0) as i32
 }
 fn rows() -> i32 {
     let (w, k, m) = (work(), sc(), &s().m);
@@ -3234,6 +3244,7 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
             } else {
                 focus_wallpaper_host(host);
             }
+            st.ctx_dono = host; // a frente ficou com o papel de parede: o menu abre com ele de dona (ctxmenu exige dona na frente)
             if !is_primary {
                 return LRESULT(0);
             }
@@ -3272,10 +3283,12 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
             if i >= 0 && st.items[i as usize].stack {
                 i = -1; // pilha: o menu da mesa (com "Usar Pilhas")
             }
+            let dono = std::mem::take(&mut st.ctx_dono);
+            let dono = if dono.0.is_null() { h } else { dono };
             if i >= 0 {
-                item_menu(h, sp, i as usize);
+                item_menu(dono, sp, i as usize);
             } else {
-                background_menu(h, sp);
+                background_menu(dono, sp);
             }
             return LRESULT(0);
         }
