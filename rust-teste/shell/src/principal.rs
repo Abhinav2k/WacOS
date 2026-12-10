@@ -2864,7 +2864,11 @@ pub fn rodar(args: &[String]) -> i32 {
             });
         }
         boot::progress(0.2);
-        let ok = menubar::create(hi) && dock::create(hi) && launchpad::create(hi) && missioncontrol::create(hi) && crate::espaco_slide::create(hi) && central::create(hi) && spotlight::create(hi) && alertas::create(hi) && sobre::create(hi) && seletor::create(hi) && som::create(hi);
+        let ok = menubar::create(hi) && dock::create(hi) && launchpad::create(hi) && missioncontrol::create(hi) && central::create(hi) && spotlight::create(hi) && alertas::create(hi) && sobre::create(hi) && seletor::create(hi) && som::create(hi);
+        // o deslize entre Mesas (opcional, desligado por padrão, GitHub #76) não impede o Shell de subir
+        if !crate::espaco_slide::create(hi) {
+            log!("espaço: janela do deslize não criada; o deslize fica desligado");
+        }
         if !ok {
             log!("erro criando as janelas");
             restore();
