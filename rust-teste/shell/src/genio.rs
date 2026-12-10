@@ -452,6 +452,30 @@ fn fade_out() -> bool {
     }
     true
 }
+/// diagnóstico (arquivo bin\genio-diag presente): grava a imagem que vai para a placa, para ver os cantos
+fn diag_grava(nome: &str, px: &[u32], w_: i32, hh: i32) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let dir = exe.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    if !dir.join("genio-diag").exists() {
+        return;
+    }
+    let mut b = Vec::with_capacity(54 + px.len() * 4);
+    let tam = 54 + px.len() as u32 * 4;
+    b.extend_from_slice(b"BM");
+    b.extend_from_slice(&tam.to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b.extend_from_slice(&54u32.to_le_bytes());
+    b.extend_from_slice(&40u32.to_le_bytes());
+    b.extend_from_slice(&w_.to_le_bytes());
+    b.extend_from_slice(&(-hh).to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&32u16.to_le_bytes());
+    b.extend_from_slice(&[0u8; 24]);
+    for c_ in px {
+        b.extend_from_slice(&c_.to_le_bytes());
+    }
+    let _ = std::fs::write(dir.join(format!("genio-{nome}.bmp")), b);
+}
 fn upload(px: &[u32], w_: i32, hh: i32) -> Option<IDCompositionSurface> {
     let cm = c();
     let dev = cm.dev.as_ref()?;
@@ -935,6 +959,7 @@ fn comp_start(h: HWND) -> bool {
     let cm = c();
     cm.gen = cm.gen.wrapping_add(1);
     // só o nível 0 (a foto inteira) sobe agora; os menores e as médias são feitos na thread
+    diag_grava("nivel0", &px, sw, sh);
     let Some(s0) = upload(&px, sw, sh) else {
         log!("gênio (compositor): superfície falhou; motor antigo");
         clear();
@@ -1136,6 +1161,9 @@ fn comp_start(h: HWND) -> bool {
         post_medias(wnd, 1, niveis);
         for k in 0..job.n {
             job.px[k] = row_avg(&job.px[k], job.w[k], job.h[k], job.strips[k]);
+            if k == 0 {
+                diag_grava("media0", &job.px[0], job.w[0], job.h[0]);
+            }
         }
         post_medias(wnd, 0, Box::new(job));
     });
