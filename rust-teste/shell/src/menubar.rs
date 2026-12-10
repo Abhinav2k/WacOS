@@ -2398,6 +2398,8 @@ fn logo_menu() -> Vec<Item> {
         it(&tr("Bloquear Tela"), 107),
         it(&format!("{}{}…", tr("Encerrar Sessão de "), from_w(&user)), 108),
         sep(),
+        // reinicia só o WacOS (barra, Dock, mesa, vidro), não o PC: o mesmo "ShellReiniciar" do Ajustes e da atualização
+        it(&tr("Reiniciar o WacOS"), 111),
         it(&tr("Sair do Shell (voltar à barra do Windows)"), 109),
     ]
 }
@@ -2485,6 +2487,10 @@ fn run(id: i32, app: Option<&mut App>) {
                 let _ = ExitWindowsEx(EWX_LOGOFF, SHUTDOWN_REASON(0));
             }), icone_pc()),
             109 => crate::quit("menu do logo"),
+            111 => {
+                // a janela de mensagens deste Shell trata o ShellReiniciar: abre o Shell novo e só então sai
+                let _ = PostMessageW(shell::msg_wnd(), reg_msg("ShellReiniciar"), WPARAM(0), LPARAM(0));
+            }
             200 => {
                 // issue #548: o Sobre do Finder (e dos apps do WacOS) abria as Propriedades do Windows do .exe, uma
                 // folha que ficava presa na tela. Agora é um aviso próprio com o ícone, o nome e a versão do WacOS
