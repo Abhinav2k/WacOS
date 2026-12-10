@@ -397,6 +397,11 @@ float4 ps_vidro(V i) : SV_Target {
             } else {
                 (1.8, 0.10, 0.34, 0.80, 0.5)
             };
+            // o slider de transparência (vidro_tinta) também vale aqui: o material do Dock da Apple puxa a luz do fundo para
+            // 0,30..0,77 no claro, e num papel de parede escuro isso virava um véu leitoso por cima mesmo com o slider no
+            // máximo. 50 % (o padrão) é o material inteiro; 0 deixa um quarto dele (como o véu branco do vidro comum)
+            let mk = (2.0 * crate::backdrop::current().tint_k).clamp(0.25, 1.0);
+            let (clarear, lmin, lmax) = (clarear * mk, lmin * mk, 1.0 + (lmax - 1.0) * mk);
             passada(
                 &ctx,
                 g.vidro.as_ref().unwrap(),
