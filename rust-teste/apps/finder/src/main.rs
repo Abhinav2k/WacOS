@@ -2357,7 +2357,17 @@ fn forward_to_reserve() -> Option<i32> {
         let w16 = wz(&cmd);
         let cd = COPYDATASTRUCT { dwData: COPY_LAUNCH, cbData: (w16.len() * 2) as u32, lpData: w16.as_ptr() as *mut _ };
         let mut r = 0usize;
-        if SendMessageTimeoutW(spare, WM_COPYDATA, WPARAM(0), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 3000, Some(&mut r)).0 == 0 || r == 0 {
+        // Ableton (10/12): duas janelas de Salvar. A reserva tinha acabado de abrir e ainda se preparava: o pedido esgotava
+        // os 3 s, este processo abria a janela dele e a reserva, depois, atendia o pedido que ficou na fila dela (a
+        // segunda janela). Agora primeiro só pergunta se ela responde (sem pedido nenhum na fila); respondendo, o
+        // pedido vai com prazo longo, e quem decide é a resposta dela
+        if SendMessageTimeoutW(spare, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 3000, None).0 == 0 {
+            if let Some(h) = hp {
+                let _ = CloseHandle(h);
+            }
+            return None;
+        }
+        if SendMessageTimeoutW(spare, WM_COPYDATA, WPARAM(0), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 30000, Some(&mut r)).0 == 0 || r == 0 {
             if let Some(h) = hp {
                 let _ = CloseHandle(h);
             }
