@@ -1186,6 +1186,12 @@ fn comp_start(h: HWND) -> bool {
     true
 }
 fn post_medias(wnd: isize, w_: usize, m: Box<Medias>) {
+    // diagnóstico: bin\genio-sem-medias / genio-sem-niveis desligam as cópias (para achar qual muda o canto)
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
+        if dir.join(if w_ == 1 { "genio-sem-niveis" } else { "genio-sem-medias" }).exists() {
+            return;
+        }
+    }
     let p = Box::into_raw(m);
     unsafe {
         if PostMessageW(HWND(wnd as *mut _), WM_GN_MEDIA, WPARAM(w_), LPARAM(p as isize)).is_err() {
