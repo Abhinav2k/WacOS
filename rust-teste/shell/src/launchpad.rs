@@ -453,6 +453,11 @@ fn loader() {
             nossos.insert(a.parsing.clone());
         }
     }
+    // abrir a Calculadora do Windows já abre a nossa (shell::open_calculator): as duas na grade eram a mesma, repetida.
+    // Com calculadora_padrao=0 (Apps Padrão) o usuário escolheu a do Windows: as duas ficam
+    if crate::shell::setting("calculadora_padrao", "1") != "0" && found.iter().any(|a| a.parsing.to_lowercase().ends_with("wacoscalculator.exe")) {
+        found.retain(|a| !a.parsing.to_lowercase().contains("microsoft.windowscalculator"));
+    }
     found.sort_by_key(|a| (a.name.to_lowercase(), !(a.proprio || nossos.contains(&a.parsing))));
     found.dedup_by(|a, b| !a.extra && !b.extra && a.name.eq_ignore_ascii_case(&b.name));
     // tamanho em que os ícones aparecem (108 de 1080 da altura da tela, com folga): guardar a 256 px custava ~90 MB
@@ -2286,7 +2291,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
                     let mut pid = 0u32;
                     GetWindowThreadProcessId(to, Some(&mut pid));
                     let exe = crate::apps::exe_of_pid(pid).to_lowercase();
-                    if exe.ends_with("startmenuexperiencehost.exe") || exe.ends_with("searchhost.exe") {
+                    if crate::spotlight::e_iniciar_windows(&exe) {
                         log!("launchpad: o Win foi ao Windows com o Launchpad aberto; fechando o Iniciar também");
                         crate::spotlight::fecha_iniciar_windows();
                     }
