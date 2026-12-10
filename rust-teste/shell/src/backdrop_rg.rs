@@ -372,6 +372,9 @@ pub mod rg {
             CAP_DIRTY.store(true, Ordering::SeqCst);
             return LRESULT(1);
         }
+        if m == WM_DISPLAYCHANGE {
+            conferir_tela();
+        }
         if m == WM_RG_FRAME {
             // quadro novo, ou janela apareceu/sumiu/mudou de ordem: monta o fundo já (até 60 por segundo)
             POSTED.store(false, Ordering::SeqCst);
@@ -989,7 +992,37 @@ pub mod rg {
     /// Monta o fundo em tex: o papel de parede, a mesa e as janelas na ordem (só na área das peças)
     /// muda a cada montagem do fundo (e quando a tela montada é recriada): o desenho de uma peça só muda com ela
     static MONTAGEM: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    /// A tela montada tem o tamanho do monitor principal de quando o vidro ligou. Logo depois de ligar o PC o Windows às
+    /// vezes ainda está em 1024x768 (antes do driver da placa); quando a tela vira 3440x1440 a montagem ficava pequena e o
+    /// vidro sumia até reiniciar o Shell. Monitor mudou: refaz a tela montada no tamanho novo
+    fn conferir_tela() {
+        let r = rg();
+        if !r.ok {
+            return;
+        }
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        unsafe {
+            if !GetMonitorInfoW(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), &mut mi).as_bool() {
+                return;
+            }
+        }
+        let m = mi.rcMonitor;
+        if (m.left, m.top, m.right, m.bottom) == (r.mon.left, r.mon.top, r.mon.right, r.mon.bottom) {
+            return;
+        }
+        log!("vidro real: a tela mudou ({}x{} -> {}x{}), refazendo a montagem", r.tex_w, r.tex_h, m.right - m.left, m.bottom - m.top);
+        r.ok = false;
+        r.tried = false;
+        r.screen = None;
+        r.target = None;
+        r.tex = None;
+        if init() {
+            ALL_DIRTY.store(true, Ordering::SeqCst);
+            CAP_DIRTY.store(true, Ordering::SeqCst);
+        }
+    }
     fn compose() {
+        conferir_tela();
         MONTAGEM.fetch_add(1, Ordering::SeqCst);
         let r = rg();
         let (Some(target), Some(util)) = (r.target.clone(), r.util.clone()) else { return };
