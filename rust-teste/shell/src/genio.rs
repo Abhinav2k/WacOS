@@ -525,6 +525,72 @@ fn contorno(px: &mut [u32], w_: i32, hh: i32, r: f32, (cb, cg, cr): (u32, u32, u
         }
     }
 }
+/// A miniatura do DWM vem com a beirada de fora transparente (o canto arredondado da própria janela e 1 a 2 px das
+/// laterais e do pé, que a borda invisível arredonda diferente em DPI alto). O alfa vira opaco logo antes, então isso
+/// saía como uma linha preta nas laterais e no pé e uma lasca preta curva nos cantos de cima durante o gênio (gravado
+/// quadro a quadro em 10/12). Aqui essas beiradas pretas recebem a cor da linha/coluna de dentro; o recorte do canto
+/// vem depois e faz a curva com a cor certa. Conteúdo preto de verdade fica igual (copia preto sobre preto)
+fn tapa_borda_preta(px: &mut [u32], w_: i32, hh: i32, r: f32) {
+    let (wu, hu) = (w_ as usize, hh as usize);
+    if wu < 16 || hu < 16 {
+        return;
+    }
+    let preto = |c_: u32| (c_ & 0xFF) + ((c_ >> 8) & 0xFF) + ((c_ >> 16) & 0xFF) < 24;
+    const FUNDO: usize = 3;
+    // laterais: coluna quase toda preta (sem contar os cantos) copia a primeira coluna de dentro que não é
+    for lado in [false, true] {
+        let col = |i: usize| if lado { wu - 1 - i } else { i };
+        let conta = |px: &[u32], x: usize| (hu / 8..hu - hu / 8).filter(|&y| preto(px[y * wu + x])).count();
+        let n = hu - 2 * (hu / 8);
+        let mut k = 0;
+        while k < FUNDO && conta(px, col(k)) * 10 >= n * 6 {
+            k += 1;
+        }
+        if k > 0 && k < FUNDO + 1 && conta(px, col(k)) * 10 < n * 6 {
+            for i in 0..k {
+                for y in 0..hu {
+                    px[y * wu + col(i)] = px[y * wu + col(k)];
+                }
+            }
+        }
+    }
+    for lado in [false, true] {
+        let lin = |i: usize| if lado { hu - 1 - i } else { i };
+        let conta = |px: &[u32], y: usize| (wu / 8..wu - wu / 8).filter(|&x| preto(px[y * wu + x])).count();
+        let n = wu - 2 * (wu / 8);
+        let mut k = 0;
+        while k < FUNDO && conta(px, lin(k)) * 10 >= n * 6 {
+            k += 1;
+        }
+        if k > 0 && conta(px, lin(k)) * 10 < n * 6 {
+            for i in 0..k {
+                let (a, b) = (lin(i) * wu, lin(k) * wu);
+                px.copy_within(b..b + wu, a);
+            }
+        }
+    }
+    // cantos: o canto arredondado da janela de verdade (transparente na miniatura) vira a cor da mesma linha, mais para
+    // dentro (a barra de título e o pé costumam ser lisos na horizontal)
+    let q = ((r.max(8.0) * 1.6).ceil() as usize + FUNDO).min(wu / 2 - 1).min(hu / 2 - 1);
+    for y in 0..q {
+        for (yy, x0, passo) in [(y, 0usize, 1i32), (y, wu - 1, -1), (hu - 1 - y, 0, 1), (hu - 1 - y, wu - 1, -1)] {
+            let base = yy * wu;
+            let dentro = (x0 as i32 + passo * q as i32) as usize;
+            let cor = px[base + dentro];
+            if preto(cor) {
+                continue;
+            }
+            for i in 0..q {
+                let x = (x0 as i32 + passo * i as i32) as usize;
+                if preto(px[base + x]) {
+                    px[base + x] = cor;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+}
 /// o DWM está dando às janelas o canto do tema (o ajudante WacOSCantos desta versão instalado), não o de 8 px do Windows
 fn cantos_dwm_ativos() -> bool {
     shell::setting("cantos_dwm", "0") == "1" && comum::cantos_dwm::instalado()
@@ -636,6 +702,7 @@ fn snap(h: HWND, show: bool) -> Option<(Vec<u32>, i32, i32)> {
             }
         }
         px.iter_mut().for_each(|c_| *c_ |= 0xFF00_0000);
+        tapa_borda_preta(&mut px, w_, hh, r);
         // Discord (Mahdi, Ren, Giloca): os apps do WacOS no Tahoe/Golden Gate têm canto contínuo de 26 pt (16 no Golden
         // Gate e no Notas), transparente fora da curva; com o recorte de 8 px do Windows a foto ficava com os cantos
         // quadrados (e escuros) ao minimizar, fechar e restaurar. Nesses, o recorte segue o mesmo squircle
