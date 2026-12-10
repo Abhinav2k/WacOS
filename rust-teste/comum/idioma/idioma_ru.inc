@@ -884,3 +884,5 @@
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"Как на Mac, окно во весь экран сохраняет скруглённые углы." },
 { L"Vidro pela GPU (DirectX)", L"Стекло через GPU (DirectX)" },
 { L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Рисует настоящее стекло шейдером Direct3D: линза рассчитывается в каждой точке края, цвета расходятся на кромке, а блик получает отражение. Если видеокарта откажет, само вернётся к обычному стеклу." },
+{ L"Nome escuro em papel de parede claro", L"Тёмные названия на светлых обоях" },
+{ L"Desligado, o nome fica sempre branco com sombra, como no Mac.", L"Если выключено, названия всегда белые с тенью, как на Mac." },
