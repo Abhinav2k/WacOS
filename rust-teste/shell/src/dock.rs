@@ -2045,7 +2045,7 @@ fn is_calendar_app(a: &App) -> bool {
     }
     a.exe.to_lowercase().ends_with(&comum::nomes::EXE_CALENDAR.to_lowercase())
 }
-unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, iw: RectF) {
+unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, iw: RectF, vidro_gpu: bool) {
     thread_local! {
         static TF: (IDWriteTextFormat, IDWriteTextFormat) = (
             ui::format(58.0, DWRITE_FONT_WEIGHT_LIGHT, false, DWRITE_TEXT_ALIGNMENT_CENTER),
@@ -2082,7 +2082,12 @@ unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, 
                 (false, false) => 0.36,
                 (false, true) => 0.40,
             };
-            (col(g, g, g + 0.02, 1.0), col(1.0, 1.0, 1.0, 0.80), col(1.0, 1.0, 1.0, 0.96))
+            if vidro_gpu {
+                // com a lente do shader atrás (o Dock não desenha o ícone do pacote): só um véu, como os vizinhos
+                (col(1.0, 1.0, 1.0, if ui::dark() { 0.05 } else { 0.07 }), col(1.0, 1.0, 1.0, 0.75), col(1.0, 1.0, 1.0, 0.88))
+            } else {
+                (col(g, g, g + 0.02, 1.0), col(1.0, 1.0, 1.0, 0.80), col(1.0, 1.0, 1.0, 0.96))
+            }
         }
         _ => (col(1.0, 1.0, 1.0, 1.0), col(0.96, 0.23, 0.21, 1.0), col(0.16, 0.16, 0.17, 1.0)),
     };
@@ -2636,7 +2641,11 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
         {
             let iw = up(ir);
             rt.SetTransform(&base);
-            if let Some(bb) = &b {
+            // Calendário de vidro com a lente do shader: o ícone do pacote traz uma data fixa gravada e por isso o
+            // corpo era opaco; aqui o desenho todo é o do draw_calendar_date (corpo translúcido sobre a lente)
+            let cal_vidro = com_lentes && b.is_some() && mac && it.kind == Kind::App && is_calendar_app(&l[it.app as usize]);
+            if cal_vidro {
+            } else if let Some(bb) = &b {
                 if let Ok(dc) = rt.cast::<ID2D1DeviceContext>() {
                     dc.DrawBitmap(bb, Some(&iw), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
                 } else {
@@ -2656,7 +2665,7 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
                 ui::draw_trash(rt, iw, st.trash_full);
             }
             if b.is_some() && mac && !leo && it.kind == Kind::App && is_calendar_app(&l[it.app as usize]) {
-                draw_calendar_date(rt, &br, iw); // issue #357
+                draw_calendar_date(rt, &br, iw, cal_vidro); // issue #357
             }
             if it.kind == Kind::App {
                 let n = badge_count(&l[it.app as usize]);

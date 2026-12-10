@@ -24,8 +24,8 @@ pub(super) mod gpu {
     /// medidas para o log de 10 s do vidro real: peças desenhadas e o tempo de CPU somado (µs)
     pub(super) static N: AtomicI32 = AtomicI32::new(0);
     pub(super) static US: AtomicU64 = AtomicU64::new(0);
-    /// a peça é a lente de um ícone de vidro (Dock, Transparente/Tingido): material mais fundo, para o desenho claro do
-    /// ícone não sumir num papel de parede claro (no escuro ficava cinza-claro sobre cinza-claro)
+    /// a peça é a lente de um ícone de vidro (Dock, Transparente/Tingido): o material do Dock um tom acima,
+    /// como o corpo dos ícones do Clear do macOS 26
     pub(super) static ICONE: AtomicBool = AtomicBool::new(false);
 
     const HLSL: &str = r#"
@@ -377,14 +377,15 @@ float4 ps_vidro(V i) : SV_Target {
             let faixa = 3.0 * px;
             // dockLight: saturação 1,8, +0,08, luma 0,30..0,77; dockDark: saturação 1,6, luma 0,08..0,65
             let (sat, clarear, lmin, lmax) = if escuro { (1.6f32, 0.0f32, 0.08f32, 0.65f32) } else { (1.8, 0.08, 0.30, 0.77) };
-            // ícone: escuro puxa o fundo para 0,04..0,34 quase por inteiro; claro, 0,40..0,72
+            // ícone: o mesmo material do Dock, um pouco mais claro (no Clear do macOS 26 o corpo do ícone é quase tão
+            // transparente quanto o Dock; escurecer deixava os ícones pesados)
             let icone = ICONE.load(Ordering::Relaxed);
             let (sat, clarear, lmin, lmax, curva) = if !icone {
                 (sat, clarear, lmin, lmax, 0.5f32)
             } else if escuro {
-                (1.4, 0.0, 0.04, 0.34, 0.9)
+                (1.6, 0.03, 0.12, 0.66, 0.5)
             } else {
-                (1.6, 0.0, 0.40, 0.72, 0.7)
+                (1.8, 0.10, 0.34, 0.80, 0.5)
             };
             passada(
                 &ctx,

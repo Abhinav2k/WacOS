@@ -1763,18 +1763,18 @@ pub mod rg {
                     let s = current();
                     let k = s.refraction.clamp(0.0, 1.0);
                     let sigma = (0.6 + 11.0 * s.tint_k).max(4.0) * px;
-                    // a lente fica 1,5 px por dentro do ícone e com o canto mais redondo (o ícone tem o canto contínuo do
+                    // a lente fica 3 px por dentro do ícone e com o canto mais redondo (o ícone tem o canto contínuo do
                     // macOS): a borda dela aparecia como um quadrado fino em volta. O fio de luz é o do próprio ícone
                     gpu::ICONE.store(true, Ordering::Relaxed);
                     for (l, lr) in &e.lentes {
-                        let d = 1.5 * px;
+                        let d = 3.0 * px;
                         let l = rf(l.left + d, l.top + d, l.right - d, l.bottom - d);
                         let (lw, lh) = (l.right - l.left, l.bottom - l.top);
                         if lw < 4.0 || lh < 4.0 {
                             continue;
                         }
                         let hh = lw.min(lh);
-                        let rad = (*lr * 1.25).min(hh / 2.0);
+                        let rad = (*lr * 1.35).min(hh / 2.0);
                         gpu::desenhar(&dc, ox + l.left, oy + l.top, wx + l.left, wy + l.top, lw, lh, rad, px, sigma, hh * 0.50, hh * 1.30 * (0.4 + k), false, r.cromatico == 1);
                     }
                     gpu::ICONE.store(false, Ordering::Relaxed);
