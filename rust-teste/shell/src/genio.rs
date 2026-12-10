@@ -430,6 +430,10 @@ fn row_avg(inp: &[u32], w_: i32, h: i32, n: i32) -> Vec<u32> {
     }
     out
 }
+/// o DWM está dando às janelas o canto do tema (o ajudante WacOSCantos desta versão instalado), não o de 8 px do Windows
+fn cantos_dwm_ativos() -> bool {
+    shell::setting("cantos_dwm", "0") == "1" && comum::cantos_dwm::instalado()
+}
 unsafe extern "system" fn canto_cb(w_: HWND, l: LPARAM) -> BOOL {
     let b = &mut *(l.0 as *mut (HWND, bool));
     if GetWindow(w_, GW_OWNER).unwrap_or_default() != b.0 {
@@ -468,7 +472,7 @@ fn snap(h: HWND, show: bool) -> Option<(Vec<u32>, i32, i32)> {
         let cloak: i32 = if show { 0 } else { 1 };
         let _ = DwmSetWindowAttribute(cap, DWMWA_CLOAK, &cloak as *const _ as *const _, 4);
         // cantos arredondados também na foto (sem isto os cantos "ficavam pontudos" no começo do gênio: issue #28)
-        let corner: u32 = if st.a.maxed { 1 } else { 2 };
+        let corner: u32 = if st.a.maxed && !crate::ampliar::canto_na_maximizada() { 1 } else { 2 };
         let _ = DwmSetWindowAttribute(cap, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const _, 4);
         let _ = SetWindowPos(cap, HWND_TOPMOST, st.a.win.left, st.a.win.top, w_, hh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         let tp = DWM_THUMBNAIL_PROPERTIES {
@@ -521,8 +525,15 @@ fn snap(h: HWND, show: bool) -> Option<(Vec<u32>, i32, i32)> {
             dpi = 96;
         }
         let mut r = if st.a.maxed { 0.0 } else { 8.0 * dpi as f32 / 96.0 };
-        // issue #56: janela com as "capas" de canto do Mac (MacJanelaCanto): canto de 12 pt (16 no Tahoe)
-        if !st.a.maxed {
+        if cantos_dwm_ativos() {
+            // cantos do Mac pelo DWM (cantos_dwm=1): a janela de verdade tem o raio do tema (16 pt no Liquid Glass, 12 no
+            // resto), também maximizada quando "Arredondar também as janelas maximizadas" está ligado. A foto usa o mesmo
+            // raio, senão o canto troca de forma no começo e no fim do gênio (o mesmo do ampliar.rs, commit 59a068a9)
+            if !st.a.maxed || crate::ampliar::canto_na_maximizada() {
+                r = crate::ampliar::raio_janela(h);
+            }
+        } else if !st.a.maxed {
+            // issue #56: janela com as "capas" de canto do Mac (MacJanelaCanto): canto de 12 pt (16 no Tahoe)
             let mut b = (h, false);
             let _ = EnumWindows(Some(canto_cb), LPARAM(&mut b as *mut _ as isize));
             if b.1 {
@@ -986,7 +997,10 @@ fn window_area(h: HWND) -> Option<(RECT, RECT)> {
         let mi = mon_info(MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST));
         let (dx, dy) = (mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top);
         let full = RECT { left: wp.rcNormalPosition.left + dx, top: wp.rcNormalPosition.top + dy, right: wp.rcNormalPosition.right + dx, bottom: wp.rcNormalPosition.bottom + dy };
-        let maxed = wp.flags.0 & WPF_RESTORETOMAXIMIZED.0 != 0;
+        // issue #153: WPF_RESTORETOMAXIMIZED só vale com a janela minimizada. Na tela, ele é o que sobrou da última vez
+        // que ela minimizou maximizada: maximizada, restaurada ("Restaurar tamanho") e minimizada de novo, o gênio a
+        // tratava como maximizada (a área de trabalho inteira, sem canto: a foto saía quadrada). Na tela vale o IsZoomed
+        let maxed = if IsIconic(h).as_bool() { wp.flags.0 & WPF_RESTORETOMAXIMIZED.0 != 0 } else { IsZoomed(h).as_bool() };
         let mut dpi = GetDpiForWindow(h);
         if dpi == 0 {
             dpi = 96;
