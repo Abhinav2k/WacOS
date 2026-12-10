@@ -1769,7 +1769,7 @@ pub mod rg {
                             continue;
                         }
                         let hh = lw.min(lh);
-                        gpu::desenhar(&dc, ox + l.left, oy + l.top, wx + l.left, wy + l.top, lw, lh, *lr, px, sigma, hh * 0.30, hh * 0.55 * (0.4 + k), true, r.cromatico == 1);
+                        gpu::desenhar(&dc, ox + l.left, oy + l.top, wx + l.left, wy + l.top, lw, lh, *lr, px, sigma, hh * 0.50, hh * 1.30 * (0.4 + k), true, r.cromatico == 1);
                     }
                 }
             } else if let Ok(f) = dc.GetFactory() {
