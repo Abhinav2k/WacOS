@@ -390,7 +390,11 @@ float4 ps_vidro(V i) : SV_Target {
             // ícone: o mesmo material do Dock, um pouco mais claro (no Clear do macOS 26 o corpo do ícone é quase tão
             // transparente quanto o Dock; escurecer deixava os ícones pesados)
             let icone = ICONE.load(Ordering::Relaxed);
-            let (sat, clarear, lmin, lmax, curva) = if !icone {
+            // diag_vidro_claro=sat,clarear,lmin,lmax,curva: troca o material do claro na hora (para medir contra prints do Mac)
+            let diag: Vec<f32> = if escuro { Vec::new() } else { crate::shell::setting("diag_vidro_claro", "").split(',').filter_map(|v| v.trim().parse().ok()).collect() };
+            let (sat, clarear, lmin, lmax, curva) = if !icone && diag.len() == 5 {
+                (diag[0], diag[1], diag[2], diag[3], diag[4])
+            } else if !icone {
                 (sat, clarear, lmin, lmax, 0.5f32)
             } else if escuro {
                 (1.6, 0.03, 0.12, 0.66, 0.5)
@@ -401,7 +405,7 @@ float4 ps_vidro(V i) : SV_Target {
             // 0,30..0,77 no claro, e num papel de parede escuro isso virava um véu leitoso por cima mesmo com o slider no
             // máximo. 50 % (o padrão) é o material inteiro; 0 deixa um quarto dele (como o véu branco do vidro comum)
             let mk = (2.0 * crate::backdrop::current().tint_k).clamp(0.25, 1.0);
-            let (clarear, lmin, lmax) = (clarear * mk, lmin * mk, 1.0 + (lmax - 1.0) * mk);
+            let (sat, clarear, lmin, lmax) = (1.0 + (sat - 1.0) * mk, clarear * mk, lmin * mk, 1.0 + (lmax - 1.0) * mk);
             passada(
                 &ctx,
                 g.vidro.as_ref().unwrap(),
