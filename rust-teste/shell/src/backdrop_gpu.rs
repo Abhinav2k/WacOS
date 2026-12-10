@@ -28,7 +28,7 @@ pub(super) mod gpu {
     const HLSL: &str = r#"
 Texture2D T0 : register(t0);
 SamplerState S0 : register(s0);
-cbuffer C : register(b0) { float4 a; float4 b; float4 c; float4 d; float4 e; float4 f; };
+cbuffer C : register(b0) { float4 a; float4 b; float4 c; float4 d; float4 e; float4 f; float4 g; };
 struct V { float4 pos : SV_Position; };
 V vs(uint id : SV_VertexID) {
     V o;
@@ -82,7 +82,8 @@ float snell(float t) {
 float3 fundo(float2 q) { return T0.SampleLevel(S0, clamp(q / c.z, 0.5, d.zw - 0.5) * d.xy, 0).rgb; }
 // a = (w, h, raio, faixa da lente); b = (desvio máx, máx do snell, dispersão, saturação)
 // c = (deslocamento do recorte x, y, ds, lupa); d = (1/larg, 1/alt, larg válida, alt válida) do fundo desfocado
-// e = (px, ganho do brilho, 0, faixa do brilho); f = (luz x, luz y, teto da lupa, 0)
+// e = (px, ganho do brilho, clarear, faixa do brilho); f = (luz x, luz y, teto da lupa, mistura da curva)
+// g = (luma mínima, luma máxima da curva, 0, 0): a receita dockLight/dockDark do macOS 26 (CoreMaterial)
 float4 ps_vidro(V i) : SV_Target {
     float2 p = i.pos.xy;
     float2 hs = a.xy * 0.5;
@@ -110,17 +111,22 @@ float4 ps_vidro(V i) : SV_Target {
     D += clamp(-cp * c.w, -f.z, f.z);
     float2 base = p + c.xy;
     float3 col = float3(fundo(base + D * (1 + b.z)).r, fundo(base + D).g, fundo(base + D * (1 - b.z)).b);
-    float lum = dot(col, float3(0.2125, 0.7154, 0.0721));
-    col = saturate(lerp(lum.xxx, col, b.w));
+    // cor do material do Dock (dockLight: saturação 1,8, +0,08, curva de luma 0,30..0,77 a 50 %): o vidro nunca fica
+    // preto nem estourado, como no Mac
+    float3 w709 = float3(0.2126, 0.7152, 0.0722);
+    float lum = dot(col, w709);
+    col = saturate(lerp(lum.xxx, col, b.w) + e.z);
+    float l2 = max(dot(col, w709), 1e-3);
+    col = saturate(col + (lerp(g.x, g.y, l2) - l2) * f.w); // soma (não multiplica): o preto também sobe
+    // fio de luz da Apple: 1 px, a luz principal no alto à esquerda e a de preenchimento embaixo à direita; nos lados
+    // retos quase some. Um brilho bem curto (3 px) logo para dentro, sem a faixa leitosa
     float px = e.x;
-    float edge = 0.8 * exp(-dd / (0.55 * px));
-    if (dd < e.w) { float s = 1 - dd / e.w; edge += 0.16 * s * s * s; }
-    float an = dot(n, normalize(f.xy));
-    float ang = 0.04 + 0.85 * pow(max(an, 0), 2) + 1.0 * pow(max(-an, 0), 2);
-    float sl = inclinacao(t);
-    float fr = 0.04 + 0.96 * pow(1 - rsqrt(1 + sl * sl), 5);
-    float glow = fr * (1 - t) * (0.35 + 0.65 * max(an, 0)) * 0.22;
-    float al = saturate((edge * ang + glow) * e.y);
+    float2 L = normalize(f.xy);
+    float an = dot(n, L);
+    float luz = 0.10 + 0.90 * pow(max(an, 0), 2) + 0.50 * pow(max(-an, 0), 2);
+    float fio = exp(-dd / (0.5 * px));
+    float dentro = dd < e.w ? (1 - dd / e.w) : 0;
+    float al = saturate((0.85 * fio + 0.12 * dentro * dentro) * luz * e.y);
     col = lerp(col, float3(1, 1, 1), al);
     return float4(col * cov, cov);
 }
@@ -223,7 +229,7 @@ float4 ps_vidro(V i) : SV_Target {
                 ..Default::default()
             };
             d3d.CreateSamplerState(&sd, Some(&mut g.samp))?;
-            let bd = D3D11_BUFFER_DESC { ByteWidth: 96, Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() };
+            let bd = D3D11_BUFFER_DESC { ByteWidth: 112, Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() };
             d3d.CreateBuffer(&bd, None, Some(&mut g.cb))?;
         }
         g.snmax = snell_max();
@@ -272,7 +278,7 @@ float4 ps_vidro(V i) : SV_Target {
         }
         Ok(g.alvos[i].as_ref().unwrap())
     }
-    unsafe fn passada(ctx: &ID3D11DeviceContext, ps: &ID3D11PixelShader, src: &ID3D11ShaderResourceView, dst: &Alvo, w: u32, h: u32, k: &[[f32; 4]; 6]) {
+    unsafe fn passada(ctx: &ID3D11DeviceContext, ps: &ID3D11PixelShader, src: &ID3D11ShaderResourceView, dst: &Alvo, w: u32, h: u32, k: &[[f32; 4]; 7]) {
         let g = G.get().as_ref().unwrap();
         ctx.OMSetRenderTargets(Some(&[None]), None); // a entrada pode ter sido o alvo da passada anterior
         ctx.UpdateSubresource(g.cb.as_ref().unwrap(), 0, None, k.as_ptr() as *const _, 0, 0);
@@ -324,10 +330,12 @@ float4 ps_vidro(V i) : SV_Target {
             let s = current();
             let k = s.refraction.clamp(0.0, 1.0);
             let (wc, hc) = (w.ceil().max(1.0) as u32, h.ceil().max(1.0) as u32);
-            let kk = if cromatico { 0.10f32 } else { 0.0 };
-            // a lupa do miolo: lê um pouco para o centro (aumenta), no máximo 12 % do lado menor
-            let lupa = 0.025 * (0.4 + k);
-            let lupa_teto = 0.12 * w.min(h);
+            let kk = if cromatico { 0.06f32 } else { 0.0 };
+            // comparado com o Dock da Apple a lente do D2D dobrava demais: metade do desvio, faixa 30 % mais estreita
+            let (dmax, bezel) = (dmax * 0.45, bezel * 0.7);
+            // a lupa do miolo: lê um pouco para o centro (aumenta), no máximo 5 % do lado menor
+            let lupa = 0.010 * (0.4 + k);
+            let lupa_teto = 0.05 * w.min(h);
             // o recorte da tela atrás da peça, com folga para o desfoque e para o desvio da lente
             let m = (3.0 * sigma + dmax * (1.0 + kk) + lupa_teto + 2.0).ceil();
             let (x0, y0) = ((sx - m).floor(), (sy - m).floor());
@@ -355,14 +363,17 @@ float4 ps_vidro(V i) : SV_Target {
             ctx.PSSetSamplers(0, Some(&[g.samp.clone()]));
             ctx.PSSetConstantBuffers(0, Some(&[g.cb.clone()]));
             let (tw, th) = (r.tex_w as f32, r.tex_h as f32);
-            passada(&ctx, g.down.as_ref().unwrap(), &tela_srv, a0, bw, bh, &[[x0, y0, ds, 0.0], [1.0 / tw, 1.0 / th, 0.0, 0.0], z, z, z, z]);
+            passada(&ctx, g.down.as_ref().unwrap(), &tela_srv, a0, bw, bh, &[[x0, y0, ds, 0.0], [1.0 / tw, 1.0 / th, 0.0, 0.0], z, z, z, z, z]);
             let (aw, ah) = (a0.w as f32, a0.h as f32);
             let inv = [1.0 / aw, 1.0 / ah, bw as f32, bh as f32];
-            passada(&ctx, g.blur.as_ref().unwrap(), &a0.srv, a1, bw, bh, &[[1.0, 0.0, sd, pares], inv, z, z, z, z]);
-            passada(&ctx, g.blur.as_ref().unwrap(), &a1.srv, a0, bw, bh, &[[0.0, 1.0, sd, pares], inv, z, z, z, z]);
+            passada(&ctx, g.blur.as_ref().unwrap(), &a0.srv, a1, bw, bh, &[[1.0, 0.0, sd, pares], inv, z, z, z, z, z]);
+            passada(&ctx, g.blur.as_ref().unwrap(), &a1.srv, a0, bw, bh, &[[0.0, 1.0, sd, pares], inv, z, z, z, z, z]);
             let fio = comum::vidro::contorno();
-            let ganho = if brilho { (if ui::dark() { 0.80 } else { 0.85 }) * fio } else { 0.0 };
-            let faixa = (w.min(h) * 0.08).clamp(2.0 * px, 6.0 * px);
+            let escuro = ui::dark();
+            let ganho = if brilho { (if escuro { 0.75 } else { 0.85 }) * fio } else { 0.0 };
+            let faixa = 3.0 * px;
+            // dockLight: saturação 1,8, +0,08, luma 0,30..0,77; dockDark: saturação 1,6, luma 0,08..0,65
+            let (sat, clarear, lmin, lmax) = if escuro { (1.6f32, 0.0f32, 0.08f32, 0.65f32) } else { (1.8, 0.08, 0.30, 0.77) };
             passada(
                 &ctx,
                 g.vidro.as_ref().unwrap(),
@@ -370,7 +381,7 @@ float4 ps_vidro(V i) : SV_Target {
                 out,
                 wc,
                 hc,
-                &[[w, h, rad, bezel], [dmax, g.snmax, kk, 1.8], [sx - x0, sy - y0, ds, lupa], inv, [px, ganho, 0.0, faixa], [-0.35, -1.0, lupa_teto, 0.0]],
+                &[[w, h, rad, bezel], [dmax, g.snmax, kk, sat], [sx - x0, sy - y0, ds, lupa], inv, [px, ganho, clarear, faixa], [-1.0, -1.0, lupa_teto, 0.5], [lmin, lmax, 0.0, 0.0]],
             );
             ctx.OMSetRenderTargets(Some(&[None]), None);
             let bmp = out.bmp.as_ref().ok_or(Error::from(E_FAIL))?;

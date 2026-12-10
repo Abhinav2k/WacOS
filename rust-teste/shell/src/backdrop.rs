@@ -500,6 +500,11 @@ fn apply(e: &mut Entry) -> Result<()> {
         let r = (radius - inset).max(0.0);
         g.SetCornerRadius(v2(r, r))?;
     }
+    // vidro pela GPU: o shader desenha o fio de luz da Apple (1 px, luz no alto à esquerda e embaixo à direita); o
+    // contorno da Composição por cima virava uma moldura cinza de 2-3 px com uma linha escura por fora
+    if let Some(x) = &e.rim {
+        x.SetIsVisible(!(e.real && rg::gpu::ligado()))?;
+    }
     Ok(())
 }
 /// HKCU\...\Themes\Personalize\EnableTransparency = 0
