@@ -760,8 +760,8 @@ pub fn load_trash() {
     }
     s().all.sort_by(|a_, b| b.mtime.cmp(&a_.mtime));
 }
-/// "undelete" (Devolver) ou "delete" (Apagar Imediatamente, com a confirmação) nos itens da Lixeira
-pub fn trash_verb(paths: &[String], verb: &str) -> usize {
+/// os itens da Lixeira (como o Windows os vê, não os arquivos $Rxxxx soltos) que correspondem a `paths`
+fn trash_ids(paths: &[String]) -> Vec<*mut ITEMIDLIST> {
     let want: HashSet<String> = paths.iter().map(|p| p.to_lowercase()).collect();
     let mut ids: Vec<*mut ITEMIDLIST> = Vec::new();
     unsafe {
@@ -774,6 +774,32 @@ pub fn trash_verb(paths: &[String], verb: &str) -> usize {
                 }
             }
         }
+    }
+    ids
+}
+/// Discord (#199): o objeto de arrastar/copiar dos itens da Lixeira tirado da própria Lixeira. Montado dos arquivos
+/// $Rxxxx (como numa pasta comum) ele levava esses nomes: soltar na mesa ou colar numa pasta "devolvia" o arquivo
+/// renomeado e deixava o registro dele ($I) para trás. O da Lixeira leva o nome original (FileNameMapW) e limpa o $I.
+pub fn trash_data_object(paths: &[String]) -> Option<IDataObject> {
+    let ids = trash_ids(paths);
+    unsafe {
+        let mut r = None;
+        if !ids.is_empty() {
+            let cids: Vec<*const ITEMIDLIST> = ids.iter().map(|p| *p as *const _).collect();
+            if let Ok(arr) = SHCreateShellItemArrayFromIDLists(&cids) {
+                r = arr.BindToHandler::<_, IDataObject>(None, &BHID_DataObject).ok();
+            }
+        }
+        for p in ids {
+            CoTaskMemFree(Some(p as *const c_void));
+        }
+        r
+    }
+}
+/// "undelete" (Devolver) ou "delete" (Apagar Imediatamente, com a confirmação) nos itens da Lixeira
+pub fn trash_verb(paths: &[String], verb: &str) -> usize {
+    let ids = trash_ids(paths);
+    unsafe {
         let mut done = 0;
         if !ids.is_empty() {
             let cids: Vec<*const ITEMIDLIST> = ids.iter().map(|p| *p as *const _).collect();
