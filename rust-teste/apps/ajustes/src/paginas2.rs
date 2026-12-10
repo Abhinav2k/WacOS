@@ -146,6 +146,9 @@ pub fn transparencia_efeitos() -> Page {
     // vidro real: a tela por baixo, com refração de verdade na borda (como o Tahoe); desligado, o vidro fosco
     let mut real = toggle("Vidro real (refração)", is1("vidro_real", "1"), flag_set_rb("vidro_real"), "O fundo aparece através do vidro e dobra nas bordas, com o brilho da luz na borda, como no Tahoe. Desligado, o vidro fica fosco.");
     real.enabled = liquid && !reduce && !leve_on;
+    // o vidro real desenhado por um shader do Direct3D 11 (backdrop_gpu.rs no Shell); falhou, volta sozinho ao de sempre
+    let mut gpu = toggle("Vidro pela GPU (DirectX)", is1("vidro_gpu", "0"), flag_set_rb("vidro_gpu"), "Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.");
+    gpu.enabled = liquid && !reduce && !leve_on && setting("vidro_real", "1") == "1";
     let mut refr = slider("Refração nas bordas", 0.0, 1.0, || num("liquid_refracao", "0.6"), set_num2("liquid_refracao"), "Nenhum", "Forte");
     refr.enabled = liquid && !reduce;
     refr.has_def = true;
@@ -211,12 +214,12 @@ pub fn transparencia_efeitos() -> Page {
         }
     }
     if liquid && !reduce && leve_on {
-        p.groups.push(g(vec![mat, lg, real, note("O Modo leve está ligado e deixa o vidro fosco. Para usar o vidro real, mude o Modo leve para Desligado, em Desempenho, mais abaixo."), refr, fio, redo], "Vidro", sub));
+        p.groups.push(g(vec![mat, lg, real, gpu, note("O Modo leve está ligado e deixa o vidro fosco. Para usar o vidro real, mude o Modo leve para Desligado, em Desempenho, mais abaixo."), refr, fio, redo], "Vidro", sub));
     } else if reduce {
         // issue #140: as opções de vidro ficam cinza; aqui diz por quê
-        p.groups.push(g(vec![mat, lg, note("\"Reduzir transparência\" está ligado, mais abaixo: ele deixa o vidro quase opaco e trava o Liquid Glass e o vidro real. Desligue para mudar estas opções."), real, refr, fio, redo], "Vidro", sub));
+        p.groups.push(g(vec![mat, lg, note("\"Reduzir transparência\" está ligado, mais abaixo: ele deixa o vidro quase opaco e trava o Liquid Glass e o vidro real. Desligue para mudar estas opções."), real, gpu, refr, fio, redo], "Vidro", sub));
     } else {
-        p.groups.push(g(vec![mat, lg, real, refr, fio, redo], "Vidro", sub));
+        p.groups.push(g(vec![mat, lg, real, gpu, refr, fio, redo], "Vidro", sub));
     }
     let red = toggle("Reduzir transparência", is1("reduzir_transparencia", "0"), flag_set_rb("reduzir_transparencia"), "Deixa o vidro quase opaco (e desliga o Liquid Glass).");
     let mut tint = slider("Transparência do vidro", 0.0, 1.0, || num("vidro_tinta", "0.5"), set_num2("vidro_tinta"), "Transparente", "Opaco");

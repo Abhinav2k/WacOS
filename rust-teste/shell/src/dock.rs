@@ -269,6 +269,8 @@ struct D {
     gi: ui::GpuSurface,
     win: RECT,
     last_bg: RectF,
+    /// ícones de vidro com o vidro pela GPU: a lente de cada um (px da janela de fundo, raio) para o backdrop
+    lentes: Vec<(RectF, f32)>,
     items: Vec<It>,
     bmps: HashMap<String, Option<ID2D1Bitmap>>,
     bmp_rt: usize,
@@ -426,6 +428,7 @@ fn new_d() -> D {
         gi: ui::GpuSurface::default(),
         win: RECT::default(),
         last_bg: rf(0.0, 0.0, 0.0, 0.0),
+        lentes: Vec::new(),
         items: Vec::new(),
         bmps: HashMap::new(),
         bmp_rt: 0,
@@ -2042,7 +2045,7 @@ fn is_calendar_app(a: &App) -> bool {
     }
     a.exe.to_lowercase().ends_with(&comum::nomes::EXE_CALENDAR.to_lowercase())
 }
-unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, iw: RectF) {
+unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, iw: RectF, vidro_gpu: bool) {
     thread_local! {
         static TF: (IDWriteTextFormat, IDWriteTextFormat) = (
             ui::format(58.0, DWRITE_FONT_WEIGHT_LIGHT, false, DWRITE_TEXT_ALIGNMENT_CENTER),
@@ -2079,7 +2082,12 @@ unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, 
                 (false, false) => 0.36,
                 (false, true) => 0.40,
             };
-            (col(g, g, g + 0.02, 1.0), col(1.0, 1.0, 1.0, 0.80), col(1.0, 1.0, 1.0, 0.96))
+            if vidro_gpu {
+                // com a lente do shader atrás (o Dock não desenha o ícone do pacote): só um véu, como os vizinhos
+                (col(1.0, 1.0, 1.0, if ui::dark() { 0.05 } else { 0.07 }), col(1.0, 1.0, 1.0, 0.75), col(1.0, 1.0, 1.0, 0.88))
+            } else {
+                (col(g, g, g + 0.02, 1.0), col(1.0, 1.0, 1.0, 0.80), col(1.0, 1.0, 1.0, 0.96))
+            }
         }
         _ => (col(1.0, 1.0, 1.0, 1.0), col(0.96, 0.23, 0.21, 1.0), col(0.16, 0.16, 0.17, 1.0)),
     };
@@ -2363,6 +2371,9 @@ fn paint_v() {
         }
     }
     paint_back();
+    if !st.back.0.is_null() {
+        backdrop::set_lentes(st.back, &st.lentes);
+    }
     update_thumbs(st.bg.top + pad_top() + st.tile);
 }
 /// a barrinha da borda com o Dock oculto (ocultar automático ou inteligente): 1/3 da tela, centrada, a 4 pt da borda,
@@ -2480,6 +2491,11 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
     }
     let baseline = bg.top + pad_top() + tile;
     let l = apps::list();
+    // ícones de vidro (Transparente/Tingido) com o vidro pela GPU: cada ícone ganha uma lente do shader atrás, na
+    // janela de fundo do Dock (o corpo do ícone é 80 % do quadro, cantos de 22,5 %, como a grade do macOS)
+    let com_lentes = !leo && st.glass && st.foto.is_none() && backdrop::real() && backdrop::vidro_gpu() && matches!(ui::icon_style().as_str(), "transparente" | "tingido");
+    let bgw = rect_to_win(bg);
+    st.lentes.clear();
     for i in 0..st.items.len() {
         let it = st.items[i];
         // um app saiu da lista e o Dock pintou antes de refazer os ícones: o índice velho derrubava o Shell
@@ -2613,13 +2629,23 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
         // ícones do pacote já têm a margem do Mac; os do Windows (recortados) ficam com o mesmo corpo visual
         let art = s * if mac { art_pack() } else { art_win() };
         let ir = rf(it.cx - art / 2.0, baseline - (s + art) / 2.0 + dy, it.cx + art / 2.0, baseline - (s - art) / 2.0 + dy);
+        if com_lentes && b.is_some() && matches!(it.kind, Kind::App | Kind::Launchpad) && !(st.dragging && i as i32 == st.press) {
+            let iw = up(ir);
+            let (cx, cy, c) = ((iw.left + iw.right) / 2.0, (iw.top + iw.bottom) / 2.0, s * 0.80 / 2.0);
+            let lr = rf((cx - c - bgw.left) * k, (cy - c - bgw.top) * k, (cx + c - bgw.left) * k, (cy + c - bgw.top) * k);
+            st.lentes.push((lr, 2.0 * c * 0.225 * k));
+        }
         if let Some(bb) = &b {
             reflect(baseline + dy, &|| rt.DrawBitmap(bb, Some(&ir), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None));
         }
         {
             let iw = up(ir);
             rt.SetTransform(&base);
-            if let Some(bb) = &b {
+            // Calendário de vidro com a lente do shader: o ícone do pacote traz uma data fixa gravada e por isso o
+            // corpo era opaco; aqui o desenho todo é o do draw_calendar_date (corpo translúcido sobre a lente)
+            let cal_vidro = com_lentes && b.is_some() && mac && it.kind == Kind::App && is_calendar_app(&l[it.app as usize]);
+            if cal_vidro {
+            } else if let Some(bb) = &b {
                 if let Ok(dc) = rt.cast::<ID2D1DeviceContext>() {
                     dc.DrawBitmap(bb, Some(&iw), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
                 } else {
@@ -2639,7 +2665,7 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
                 ui::draw_trash(rt, iw, st.trash_full);
             }
             if b.is_some() && mac && !leo && it.kind == Kind::App && is_calendar_app(&l[it.app as usize]) {
-                draw_calendar_date(rt, &br, iw); // issue #357
+                draw_calendar_date(rt, &br, iw, cal_vidro); // issue #357
             }
             if it.kind == Kind::App {
                 let n = badge_count(&l[it.app as usize]);

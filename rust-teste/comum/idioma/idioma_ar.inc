@@ -1319,3 +1319,5 @@
 { L"Limpar Cache", L"مسح ذاكرة التخزين المؤقت" },
 { L"Cantos do Mac em todos os apps", L"زوايا Mac في جميع التطبيقات" },
 { L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"يقوم Windows بتدوير زوايا جميع النوافذ بنصف قطر السمة، بما في ذلك Chrome وتطبيقات Electron، مع تناسق الحد والظل. يطلب إذن المسؤول مرة واحدة." },
+{ L"Vidro pela GPU (DirectX)", L"زجاج عبر GPU (DirectX)" },
+{ L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"يرسم الزجاج الحقيقي باستخدام مظلّل Direct3D: تُحسب العدسة عند كل نقطة من الحافة، وتنفصل الألوان عند الحافة ويكتسب اللمعان انعكاسًا. إذا رفضت بطاقة الرسومات، يعود تلقائيًا إلى الزجاج المعتاد." },

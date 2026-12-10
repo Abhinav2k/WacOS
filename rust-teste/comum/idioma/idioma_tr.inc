@@ -1116,3 +1116,5 @@
 { L"Limpar Cache", L"Önbelleği Temizle" },
 { L"Cantos do Mac em todos os apps", L"Tüm uygulamalarda Mac köşeleri" },
 { L"O Windows arredonda os cantos de todas as janelas com o raio do tema, inclusive no Chrome e nos apps Electron, com a borda e a sombra acompanhando. Pede permissão de administrador uma vez.", L"Windows, Chrome ve Electron uygulamaları dahil tüm pencerelerin köşelerini temanın yarıçapıyla yuvarlar; kenarlık ve gölge de uyum sağlar. Bir kez yönetici izni ister." },
+{ L"Vidro pela GPU (DirectX)", L"GPU ile cam (DirectX)" },
+{ L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Gerçek camı bir Direct3D gölgelendiricisiyle çizer: mercek kenarın her noktasında hesaplanır, renkler kenarda ayrılır ve parlaklık yansıma kazanır. Ekran kartı reddederse kendiliğinden her zamanki cama döner." },
