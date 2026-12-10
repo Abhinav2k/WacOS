@@ -793,6 +793,8 @@
 { L"Cantos arredondados na tela", L"Bo tròn góc màn hình" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"Bo tròn các góc của từng màn hình, giống màn hình Mac." },
 { L"Raio dos cantos", L"Bán kính góc" },
+{ L"Valor exato", L"Giá trị chính xác" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"Bán kính góc tính bằng pt (từ 1 đến 100)" },
 { L"Fase da Lua", L"Pha Mặt Trăng" },
 { L"Lua Nova", L"Trăng non" },
 { L"Lua Crescente", L"Trăng lưỡi liềm đầu tháng" },

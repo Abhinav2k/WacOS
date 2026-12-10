@@ -725,6 +725,8 @@
 { L"Cantos arredondados na tela", L"화면 모서리 둥글게" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"Mac 화면처럼 각 모니터의 모서리를 둥글게 만듭니다." },
 { L"Raio dos cantos", L"모서리 반경" },
+{ L"Valor exato", L"정확한 값" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"모서리 반경(pt, 1~100)" },
 { L"Fase da Lua", L"달의 위상" },
 { L"Lua Nova", L"삭" },
 { L"Lua Crescente", L"초승달" },

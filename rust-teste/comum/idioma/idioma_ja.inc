@@ -725,6 +725,8 @@
 { L"Cantos arredondados na tela", L"画面の角を丸くする" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"Mac の画面のように、各ディスプレイの角を丸くします。" },
 { L"Raio dos cantos", L"角の半径" },
+{ L"Valor exato", L"正確な値" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"角の半径（pt、1〜100）" },
 { L"Fase da Lua", L"月相" },
 { L"Lua Nova", L"新月" },
 { L"Lua Crescente", L"三日月" },

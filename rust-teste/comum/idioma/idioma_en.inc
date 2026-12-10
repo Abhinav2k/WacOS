@@ -1011,6 +1011,8 @@
 { L"Cantos arredondados na tela", L"Rounded corners on the display" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"Rounds the corners of each display, like on Mac screens." },
 { L"Raio dos cantos", L"Corner radius" },
+{ L"Valor exato", L"Exact value" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"Corner radius in pt (1 to 100)" },
 { L"Fase da Lua", L"Moon Phase" },
 { L"Lua Nova", L"New Moon" },
 { L"Lua Crescente", L"Waxing Crescent" },

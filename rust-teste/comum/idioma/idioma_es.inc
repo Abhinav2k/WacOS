@@ -725,6 +725,8 @@
 { L"Cantos arredondados na tela", L"Esquinas redondeadas en la pantalla" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"Redondea las esquinas de cada monitor, como en las pantallas del Mac." },
 { L"Raio dos cantos", L"Radio de las esquinas" },
+{ L"Valor exato", L"Valor exacto" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"Radio de las esquinas en pt (de 1 a 100)" },
 { L"Fase da Lua", L"Fase lunar" },
 { L"Lua Nova", L"Luna nueva" },
 { L"Lua Crescente", L"Luna creciente" },

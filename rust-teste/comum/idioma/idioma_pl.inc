@@ -725,6 +725,8 @@
 { L"Cantos arredondados na tela", L"Zaokrąglone narożniki ekranu" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"Zaokrągla narożniki każdego monitora, jak na ekranach Maca." },
 { L"Raio dos cantos", L"Promień narożników" },
+{ L"Valor exato", L"Dokładna wartość" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"Promień rogów w pt (od 1 do 100)" },
 { L"Fase da Lua", L"Faza Księżyca" },
 { L"Lua Nova", L"Nów" },
 { L"Lua Crescente", L"Przybywający sierp" },

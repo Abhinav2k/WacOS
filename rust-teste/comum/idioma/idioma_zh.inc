@@ -891,6 +891,8 @@
 { L"Cantos arredondados na tela", L"屏幕圆角" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"像 Mac 屏幕一样，将每台显示器的四角变为圆角。" },
 { L"Raio dos cantos", L"圆角半径" },
+{ L"Valor exato", L"精确值" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"圆角半径（pt，1 到 100）" },
 { L"Fase da Lua", L"月相" },
 { L"Lua Nova", L"新月" },
 { L"Lua Crescente", L"娥眉月" },

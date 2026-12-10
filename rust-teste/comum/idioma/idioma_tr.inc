@@ -1000,6 +1000,8 @@
 { L"Cantos arredondados na tela", L"Ekranda yuvarlak köşeler" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"Mac ekranlarındaki gibi her monitörün köşelerini yuvarlar." },
 { L"Raio dos cantos", L"Köşe yarıçapı" },
+{ L"Valor exato", L"Tam değer" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"Köşe yarıçapı, pt (1 - 100)" },
 { L"Fase da Lua", L"Ay Evresi" },
 { L"Lua Nova", L"Yeni Ay" },
 { L"Lua Crescente", L"Büyüyen Hilal" },

@@ -960,6 +960,8 @@
 { L"Cantos arredondados na tela", L"زوايا مستديرة على الشاشة" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"يجعل زوايا كل شاشة مستديرة، كما في شاشات Mac." },
 { L"Raio dos cantos", L"نصف قطر الزوايا" },
+{ L"Valor exato", L"القيمة الدقيقة" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"نصف قطر الزوايا بوحدة pt (من 1 إلى 100)" },
 { L"Fase da Lua", L"طور القمر" },
 { L"Lua Nova", L"المحاق" },
 { L"Lua Crescente", L"هلال متزايد" },

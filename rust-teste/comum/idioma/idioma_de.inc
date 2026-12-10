@@ -725,6 +725,8 @@
 { L"Cantos arredondados na tela", L"Abgerundete Bildschirmecken" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"Rundet die Ecken jedes Monitors ab, wie bei Mac-Bildschirmen." },
 { L"Raio dos cantos", L"Eckenradius" },
+{ L"Valor exato", L"Genauer Wert" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"Eckenradius in pt (1 bis 100)" },
 { L"Fase da Lua", L"Mondphase" },
 { L"Lua Nova", L"Neumond" },
 { L"Lua Crescente", L"Zunehmende Sichel" },

@@ -725,6 +725,8 @@
 { L"Cantos arredondados na tela", L"Скругленные углы экрана" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"Скругляет углы каждого монитора, как на экранах Mac." },
 { L"Raio dos cantos", L"Радиус углов" },
+{ L"Valor exato", L"Точное значение" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"Радиус углов в pt (от 1 до 100)" },
 { L"Fase da Lua", L"Фаза Луны" },
 { L"Lua Nova", L"Новолуние" },
 { L"Lua Crescente", L"Растущий серп" },

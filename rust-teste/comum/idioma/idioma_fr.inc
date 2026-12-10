@@ -725,6 +725,8 @@
 { L"Cantos arredondados na tela", L"Coins arrondis sur l'écran" },
 { L"Arredonda os cantos de cada monitor, como nas telas do Mac.", L"Arrondit les coins de chaque écran, comme sur les écrans du Mac." },
 { L"Raio dos cantos", L"Rayon des coins" },
+{ L"Valor exato", L"Valeur exacte" },
+{ L"Raio dos cantos em pt (de 1 a 100)", L"Rayon des coins en pt (de 1 à 100)" },
 { L"Fase da Lua", L"Phase de la Lune" },
 { L"Lua Nova", L"Nouvelle lune" },
 { L"Lua Crescente", L"Premier croissant" },
