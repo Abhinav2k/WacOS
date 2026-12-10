@@ -60,6 +60,7 @@ mod mouse_atalhos;
 mod notarapida;
 mod notificacoes;
 mod palco;
+mod palco_gpu;
 mod pastas;
 mod pilhas;
 mod ponteiro;
