@@ -755,6 +755,8 @@ struct MediaShared {
 static MMX: Mutex<Option<MediaShared>> = Mutex::new(None);
 static MCV: Condvar = Condvar::new();
 static M_THREAD: AtomicBool = AtomicBool::new(false);
+/// Polling de seek fica ativo apenas com letras sincronizadas habilitadas.
+static LETRA_ATIVA: AtomicBool = AtomicBool::new(false);
 /// já há um WM_IL_MEDIA esperando na fila da ilha (GitHub #197)
 static MEDIA_NA_FILA: AtomicBool = AtomicBool::new(false);
 fn with_m<R>(f: impl FnOnce(&mut MediaShared) -> R) -> R {
@@ -832,6 +834,52 @@ fn pick_session(mgr: &GlobalSystemMediaTransportControlsSessionManager) -> Optio
 fn ticks_now() -> i64 {
     let ft = unsafe { GetSystemTimeAsFileTime() };
     ((ft.dwHighDateTime as i64) << 32) | ft.dwLowDateTime as i64
+}
+/// Checagem leve para players que atrasam/omitem TimelinePropertiesChanged ao buscar.
+/// Não relê metadados/capa nem acessa rede; uma única chamada síncrona ao GSMTC.
+fn refresh_timeline(ses: &GlobalSystemMediaTransportControlsSession) -> Result<bool> {
+    let tl = ses.GetTimelineProperties()?;
+    let (start, end, mut pos) = (
+        tl.StartTime()?.Duration as f64 / 1e7,
+        tl.EndTime()?.Duration as f64 / 1e7,
+        tl.Position()?.Duration as f64 / 1e7,
+    );
+    let len = (end - start).max(0.0);
+    pos -= start;
+    let playing = with_m(|m| m.md.playing);
+    if playing && len > 1.0 {
+        let age = (ticks_now() - tl.LastUpdatedTime()?.UniversalTime) as f64 / 1e7;
+        if age > 0.0 && age < 6.0 * 3600.0 {
+            pos += age;
+        }
+    }
+    if !pos.is_finite() {
+        return Ok(false);
+    }
+    pos = pos.max(0.0);
+    if len > 1.0 {
+        pos = pos.min(len);
+    }
+    let now = anim::now();
+    let mut seeked = false;
+    with_m(|m| {
+        if !m.md.has || len <= 1.0 {
+            return;
+        }
+        let expected = m.md.pos + if m.md.playing { (now - m.md.at).max(0.0) / 1000.0 } else { 0.0 };
+        if is_seek(expected, pos) {
+            m.md.pos = pos;
+            m.md.len = len;
+            m.md.start = start;
+            m.md.at = now;
+            seeked = true;
+        }
+    });
+    Ok(seeked)
+}
+const SEEK_EPSILON_SECONDS: f64 = 0.45;
+fn is_seek(expected: f64, actual: f64) -> bool {
+    expected.is_finite() && actual.is_finite() && (actual - expected).abs() >= SEEK_EPSILON_SECONDS
 }
 fn wake_handler<A, B>(rebind: bool) -> TypedEventHandler<A, B>
 where
@@ -1062,13 +1110,22 @@ fn media_thread() {
     let mut rajada: VecDeque<u64> = VecDeque::new();
     let mut avisou_rajada = false;
     loop {
-        let (rebind, cmds) = {
+        let poll_timeline = LETRA_ATIVA.load(Ordering::Relaxed) && crate::letra::tem();
+        let (rebind, cmds, timeline_only) = {
             let mut g = MMX.lock().unwrap();
             let playing = g.as_ref().is_some_and(|m| m.md.playing);
+            let mut timeline_only = false;
             if playing && ret.logo {
                 // capa atrasada (issue #218): acorda em ~700 ms para tentar de novo
                 ret.logo = false;
                 g = MCV.wait_timeout_while(g, std::time::Duration::from_millis(700), |m| !m.as_ref().is_some_and(|m| m.wake)).unwrap().0;
+            } else if poll_timeline {
+                // Só verifica a posição enquanto letras estão ativas: 4 Hz tocando, 1 Hz pausada.
+                // Eventos normais continuam usando o caminho existente e juntando rajadas.
+                let intervalo = if playing { std::time::Duration::from_millis(250) } else { std::time::Duration::from_secs(1) };
+                let (g2, to) = MCV.wait_timeout_while(g, intervalo, |m| !m.as_ref().is_some_and(|m| m.wake)).unwrap();
+                g = g2;
+                timeline_only = to.timed_out();
             } else if playing {
                 g = MCV.wait_while(g, |m| !m.as_ref().is_some_and(|m| m.wake)).unwrap();
             } else {
@@ -1085,8 +1142,21 @@ fn media_thread() {
             m.wake = false;
             let r = m.rebind;
             m.rebind = false;
-            (r, std::mem::take(&mut m.cmds))
+            if timeline_only {
+                (false, Vec::new(), true)
+            } else {
+                (r, std::mem::take(&mut m.cmds), false)
+            }
         };
+        if timeline_only {
+            if let Some(x) = &ses {
+                if refresh_timeline(x).unwrap_or(false) {
+                    // Recalcula a letra de imediato na Ilha e na barra de menus após saltos para frente ou para trás.
+                    let _ = post(WM_IL_MEDIA, 2, 0);
+                }
+            }
+            continue;
+        }
         let lido_at = unsafe { GetTickCount64() };
         if rebind {
             let pick = pick_session(&mgr);
@@ -7581,6 +7651,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             }
             let _ = KillTimer(h, TM_GONE);
             st.m = md;
+            LETRA_ATIVA.store(st.letra_on && st.m.has, Ordering::Relaxed);
             // #342: faixa nova, letra nova. A busca online só é feita com a letra ligada.
             if st.letra_on && st.m.has {
                 crate::letra::pedir(&st.m.title, &st.m.artist, if st.m.len > 1.0 { st.m.len } else { 0.0 });
@@ -7597,6 +7668,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 st.pause_hold = false;
             }
             update();
+            if wp.0 == 2 {
+                menubar::update();
+            }
             if !st.running {
                 paint();
             }
@@ -8724,6 +8798,7 @@ pub fn reload() {
     }
     vidro_segue();
     st.letra_on = shell::setting("ilha_letra", "0") == "1"; // desligada até a pessoa pedir (a busca usa a internet)
+    LETRA_ATIVA.store(st.letra_on && st.m.has, Ordering::Relaxed);
     {
         // a IA (desligada por padrão; precisa de um serviço escolhido em Apple Intelligence e Siri)
         let a = ia();
@@ -9132,6 +9207,8 @@ fn letra_h() -> f32 {
 pub fn letra_toggle() {
     let st = s();
     st.letra_on = !st.letra_on;
+    LETRA_ATIVA.store(st.letra_on && st.m.has, Ordering::Relaxed);
+    media_wake(false);
     shell::set_setting("ilha_letra", if st.letra_on { "1" } else { "0" });
     if st.letra_on && st.m.has {
         crate::letra::pedir(&st.m.title, &st.m.artist, if st.m.len > 1.0 { st.m.len } else { 0.0 });
@@ -9143,7 +9220,13 @@ pub fn letra_toggle() {
     }
 }
 pub fn letra_pronta() {
+    media_wake(false);
     post(WM_IL_LETRA, 0, 0);
+}
+/// As barras só consultam lyrics em baixa frequência enquanto a opção está ligada e há letra carregada.
+pub fn letra_ativa() -> bool {
+    let st = s();
+    st.letra_on && st.m.has && crate::letra::tem()
 }
 /// a linha da letra agora (vazio: sem faixa, sem letra ou desligada)
 pub fn letra_texto() -> String {
@@ -9284,3 +9367,16 @@ pub fn foto(tela_w: f32, estilo: &str, modo: &str) {
 // ---- o painel: chat, memória, timer, copiados, Meu PC, Início, edição do campo e molas
 include!("ilha_painel.rs");
 include!("ilha_claude_ui.rs");
+
+#[cfg(test)]
+mod lyrics_seek_tests {
+    use super::is_seek;
+
+    #[test]
+    fn recognizes_forward_and_backward_seeks_but_ignores_small_clock_drift() {
+        assert!(is_seek(12.0, 97.0));
+        assert!(is_seek(97.0, 12.0));
+        assert!(!is_seek(12.0, 12.2));
+        assert!(!is_seek(f64::NAN, 10.0));
+    }
+}

@@ -56,6 +56,9 @@ use crate::tray::{self, TrayIcon};
 use crate::{backdrop, liquid, log, shell, ui};
 
 const BAR_PT_SEQUOIA: f32 = 26.0;
+const TM_LETRA: usize = 3;
+static TM_LETRA_ARMADO: AtomicBool = AtomicBool::new(false);
+static ULTIMA_LETRA: Global<String> = Global::new(String::new());
 /// issue #68: Ajustes > Central de Controle > "Altura da barra de menus" (barra_altura = menor | padrao | maior): -3 ou
 /// +6 pt sobre a do tema. Lida no máximo uma vez por segundo (a altura é usada a cada desenho).
 fn bar_extra() -> f32 {
@@ -3087,10 +3090,10 @@ pub fn render_all() {
 fn render_if_changed() {
     let st = &s().st;
     let mut sig = format!("{}|{}|{}|{}|{:?}", s().app_name, clock_text(), ui::dark() as i32, s().titles.join(""), barra_cor_fixa());
-    // A barra já reavalia este estado no timer de 1 s; incluir a letra faz o cache redesenhar só quando a linha muda.
-    if shell::setting("barra_letra", "1") != "0" {
-        sig += &format!("|{}", ilha::letra_texto());
-    }
+    // A linha possui timer leve próprio; atualiza o cache aqui só quando o texto mudou.
+    let letra = if shell::setting("barra_letra", "1") != "0" { ilha::letra_texto() } else { String::new() };
+    sig += &format!("|{letra}");
+    *ULTIMA_LETRA.get() = letra;
     sig.push_str(&shell::setting("barra_sigla_teclado", "pais"));
     sig += &format!("|{}{}{}{}{}{}{}{}{}|{}|{}|{}|{}", st.wlan as i32, st.wifi_on as i32, st.wired as i32, st.batt as i32, st.charging as i32, st.ac_power as i32, st.bt as i32, st.sound as i32, st.muted as i32, st.pct, (st.vol * 3.0).round(), st.hkl, st.phones as i32);
     for t in tray::icons() {
@@ -3114,6 +3117,25 @@ fn render_if_changed() {
     }
     s().last_sig = sig;
     render_all();
+}
+fn sync_timer_letra() {
+    let bar = s().bar;
+    if bar.0.is_null() {
+        return;
+    }
+    let ligado = shell::setting("barra_letra", "1") != "0" && ilha::letra_ativa();
+    if TM_LETRA_ARMADO.swap(ligado, Ordering::Relaxed) != ligado {
+        unsafe {
+            if ligado {
+                SetTimer(bar, TM_LETRA, 150, None);
+            } else {
+                let _ = KillTimer(bar, TM_LETRA);
+            }
+        }
+        if !ligado {
+            *ULTIMA_LETRA.get() = String::new();
+        }
+    }
 }
 const WM_BARDISPLAYS: u32 = WM_APP + 41;
 /// estado da leitura assíncrona do menu do app (issue #115): um clique por vez; o resultado volta pela WM_BARMENU.
@@ -3516,6 +3538,17 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_TIMER => {
+            if w_.0 == TM_LETRA {
+                if TM_LETRA_ARMADO.load(Ordering::Relaxed) && IsWindowVisible(h).as_bool() {
+                    let letra = ilha::letra_texto();
+                    if letra != *ULTIMA_LETRA.get() {
+                        render_if_changed();
+                    }
+                } else {
+                    sync_timer_letra();
+                }
+                return LRESULT(0);
+            }
             if w_.0 == 2 {
                 tique_ocultar();
                 return LRESULT(0);
@@ -4204,6 +4237,7 @@ pub fn update() {
     if s().open < 0 && s().foto.is_none() {
         render_if_changed();
     }
+    sync_timer_letra();
 }
 /// modo foto: a barra do monitor principal desenhada no topo da tela da foto (w × h DIP)
 pub fn foto(w_: f32) {
