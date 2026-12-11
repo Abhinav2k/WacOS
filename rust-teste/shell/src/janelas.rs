@@ -115,6 +115,9 @@ const EXCLUDED_EXE: &[&str] = &[
     // fechar da barra paravam), VLC (issue #220: barra quebrada, duplo clique sem tela cheia), GeForce NOW (issues #195 e
     // #197: botões do Windows na barra e o jogo numa janela pequena)
     "adobe premiere pro.exe", "vlc.exe", "geforcenow.exe",
+    // reconhecimento de fala do Windows (a escuta do nome da Ilha): sem janela de app; com a DLL ele quebrava
+    // (0xc0000374) e a escuta recomeçava sem parar (10/12/2026)
+    "speechruntime.exe",
     // InDesign e Illustrator (GitLab #13, 05/12/2026): com a DLL, as ferramentas da barra da esquerda não respondiam ao
     // clique (o mesmo quadro do Premiere e do SolidWorks)
     "indesign.exe", "illustrator.exe",
