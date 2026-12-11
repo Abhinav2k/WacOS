@@ -9211,7 +9211,7 @@ pub fn letra_toggle() {
     media_wake(false);
     shell::set_setting("ilha_letra", if st.letra_on { "1" } else { "0" });
     if st.letra_on && st.m.has {
-        crate::letra::pedir(&st.m.title, &st.m.artist, if st.m.len > 1.0 { st.m.len } else { 0.0 });
+        crate::letra::tentar_novamente(&st.m.title, &st.m.artist, if st.m.len > 1.0 { st.m.len } else { 0.0 });
     }
     update();
     menubar::update();

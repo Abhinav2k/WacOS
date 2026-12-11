@@ -21,6 +21,7 @@ struct Estado {
     acordar: bool,
     parar: bool,
     rodando: bool,
+    buscando: bool,
     ped_t: String,
     ped_a: String,
     ped_dur: f64,
@@ -103,9 +104,21 @@ fn ler_arquivo(p: &str) -> Option<String> {
     let s = decodifica(&b);
     (!s.is_empty()).then_some(s)
 }
-fn nome_cache(t: &str, a: &str, dur: f64) -> String {
-    let k = format!("{}\u{1f}{}\u{1f}{:.0}", identidade(t), minus(a), dur);
+fn nome_cache_segundos(t: &str, a: &str, dur: i64) -> String {
+    let k = format!("{}\u{1f}{}\u{1f}{dur}", identidade(t), minus(a));
     caminho_cache(&k)
+}
+fn nome_cache(t: &str, a: &str, dur: f64) -> String {
+    nome_cache_segundos(t, a, dur.round() as i64)
+}
+/// A mídia pode reportar duração diferente por alguns segundos da versão cuja letra já foi cacheada.
+/// Mantém título/artista exatos e limita a busca ao mesmo intervalo já aceito pelos provedores.
+fn duracoes_cache_vizinhas(dur: f64) -> Vec<i64> {
+    if !dur.is_finite() || dur <= 1.0 || dur > i64::MAX as f64 {
+        return Vec::new();
+    }
+    let base = dur.round() as i64;
+    (1..=8).flat_map(|delta| [base - delta, base + delta]).filter(|&d| d > 1).collect()
 }
 fn caminho_cache(k: &str) -> String {
     let mut h: u64 = 1469598103934665603;
@@ -618,6 +631,17 @@ fn buscar(t: &str, a: &str, dur_pedido: f64) -> Option<(Vec<Linha>, f64)> {
             return Some((ls, d));
         }
     }
+    if !a.trim().is_empty() {
+        for cache_dur in duracoes_cache_vizinhas(dur_pedido) {
+            let cache_proxima = nome_cache_segundos(t, a, cache_dur);
+            let Some(txt) = ler_arquivo(&cache_proxima) else { continue };
+            let ls = parse_lrc(&txt);
+            if tem_tempos(&ls) {
+                log!("letra: cache reutilizado com duração próxima ({cache_dur}s; pedido {:.0}s)", dur_pedido);
+                return Some((ls, dur_pedido));
+            }
+        }
+    }
     let _ = std::fs::create_dir_all(format!("{}\\letras", pasta()));
     if let Some(txt) = local(t, a) {
         let ls = parse_lrc(&txt);
@@ -680,6 +704,7 @@ fn thread() {
             }
             let e = g.as_mut().unwrap();
             e.acordar = false;
+            e.buscando = true;
             (e.ped_t.clone(), e.ped_a.clone(), e.ped_dur)
         };
         let r = if t.is_empty() { None } else { buscar(&t, &a, dur_pedido) };
@@ -690,6 +715,7 @@ fn thread() {
             let mut g = MX.lock().unwrap();
             let e = g.get_or_insert_with(Estado::default);
             if e.ped_t == t && e.ped_a == a && e.ped_dur == dur_pedido {
+                e.buscando = false;
                 e.linhas = ls;
                 e.dur = if ok { dur } else { 0.0 };
                 true
@@ -709,6 +735,13 @@ fn thread() {
 }
 /// faixa nova (qualquer thread); dur = o que a Ilha sabe (0 = nada)
 pub fn pedir(t: &str, a: &str, dur: f64) {
+    pedir_interno(t, a, dur, false);
+}
+/// Rechamada explícita do botão: repete uma busca que já terminou sem letra, sem duplicar buscas ativas.
+pub fn tentar_novamente(t: &str, a: &str, dur: f64) {
+    pedir_interno(t, a, dur, true);
+}
+fn pedir_interno(t: &str, a: &str, dur: f64, tentar_falha: bool) {
     if t.is_empty() && a.is_empty() {
         return;
     }
@@ -716,7 +749,10 @@ pub fn pedir(t: &str, a: &str, dur: f64) {
     let e = g.get_or_insert_with(Estado::default);
     let mudou_dur = dur > 1.0 && (e.ped_dur <= 1.0 || (dur - e.ped_dur).abs() > 3.0);
     if t == e.ped_t && a == e.ped_a && !mudou_dur {
-        return;
+        let falhou_e_pode_repetir = tentar_falha && e.linhas.is_empty() && !e.buscando && !e.acordar;
+        if !falhou_e_pode_repetir {
+            return;
+        }
     }
     e.ped_t = t.into();
     e.ped_a = a.into();
@@ -760,7 +796,7 @@ pub fn parar() {
 
 #[cfg(test)]
 mod testes {
-    use super::{parse_lrc, tem_tempos, texto_em};
+    use super::{duracoes_cache_vizinhas, parse_lrc, tem_tempos, texto_em};
 
     #[test]
     fn seek_recalcula_a_linha_inclusive_ao_voltar() {
@@ -775,5 +811,14 @@ mod testes {
     #[test]
     fn uma_linha_sem_trocas_de_tempo_nao_parece_letra_sincronizada() {
         assert!(!tem_tempos(&parse_lrc("[00:00.00]Linha sem sincronização")));
+    }
+
+    #[test]
+    fn cache_aceita_variacao_pequena_de_duracao_sem_ampliar_a_busca() {
+        let vizinhas = duracoes_cache_vizinhas(461.0);
+        assert!(vizinhas.contains(&468));
+        assert!(vizinhas.iter().all(|d| (d - 461).abs() <= 8));
+        assert!(duracoes_cache_vizinhas(0.0).is_empty());
+        assert!(duracoes_cache_vizinhas(f64::NAN).is_empty());
     }
 }
