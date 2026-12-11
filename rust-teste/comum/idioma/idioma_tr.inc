@@ -1321,3 +1321,6 @@
 { L"Endereço da pesquisa do site. {q} vira o texto digitado no Spotlight.|The site's search address. {q} becomes the text typed in Spotlight.", L"Sitenin arama adresi. {q}, Spotlight'a yazılan metinle değiştirilir." },
 { L"Adicionar…|Add…", L"Ekle…" },
 { L"Uma palavra curta, sem espaços (ex.: \"tr\"). Depois escolha a ação dela na lista.|A short word with no spaces (e.g. \"tr\"). Then pick its action in the list.", L"Boşluk içermeyen kısa bir sözcük girin (ör. \"tr\"). Ardından listeden eylemini seçin." },
+{ L"Mostra o uso em porcentagem na barra de menus, atualizado a cada segundo. O disco é o espaço ocupado no disco do Windows. A rede mostra a velocidade de entrada (↓) e de saída (↑). Clique para abrir o Monitor de Atividade.", L"Kullanımı menü çubuğunda yüzde olarak gösterir ve her saniye günceller. Disk, Windows sürücüsünde kullanılan alanı gösterir. Ağ, gelen (↓) ve giden (↑) veri hızını gösterir. Etkinlik Monitörü’nü açmak için tıklayın." },
+{ L"O Windows deixa ligar ou desligar os programas comuns só todos juntos.", L"Windows, standart programları yalnızca hep birlikte açıp kapatmaya izin verir." },
+{ L"Alto desempenho usa a placa de vídeo dedicada, quando houver. Vale na próxima vez que o app abrir.", L"Yüksek performans, varsa harici ekran kartını kullanır. Değişiklik uygulama bir sonraki açıldığında geçerli olur." },

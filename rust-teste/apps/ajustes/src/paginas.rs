@@ -117,7 +117,7 @@ pub fn note(t: &str) -> Row {
     }
 }
 pub fn g(rows: Vec<Row>, title: &str, sub: &str) -> Group {
-    Group { rows, title: title.into(), subtitle: sub.into(), boxed: true }
+    Group { rows, title: title.into(), subtitle: tr(sub), boxed: true }
 }
 pub fn g0(rows: Vec<Row>) -> Group {
     g(rows, "", "")
