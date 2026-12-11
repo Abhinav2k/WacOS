@@ -928,6 +928,7 @@ fn selectable(m: &MItem) -> bool {
 
 #[derive(Default)]
 struct Level {
+    dropdown: bool,
     hwnd: HWND,
     items: *mut Vec<MItem>,
     rects: Vec<RectF>,
@@ -1020,6 +1021,7 @@ impl Level {
 }
 #[derive(Default)]
 struct Session {
+    anchor_field: Option<RECT>,
     levels: Vec<Level>,
     owner: HWND,
     done: bool,
@@ -1341,7 +1343,7 @@ fn tell_shell_glass(l: &Level, code: i32) {
 }
 /// medidas do nível: formatos de texto, ícones automáticos do Tahoe, margens do texto e o retângulo de cada linha;
 /// devolve a largura e a altura sem a folga de baixo (px)
-unsafe fn layout(l: &mut Level, sc: f32) -> (f32, f32) {
+unsafe fn layout(l: &mut Level, sc: f32, field_width: Option<i32>) -> (f32, f32) {
     l.tf = make_format(FONT_SZ * sc, DWRITE_FONT_WEIGHT_NORMAL);
     l.tf_hdr = make_format(HDR_FONT * sc, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     let its = l.items();
@@ -1407,7 +1409,7 @@ unsafe fn layout(l: &mut Level, sc: f32) -> (f32, f32) {
     } else {
         18.0
     }) * sc;
-    let ww = (l.text_l + max_w.ceil() + 2.0 * sc + l.text_r).clamp(MIN_W * sc, MAX_W * sc);
+    let ww = field_width.map_or_else(|| (l.text_l + max_w.ceil() + 2.0 * sc + l.text_r).clamp(MIN_W * sc, MAX_W * sc), |width| width as f32);
     let mut y = pad_y() * sc;
     for m in its.iter() {
         let h = (if m.sep {
@@ -1466,12 +1468,27 @@ fn open_level(items: *mut Vec<MItem>, anchor: POINT, parent_win: Option<RECT>, i
                 }
             }
         }
-        let (ww, y) = layout(&mut l, sc);
+        let field = s.anchor_field.filter(|_| parent_win.is_none());
+        l.dropdown = field.is_some();
+        let (ww, y) = layout(&mut l, sc, field.map(|r| r.right - r.left));
         let w_ = ww.ceil() as i32;
-        let h = ((y + pad_y() * sc).ceil() as i32).min(wa.bottom - wa.top);
+        let mut h = ((y + pad_y() * sc).ceil() as i32).min(wa.bottom - wa.top);
         let (mut x, mut top);
-        match parent_win {
-            None => {
+        match (parent_win, field) {
+            (None, Some(field)) => {
+                let gap = (4.0 * sc).round() as i32;
+                let below = (wa.bottom - field.bottom - gap).max(0);
+                let above = (field.top - wa.top - gap).max(0);
+                x = field.left;
+                if h <= below || below >= above {
+                    h = h.min(below.max(1));
+                    top = field.bottom + gap;
+                } else {
+                    h = h.min(above.max(1));
+                    top = field.top - gap - h;
+                }
+            }
+            (None, None) => {
                 x = anchor.x + 1;
                 top = anchor.y + 1;
                 if *ABOVE.get() {
@@ -1487,7 +1504,7 @@ fn open_level(items: *mut Vec<MItem>, anchor: POINT, parent_win: Option<RECT>, i
                     top = if top + h <= mi.rcWork.bottom { wa.bottom - h } else { anchor.y - h };
                 }
             }
-            Some(pw) => {
+            (Some(pw), _) => {
                 x = pw.right - (3.0 * sc) as i32;
                 top = item_top - (pad_y() * sc) as i32;
                 if x + w_ > wa.right {
@@ -1830,7 +1847,7 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
     if l.ext {
         bg = if dk { col(0.12, 0.12, 0.13, 0.26) } else { col(0.98, 0.98, 0.985, 0.30) };
     }
-    let leo = leopard();
+    let leo = leopard() && !(l.dropdown && dk);
     if leo {
         bg = col(1.0, 1.0, 1.0, 0.94); // Leopard: sempre claro
     }
@@ -2233,13 +2250,18 @@ fn is_dark_mode() -> bool {
     app2d::dark()
 }
 /// mostra o menu e devolve o item escolhido (ou None). Laço modal próprio, como o TrackPopupMenu.
-fn run_menu(owner: HWND, items: &mut Vec<MItem>, p: POINT, t_show: u32) -> Option<MItem> {
+fn run_menu(owner: HWND, items: &mut Vec<MItem>, p: POINT, t_show: u32, field: Option<(RECT, bool)>) -> Option<MItem> {
     ensure_init();
     if ses().is_some() {
         return None; // já há um menu aberto
     }
     *SES.get() = Some(Session { owner, dark: is_dark_mode() && !leopard(), pend_level: -1, pend_item: -1, result: std::ptr::null_mut(), t_show, ..Default::default() });
-    *PLAIN.get() = std::mem::take(PLAIN_NEXT.get());
+    if let Some((rect, dark)) = field {
+        let s = ses().unwrap();
+        s.dark = dark;
+        s.anchor_field = Some(rect);
+    }
+    *PLAIN.get() = std::mem::take(PLAIN_NEXT.get()) || field.is_some();
     *ABOVE.get() = std::mem::take(ABOVE_NEXT.get());
     unsafe {
         *OPEN_TICK.get() = GetTickCount();
@@ -2324,6 +2346,7 @@ fn run_menu(owner: HWND, items: &mut Vec<MItem>, p: POINT, t_show: u32) -> Optio
     let s = ses().unwrap();
     let res = if s.result.is_null() { None } else { Some(unsafe { (*s.result).clone() }) };
     log(&match &res {
+        Some(r) if field.is_some() => format!("  menu fechado: item {}", r.cmd),
         Some(r) => format!("  menu fechado: escolheu \"{}\" id={}", r.label, r.cmd),
         None => format!("  menu fechado: {}", if s.done { "cancelado (Esc ou clique fora)" } else { "perdeu o foco" }),
     });
@@ -2378,7 +2401,17 @@ fn to_mitems(items: &[Item]) -> Vec<MItem> {
 pub fn show_items(owner: HWND, p: POINT, items: &[Item]) -> i32 {
     let t = unsafe { GetTickCount() };
     let mut m = to_mitems(items);
-    run_menu(owner, &mut m, p, t).map(|r| r.cmd as i32).unwrap_or(0)
+    run_menu(owner, &mut m, p, t, None).map(|r| r.cmd as i32).unwrap_or(0)
+}
+/// Shows a dropdown aligned to a field in screen coordinates, with the owner's appearance.
+pub fn show_dropdown(owner: HWND, field: RECT, items: &[Item], dark: bool) -> i32 {
+    if items.is_empty() || field.right <= field.left {
+        return 0;
+    }
+    let t = unsafe { GetTickCount() };
+    let mut m = to_mitems(items);
+    let p = POINT { x: field.left, y: field.bottom };
+    run_menu(owner, &mut m, p, t, Some((field, dark))).map(|r| r.cmd as i32).unwrap_or(0)
 }
 unsafe fn invoke_cmd(owner: HWND, cm: &IContextMenu, cmd: u32, p: POINT, folder: &str) -> HRESULT {
     let dir = wz(folder);
@@ -2459,7 +2492,7 @@ pub fn show(owner: HWND, p: POINT, folder: &str, paths: &[String], full: bool) -
             }
         }
     }
-    let r = run_menu(owner, &mut items, p, t_show);
+    let r = run_menu(owner, &mut items, p, t_show, None);
     if let (Some(r), Some(m)) = (&r, &modernos) {
         if r.special >= MODERNO && ((r.special - MODERNO) as usize) < m.comandos.len() {
             let c = &m.comandos[(r.special - MODERNO) as usize];
@@ -2672,7 +2705,7 @@ pub unsafe fn draw_on(rt: &ID2D1RenderTarget, x: f32, y: f32, items: &[Item], da
     ensure_init();
     let mut m = to_mitems(items);
     let mut l = Level { items: &mut m, hover, open_child: -1, dot_hover: -1, scale: sc, comp: true, ..Default::default() };
-    let (ww, yy) = layout(&mut l, sc);
+    let (ww, yy) = layout(&mut l, sc, None);
     l.mw = ww.ceil();
     l.mh = (yy + pad_y() * sc).ceil();
     let mut old = mat::ident();
