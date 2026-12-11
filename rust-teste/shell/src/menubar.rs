@@ -3087,6 +3087,10 @@ pub fn render_all() {
 fn render_if_changed() {
     let st = &s().st;
     let mut sig = format!("{}|{}|{}|{}|{:?}", s().app_name, clock_text(), ui::dark() as i32, s().titles.join(""), barra_cor_fixa());
+    // A barra já reavalia este estado no timer de 1 s; incluir a letra faz o cache redesenhar só quando a linha muda.
+    if shell::setting("barra_letra", "1") != "0" {
+        sig += &format!("|{}", ilha::letra_texto());
+    }
     sig.push_str(&shell::setting("barra_sigla_teclado", "pais"));
     sig += &format!("|{}{}{}{}{}{}{}{}{}|{}|{}|{}|{}", st.wlan as i32, st.wifi_on as i32, st.wired as i32, st.batt as i32, st.charging as i32, st.ac_power as i32, st.bt as i32, st.sound as i32, st.muted as i32, st.pct, (st.vol * 3.0).round(), st.hkl, st.phones as i32);
     for t in tray::icons() {

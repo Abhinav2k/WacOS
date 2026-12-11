@@ -494,8 +494,8 @@ fn online(t: &str, a: &str, dur_pedido: f64) -> Option<(Vec<Linha>, f64)> {
     };
     let lrc = chave(&js, 0, "\"lyric\"").and_then(|mut q| pega_str(&js, &mut q)).unwrap_or_default();
     let ls = parse_lrc(&lrc);
-    if ls.is_empty() {
-        log!("letra: LRC vazio ({} chars)", lrc.chars().count());
+    if !tem_tempos(&ls) {
+        log!("letra: LRC sem linhas sincronizadas suficientes ({} chars)", lrc.chars().count());
         return None;
     }
     let dur = if cand[m].dur > 0 { cand[m].dur as f64 / 1000.0 } else { ls.last().map(|l| l.t + 6.0).unwrap_or(0.0) };
@@ -521,16 +521,10 @@ fn ao_vivo(t: &str) -> bool {
         || t.contains(" - live ")
 }
 
-fn trecho(s: &str) -> Option<(Vec<Linha>, f64)> {
-    let linha = s.lines().map(str::trim).find(|s| !s.is_empty() && !s.starts_with('['))?;
-    Some((vec![Linha { t: 0.0, s: linha.into() }], 0.0))
-}
-
 #[derive(Default)]
 struct LetrasLrclib {
     sincronizada: Option<(Vec<Linha>, f64)>,
     estimada: Option<(Vec<Linha>, f64)>,
-    trecho: Option<String>,
 }
 
 fn lrclib(t: &str, a: &str, dur: f64) -> LetrasLrclib {
@@ -558,12 +552,6 @@ fn lrclib(t: &str, a: &str, dur: f64) -> LetrasLrclib {
             let dif = (segundos - dur).abs();
             let lrc = r["syncedLyrics"].as_str().unwrap_or("");
             let texto = r["plainLyrics"].as_str().filter(|s| !s.trim().is_empty());
-            if resultado.trecho.is_none() && (exato || !a.is_empty()) {
-                resultado.trecho = texto.map(str::to_owned);
-                if resultado.trecho.is_none() {
-                    resultado.trecho = parse_lrc(lrc).into_iter().find(|l| !l.s.trim().is_empty()).map(|l| l.s);
-                }
-            }
             // O LRCLIB pode indicar a gravação ao vivo só no álbum (ex.: "Nine Live").
             let album = r["albumName"].as_str().unwrap_or("");
             let registro_live = ao_vivo(nome) || ao_vivo(album);
@@ -624,7 +612,8 @@ fn buscar(t: &str, a: &str, dur_pedido: f64) -> Option<(Vec<Linha>, f64)> {
     let cache = nome_cache(t, a, dur_pedido);
     if let Some(txt) = ler_arquivo(&cache) {
         let ls = parse_lrc(&txt);
-        if let Some(l) = ls.last() {
+        if tem_tempos(&ls) {
+            let l = ls.last().unwrap();
             let d = l.t + 6.0;
             return Some((ls, d));
         }
@@ -632,7 +621,8 @@ fn buscar(t: &str, a: &str, dur_pedido: f64) -> Option<(Vec<Linha>, f64)> {
     let _ = std::fs::create_dir_all(format!("{}\\letras", pasta()));
     if let Some(txt) = local(t, a) {
         let ls = parse_lrc(&txt);
-        if let Some(l) = ls.last() {
+        if tem_tempos(&ls) {
+            let l = ls.last().unwrap();
             let d = l.t + 6.0;
             let _ = std::fs::write(&cache, txt.as_bytes());
             return Some((ls, d));
@@ -654,13 +644,15 @@ fn buscar(t: &str, a: &str, dur_pedido: f64) -> Option<(Vec<Linha>, f64)> {
             let legado = caminho_cache(&format!("{}\u{1f}{}", simples(t), minus(a)));
             if let Some(txt) = ler_arquivo(&legado) {
                 let linhas = parse_lrc(&txt);
-                if let Some(ultima) = linhas.last() {
+                if tem_tempos(&linhas) {
+                    let ultima = linhas.last().unwrap();
                     let dur = ultima.t + 6.0;
                     return Some((linhas, dur));
                 }
             }
         }
-        return lrclib.trecho.as_deref().and_then(trecho);
+        // Sem timestamps não há como manter a linha em sincronia; não exibir a primeira linha como se fosse ao vivo.
+        return None;
     };
     let mut saida = String::new();
     for x in &ls {
@@ -750,18 +742,38 @@ pub fn duracao() -> f64 {
 pub fn texto(pos: f64) -> String {
     let g = MX.lock().unwrap();
     let Some(e) = g.as_ref() else { return String::new() };
-    if e.linhas.is_empty() {
-        return String::new();
+    texto_em(&e.linhas, pos)
+}
+fn texto_em(linhas: &[Linha], pos: f64) -> String {
+    let at = linhas.partition_point(|l| l.t <= pos);
+    if at > 0 && !linhas[at - 1].s.is_empty() {
+        return linhas[at - 1].s.clone();
     }
-    let at = e.linhas.partition_point(|l| l.t <= pos);
-    if at > 0 && !e.linhas[at - 1].s.is_empty() {
-        return e.linhas[at - 1].s.clone();
-    }
-    e.linhas[at..].iter().find(|l| !l.s.is_empty()).map(|l| l.s.clone()).unwrap_or_default()
+    linhas[at..].iter().find(|l| !l.s.is_empty()).map(|l| l.s.clone()).unwrap_or_default()
 }
 #[allow(dead_code)]
 pub fn parar() {
     let mut g = MX.lock().unwrap();
     g.get_or_insert_with(Estado::default).parar = true;
     CV.notify_all();
+}
+
+#[cfg(test)]
+mod testes {
+    use super::{parse_lrc, tem_tempos, texto_em};
+
+    #[test]
+    fn seek_recalcula_a_linha_inclusive_ao_voltar() {
+        let linhas = parse_lrc("[00:00.00]Início\n[00:04.00]Meio\n[00:08.00]Fim");
+        assert!(tem_tempos(&linhas));
+        assert_eq!(texto_em(&linhas, 0.5), "Início");
+        assert_eq!(texto_em(&linhas, 5.0), "Meio");
+        assert_eq!(texto_em(&linhas, 9.0), "Fim");
+        assert_eq!(texto_em(&linhas, 1.0), "Início");
+    }
+
+    #[test]
+    fn uma_linha_sem_trocas_de_tempo_nao_parece_letra_sincronizada() {
+        assert!(!tem_tempos(&parse_lrc("[00:00.00]Linha sem sincronização")));
+    }
 }
