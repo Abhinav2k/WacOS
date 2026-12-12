@@ -373,9 +373,13 @@ pub fn recarregar_extras() {
     rescan();
 }
 /// atalhos que não são apps (desinstaladores, manuais, sites)
-fn skip(n: &str) -> bool {
+fn skip(n: &str, parsing: &str) -> bool {
     let l = n.to_lowercase();
-    ["uninstall", "desinstalar", "remover ", "readme", "leia-me", "read me", "website", "manual", "documentation", "documentação", "help", "ajuda", "release notes", "license", "licença"].iter().any(|w| l.contains(w))
+    if ["remover ", "readme", "leia-me", "read me", "website", "manual", "documentation", "documentação", "help", "ajuda", "release notes", "license", "licença"].iter().any(|w| l.contains(w)) {
+        return true;
+    }
+    // desinstalador se reconhece pelo alvo do atalho: pelo nome, "Revo Uninstaller" (o app) sumia da grade
+    (l.contains("uninstall") || l.contains("desinstalar")) && apps::atalho_desinstalador(parsing)
 }
 /// thread de fundo: lista os apps e já carrega os ícones
 fn loader() {
@@ -391,7 +395,7 @@ fn loader() {
                     let a = LApp { name: from_w(name.as_wide()), parsing: from_w(parse.as_wide()), ..Default::default() };
                     CoTaskMemFree(Some(name.0 as *const _));
                     CoTaskMemFree(Some(parse.0 as *const _));
-                    if !skip(&a.name) {
+                    if !skip(&a.name, &a.parsing) {
                         found.push(a);
                     }
                 }
