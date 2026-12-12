@@ -139,7 +139,7 @@ fn load() {
                 r.repeat = ni(8);
                 r.parent = ni(9);
             }
-            if f.len() >= 12 {
+            if f.len() >= 11 {
                 r.dia = f[10].parse().unwrap_or(0);
             }
             a.rems.push(r);
