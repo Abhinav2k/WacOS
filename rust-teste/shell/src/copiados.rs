@@ -211,10 +211,13 @@ fn salva() {
         let mut all: Vec<u16> = texto.encode_utf16().collect();
         let inb = CRYPT_INTEGER_BLOB { cbData: (all.len() * 2) as u32, pbData: all.as_mut_ptr() as *mut u8 };
         let mut out = CRYPT_INTEGER_BLOB::default();
-        if CryptProtectData(&inb, w!("WacOS"), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).is_err() {
+        let protegeu = CryptProtectData(&inb, w!("WacOS"), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).is_ok();
+        all.iter_mut().for_each(|v| *v = 0); // o texto em claro não fica no heap depois de cifrar
+        if !protegeu {
             return;
         }
         let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        std::ptr::write_bytes(out.pbData, 0, out.cbData as usize);
         let _ = LocalFree(HLOCAL(out.pbData as *mut _));
         let tmp = path.with_extension("tmp");
         if std::fs::write(&tmp, &bytes).is_ok() && std::fs::rename(&tmp, &path).is_err() {
@@ -240,9 +243,13 @@ fn carrega() {
             return;
         }
         let w_ = std::slice::from_raw_parts(out.pbData as *const u16, out.cbData as usize / 2);
-        let t = String::from_utf16_lossy(w_);
+        let mut t = String::from_utf16_lossy(w_);
+        std::ptr::write_bytes(out.pbData, 0, out.cbData as usize);
         let _ = LocalFree(HLOCAL(out.pbData as *mut _));
         let lidos = le_indice(&t);
+        unsafe {
+            std::ptr::write_bytes(t.as_mut_ptr(), 0, t.len()); // idem: o índice decifrado não sobra na memória
+        }
         let imgs: Vec<u64> = lidos.iter().filter(|i| matches!(i.tipo, Tipo::Imagem { .. })).map(|i| i.id).collect();
         {
             // o que já foi copiado desde que ligou fica na frente
