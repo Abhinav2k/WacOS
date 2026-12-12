@@ -1742,10 +1742,17 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         _ => DefWindowProcW(h, m, w_, l),
     }
 }
+/// o monitor de onde o Mission Control foi chamado (o do ponteiro, como no Mac), com o primário de reserva
 fn primary_mon() -> RECT {
     unsafe {
+        let mut p = POINT::default();
+        let hm = if GetCursorPos(&mut p).is_ok() {
+            MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST)
+        } else {
+            MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)
+        };
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        let _ = GetMonitorInfoW(hm, &mut mi);
         mi.rcMonitor
     }
 }
