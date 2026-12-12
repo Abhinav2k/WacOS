@@ -3248,6 +3248,15 @@ fn sync_vidro(bar: HWND) {
             s().vidro_ult.remove(&key);
             return;
         }
+        // com a barra embaixo, o vidro atrás dela tem o mesmo buraco do Dock: retangular, ele cobria o Dock
+        let mut rgn = HRGN::default();
+        if bar == s().bar && embaixo() && s().vao_d > s().vao_e {
+            rgn = CreateRectRgn(0, 0, w_, h);
+            let furo = CreateRectRgn(s().vao_e, 0, s().vao_d, h);
+            let _ = CombineRgn(rgn, rgn, furo, RGN_DIFF);
+            let _ = DeleteObject(furo);
+        }
+        SetWindowRgn(v, rgn, false);
         // tinta pela cor do texto: letras pretas -> vidro claro; brancas -> vidro escuro
         let white = wallpaper_top_dark(ui::dark());
         let same = s().vidro_ult.get(&key).is_some_and(|u| u.0 == r && u.1 == white) && IsWindowVisible(v).as_bool();
