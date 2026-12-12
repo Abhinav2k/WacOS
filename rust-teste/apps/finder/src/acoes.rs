@@ -183,7 +183,7 @@ pub(crate) fn stem_of(name: &str) -> (String, String) {
 pub(crate) fn free_name(folder: &str, stem: &str, ext: &str) -> String {
     let mut n = format!("{stem}{ext}");
     let mut k = 2;
-    while std::path::Path::new(&join(folder, &n)).exists() {
+    while std::fs::symlink_metadata(join(folder, &n)).is_ok() {
         n = format!("{stem} {k}{ext}");
         k += 1;
     }
