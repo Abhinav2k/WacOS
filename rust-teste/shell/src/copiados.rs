@@ -247,9 +247,7 @@ fn carrega() {
         std::ptr::write_bytes(out.pbData, 0, out.cbData as usize);
         let _ = LocalFree(HLOCAL(out.pbData as *mut _));
         let lidos = le_indice(&t);
-        unsafe {
-            std::ptr::write_bytes(t.as_mut_ptr(), 0, t.len()); // idem: o índice decifrado não sobra na memória
-        }
+        std::ptr::write_bytes(t.as_mut_ptr(), 0, t.len()); // idem: o índice decifrado não sobra na memória
         let imgs: Vec<u64> = lidos.iter().filter(|i| matches!(i.tipo, Tipo::Imagem { .. })).map(|i| i.id).collect();
         {
             // o que já foi copiado desde que ligou fica na frente
