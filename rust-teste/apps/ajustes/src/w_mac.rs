@@ -146,7 +146,7 @@ fn set_exige_senha(on: bool) {
 fn mensagem() -> String {
     wc::sz(HKEY_LOCAL_MACHINE, POL, "legalnoticetext").unwrap_or_default()
 }
-const FONTES_BLOQ: [&str; 6] = ["", "Georgia", "Cambria", "Times New Roman", "SF Pro Display", "SF Pro Rounded"];
+const FONTES_BLOQ: [&str; 9] = ["", "SF Pro Display", "SF Pro Rounded", "Segoe UI", "Arial", "Bahnschrift", "Georgia", "Cambria", "Times New Roman"];
 fn escolhe_imagem() -> Option<String> {
     use comum::windows::Win32::System::Com::*;
     use comum::windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
@@ -176,10 +176,10 @@ fn visual_wacos() -> Vec<Row> {
         f.literal_value = true;
     }
     let mut rows = vec![
-        popup("Estilo", &["Relógio em serifa (macOS 26)", "Clássico"], || (setting("bloqueio_estilo", "serifa") == "classico") as i32, |i| {
+        popup("Estilo", &["macOS 26", "Clássico"], || (setting("bloqueio_estilo", "serifa") == "classico") as i32, |i| {
             set_setting("bloqueio_estilo", if i == 1 { "classico" } else { "serifa" });
         }),
-        popup("Fonte do relógio e da data", &["Automática (New York ou Georgia)", "Georgia", "Cambria", "Times New Roman", "SF Pro Display", "SF Pro Rounded"], || {
+        popup("Fonte do relógio e da data", &["Automática (New York ou Georgia)", "SF Pro Display", "SF Pro Rounded", "Segoe UI", "Arial", "Bahnschrift", "Georgia", "Cambria", "Times New Roman"], || {
             let a = setting("bloqueio_fonte", "");
             FONTES_BLOQ.iter().position(|x| *x == a).unwrap_or(0) as i32
         }, |i| set_setting("bloqueio_fonte", FONTES_BLOQ[i.clamp(0, FONTES_BLOQ.len() as i32 - 1) as usize])),
