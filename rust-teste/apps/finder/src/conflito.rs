@@ -27,7 +27,8 @@ pub enum Escolha {
 pub fn repetidos(paths: &[String], pasta: &str) -> Vec<String> {
     paths
         .iter()
-        .filter(|p| !same_path(&parent(p), pasta) && std::path::Path::new(&join(pasta, &file_name(p))).exists())
+        // symlink_metadata, não exists(): um atalho ou junction quebrado em `pasta` também é nome repetido
+        .filter(|p| !same_path(&parent(p), pasta) && std::fs::symlink_metadata(join(pasta, &file_name(p))).is_ok())
         .cloned()
         .collect()
 }
@@ -95,7 +96,7 @@ pub fn executa(dono: HWND, paths: &[String], pasta: &str, mover: bool, e: Escolh
             let Ok(it) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(w.as_ptr()), None) else { continue };
             let nome = file_name(p);
             // Manter Ambos: o que chega ganha " 2" (" 3"...), como no Mac
-            let novo = if e == Escolha::ManterAmbos && std::path::Path::new(&join(pasta, &nome)).exists() {
+            let novo = if e == Escolha::ManterAmbos && std::fs::symlink_metadata(join(pasta, &nome)).is_ok() {
                 let (mut st, mut ex) = stem_of(&nome);
                 if is_dir(p) {
                     st += &ex;
