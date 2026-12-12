@@ -1373,8 +1373,9 @@ fn imagem_do_app(r: &Res, px: i32) -> Option<(ui::Img, bool)> {
 }
 /// a imagem do app, se é pequena e se é um ícone no formato do Mac (pacote ou ícone próprio, GitHub #69)
 fn imagem_do_app_mac(r: &Res, px: i32) -> Option<(ui::Img, bool, bool)> {
-    let exe = if r.target.to_lowercase().ends_with(".exe") { r.target.clone() } else { String::new() };
-    let png = apps::pack_icon_by_name(&r.name, &exe);
+    let exe = if r.target.to_ascii_lowercase().ends_with(".exe") { r.target.clone() } else { String::new() };
+    let icon_exe = if exe.is_empty() { apps::apps_folder_icon_exe(&r.target) } else { String::new() };
+    let png = apps::launcher_icon_path(&r.name, &exe, &icon_exe);
     if let Some(mut i) = if png.is_empty() { None } else { ui::load_png(&png) } {
         if apps::is_custom_icon_path(&png) {
             ui::normalize_mac_icon(&mut i);
