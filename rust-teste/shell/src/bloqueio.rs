@@ -490,11 +490,16 @@ unsafe fn glass_text(dc: &ID2D1DeviceContext, l: &IDWriteTextLayout, cx: f32, ba
 fn serif_style() -> bool {
     shell::setting("bloqueio_estilo", "serifa") != "classico"
 }
-fn serif_family() -> &'static str {
+fn serif_family() -> String {
+    // bloqueio_fonte (Ajustes > Tela Bloqueada): uma família escolhida; vazia/ausente = New York, senão Georgia
+    let own = shell::setting("bloqueio_fonte", "");
+    if !own.is_empty() && comum::app2d::has_font(&own) {
+        return own;
+    }
     if comum::app2d::has_font("New York") {
-        "New York"
+        "New York".into()
     } else {
-        "Georgia"
+        "Georgia".into()
     }
 }
 fn field_w() -> f32 {
@@ -619,13 +624,13 @@ unsafe fn draw(dc: &ID2D1DeviceContext, m: &Mon, ww: f32, hh: f32, now: f64) {
             }
             draw_at(dc, l, ww / 2.0, base_y, &br.cast().unwrap());
         };
-        if let Some(l) = lay(&date_text(), fam, 30.0, DWRITE_FONT_WEIGHT_BOLD, ww, false) {
+        if let Some(l) = lay(&date_text(), &fam, 30.0, DWRITE_FONT_WEIGHT_BOLD, ww, false) {
             paint(&l, 114.0, 0.95, 0.16);
         }
-        if let Some(l) = lay(&time_text(), fam, 150.0, DWRITE_FONT_WEIGHT_BOLD, ww, false) {
+        if let Some(l) = lay(&time_text(), &fam, 150.0, DWRITE_FONT_WEIGHT_BOLD, ww, false) {
             paint(&l, 244.0, 0.95, 0.14);
         }
-        let bat = battery_line();
+        let bat = if shell::setting("bloqueio_bateria", "1") == "1" { battery_line() } else { String::new() };
         if !bat.is_empty() {
             if let Some(l) = lay(&bat, "SF Pro Text", 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, ww, false) {
                 br.SetColor(&col(1.0, 1.0, 1.0, 0.88 * top_a));
