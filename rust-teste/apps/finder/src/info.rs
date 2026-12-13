@@ -253,11 +253,11 @@ unsafe fn sid_name(sid: PSID) -> String {
     if LookupAccountSidW(PCWSTR::null(), sid, PWSTR(name.as_mut_ptr()), &mut nn, PWSTR(dom.as_mut_ptr()), &mut dn, &mut use_).is_ok() {
         let n = from_w(&name);
         return match n.as_str() {
-            "Everyone" | "Todos" => "todos".into(),
-            "Users" | "Usuários" => "usuários".into(),
-            "Administrators" | "Administradores" => "administradores".into(),
-            "SYSTEM" | "SISTEMA" => "sistema".into(),
-            "Authenticated Users" | "Usuários autenticados" => "usuários autenticados".into(),
+            "Everyone" | "Todos" => tr("todos"),
+            "Users" | "Usuários" => tr("usuários"),
+            "Administrators" | "Administradores" => tr("administradores"),
+            "SYSTEM" | "SISTEMA" => tr("sistema"),
+            "Authenticated Users" | "Usuários autenticados" => tr("usuários autenticados"),
             _ => n,
         };
     }
