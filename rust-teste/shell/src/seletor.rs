@@ -160,8 +160,8 @@ fn collect() {
     for a in apps::list().iter().filter(|a| !a.wins.is_empty()) {
         add(&a.id); // minimizados
     }
-    // o Finder está sempre na lista, como no Mac; seletor_finder=0: só com janela aberta (issue #4)
-    if shell::setting("seletor_finder", "1") != "0" {
+    // seletor_finder=1: o Finder está sempre na lista, como no Mac; padrão (0): só com janela aberta (issue #4)
+    if shell::setting("seletor_finder", "0") == "1" {
         for a in apps::list().iter().filter(|a| a.finder) {
             add(&a.id);
         }
