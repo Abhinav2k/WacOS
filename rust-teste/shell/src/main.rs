@@ -40,6 +40,7 @@ mod gestos; // três dedos no touchpad (pedido do Discord), gesto_tres_dedos
 mod icns; // .icns do macOS como ícone próprio do Dock
 mod iconpicker;
 mod ilha;
+mod isla_bridge;
 mod ilha_claude; // o uso e a atividade do Claude Code na Ilha (ajuste ilha_claude)
 mod espectro; // o espectro da música para o visualizador da Ilha
 mod spotify; // o volume do próprio Spotify pelo painel da Ilha (UI Automation)

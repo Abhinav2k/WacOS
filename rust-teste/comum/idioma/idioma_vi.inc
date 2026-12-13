@@ -952,3 +952,7 @@
 { L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Vẽ kính thật bằng shader Direct3D: thấu kính được tính tại mọi điểm của viền, màu sắc tách ra ở mép và độ bóng có thêm phản chiếu. Nếu card đồ họa từ chối, tự động quay lại kính thông thường." },
 { L"Nome escuro em papel de parede claro", L"Tên tối trên hình nền sáng" },
 { L"Desligado, o nome fica sempre branco com sombra, como no Mac.", L"Khi tắt, tên luôn có màu trắng với bóng đổ, giống như trên Mac." },
+{ L"Integrar com iSla (Live Activities)", L"Tích hợp với iSla (Live Activities)" },
+{ L"Envia timers, downloads e notificações da ilha para o iSla via IPC local (127.0.0.1:47821, protocolo aberto MIT). Desligado por padrão.", L"Gửi bộ hẹn giờ, tải xuống và thông báo từ Đảo sang iSla qua IPC nội bộ (127.0.0.1:47821, giao thức mở MIT). Tắt theo mặc định." },
+{ L"Ceder o topo quando o iSla estiver ativo", L"Nhường vùng trên cùng khi iSla đang hoạt động" },
+{ L"Oculta a Ilha Dinâmica do WacOS automaticamente enquanto o iSla estiver respondendo, evitando sobreposição.", L"Tự động ẩn Dynamic Island của WacOS khi iSla đang phản hồi để tránh chồng chéo." }

@@ -1831,7 +1831,7 @@ fn top_off() -> f32 {
 const K_TOPO: u64 = 0xA100_0000_0000_0040;
 fn want() -> Mode {
     let st = s();
-    if st.overview {
+    if st.overview || crate::isla_bridge::should_yield_notch() {
         return Mode::Hidden;
     }
     if ia().fase != IaFase::Nada && !st.full && !(ia().no_painel && st.open_on && st.on) {
@@ -2157,6 +2157,14 @@ fn update() {
     update_timers();
 }
 fn show_peek(p: Peek, ms: u32) {
+    if !p.ola {
+        let (icon, accent) = match p.glyph {
+            0xE896 => ("download", "#0A84FF"),
+            0xE916 => ("timer", "#FF9F0A"),
+            _ => ("bell", "#0A84FF"),
+        };
+        crate::isla_bridge::push_peek(&p.title, &p.sub, icon, accent, (ms / 1000).max(5) as u64);
+    }
     let st = s();
     st.peek = p;
     let again = st.peek_on && st.mode == Mode::Peek;
@@ -2205,12 +2213,14 @@ fn timer_start(minutes: f64) {
     st.t_run = true;
     st.t_paused = false;
     log!("ilha: timer de {minutes:.0} min");
+    crate::isla_bridge::push_timer(&tr("Timer"), &clock(st.t_total / 1000.0), 1.0, false);
     update();
 }
 fn timer_stop() {
     let st = s();
     st.t_run = false;
     st.t_paused = false;
+    crate::isla_bridge::dismiss_timer();
     update();
 }
 fn hms(t: i64) -> String {
@@ -2394,6 +2404,7 @@ fn ia_fecha() {
         let _ = KillTimer(s().wnd, TM_IAFIM);
     }
     log!("ilha: IA fechou");
+    crate::isla_bridge::dismiss_ia();
     update();
     ia_palavra_liga();
 }
@@ -2449,6 +2460,7 @@ fn ia_comeca() {
     crate::voz::ouvir(st.wnd, WM_IL_VOZ);
     crate::siri::claude_prepara(); // o Claude Code já abre enquanto a pessoa fala
     log!("ilha: IA ouvindo");
+    crate::isla_bridge::push_ia(&tr("Ouvindo"), "");
     update();
     start_frames();
 }
@@ -2543,6 +2555,7 @@ fn ia_resposta(texto: String, erro: bool, falar: bool) {
     a.resp_h = ia_mede(&texto);
     a.resp = texto.clone();
     a.erro = erro;
+    crate::isla_bridge::push_ia(&ia().nome, &texto);
     let wnd = s().wnd;
     unsafe {
         let _ = KillTimer(wnd, TM_IAFIM);
@@ -7398,6 +7411,9 @@ fn click_hit(h: Hit, p: Ponto) {
                 st.t_left = timer_left();
                 st.t_paused = true;
             }
+            let left = timer_left();
+            let prog = if st.t_total > 0.0 { (left / st.t_total) as f32 } else { 0.0 };
+            crate::isla_bridge::push_timer(&tr("Timer"), &clock(left / 1000.0), prog, st.t_paused);
             update_timers();
         }
         HitId::TStop => timer_stop(),
@@ -8156,6 +8172,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                     if st.t_run && !st.t_paused && timer_left() <= 0.0 {
                         st.t_run = false;
                         let _ = KillTimer(h, TM_TICK);
+                        crate::isla_bridge::dismiss_timer();
                         shell::sound(&px_som_timer()); // o som escolhido no Timer do painel
                         log!("ilha: timer concluído");
                         if st.on {
@@ -8751,6 +8768,7 @@ pub fn reload() {
         a.grande = tam == "grande" || tam == "medio";
         a.panel_z = if tam == "medio" { PANEL_Z_MEDIO } else { PANEL_Z_GRANDE };
         CAPA_BUSCA.store(shell::setting("ilha_capa_busca", "1") != "0", Ordering::Relaxed);
+        crate::isla_bridge::probe();
     }
     if st.foto.is_none() {
         if !ia().on {

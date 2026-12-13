@@ -649,6 +649,10 @@ pub fn ilha_dinamica() -> Page {
         // o Claude Code trabalhando e o uso dele (tokens e custo estimado), lidos só dos arquivos locais do Claude Code
         ilha.push(toggle("Mostrar o Claude na ilha", is1("ilha_claude", "0"), flag_set_rb("ilha_claude"), "Enquanto o Claude Code (no terminal ou no app Claude) trabalha, a ilha mostra a estrela do Claude girando. Aberta, a aba Claude mostra os tokens da sessão, da janela de 5 horas e do dia, com o custo estimado pelo preço da API. Só lê os arquivos do Claude Code neste PC; nada sai daqui."));
         ilha.push(toggle("Mascote na ilha", is1("ilha_mascote", "0"), flag_set_rb("ilha_mascote"), "Um bichinho que mora na ilha: pisca e olha em volta quando ela está parada e, com o assistente de voz, ouve, pensa e fala junto com a resposta."));
+        ilha.push(toggle("Integrar com iSla (Live Activities)", is1("ilha_isla_ponte", "0"), flag_set_rb("ilha_isla_ponte"), "Envia timers, downloads e notificações da ilha para o iSla via IPC local (127.0.0.1:47821, protocolo aberto MIT). Desligado por padrão."));
+        if setting("ilha_isla_ponte", "0") == "1" {
+            ilha.push(toggle("Ceder o topo quando o iSla estiver ativo", is1("ilha_isla_ceder", "0"), flag_set_rb("ilha_isla_ceder"), "Oculta a Ilha Dinâmica do WacOS automaticamente enquanto o iSla estiver respondendo, evitando sobreposição."));
+        }
     }
     // issue #40: com a ilha desligada (ou "Só quando houver algo"), aparece na Estante ao arrastar um arquivo até o topo
     if !on || setting("ilha_estilo", "notch") == "notificacao" {

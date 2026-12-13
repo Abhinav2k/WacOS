@@ -1182,3 +1182,7 @@
 { L"nenhuma aberta", L"none open" },
 { L"Esta sessão", L"This session" },
 { L"Janela de 5 h", L"5-hour window" },
+{ L"Integrar com iSla (Live Activities)", L"Integrate with iSla (Live Activities)" },
+{ L"Envia timers, downloads e notificações da ilha para o iSla via IPC local (127.0.0.1:47821, protocolo aberto MIT). Desligado por padrão.", L"Sends timers, downloads, and island notifications to iSla over local IPC (127.0.0.1:47821, MIT open protocol). Off by default." },
+{ L"Ceder o topo quando o iSla estiver ativo", L"Yield top notch when iSla is active" },
+{ L"Oculta a Ilha Dinâmica do WacOS automaticamente enquanto o iSla estiver respondendo, evitando sobreposição.", L"Automatically hides WacOS Dynamic Island while iSla is responding to avoid overlap." },
