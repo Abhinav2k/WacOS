@@ -2126,6 +2126,51 @@ pub fn barra_revelada(on: bool) {
     }
     update();
 }
+fn point_in_top_span(px: i32, py: i32, left: i32, right: i32, top: i32, bottom: i32, margin: i32) -> bool {
+    px >= left - margin && px <= right + margin && py >= top - 2 && py <= bottom
+}
+/// true quando o ponteiro está na faixa superior ocupada pela Ilha visível (evita revelar a barra de menus antes da Ilha)
+pub fn ponto_no_topo(p: POINT) -> bool {
+    let st = s();
+    if !st.on || !st.shown || st.wnd.0.is_null() || st.foto.is_some() || st.mode == Mode::Hidden {
+        return false;
+    }
+    if matches!(st.mode, Mode::Open | Mode::Peek | Mode::Ia) {
+        return true;
+    }
+    unsafe {
+        let mut wr = RECT::default();
+        if GetWindowRect(st.wnd, &mut wr).is_err() {
+            return false;
+        }
+        let k = sc();
+        let b = box_of(st.mode);
+        let left = wr.left + (b.left * k).floor() as i32;
+        let right = wr.left + (b.right * k).ceil() as i32;
+        let bottom = wr.top + (b.bottom * k).ceil() as i32;
+        let margin = (8.0 * k).round() as i32;
+        point_in_top_span(p.x, p.y, left, right, wr.top, bottom, margin)
+    }
+}
+
+#[cfg(test)]
+mod top_hitbox_tests {
+    use super::point_in_top_span;
+
+    #[test]
+    fn inside_island_top_span_suppresses_menubar_reveal() {
+        assert!(point_in_top_span(960, 0, 860, 1060, 0, 32, 8));
+        assert!(point_in_top_span(852, 1, 860, 1060, 0, 32, 8));
+        assert!(point_in_top_span(1068, 0, 860, 1060, 0, 32, 8));
+    }
+
+    #[test]
+    fn outside_island_top_span_allows_menubar_reveal() {
+        assert!(!point_in_top_span(400, 0, 860, 1060, 0, 32, 8));
+        assert!(!point_in_top_span(1500, 0, 860, 1060, 0, 32, 8));
+        assert!(!point_in_top_span(960, 40, 860, 1060, 0, 32, 8));
+    }
+}
 fn start_frames() {
     let st = s();
     if st.running || st.foto.is_some() {

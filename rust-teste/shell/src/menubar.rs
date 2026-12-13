@@ -3992,7 +3992,11 @@ fn tique_ocultar() {
         let agora = GetTickCount();
         let botao = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0;
         if !s().revelada {
-            let topo = tem_barra && p.y <= mi.rcMonitor.top + 1 && !botao && !(s().fs_on && !s().fs_revela && (s().fs_mon.0.is_null() || s().fs_mon == hm));
+            let topo = tem_barra
+                && p.y <= mi.rcMonitor.top + 1
+                && !botao
+                && !crate::ilha::ponto_no_topo(p)
+                && !(s().fs_on && !s().fs_revela && (s().fs_mon.0.is_null() || s().fs_mon == hm));
             if !topo {
                 *no_topo = 0;
                 return;
