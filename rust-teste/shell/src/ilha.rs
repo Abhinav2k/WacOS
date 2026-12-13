@@ -217,12 +217,28 @@ fn panel_w() -> f32 {
 fn panel_h() -> f32 {
     PANEL_H0 * panel_z() + 6.0
 }
-/// a janela: o maior tamanho (aberta) com folga para a mola e a sombra; com a ilha média/grande (ilha_tamanho), cresce para o painel
+/// a ilha compacta com visualizador (ilha_tamanho=compacto): combina capa/visualizador integrado com menu flutuante desfocado
+const MEDIO_W: f32 = 436.0;
+const MEDIO_H: f32 = 158.0;
+const K_MEDIO_MENU: u64 = 0xA100_0000_0000_0050;
+/// a janela: o maior tamanho (aberta) com folga para a mola e a sombra; com a ilha compacta/média/grande, cresce junto
 fn wmax() -> f32 {
-    if ia().grande { WMAX0.max(panel_w() + 38.0 + 40.0) } else { WMAX0 }
+    if ia().grande {
+        WMAX0.max(panel_w() + 38.0 + 40.0)
+    } else if ia().medio {
+        WMAX0.max(MEDIO_W + 38.0 + 40.0)
+    } else {
+        WMAX0
+    }
 }
 fn hmax() -> f32 {
-    if ia().grande { HMAX0.max(s().bar_pt + 40.0 + panel_h() + 30.0) } else { HMAX0 }
+    if ia().grande {
+        HMAX0.max(s().bar_pt + 40.0 + panel_h() + 30.0)
+    } else if ia().medio {
+        HMAX0.max(s().bar_pt + MEDIO_H + 64.0)
+    } else {
+        HMAX0
+    }
 }
 const PILL_H: f32 = 22.0;
 const OPEN_W: f32 = 300.0;
@@ -385,6 +401,10 @@ enum HitId {
     CcBrilho,
     CcVolume,
     CcMudo,
+    // ilha compacta com visualizador (ilha_tamanho=compacto)
+    MedioBtn,
+    MedioBg,
+    MedioTab,
 }
 #[derive(Clone, Copy)]
 struct Hit {
@@ -1890,6 +1910,17 @@ fn size_of(m: Mode) -> Size {
             sz(pw + 38.0, st.bar_pt + ph, 19.0, 24.0)
         };
     }
+    if m == Mode::Open && ia().medio {
+        let h = MEDIO_H + if st.tab == TAB_HOME { letra_h() } else { 0.0 };
+        return if !notch() {
+            let r = if liquid::golden() { 30.0 } else if liquid::leopard() { 12.0 } else { 26.0 };
+            sz(MEDIO_W, h, r, r)
+        } else if liquid::leopard() {
+            sz(MEDIO_W, h, 0.0, 10.0)
+        } else {
+            sz(MEDIO_W + 38.0, h, 19.0, 26.0)
+        };
+    }
     if m == Mode::Ia {
         return if !notch() {
             sz(IA_W, ia_corpo(), 20.0, 20.0)
@@ -1984,9 +2015,10 @@ fn update_timers() {
         // o painel: o fundo de manchas anda em todas as páginas (ilha_fundo_animado); sem ele, só a memória viva, o anel do
         // timer correndo, a resposta letra a letra e o Início (o mascote e o tempo animados)
         tick = tick || (st.shown && st.mode == Mode::Open && a.grande && ((st.tab == TAB_IA && matches!(a.sub, SUB_MEMORIA | SUB_INICIO | 0)) || (st.tab == TAB_TIMER && st.t_run && !st.t_paused)));
+        tick = tick || (st.shown && st.mode == Mode::Open && a.medio && st.tab == TAB_TIMER && st.t_run && !st.t_paused);
         // só o fundo de manchas anda (~0,1 rad/s): 15 quadros por segundo bastam, metade do trabalho de repintar o painel
         let so_fundo = !tick && st.shown && st.mode == Mode::Open && a.grande && px_fundo_animado();
-        crate::espectro::liga(st.shown && st.mode == Mode::Open && a.grande && (st.tab == TAB_HOME || (st.tab == TAB_IA && a.sub == SUB_INICIO)) && st.m.has && st.m.playing);
+        crate::espectro::liga(st.shown && st.mode == Mode::Open && ((a.grande && (st.tab == TAB_HOME || (st.tab == TAB_IA && a.sub == SUB_INICIO))) || (a.medio && st.tab == TAB_HOME)) && st.m.has && st.m.playing);
         // re-armar a cada chamada (o TM_EQ chama a 33 ms) adiaria um relógio mais lento para sempre: só quando muda
         if (tick || so_fundo) && !crate::leve::tela_apagada() {
             let ms = if so_fundo { if crate::leve::economia() { 132 } else { 66 } } else if crate::leve::economia() { 66 } else { 33 };
@@ -2279,6 +2311,10 @@ struct Ia {
     /// ilha_tamanho=medio/grande: a ilha aberta vira o painel do assistente
     grande: bool,
     panel_z: f32,
+    /// ilha_tamanho=compacto: ilha compacta larga com visualizador integrado e menu de abas desfocado
+    medio: bool,
+    /// menu de seleção de abas aberto na ilha compacta com visualizador
+    medio_menu: bool,
     /// a conversa começou no painel (escrevendo ou no microfone dele): fica nele, sem a barra da IA
     no_painel: bool,
     /// o campo de escrever do painel tem o teclado
@@ -3147,7 +3183,7 @@ fn add_hit(id: HitId, r: RectF, arg: i32) {
 }
 fn hover(id: HitId, arg: i32) -> bool {
     let st = s();
-    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao | HitId::Roda | HitId::TRecente | HitId::Tarefa | HitId::Quick | HitId::ChatMsg | HitId::AjToggle | HitId::AjPagina | HitId::AjCc | HitId::AjSlider | HitId::ConvItem | HitId::ConvApaga | HitId::IaMenu | HitId::VzSo | HitId::VzLinguaItem | HitId::VzPlay | HitId::VzApaga | HitId::VzAcao | HitId::VzLinha | HitId::ChatOuvir | HitId::TemaIlha | HitId::VzPagina | HitId::GuiaPonto | HitId::Fonte | HitId::AjOuvir | HitId::AjWModelo))
+    st.hover_hit == id && (st.hover_arg == arg || !matches!(id, HitId::Clip | HitId::Shelf | HitId::Tab | HitId::MedioTab | HitId::Preset | HitId::IaSub | HitId::IaItem | HitId::Painel | HitId::MCor | HitId::MOlhos | HitId::MAcess | HitId::MHumor | HitId::MTipo | HitId::Sugestao | HitId::Roda | HitId::TRecente | HitId::Tarefa | HitId::Quick | HitId::ChatMsg | HitId::AjToggle | HitId::AjPagina | HitId::AjCc | HitId::AjSlider | HitId::ConvItem | HitId::ConvApaga | HitId::IaMenu | HitId::VzSo | HitId::VzLinguaItem | HitId::VzPlay | HitId::VzApaga | HitId::VzAcao | HitId::VzLinha | HitId::ChatOuvir | HitId::TemaIlha | HitId::VzPagina | HitId::GuiaPonto | HitId::Fonte | HitId::AjOuvir | HitId::AjWModelo))
 }
 fn layer_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry>, opb: Option<ID2D1Brush>, bounds: RectF) {
     let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: bounds, geometricMask: std::mem::ManuallyDrop::new(mask), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: op, opacityBrush: std::mem::ManuallyDrop::new(opb), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
@@ -6674,6 +6710,508 @@ unsafe fn draw_painel(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: Rec
     let d = rf(0.0, 0.0, (b.right - b.left) / z, (b.bottom - top0) / z);
     escalado(dc, z, b.left, top0, || draw_painel_corpo(dc, br, d, t));
 }
+
+// ---- Ilha Compacta com Visualizador (ilha_tamanho=compacto): combina capa grande e visualizador integrado na
+// linha do tempo com um menu de abas compacto no canto superior direito que desfoca o conteúdo atrás ao abrir
+unsafe fn draw_medio_home(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) {
+    let st = s();
+    let f = fonts();
+    let has = st.m.has;
+    let tc = cor_da_capa_suave();
+    let pad = 16.0;
+    let art_sz = 114.0;
+    let art_y = b.top + ((MEDIO_H - art_sz) / 2.0).max(14.0);
+    let art = rf(b.left + pad, art_y, b.left + pad + art_sz, art_y + art_sz);
+    // brilho suave atrás da capa na cor da música
+    if has {
+        mancha(dc, pt((art.left + art.right) / 2.0, (art.top + art.bottom) / 2.0), 76.0, 56.0, col(tc.r, tc.g, tc.b, 0.28));
+    }
+    draw_art(dc, br, art, match st.theme {
+        Theme::Leopard => 6.0,
+        Theme::Golden => 16.0,
+        _ => 14.0,
+    });
+    if has {
+        add_hit(HitId::Art, art, 0);
+    }
+    let x = art.right + 16.0;
+    let r = b.right - pad;
+    let title_r = (b.right - 54.0).max(x + 40.0);
+    // título e artista
+    let title = if has { st.m.title.clone() } else { tr("Nada tocando") };
+    text(dc, br, &title, &fonte_painel(20.0, DWRITE_FONT_WEIGHT_EXTRA_BOLD), rf(x, art.top + 1.0, title_r, art.top + 27.0), WHITE);
+    if has {
+        text(dc, br, &st.m.artist.clone(), &fonte_painel(12.0, DWRITE_FONT_WEIGHT_NORMAL), rf(x, art.top + 27.0, title_r, art.top + 44.0), col(0.68, 0.68, 0.72, 1.0));
+    }
+    // linha do tempo + visualizador integrado em cima do trecho já tocado
+    let len = if st.m.len > 1.0 { st.m.len } else { crate::letra::duracao() };
+    let tl = has && len > 1.0;
+    let pos = if has { (st.m.pos + if st.m.playing && st.foto.is_none() { (anim::now() - st.m.at) / 1000.0 } else { 0.0 }).clamp(0.0, len.max(0.0)) } else { 0.0 };
+    let fr = if tl { (pos / len) as f32 } else { 0.0 };
+    let ty = art.top + 74.0;
+    let trk = rf(x, ty - 1.3, r, ty + 1.3);
+    let kx = if tl { trk.left + (trk.right - trk.left) * fr } else { trk.right };
+    // visualizador de espectro sentado sobre a linha do tempo (até a bolinha)
+    if has {
+        const N: usize = 18;
+        static SUAVE_M: Global<[f32; N]> = Global::new([0.0; N]);
+        let mut e = [0.0f32; crate::espectro::N];
+        let vivo = crate::espectro::bandas(&mut e);
+        let tt = (anim::now() / 1000.0) as f32;
+        let suave = SUAVE_M.get();
+        let stride = (crate::espectro::N / N).max(1);
+        for k in 0..N {
+            let alvo = if vivo {
+                let mut mx = 0.0f32;
+                for j in 0..stride {
+                    mx = mx.max(e[(k * stride + j).min(crate::espectro::N - 1)]);
+                }
+                mx
+            } else if st.m.playing {
+                (st.bars[k % 4] * (0.45 + 0.55 * (tt * 3.4 + k as f32 * 0.82).sin().abs()) * (0.72 + 0.28 * (k as f32 / N as f32))).clamp(0.0, 1.0)
+            } else {
+                0.08
+            };
+            let v = &mut suave[k];
+            *v = if anim::reduce_motion() || st.foto.is_some() {
+                alvo
+            } else if alvo > *v {
+                *v + (alvo - *v) * 0.52
+            } else {
+                *v + (alvo - *v) * 0.14
+            };
+        }
+        let gap = 3.0;
+        let bw = ((trk.right - trk.left) - gap * (N as f32 - 1.0)) / N as f32;
+        let max_h = 24.0;
+        let base_y = ty - 1.5;
+        let lim_x = if tl { (kx - 4.0).max(trk.left) } else { trk.right };
+        for k in 0..N {
+            let bx = trk.left + k as f32 * (bw + gap);
+            if bx + bw * 0.5 > lim_x {
+                break;
+            }
+            let bh = (suave[k] * max_h).max(2.5);
+            let prog = if lim_x > trk.left + 1.0 { ((bx - trk.left) / (lim_x - trk.left)).clamp(0.0, 1.0) } else { 1.0 };
+            // barras à esquerda mais suaves (cinza claro), ficando branco puro perto da bolinha
+            let alpha_b = 0.55 + 0.45 * prog;
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, alpha_b)));
+            let r_top = 1.6f32.min(bw / 2.0).min(bh / 2.0);
+            dc.FillRoundedRectangle(&comum::rr(rf(bx, base_y - bh, bx + bw, base_y), r_top, r_top), br);
+            if bh > 2.0 * r_top {
+                dc.FillRectangle(&rf(bx, base_y - r_top, bx + bw, base_y), br);
+            }
+        }
+    }
+    // trilha horizontal + trecho tocado + bolinha brilhante
+    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.22)));
+    dc.FillRoundedRectangle(&comum::rr(trk, 1.3, 1.3), br);
+    if tl {
+        br.SetColor(&tinta(&WHITE));
+        dc.FillRoundedRectangle(&comum::rr(rf(trk.left, trk.top, kx.max(trk.left + 2.6), trk.bottom), 1.3, 1.3), br);
+        let quente = hover(HitId::Seek, 0);
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.28)));
+        dc.FillEllipse(&ell(pt(kx, ty), if quente { 7.5 } else { 6.2 }, if quente { 7.5 } else { 6.2 }), br);
+        br.SetColor(&tinta(&WHITE));
+        dc.FillEllipse(&ell(pt(kx, ty), if quente { 4.8 } else { 4.0 }, if quente { 4.8 } else { 4.0 }), br);
+        add_hit(HitId::Seek, rf(trk.left, ty - 14.0, trk.right, ty + 10.0), 0);
+        text(dc, br, &clock_floor(pos), &f.small, rf(x, ty + 6.0, x + 64.0, ty + 20.0), WHITE);
+        text(dc, br, &format!("-{}", clock_floor(len - pos)), &f.small_r, rf(r - 64.0, ty + 6.0, r, ty + 20.0), col(0.82, 0.82, 0.86, 1.0));
+    }
+    // 5 controles centralizados na coluna da direita (mesmos ícones e funções do WacOS)
+    let cy = art.bottom - 10.0;
+    let cx = (x + r) / 2.0;
+    let step = ((r - x - 36.0) / 4.2).clamp(32.0, 44.0);
+    let ink = if has { WHITE } else { GRAY2 };
+    for (id, bx) in [(HitId::Shuf, cx - 2.0 * step), (HitId::Prev, cx - step), (HitId::Play, cx), (HitId::Next, cx + step), (HitId::Out, cx + 2.0 * step)] {
+        let k = if id == HitId::Play { 32.0 } else { 26.0 };
+        let rr_ = around(bx, cy, k, k);
+        let live = has || id == HitId::Out;
+        if live && (hover(id, 0) || st.press_hit == id) {
+            chip(dc, br, rr_, k / 2.0, if st.press_hit == id { 2.0 } else { 1.0 });
+        }
+        match id {
+            HitId::Shuf => {
+                let c = if has && st.letra_on && crate::letra::tem() {
+                    if st.theme == Theme::Sequoia { st.m.tint } else { accent() }
+                } else if has {
+                    WHITE
+                } else {
+                    GRAY2
+                };
+                br.SetColor(&tinta(&c));
+                if !simbolo::draw(&dc.cast().unwrap(), "captions.bubble.fill", around(bx, cy, 13.0, 12.0), &br.cast().unwrap()) {
+                    glyph(dc, br, 0xE8D2, &f.icon_s, rr_, c);
+                }
+            }
+            HitId::Out => sym(dc, br, "airplay.audio", around(bx, cy, 13.5, 13.5), WHITE),
+            HitId::Play => {
+                if st.m.playing {
+                    sym(dc, br, "pause.fill", around(bx, cy, 14.0, 18.0), ink);
+                } else {
+                    sym(dc, br, "play.fill", around(bx + 1.5, cy, 16.0, 18.0), ink);
+                }
+            }
+            _ => {
+                let sr = around(bx, cy, 20.0, 12.0);
+                if id == HitId::Prev {
+                    let mut old = Default::default();
+                    dc.GetTransform(&mut old);
+                    dc.SetTransform(&mat::mul(&mat::scale(-1.0, 1.0, bx, cy), &old));
+                    sym(dc, br, "forward.fill", sr, ink);
+                    dc.SetTransform(&old);
+                } else {
+                    sym(dc, br, "forward.fill", sr, ink);
+                }
+            }
+        }
+        if live {
+            add_hit(id, rr_, 0);
+        }
+    }
+    if has && letra_h() > 0.0 {
+        let lc = if st.theme == Theme::Leopard { accent() } else { WHITE };
+        text(dc, br, &crate::letra::texto(pos), &f.sub_c, rf(b.left + pad, b.top + MEDIO_H - 4.0, r, b.bottom - 4.0), D2D1_COLOR_F { a: 0.88, ..lc });
+    }
+}
+
+unsafe fn draw_medio_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) {
+    let st = s();
+    let f = fonts();
+    let (l, r) = (b.left + 18.0, b.right - 18.0);
+    if !st.t_run {
+        // esquerda: ícone do timer em anel suave; direita/baixo: grade 3x2 de presets
+        let c = pt(l + 24.0, b.top + 32.0);
+        br.SetColor(&tinta(&col(1.0, 0.62, 0.04, 0.16)));
+        dc.FillEllipse(&ell(c, 16.0, 16.0), br);
+        sym(dc, br, "timer", around(c.x, c.y, 16.0, 16.0), ORANGE);
+        text(dc, br, &tr("Timer"), &fonte_painel(16.0, DWRITE_FONT_WEIGHT_BOLD), rf(l + 48.0, b.top + 18.0, b.right - 56.0, b.top + 42.0), WHITE);
+        let (gap, ch) = (8.0, 38.0);
+        let cw = (r - l - 2.0 * gap) / 3.0;
+        let y0 = b.top + 58.0;
+        for (i, m) in [1, 3, 5, 10, 15, 30].iter().enumerate() {
+            let (x, y) = (l + (i % 3) as f32 * (cw + gap), y0 + (i / 3) as f32 * (ch + gap));
+            let rr_ = rf(x, y, x + cw, y + ch);
+            let lv = if hover(HitId::Preset, *m) { if st.press_hit == HitId::Preset { 2.0 } else { 1.0 } } else { 0.0 };
+            chip(dc, br, rr_, 12.0, lv);
+            text(dc, br, &format!("{m} min"), &f.chip, rr_, WHITE);
+            add_hit(HitId::Preset, rr_, *m);
+        }
+        return;
+    }
+    let left = timer_left();
+    let cy = b.top + MEDIO_H / 2.0;
+    let c = pt(l + 52.0, cy);
+    ring(dc, br, c, 42.0, if st.t_total > 0.0 { (left / st.t_total) as f32 } else { 0.0 }, 6.0);
+    sym(dc, br, "timer", around(c.x, c.y, 24.0, 24.0), ORANGE);
+    let x = c.x + 62.0;
+    text(dc, br, &clock(left / 1000.0), &fonte_painel(30.0, DWRITE_FONT_WEIGHT_BOLD), rf(x, b.top + 26.0, b.right - 56.0, b.top + 66.0), if st.t_paused { GRAY } else { WHITE });
+    let sub = if st.t_paused {
+        tr("Pausado")
+    } else {
+        let fim = chrono_local_hm(left);
+        tr("Termina às %ls").replace("%ls", &fim)
+    };
+    text(dc, br, &sub, &f.sub, rf(x + 2.0, b.top + 68.0, r, b.top + 86.0), if st.t_paused { ORANGE } else { GRAY });
+    let by = b.top + 114.0;
+    let rp = rf(x, by - 16.0, x + 32.0, by + 16.0);
+    let rs = rf(x + 40.0, by - 16.0, x + 72.0, by + 16.0);
+    let rm = rf(x + 82.0, by - 15.0, x + 138.0, by + 15.0);
+    let r1 = rf(x + 146.0, by - 15.0, x + 202.0, by + 15.0);
+    chip(dc, br, rp, 16.0, if hover(HitId::TPause, 0) { 1.0 } else { 0.0 });
+    if st.t_paused {
+        sym(dc, br, "play.fill", around(x + 17.0, by, 11.0, 12.0), ORANGE);
+    } else {
+        sym(dc, br, "pause.fill", around(x + 16.0, by, 10.0, 12.0), ORANGE);
+    }
+    chip(dc, br, rs, 16.0, if hover(HitId::TStop, 0) { 1.0 } else { 0.0 });
+    br.SetColor(&tinta(&WHITE));
+    dc.FillRoundedRectangle(&comum::rr(around((rs.left + rs.right) / 2.0, by, 9.0, 9.0), 1.8, 1.8), br);
+    chip(dc, br, rm, 15.0, if hover(HitId::TMinus, 0) { 1.0 } else { 0.0 });
+    text(dc, br, "−1 min", &f.chip, rm, if left > 61000.0 { WHITE } else { GRAY });
+    chip(dc, br, r1, 15.0, if hover(HitId::TPlus, 0) { 1.0 } else { 0.0 });
+    text(dc, br, "+1 min", &f.chip, r1, WHITE);
+    add_hit(HitId::TPause, rp, 0);
+    add_hit(HitId::TStop, rs, 0);
+    add_hit(HitId::TMinus, rm, 0);
+    add_hit(HitId::TPlus, r1, 0);
+}
+
+unsafe fn draw_medio_clip(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) {
+    let st = s();
+    let f = fonts();
+    let (l, r) = (b.left + 16.0, b.right - 16.0);
+    text(dc, br, &tr("Transferência"), &fonte_painel(14.0, DWRITE_FONT_WEIGHT_BOLD), rf(l + 4.0, b.top + 18.0, b.right - 110.0, b.top + 38.0), WHITE);
+    if st.clips.is_empty() {
+        sym(dc, br, "paperclip", around((l + r) / 2.0, b.top + 76.0, 22.0, 24.0), GRAY2);
+        text(dc, br, &tr("O que você copiar aparece aqui"), &f.sub_c, rf(l, b.top + 98.0, r, b.top + 116.0), GRAY);
+        return;
+    }
+    let cl = rf(b.right - 104.0, b.top + 18.0, b.right - 54.0, b.top + 38.0);
+    text(dc, br, &tr("Limpar"), &f.small_c, cl, if hover(HitId::ClipClr, 0) { WHITE } else { GRAY });
+    add_hit(HitId::ClipClr, cl, 0);
+    let rows = 4usize;
+    let row_h = 26.0;
+    let y0 = b.top + 44.0;
+    let n = st.clips.len();
+    st.clip_top = st.clip_top.min(n.saturating_sub(rows));
+    let rola = n > rows;
+    if rola {
+        let (t0, t1) = (y0 + 2.0, y0 + rows as f32 * row_h - 4.0);
+        let th = ((t1 - t0) * rows as f32 / n as f32).max(12.0);
+        let ty = t0 + (t1 - t0 - th) * st.clip_top as f32 / (n - rows).max(1) as f32;
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.28)));
+        dc.FillRoundedRectangle(&comum::rr(rf(r - 3.0, ty, r, ty + th), 1.5, 1.5), br);
+    }
+    let mut y = y0;
+    for i in st.clip_top..n.min(st.clip_top + rows) {
+        let rr_ = rf(l, y, r - if rola { 8.0 } else { 0.0 }, y + row_h - 3.0);
+        if hover(HitId::Clip, i as i32) {
+            chip(dc, br, rr_, 8.0, 1.0);
+        }
+        let mut t = st.clips[i].clone();
+        let arq = t.starts_with(CLIP_ARQS);
+        if arq {
+            t = t[1..].split('\n').map(|p| p.rsplit('\\').next().unwrap_or(p)).collect::<Vec<_>>().join(", ");
+        }
+        let t: String = t.chars().map(|c| if matches!(c, '\r' | '\n' | '\t') { ' ' } else { c }).collect();
+        let flash = st.flash_clip == i as i32 && anim::now() - st.flash_at < 1200.0;
+        sym(dc, br, if flash { "checkmark" } else if arq { "folder.fill" } else { "note.text" }, around(rr_.left + 14.0, (rr_.top + rr_.bottom) / 2.0, 12.0, 12.0), if flash { GREEN } else { GRAY });
+        text(dc, br, &if flash { tr("Copiado") } else { t }, &f.sub, rf(rr_.left + 30.0, rr_.top, rr_.right - 8.0, rr_.bottom), if flash { GREEN } else { WHITE });
+        add_hit(HitId::Clip, rr_, i as i32);
+        y += row_h;
+    }
+}
+
+unsafe fn draw_medio_shelf(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) {
+    let st = s();
+    let f = fonts();
+    let (l, r) = (b.left + 16.0, b.right - 16.0);
+    text(dc, br, &tr("Estante"), &fonte_painel(14.0, DWRITE_FONT_WEIGHT_BOLD), rf(l + 4.0, b.top + 18.0, b.right - 110.0, b.top + 38.0), WHITE);
+    let bx = rf(l, b.top + 46.0, r, b.bottom - 14.0);
+    if st.shelf.is_empty() || st.drag_in {
+        let ss = ui::d2d()
+            .CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, dashStyle: D2D1_DASH_STYLE_CUSTOM, dashOffset: 0.0 }, Some(&[4.0, 3.0]))
+            .ok();
+        let rr = if st.theme == Theme::Leopard { 6.0 } else { 14.0 };
+        if st.drag_in {
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.08)));
+            dc.FillRoundedRectangle(&comum::rr(bx, rr, rr), br);
+        }
+        br.SetColor(&tinta(&col(1.0, 1.0, 1.0, if st.drag_in { 0.6 } else { 0.25 })));
+        dc.DrawRoundedRectangle(&comum::rr(bx, rr, rr), br, 1.5, ss.as_ref());
+        let cy = (bx.top + bx.bottom) / 2.0;
+        let c = if st.drag_in { WHITE } else { GRAY };
+        sym(dc, br, "folder.badge.plus", around((l + r) / 2.0, cy - 12.0, 26.0, 22.0), c);
+        text(dc, br, &tr("Arraste arquivos para cá"), &f.sub_c, rf(l, cy + 4.0, r, cy + 22.0), c);
+        return;
+    }
+    let cl = rf(b.right - 104.0, b.top + 18.0, b.right - 54.0, b.top + 38.0);
+    text(dc, br, &tr("Limpar"), &f.small_c, cl, if hover(HitId::ShelfClr, 0) { WHITE } else { GRAY });
+    add_hit(HitId::ShelfClr, cl, 0);
+    let tw = 64.0;
+    let n = st.shelf.len();
+    let shown = n.min(((r - l) / tw) as usize).max(1);
+    let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    let mut x = l;
+    for i in n - shown..n {
+        let rr_ = rf(x, bx.top + 4.0, x + tw - 6.0, bx.bottom - 2.0);
+        if hover(HitId::Shelf, i as i32) {
+            chip(dc, br, rr_, 12.0, 1.0);
+        }
+        let p = st.shelf[i].clone();
+        let ic_y = rr_.top + 30.0;
+        if let Some(bmp) = shelf_icon(&rt, &p) {
+            let k = bmp.GetSize();
+            let kk = (40.0 / k.width).min(40.0 / k.height);
+            dc.DrawBitmap(&bmp, Some(&around((rr_.left + rr_.right) / 2.0, ic_y, k.width * kk, k.height * kk)), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
+        } else {
+            sym(dc, br, "note.text", around((rr_.left + rr_.right) / 2.0, ic_y, 24.0, 28.0), GRAY);
+        }
+        text(dc, br, p.rsplit('\\').next().unwrap_or(&p), &f.small_c, rf(rr_.left + 2.0, rr_.top + 56.0, rr_.right - 2.0, rr_.bottom - 4.0), WHITE);
+        add_hit(HitId::Shelf, rr_, i as i32);
+        x += tw;
+    }
+}
+
+unsafe fn draw_medio_stats(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) {
+    let st = s();
+    let f = fonts();
+    let (l, r, gap) = (b.left + 16.0, b.right - 16.0, 10.0);
+    text(dc, br, &tr("Sistema"), &fonte_painel(14.0, DWRITE_FONT_WEIGHT_BOLD), rf(l + 4.0, b.top + 18.0, b.right - 60.0, b.top + 38.0), WHITE);
+    let cw = (r - l - 2.0 * gap) / 3.0;
+    let net_max = st.st.net.iter().fold(50e3f32, |a, v| a.max(*v)) * 1.1;
+    let cs = [
+        ("CPU", format!("{}%", (st.st.cpu_now * 100.0).round()), &st.st.cpu, 1.0, col(0.35, 0.65, 1.0, 1.0)),
+        ("Memória", format!("{}%", (st.st.mem_now * 100.0).round()), &st.st.mem, 1.0, GREEN),
+        ("Rede", format!("↓ {}", rate(st.st.down)), &st.st.net, net_max, ORANGE),
+    ];
+    for (i, (name, val, d, mx, c)) in cs.iter().enumerate() {
+        let x = l + i as f32 * (cw + gap);
+        let rr_ = rf(x, b.top + 46.0, x + cw, b.bottom - 14.0);
+        chip(dc, br, rr_, 14.0, 0.0);
+        text(dc, br, &tr(name), &f.small, rf(rr_.left + 10.0, rr_.top + 7.0, rr_.right - 8.0, rr_.top + 21.0), GRAY);
+        text(dc, br, val, if i == 2 { &f.sub } else { &f.val }, rf(rr_.left + 10.0, rr_.top + 21.0, rr_.right - 8.0, rr_.top + 43.0), WHITE);
+        if i == 2 {
+            text(dc, br, &format!("↑ {}", rate(st.st.up)), &f.small, rf(rr_.left + 10.0, rr_.top + 38.0, rr_.right - 8.0, rr_.top + 52.0), GRAY);
+        }
+        spark(dc, br, d, rf(rr_.left + 10.0, rr_.top + 54.0, rr_.right - 10.0, rr_.bottom - 8.0), *mx, *c);
+    }
+}
+
+unsafe fn draw_medio_body(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) {
+    let st = s();
+    match st.tab {
+        TAB_HOME => draw_medio_home(dc, br, b),
+        TAB_TIMER => draw_medio_timer(dc, br, b),
+        TAB_CLIP => draw_medio_clip(dc, br, b),
+        TAB_SHELF => draw_medio_shelf(dc, br, b),
+        TAB_IA => {
+            let k = ((b.right - b.left - 24.0) / OPEN_W).min((MEDIO_H - 36.0) / BODY_H).clamp(1.0, 1.28);
+            escalado(dc, k, b.left + ((b.right - b.left) - OPEN_W * k) / 2.0, b.top + 28.0, || draw_assist(dc, br, rf(0.0, -head_h(), OPEN_W, BODY_H), 0.0));
+        }
+        TAB_CLAUDE => {
+            let k = ((b.right - b.left - 24.0) / OPEN_W).min((MEDIO_H - 36.0) / BODY_H).clamp(1.0, 1.28);
+            escalado(dc, k, b.left + ((b.right - b.left) - OPEN_W * k) / 2.0, b.top + 28.0, || draw_claude(dc, br, rf(0.0, -head_h(), OPEN_W, BODY_H), 0.0));
+        }
+        _ => draw_medio_stats(dc, br, b),
+    }
+}
+
+/// a ilha compacta: desenha a aba atual (com desfoque gaussiano em tempo real quando o menu de abas abre) e o botão
+/// redondo no canto superior direito que expande as demais abas para a esquerda
+unsafe fn draw_medio(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF, t: f64) {
+    let st = s();
+    let menu_on = ia().medio_menu;
+    let m = mola_k(K_MEDIO_MENU, if menu_on { 1.0 } else { 0.0 }, 0.30, 0.78, 0.005, Some(0.0)).clamp(0.0, 1.0);
+    let mut old = Default::default();
+    dc.GetTransform(&mut old);
+    let eb = anim::ease_out(((t - 40.0) / 210.0).clamp(0.0, 1.0) as f32);
+    let et = anim::ease_out(((anim::now() - st.tab_at) / 200.0).clamp(0.0, 1.0) as f32);
+    let e = eb.min(et);
+    let hits_start = st.hits.len();
+    let draw_with_anim = |target_dc: &ID2D1DeviceContext, target_br: &ID2D1SolidColorBrush, base_xf: &comum::windows::Foundation::Numerics::Matrix3x2| {
+        if e < 1.0 {
+            let k = 0.96 + 0.04 * eb;
+            let c = pt((b.left + b.right) / 2.0, (b.top + b.bottom) / 2.0);
+            target_dc.SetTransform(&mat::mul(&mat::mul(&mat::scale(k, k, c.x, c.y), &mat::trans(st.tab_dir * (1.0 - et) * 18.0, -(1.0 - eb) * 6.0)), base_xf));
+            layer_op(target_dc, e, None, None, INF);
+        }
+        draw_medio_body(target_dc, target_br, b);
+        if e < 1.0 {
+            target_dc.PopLayer();
+            target_dc.SetTransform(base_xf);
+        }
+    };
+    let mut blurred = false;
+    if m > 0.02 {
+        // renderiza o corpo num CommandList via DeviceContext auxiliar para aplicar GaussianBlur sem conflitar com o PushLayer do paint_on
+        if let Ok(dev) = dc.GetDevice() {
+            if let (Ok(dc2), Ok(cl)) = (dev.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE), dc.CreateCommandList()) {
+                if let Ok(br2) = dc2.CreateSolidColorBrush(&col(0.0, 0.0, 0.0, 1.0), None) {
+                    let (mut dx, mut dy) = (96.0f32, 96.0f32);
+                    dc.GetDpi(&mut dx, &mut dy);
+                    dc2.SetDpi(dx, dy);
+                    dc2.SetTarget(&cl);
+                    dc2.BeginDraw();
+                    dc2.SetTransform(&old);
+                    draw_with_anim(&dc2, &br2, &old);
+                    let _ = dc2.EndDraw(None, None);
+                    let _ = cl.Close();
+                    if let Ok(blur) = dc.CreateEffect(&CLSID_D2D1GaussianBlur) {
+                        blur.SetInput(0, &cl, true);
+                        let esc = if old.M11 > 0.0 { old.M11 } else { 1.0 };
+                        let sigma = 11.5 * m * esc;
+                        let _ = blur.SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_FLOAT, &sigma.to_le_bytes());
+                        let _ = blur.SetValue(D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION.0 as u32, D2D1_PROPERTY_TYPE_ENUM, &(D2D1_GAUSSIANBLUR_OPTIMIZATION_SPEED.0 as u32).to_le_bytes());
+                        let _ = blur.SetValue(D2D1_GAUSSIANBLUR_PROP_BORDER_MODE.0 as u32, D2D1_PROPERTY_TYPE_ENUM, &(D2D1_BORDER_MODE_HARD.0 as u32).to_le_bytes());
+                        if let Ok(out) = blur.GetOutput() {
+                            dc.SetTransform(&mat::ident());
+                            dc.DrawImage(&out, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
+                            dc.SetTransform(&old);
+                            blurred = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !blurred {
+        draw_with_anim(dc, br, &old);
+    }
+    if m > 0.02 {
+        // véu escuro translúcido sobre o fundo desfocado para destacar os botões circulares
+        br.SetColor(&tinta(&col(0.0, 0.0, 0.0, (if blurred { 0.30 } else { 0.68 }) * m)));
+        dc.FillRectangle(&b, br);
+    }
+    if menu_on {
+        // descarta hits do conteúdo desfocado e captura clique fora dos botões para fechar o menu
+        st.hits.truncate(hits_start);
+        add_hit(HitId::MedioBg, b, 0);
+    }
+    // botão circular no canto superior direito + faixa de abas que se abre para a esquerda
+    const TAB_SYM: [&str; TAB_N] = ["music.note", "timer", "paperclip", "folder.fill", "chart.bar.fill", "sparkles", "claude.spark"];
+    let (ax, ay, rad) = (b.right - 30.0, b.top + 32.0, 15.5f32);
+    if m > 0.02 {
+        // ordem das demais abas (da direita para a esquerda a partir da aba ativa) + engrenagem de Ajustes no fim
+        let mut outros: Vec<Option<usize>> = Vec::with_capacity(TAB_N + 1);
+        for i in [TAB_SHELF, TAB_STATS, TAB_CLIP, TAB_TIMER, TAB_HOME, TAB_IA, TAB_CLAUDE] {
+            if i == st.tab || (i == TAB_IA && !ia().on) || (i == TAB_CLAUDE && !claude_on()) {
+                continue;
+            }
+            outros.push(Some(i));
+        }
+        outros.push(None); // engrenagem de Ajustes
+        let step = 38.0 * m;
+        for (idx, item) in outros.iter().enumerate() {
+            let cx = ax - (idx as f32 + 1.0) * step;
+            let rr_ = around(cx, ay, rad * 2.0, rad * 2.0);
+            let is_hov = match item {
+                Some(i) => hover(HitId::MedioTab, *i as i32),
+                None => hover(HitId::Gear, 0),
+            };
+            br.SetColor(&tinta(&col(0.08, 0.08, 0.10, (if is_hov { 0.78 } else { 0.48 }) * m)));
+            dc.FillEllipse(&ell(pt(cx, ay), rad, rad), br);
+            br.SetColor(&tinta(&col(1.0, 1.0, 1.0, (if is_hov { 0.55 } else { 0.28 }) * m)));
+            dc.DrawEllipse(&ell(pt(cx, ay), rad, rad), br, 1.0, None);
+            let ic_col = col(1.0, 1.0, 1.0, 0.94 * m);
+            match item {
+                Some(i) => {
+                    br.SetColor(&tinta(&ic_col));
+                    if !simbolo::draw(&dc.cast().unwrap(), TAB_SYM[*i], around(cx, ay, 14.0, 14.0), &br.cast().unwrap()) {
+                        glyph(dc, br, TAB_GLYPH[*i], &fonts().icon_s, rr_, ic_col);
+                    }
+                    if menu_on {
+                        add_hit(HitId::MedioTab, rr_, *i as i32);
+                    }
+                }
+                None => {
+                    sym(dc, br, "gearshape.fill", around(cx, ay, 13.5, 13.5), ic_col);
+                    if menu_on {
+                        add_hit(HitId::Gear, rr_, 0);
+                    }
+                }
+            }
+        }
+    }
+    // botão âncora (aba ativa): escuro com borda quando fechado; círculo branco sólido com ícone preto quando aberto
+    let anchor_r = around(ax, ay, rad * 2.0, rad * 2.0);
+    let hov_btn = hover(HitId::MedioBtn, 0);
+    let fill_a = if m > 0.02 { 0.08 + 0.86 * m } else if hov_btn { 0.16 } else { 0.07 };
+    let fill_c = col(1.0, 1.0, 1.0, fill_a);
+    br.SetColor(&tinta(&fill_c));
+    dc.FillEllipse(&ell(pt(ax, ay), rad, rad), br);
+    br.SetColor(&tinta(&col(1.0, 1.0, 1.0, if m > 0.5 { 0.95 } else if hov_btn { 0.45 } else { 0.24 })));
+    dc.DrawEllipse(&ell(pt(ax, ay), rad, rad), br, 1.0, None);
+    let ic_v = 1.0 - 0.92 * m;
+    let ic_col = col(ic_v, ic_v, ic_v, 1.0);
+    br.SetColor(&tinta(&ic_col));
+    let tab_i = st.tab.min(TAB_N - 1);
+    if !simbolo::draw(&dc.cast().unwrap(), TAB_SYM[tab_i], around(ax, ay, 14.5, 14.5), &br.cast().unwrap()) {
+        glyph(dc, br, TAB_GLYPH[tab_i], &fonts().icon_s, anchor_r, ic_col);
+    }
+    add_hit(HitId::MedioBtn, anchor_r, 0);
+}
 unsafe fn draw_content(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, m: Mode, t: f64) {
     let st = s();
     let f = fonts();
@@ -6833,6 +7371,7 @@ unsafe fn draw_content(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, m: Mo
             }
         }
         Mode::Open if ia().grande => draw_painel(dc, br, b, t),
+        Mode::Open if ia().medio => draw_medio(dc, br, b, t),
         Mode::Open => {
             let mut old = Default::default();
             dc.GetTransform(&mut old);
@@ -7247,6 +7786,7 @@ pub fn activate(aumid: &str) -> bool {
 static DE_PASSAGEM: AtomicBool = AtomicBool::new(false);
 fn close() {
     escrita_fim();
+    ia().medio_menu = false;
     let st = s();
     st.open_on = false;
     DE_PASSAGEM.store(false, Ordering::Relaxed);
@@ -7285,7 +7825,21 @@ fn click_hit(h: Hit, p: Ponto) {
         HitId::ChatOuvir => px_ouvir(h.arg),
         HitId::TemaIlha => px_tema_escolhe(h.arg),
         HitId::Tab => set_tab(h.arg as usize),
+        HitId::MedioBtn => {
+            ia().medio_menu = !ia().medio_menu;
+            start_frames();
+        }
+        HitId::MedioBg => {
+            ia().medio_menu = false;
+            start_frames();
+        }
+        HitId::MedioTab => {
+            ia().medio_menu = false;
+            set_tab(h.arg as usize);
+            start_frames();
+        }
         HitId::Gear => {
+            ia().medio_menu = false;
             // no painel, a engrenagem abre os Ajustes da Ilha dentro dele; fora, os Ajustes do Sistema
             if ia().grande && st.mode == Mode::Open {
                 if let Some(i) = SECOES.iter().position(|x| x.3 == SUB_AJUSTES && x.2 == TAB_IA) {
@@ -8746,10 +9300,14 @@ pub fn reload() {
         a.m_olhos = indice("ilha_mascote_olhos", &MASC_OLHOS);
         a.m_acess = indice("ilha_mascote_acessorio", &MASC_ACESS);
         a.m_tipo = indice("ilha_mascote_tipo", &MASC_TIPO);
-        // o tamanho da ilha aberta: normal, painel médio (1,0x) ou painel grande (1,35x)
+        // o tamanho da ilha aberta: normal, compacto (visualizador), painel médio (1,0x) ou painel grande (1,35x)
         let tam = shell::setting("ilha_tamanho", "normal");
+        a.medio = tam == "compacto";
         a.grande = tam == "grande" || tam == "medio";
         a.panel_z = if tam == "medio" { PANEL_Z_MEDIO } else { PANEL_Z_GRANDE };
+        if !a.medio {
+            a.medio_menu = false;
+        }
         CAPA_BUSCA.store(shell::setting("ilha_capa_busca", "1") != "0", Ordering::Relaxed);
     }
     if st.foto.is_none() {

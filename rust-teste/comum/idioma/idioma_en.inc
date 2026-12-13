@@ -1182,3 +1182,4 @@
 { L"nenhuma aberta", L"none open" },
 { L"Esta sessão", L"This session" },
 { L"Janela de 5 h", L"5-hour window" },
+{ L"Compacto (visualizador)", L"Compact (visualizer)" },
