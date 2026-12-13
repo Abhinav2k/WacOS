@@ -1003,3 +1003,11 @@
 { L"Envia timers, downloads e notificações da ilha para o iSla via IPC local (127.0.0.1:47821, protocolo aberto MIT). Desligado por padrão.", L"Gửi bộ hẹn giờ, tải xuống và thông báo từ Đảo sang iSla qua IPC nội bộ (127.0.0.1:47821, giao thức mở MIT). Tắt theo mặc định." },
 { L"Ceder o topo quando o iSla estiver ativo", L"Nhường vùng trên cùng khi iSla đang hoạt động" },
 { L"Oculta a Ilha Dinâmica do WacOS automaticamente enquanto o iSla estiver respondendo, evitando sobreposição.", L"Tự động ẩn Dynamic Island của WacOS khi iSla đang phản hồi để tránh chồng chéo." }
+{ L"Teclado de Toque", L"Bàn phím cảm ứng" },
+{ L"Teclado de toque do Windows", L"Bàn phím cảm ứng Windows" },
+{ L"Teclado de Toque do Windows", L"Bàn phím cảm ứng Windows" },
+{ L"Abrir Teclado de Toque do Windows", L"Mở bàn phím cảm ứng Windows" },
+{ L"Mostrar o teclado de toque", L"Hiển thị bàn phím cảm ứng" },
+{ L"Quando nenhum teclado estiver conectado", L"Khi không có bàn phím được kết nối" },
+{ L"Ajustes do teclado de toque do Windows…", L"Cài đặt bàn phím cảm ứng Windows…" },
+{ L"Abre o teclado virtual de toque nativo do Windows na barra de menus, na Central de Controle ou aqui.", L"Mở bàn phím cảm ứng gốc của Windows từ thanh menu, Trung tâm điều khiển hoặc tại đây." },

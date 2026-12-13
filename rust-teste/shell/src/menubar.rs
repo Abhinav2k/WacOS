@@ -111,6 +111,7 @@ enum Kind {
     Sound,
     Bt,
     Input,
+    TouchKeyboard,
     Siri,
     Stats,
     Clima,
@@ -2078,6 +2079,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         "barra_som" => st.sound && shell::setting("barra_som", "0") == "1",
         "barra_bluetooth" => show_bt || !baterias.is_empty(),
         "barra_teclado" => shell::setting("barra_teclado", "1") == "1",
+        "barra_teclado_toque" => shell::setting("barra_teclado_toque", "0") == "1",
         "barra_spotlight" => !leo && shell::setting("barra_spotlight", "1") == "1",
         "barra_siri" => siri::pronta() && shell::setting("barra_siri", "1") != "0",
         "barra_ia" => ia_visivel(),
@@ -2140,6 +2142,12 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             rt.FillRoundedRectangle(&comum::rr(kk, 3.5, 3.5), &br);
             br.SetColor(&if dark { col(0.13, 0.13, 0.14, 1.0) } else { col(0.96, 0.96, 0.96, 1.0) });
             txt(rt, &t, &tfb, rf(kk.left, kk.top - 0.5, kk.right, kk.bottom - 0.5), &br);
+            }
+            "barra_teclado_toque" => {
+                let bx = slot(18.0, Kind::TouchKeyboard, 0, &mut r);
+                if !sym("keyboard", bx, 15.0) {
+                    glyph(0xE765, bx);
+                }
             }
             "barra_spotlight" => {
                 let bx = slot(15.0, Kind::Spot, 0, &mut r);
@@ -2671,8 +2679,8 @@ pub fn cor_texto() -> Cor {
 }
 /// os itens do sistema que mudam de lugar, da esquerda para a direita (o padrão é a ordem do Mac)
 /// (a Siri não entra no padrão: fica entre a Central e o relógio até ser movida)
-const ORDEM_PADRAO: [&str; 6] = ["barra_bluetooth", "barra_som", "barra_bateria", "barra_wifi", "barra_teclado", "barra_spotlight"];
-const MOVEIS: [&str; 8] = ["barra_bluetooth", "barra_som", "barra_bateria", "barra_wifi", "barra_teclado", "barra_spotlight", "barra_siri", "barra_ia"];
+const ORDEM_PADRAO: [&str; 7] = ["barra_bluetooth", "barra_som", "barra_bateria", "barra_wifi", "barra_teclado", "barra_teclado_toque", "barra_spotlight"];
+const MOVEIS: [&str; 9] = ["barra_bluetooth", "barra_som", "barra_bateria", "barra_wifi", "barra_teclado", "barra_teclado_toque", "barra_spotlight", "barra_siri", "barra_ia"];
 /// a largura (com as folgas) que o item de IA ocupou no último desenho: ela muda com o estilo e os números
 static IA_W: Global<f32> = Global::new(0.0);
 /// o item de IA aparece: ligado nos Ajustes e com o log de algum provedor
@@ -2732,6 +2740,7 @@ fn largura_item(chave: &str) -> f32 {
         "barra_siri" => 16.0,
         "barra_ia" => return IA_W.get().max(9.0 + 2.0 * pad()),
         "barra_teclado" => s().tf_badge.clone().map(|tfb| 15f32.max(ui::text_width(&tfb, &input_badge(st.hkl)) + 7.0)).unwrap_or(15.0),
+        "barra_teclado_toque" => 18.0,
         _ => 9.0,
     };
     w + 2.0 * pad()
@@ -2832,6 +2841,7 @@ fn item_tiravel(k: Kind) -> Option<(&'static str, &'static str, u16)> {
         Kind::Sound => Some(("barra_som", "speaker.wave.3.fill", 0xE767)),
         Kind::Batt => Some(("barra_bateria", "battery.100percent", 0xE850)),
         Kind::Input => Some(("barra_teclado", "keyboard", 0xE765)),
+        Kind::TouchKeyboard => Some(("barra_teclado_toque", "keyboard", 0xE765)),
         Kind::Spot if !liquid::leopard() => Some(("barra_spotlight", "magnifyingglass", 0xE721)),
         Kind::Siri => Some(("barra_siri", "apple.intelligence", 0xE720)),
         Kind::Ia => Some(("barra_ia", "sparkles", 0xE7F8)),
@@ -3150,9 +3160,14 @@ fn click(p: Ponto, right: bool) {
             let n = GetKeyboardLayoutList(Some(&mut list)) as usize;
             let mut items: Vec<Item> = (0..n).map(|i| it(&format!("{}   {}", input_badge(list[i].0 as isize), layout_name(list[i].0 as isize)), 100 + i as i32).checked(list[i].0 as isize == s().st.hkl)).collect();
             items.push(sep());
+            items.push(it(&tr("Abrir Teclado de Toque do Windows"), 2));
             items.push(it(&tr("Abrir Ajustes de Teclado…"), 1));
             let target = s().fg;
             let id = show_at(hit, &items);
+            if id == 2 {
+                comum::touch_keyboard::toggle();
+                return;
+            }
             if id == 1 {
                 shell::open_settings("teclado");
                 return;
@@ -3163,6 +3178,18 @@ fn click(p: Ponto, right: bool) {
             refresh_status();
             render();
         },
+        Kind::TouchKeyboard => {
+            if right {
+                let id = show_at(hit, &[it(&tr("Abrir Teclado de Toque do Windows"), 1), sep(), it(&tr("Abrir Ajustes de Teclado…"), 2)]);
+                if id == 1 {
+                    comum::touch_keyboard::toggle();
+                } else if id == 2 {
+                    shell::open_settings("teclado");
+                }
+            } else {
+                comum::touch_keyboard::toggle();
+            }
+        }
         Kind::Letra => ilha::letra_toggle(), // #342: liga/desliga a letra (na ilha e aqui em cima)
         Kind::Clock => {
             if !right {
@@ -3209,6 +3236,7 @@ fn render_if_changed() {
     sig += &format!("|{letra}");
     *ULTIMA_LETRA.get() = letra;
     sig.push_str(&shell::setting("barra_sigla_teclado", "pais"));
+    sig.push_str(&shell::setting("barra_teclado_toque", "0"));
     sig += &format!("|{}{}{}{}{}{}{}{}{}|{}|{}|{}|{}", st.wlan as i32, st.wifi_on as i32, st.wired as i32, st.batt as i32, st.charging as i32, st.ac_power as i32, st.bt as i32, st.sound as i32, st.muted as i32, st.pct, (st.vol * 3.0).round(), st.hkl, st.phones as i32);
     for t in tray::icons() {
         sig += &format!("|{}{}{}", t.icon.0 as isize, t.hidden as i32, is_shown(&t) as i32);
