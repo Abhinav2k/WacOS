@@ -777,10 +777,10 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
             let n = comum::novoarq::fixar_no_dock(paths);
             flash(&if n > 0 { tr("Adicionado ao Dock") } else { tr("Já está no Dock") });
         }
-        M_LAUNCHPAD => {
-            let n = comum::novoarq::fixar_no_launchpad(paths);
-            flash(&if n > 0 { tr("Adicionado ao Launchpad") } else { tr("Já está no Launchpad") });
-        }
+        M_LAUNCHPAD => match comum::novoarq::fixar_no_launchpad(paths) {
+            Ok(n) => flash(&if n > 0 { tr("Adicionado ao Launchpad") } else { tr("Já está no Launchpad") }),
+            Err(e) => flash(&format!("{} ({e})", tr("Não foi possível adicionar ao Launchpad"))),
+        },
         _ if id >= M_NEWFILE0 && ((id - M_NEWFILE0) as usize) < novos.len() => {
             match comum::novoarq::criar(folder, &novos[(id - M_NEWFILE0) as usize]) {
                 Ok(c) => {

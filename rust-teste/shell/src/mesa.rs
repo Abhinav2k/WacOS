@@ -2861,8 +2861,10 @@ fn item_menu(h: HWND, screen: POINT, idx: usize) {
         return;
     }
     if r.extra == 2 {
-        let n = comum::novoarq::fixar_no_launchpad(&paths);
-        log!("mesa: {n} de {} itens adicionados ao Launchpad", paths.len());
+        match comum::novoarq::fixar_no_launchpad(&paths) {
+            Ok(n) => log!("mesa: {n} de {} itens adicionados ao Launchpad", paths.len()),
+            Err(e) => log!("mesa: não gravou o Launchpad ({e})"),
+        }
         return;
     }
     if r.chosen || r.rename {
