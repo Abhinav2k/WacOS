@@ -2377,12 +2377,12 @@ pub fn medir_botoes(i: &mut Info) {
             // o teste do Compact Mode (80 ms) só na janela principal do Zen: o diálogo de Ajustes não tem barra lateral
             if !i.overlay.0.is_null() && class_name(i.owner) == "MozillaWindowClass" {
                 unsafe {
-                    SetTimer(i.overlay, 12, 80, None);
+                    SetTimer(i.overlay, 13, 80, None); // 13: o 12 é o do menu do ˅ do Chromium
                 }
             }
         } else if !i.overlay.0.is_null() {
             unsafe {
-                let _ = KillTimer(i.overlay, 12);
+                let _ = KillTimer(i.overlay, 13);
             }
             i.oculto_compact = false;
         }

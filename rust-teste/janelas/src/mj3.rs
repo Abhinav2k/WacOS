@@ -88,7 +88,7 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                     }
                     return LRESULT(0);
                 }
-                if w_.0 == 12 {
+                if w_.0 == 13 {
                     if let Some(i) = inf {
                         zen_compact_check(i);
                     }
