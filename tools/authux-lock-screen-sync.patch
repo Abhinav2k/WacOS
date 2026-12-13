@@ -333,10 +333,45 @@ index c842b82..0e6b390 100644
  			}
  			}  // mode != 3
 diff --git a/shell/auth/authux/consolelogon/lib/maccomp.cpp b/shell/auth/authux/consolelogon/lib/maccomp.cpp
-index a108e84..e6dbdf4 100644
+index a108e84..7f20a58 100644
 --- a/shell/auth/authux/consolelogon/lib/maccomp.cpp
 +++ b/shell/auth/authux/consolelogon/lib/maccomp.cpp
-@@ -933,7 +933,7 @@ void MacCompBar(int mask, RECT options)
+@@ -343,8 +343,15 @@ namespace
+ 				dc->FillEllipse(D2D1::Ellipse({ c, c }, r, r), br.get());
+ 			}
+ 		});
++		bool showName = true;
++		{
++			DWORD v = 1, cb = sizeof(v);
++			if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\AuthUX", L"MostrarNome", RRF_RT_REG_DWORD, nullptr, &v, &cb) == ERROR_SUCCESS)
++				showName = (v != 0);
++		}
+ 		Draw(g.nameS, [&](ID2D1DeviceContext* dc) {
+-			Text(dc, g.userName.c_str(), L"SF Pro Text", 14 * d, DWRITE_FONT_WEIGHT_BOLD, 200 * d, 14 * d, 1.f, 400 * d);
++			if (showName)
++				Text(dc, g.userName.c_str(), L"SF Pro Text", 14 * d, DWRITE_FONT_WEIGHT_BOLD, 200 * d, 14 * d, 1.f, 400 * d);
+ 		});
+ 		Draw(g.linkS, [&](ID2D1DeviceContext* dc) {
+ 			if (!g.aviso.empty())
+@@ -365,9 +372,16 @@ namespace
+ 		float pw = (float)(g.pillRc.right - g.pillRc.left), ph = (float)(g.pillRc.bottom - g.pillRc.top);
+ 		g.block.Offset({ (float)g.pillRc.left, (float)g.pillRc.top + (g.revealed ? 0.f : g.lift), 0 });
+ 		float aw = 55 * d + 4 * d;
++		bool showName = true;
++		{
++			DWORD v = 1, cb = sizeof(v);
++			if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\AuthUX", L"MostrarNome", RRF_RT_REG_DWORD, nullptr, &v, &cb) == ERROR_SUCCESS)
++				showName = (v != 0);
++		}
+ 		// relativo ao topo da pílula (aberto, 1080p): foto centro 896, nome 950, pílula 986 (referência do MacBook)
+ 		// fechado (bloco 21 px abaixo): foto 917, nome 971, dica 1011
+-		g.avatar.Offset({ pw / 2 - aw / 2, -77 * d - aw / 2, 0 });
++		float avatarDy = showName ? -77.f : -50.f;
++		g.avatar.Offset({ pw / 2 - aw / 2, avatarDy * d - aw / 2, 0 });
+ 		g.name.Offset({ pw / 2 - 200 * d, -23 * d - 14 * d, 0 });
+ 		g.hint.Offset({ pw / 2 - 200 * d, 17 * d - 14 * d, 0 });
+ 		g.link.Offset({ pw / 2 - 200 * d, ph + 16 * d - 14 * d, 0 });  // "esqueci o PIN" embaixo da pílula
+@@ -933,7 +947,7 @@ void MacCompBar(int mask, RECT options)
  		// o nome do registro ("Portuguese (Brazil ABNT2)") é mais comprido que o rótulo curto que aparece na tela
  		// ("Brasileiro"); a largura do indicador, medida na tela de bloqueio em 1080p, é de 89 px até os ícones
  		if (*klid)
@@ -345,7 +380,7 @@ index a108e84..e6dbdf4 100644
  		static float s_kbd = -1;
  		if (s_kbd != kbd)
  		{
-@@ -949,7 +949,7 @@ void MacCompBar(int mask, RECT options)
+@@ -949,7 +963,7 @@ void MacCompBar(int mask, RECT options)
  	g.bar.Offset({ cx - box / 2, cy - box / 2, 0 });
  	Draw(g.barS, [&](ID2D1DeviceContext* dc) {
  		// person.2 (SF Symbols, de dentro da SF Pro), no tamanho dos ícones ao lado

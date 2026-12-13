@@ -372,6 +372,7 @@ fn visual_wacos() -> Vec<Row> {
         let tam: u32 = setting("bloqueio_tam", "100").parse::<u32>().unwrap_or(100).clamp(70, 140);
         let mostrar: u32 = if setting("bloqueio_relogio", "1") == "0" { 0 } else { 1 };
         let desfoque: u32 = if setting("bloqueio_desfoque", "0") == "1" { 1 } else { 0 };
+        let mostrar_nome: u32 = if setting("bloqueio_nome", "0") == "1" { 1 } else { 0 };
         let fundo_cfg = setting("bloqueio_fundo", "").replace('\'', "''");
         let b = crate::paginas::bin_dir();
         let raiz = b.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or(b);
@@ -387,6 +388,7 @@ fn visual_wacos() -> Vec<Row> {
              Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\AuthUX' -Name 'TamRelogio' -Type DWord -Value {tam}; \
              Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\AuthUX' -Name 'MostrarRelogio' -Type DWord -Value {mostrar}; \
              Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\AuthUX' -Name 'DesfoqueFundo' -Type DWord -Value {desfoque}; \
+             Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\AuthUX' -Name 'MostrarNome' -Type DWord -Value {mostrar_nome}; \
              $wp = '{fundo_cfg}'; if (-not $wp -or -not (Test-Path $wp)) {{ $wp = (Get-ItemProperty 'HKCU:\\Control Panel\\Desktop' -ErrorAction SilentlyContinue).WallPaper }}; \
              if ($wp -and (Test-Path $wp)) {{ New-Item -ItemType Directory -Force 'C:\\Windows\\Web\\Screen\\macOS' | Out-Null; Copy-Item -LiteralPath $wp 'C:\\Windows\\Web\\Screen\\macOS\\personalizado.jpg' -Force -ErrorAction SilentlyContinue }}; \
              foreach ($fd in @('{user_fonts}', '{pkg_fonts}')) {{ if (Test-Path $fd) {{ Get-ChildItem $fd -Include 'SF-Pro-*.otf','NewYork*.otf','NewYork*.ttf' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {{ $dst = Join-Path 'C:\\Windows\\Fonts' $_.Name; if (-not (Test-Path $dst)) {{ Copy-Item $_.FullName $dst -Force -ErrorAction SilentlyContinue; Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts' -Name ($_.BaseName + ' (OpenType)') -Value $_.Name -ErrorAction SilentlyContinue }} }} }} }}; \
