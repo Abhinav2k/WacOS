@@ -705,6 +705,24 @@ pub fn sample_bar(i: &mut Info) {
         // esquerda: a cor mais comum numa linha do topo, logo depois da faixa dos botões do Mac (só 24 pt)
         let lx = if i.custom { (patch_left(i) * sc) as i32 + 4 } else { (PATCH_L * sc) as i32 + 4 };
         let linha: Vec<u32> = (lx..w_.min(lx + (24.0 * sc) as i32)).map(|x| at(x, y0)).collect();
+        // com o gancho, logo depois da faixa fica o ˅ (Edge: fundo próprio 282828) ou a 1ª aba (333333), e a faixa
+        // saía nessa cor, um retângulo arredondado em volta dos botões. A cor dela é o fundo da linha das abas. A
+        // mais comum da linha a 5 pt entre as faixas pegava a aba ativa (333333, a cor das ferramentas) porque o
+        // vazio que o Edge nem desenha, preto puro, ficava fora da conta e a aba dominava o trecho; o fundo de
+        // verdade é o escuro em volta do ˅ e da aba (161616 na janela real do Edge, 14/12/2026). Ele aparece na
+        // linha do topo (2 pt), acima dos cartões das abas e do ˅, logo depois da faixa da esquerda. As duas
+        // faixas e o vazio pintado levam essa cor
+        let fundo_linha = if gancho_vivo() {
+            let yy2 = (2.0 * sc) as i32;
+            let a = ((patch_left(i) * sc) as i32 + 1).max(0);
+            let v: Vec<u32> = (a..w_.min(a + (40.0 * sc) as i32)).map(|x| at(x, yy2)).filter(|&c| c != 0).collect();
+            mais_comum(&v).or_else(|| {
+                let v: Vec<u32> = (lx.max(0)..xr.max(lx)).step_by(2).map(|x| at(x, y0)).filter(|&c| c != 0).collect();
+                mais_comum(&v)
+            })
+        } else {
+            None
+        };
         // fora do Chromium a altura também é medida do lado esquerdo, logo depois da faixa, e vale a menor: no WhatsApp
         // (WinUI) o cabeçalho da conversa aberta tem a cor da barra e a medida do lado direito descia até o limite de
         // 48 pt; a faixa da esquerda cobria 10 px do topo do painel ao lado (o canto e a borda dele), um retângulo da
@@ -727,7 +745,10 @@ pub fn sample_bar(i: &mut Info) {
         let _ = DeleteObject(bmp);
         let _ = DeleteDC(mem);
         ReleaseDC(None, screen);
-        let left = mais_comum(&linha).unwrap_or(right);
+        let left = fundo_linha.or_else(|| mais_comum(&linha)).unwrap_or(right);
+        // à direita também é o fundo da linha das abas: a leitura perto dos botões do Windows lê a própria faixa
+        // (e o vazio pintado) e perpetuava a cor da aba ativa
+        let right = fundo_linha.unwrap_or(right);
         bar_h = bar_h.clamp((30.0 * sc) as i32, (48.0 * sc) as i32); // mínimo 30 pt (o Discord media 20)
         if !ver_dir {
             bar_h = if i.bar_cor > 0 { i.bar_cor } else { (32.0 * sc) as i32 }; // medida do lado direito: coberto, fica a de antes
