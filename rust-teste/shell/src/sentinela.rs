@@ -129,6 +129,16 @@ fn vigiar(alvo: isize, tid: u32) {
                 return;
             }
         };
+        // fecha o handle em qualquer saída (as antecipadas o vazavam)
+        struct Fecha(HANDLE);
+        impl Drop for Fecha {
+            fn drop(&mut self) {
+                unsafe {
+                    let _ = CloseHandle(self.0);
+                }
+            }
+        }
+        let _fecha = Fecha(t);
         let mut registros = 0;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(250));
