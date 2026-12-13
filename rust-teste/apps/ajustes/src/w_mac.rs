@@ -371,13 +371,21 @@ fn visual_wacos() -> Vec<Row> {
         let peso: u32 = setting("bloqueio_peso", "700").parse::<u32>().unwrap_or(700).clamp(100, 900);
         let tam: u32 = setting("bloqueio_tam", "100").parse::<u32>().unwrap_or(100).clamp(70, 140);
         let mostrar: u32 = if setting("bloqueio_relogio", "1") == "0" { 0 } else { 1 };
+        let b = crate::paginas::bin_dir();
+        let raiz = b.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or(b);
+        let dll_pkg = format!("{raiz}\\tools\\authux\\AuthUX.dll").replace('\'', "''");
+        let inst_ps = format!("{raiz}\\tools\\authux\\instalar.ps1").replace('\'', "''");
         let cmd = format!(
             "New-Item -Force -Path 'HKLM:\\SOFTWARE\\AuthUX' -ErrorAction SilentlyContinue | Out-Null; \
              Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\AuthUX' -Name 'EstiloRelogio' -Type String -Value '{estilo}'; \
              Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\AuthUX' -Name 'VidroRelogio' -Type String -Value '{vidro}'; \
              Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\AuthUX' -Name 'PesoRelogio' -Type DWord -Value {peso}; \
              Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\AuthUX' -Name 'TamRelogio' -Type DWord -Value {tam}; \
-             Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\AuthUX' -Name 'MostrarRelogio' -Type DWord -Value {mostrar}"
+             Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\AuthUX' -Name 'MostrarRelogio' -Type DWord -Value {mostrar}; \
+             $sys = 'C:\\Windows\\System32\\AuthUX.dll'; $pkg = '{dll_pkg}'; $inst = '{inst_ps}'; \
+             if ((Test-Path $sys) -and (Test-Path $pkg) -and (Test-Path $inst) -and ((Get-FileHash $sys -Algorithm SHA256).Hash -ne (Get-FileHash $pkg -Algorithm SHA256).Hash)) {{ \
+                 & $inst -Quiet -SemPontoDeRestauracao \
+             }}"
         );
         wc::admin_ps(&cmd);
     }, "Grava o estilo, espessura e tamanho do relógio em HKLM\\SOFTWARE\\AuthUX para a tela de login/Win+L (pede administrador)"));
