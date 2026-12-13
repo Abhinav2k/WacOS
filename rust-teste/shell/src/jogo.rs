@@ -217,6 +217,12 @@ fn check(fg: HWND) {
         if frente != FRENTE.load(Ordering::Relaxed) {
             FRENTE.store(frente, Ordering::Relaxed);
             backdrop::reload();
+            // os avisos de posição só ficam desligados com o jogo na frente: com ele aberto atrás, as outras janelas
+            // arrastadas deixavam a sombra (e o resto que segue a posição) no lugar antigo, como uma moldura fantasma
+            ganchos(!frente);
+            if !frente {
+                crate::sombras::refresca();
+            }
         }
         if has_window(st.pid) {
             st.gone = 0;
