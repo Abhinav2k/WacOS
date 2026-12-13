@@ -886,3 +886,4 @@
 { L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Dessine le verre réel avec un shader Direct3D : la lentille est calculée en chaque point du bord, les couleurs se séparent sur l'arête et l'éclat gagne un reflet. Si la carte graphique refuse, il revient tout seul au verre habituel." },
 { L"Nome escuro em papel de parede claro", L"Noms foncés sur fond d’écran clair" },
 { L"Desligado, o nome fica sempre branco com sombra, como no Mac.", L"Désactivé, les noms restent blancs avec une ombre, comme sur Mac." },
+{ L"Energia (Monitor)", L"Énergie" },

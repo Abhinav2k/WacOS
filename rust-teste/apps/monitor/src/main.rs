@@ -96,7 +96,7 @@ struct Coluna {
 const fn c(key: K, title: &'static str, w: f32) -> Coluna {
     Coluna { key, title, w }
 }
-const TAB_NAMES: [&str; N_TABS] = ["CPU", "Memória", "Energia", "Disco", "Rede", "GPU"];
+const TAB_NAMES: [&str; N_TABS] = ["CPU", "Memória", "Energia (Monitor)", "Disco", "Rede", "GPU"];
 static COLS: [&[Coluna]; N_TABS] = [
     &[c(K::Name, "Nome do Processo", 0.0), c(K::Cpu, "% CPU", 80.0), c(K::CpuTime, "Tempo de CPU", 114.0), c(K::Threads, "Threads", 76.0), c(K::Ctx, "Trocas de Contexto", 146.0), c(K::Kind, "Tipo", 70.0), c(K::Gpu, "% GPU", 66.0), c(K::GpuTime, "Tempo de GPU", 114.0), c(K::Pid, "PID", 66.0), c(K::User, "Usuário", 90.0)],
     &[c(K::Name, "Nome do Processo", 0.0), c(K::Mem, "Memória", 100.0), c(K::Commit, "Mem. Comprometida", 162.0), c(K::GpuMem, "Memória da GPU", 142.0), c(K::Threads, "Threads", 77.0), c(K::Handles, "Identificadores", 128.0), c(K::Pid, "PID", 70.0), c(K::User, "Usuário", 110.0)],
