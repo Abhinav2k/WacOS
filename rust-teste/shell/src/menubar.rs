@@ -1407,6 +1407,7 @@ unsafe fn draw_battery(
     fg: D2D1_COLOR_F,
     pct: i32,
     charging: bool,
+    plugged: bool,
     inside: bool,
 ) {
     let light_ink = fg.r > 0.5;
@@ -1414,13 +1415,31 @@ unsafe fn draw_battery(
     let inverse = if light_ink { col(0.08, 0.08, 0.08, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) };
     let cy = (body.top + body.bottom) * 0.5;
     let capsule = rr(body, 3.2, 3.2);
-    let low = pct <= 20 && !charging;
+    // como no macOS: carregando, o raio; no carregador sem carregar (cheia ou carga em espera), o plugue (só no Sequoia,
+    // desenhado como o raio). Nos outros temas o raio aparece com o cabo ligado
+    let mac = (!liquid::on() && !liquid::leopard()) && !inside;
+    let plugue = mac && plugged && !charging;
+    let low = pct <= 20 && !charging && !plugue;
     let accent = if light_ink { col(1.0, 0.44, 0.39, 1.0) } else { col(0.68, 0.12, 0.09, 1.0) };
+    // Sequoia (print do Mac a 1:1): o contorno a 40%, a ponta colada nele (2 x 4) e, carregando, o raio grande da altura
+    // da pilha, na cor do texto, com um vão transparente em volta. O vão é recortado numa camada (cópia com alfa 0)
+    let dc_mac: Option<ID2D1DeviceContext> = if mac && (charging || plugue) { rt.cast().ok() } else { None };
+    if let Some(dc) = &dc_mac {
+        let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(None), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
+        dc.PushLayer(&lp, None);
+    }
     br.SetColor(&col(fg.r, fg.g, fg.b, 0.16));
     rt.FillRoundedRectangle(&capsule, br);
-    br.SetColor(&if low { accent } else { col(fg.r, fg.g, fg.b, 0.70) });
+    br.SetColor(&if low { accent } else { col(fg.r, fg.g, fg.b, if mac { 0.42 } else { 0.70 }) });
     rt.DrawRoundedRectangle(&capsule, br, 1.0, None);
-    rt.FillRoundedRectangle(&rr(rf(body.right + 1.4, cy - 2.3, body.right + 3.0, cy + 2.3), 0.8, 0.8), br);
+    if mac {
+        if !low {
+            br.SetColor(&col(fg.r, fg.g, fg.b, 0.55));
+        }
+        rt.FillRoundedRectangle(&rr(rf(body.right + 0.5, cy - 2.0, body.right + 3.0, cy + 2.0), 0.8, 0.8), br);
+    } else {
+        rt.FillRoundedRectangle(&rr(rf(body.right + 1.4, cy - 2.3, body.right + 3.0, cy + 2.3), 0.8, 0.8), br);
+    }
 
     let track = rf(body.left + 1.5, body.top + 1.5, body.right - 1.5, body.bottom - 1.5);
     let edge = track.left + (track.right - track.left) * pct as f32 / 100.0;
@@ -1433,7 +1452,47 @@ unsafe fn draw_battery(
         rt.PopAxisAlignedClip();
     }
 
-    if inside || charging {
+    if let Some(dc) = &dc_mac {
+        // o raio do Mac: a ponta de cima à direita do centro, a de baixo à esquerda, da borda de cima à de baixo
+        let (cx, cyy) = ((body.left + body.right) / 2.0, cy);
+        let raio = if plugue {
+            // o plugue em pé, da altura da pilha: os dois pinos em cima, o corpo de cantos redondos e o fio até embaixo
+            (|| {
+                let d = ui::d2d();
+                let partes: Vec<Option<ID2D1Geometry>> = vec![
+                    d.CreateRoundedRectangleGeometry(&rr(rf(cx - 2.5, cyy - 6.0, cx - 1.1, cyy - 2.8), 0.5, 0.5)).ok()?.cast().ok(),
+                    d.CreateRoundedRectangleGeometry(&rr(rf(cx + 1.1, cyy - 6.0, cx + 2.5, cyy - 2.8), 0.5, 0.5)).ok()?.cast().ok(),
+                    d.CreateRoundedRectangleGeometry(&rr(rf(cx - 3.6, cyy - 3.4, cx + 3.6, cyy + 1.8), 1.8, 1.8)).ok()?.cast().ok(),
+                    d.CreateRectangleGeometry(&rf(cx - 0.9, cyy + 1.0, cx + 0.9, cyy + 6.2)).ok()?.cast().ok(),
+                ];
+                let g: ID2D1Geometry = d.CreateGeometryGroup(D2D1_FILL_MODE_WINDING, &partes).ok()?.cast().ok()?;
+                Some(g)
+            })()
+        } else {
+            (|| {
+            let g = ui::d2d().CreatePathGeometry().ok()?;
+            let sk = g.Open().ok()?;
+            sk.BeginFigure(pt(cx + 2.0, cyy - 6.2), D2D1_FIGURE_BEGIN_FILLED);
+            sk.AddLines(&[pt(cx - 4.4, cyy + 0.6), pt(cx - 0.6, cyy + 0.6), pt(cx - 1.8, cyy + 6.2), pt(cx + 4.6, cyy - 1.0), pt(cx + 0.8, cyy - 1.0)]);
+            sk.EndFigure(D2D1_FIGURE_END_CLOSED);
+            sk.Close().ok()?;
+            let g: ID2D1Geometry = g.cast().ok()?;
+            Some(g)
+            })()
+        };
+        if let Some(g) = raio {
+            if let Ok(st) = ui::d2d().CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default() }, None) {
+                dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+                br.SetColor(&col(0.0, 0.0, 0.0, 0.0));
+                dc.DrawGeometry(&g, br, 2.4, &st);
+                dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+            }
+            br.SetColor(&ink);
+            dc.FillGeometry(&g, br, None);
+        }
+        dc.PopLayer();
+    }
+    if inside || (charging && dc_mac.is_none()) {
         let number = pct.to_string();
         let tf = inside.then(|| ui::format(9.5, DWRITE_FONT_WEIGHT_BOLD, false, DWRITE_TEXT_ALIGNMENT_CENTER));
         let text_right = body.right - if charging { 6.5 } else { 0.0 };
@@ -2036,12 +2095,12 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 let estilo = EstiloBateria::ler(&shell::setting(BARRA_BATERIA_ESTILO, ""), liquid::golden());
                 let pct = st.pct.clamp(0, 100);
                 let inside = estilo == EstiloBateria::Interno;
-                let body_width = if inside { 25.0 } else { 22.0 };
+                let body_width = if inside { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 }; // Sequoia: 22 com o contorno
                 let label = (estilo == EstiloBateria::Separado).then(|| format!("{pct}%"));
                 let icon_width = body_width + 3.5;
                 let bx = slot(largura_bateria(&tf_n), Kind::Batt, 0, &mut r);
                 let body = rf(bx.left, hh / 2.0 - 6.0, bx.left + body_width, hh / 2.0 + 6.0);
-                draw_battery(rt, &br, body, fg_or_lit(), pct, st.charging, inside);
+                draw_battery(rt, &br, body, fg_or_lit(), pct, st.charging, st.ac_power, inside);
                 if let Some(label) = label {
                     txt(rt, &label, &tf_n, rf(bx.left + icon_width + 4.0, bx.top, bx.right, bx.bottom), &br);
                 }
@@ -2640,7 +2699,7 @@ fn render_principal() {
 /// a largura do ícone da bateria no estilo escolhido (o mesmo no desenho e no vão do arrasto)
 fn largura_bateria(tf: &IDWriteTextFormat) -> f32 {
     let estilo = EstiloBateria::ler(&shell::setting(BARRA_BATERIA_ESTILO, ""), liquid::golden());
-    let icon_width = (if estilo == EstiloBateria::Interno { 25.0 } else { 22.0 }) + 3.5;
+    let icon_width = (if estilo == EstiloBateria::Interno { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 }) + 3.5;
     if estilo == EstiloBateria::Separado {
         icon_width + 4.0 + ui::text_width(tf, &format!("{}%", s().st.pct.clamp(0, 100))).ceil()
     } else {
