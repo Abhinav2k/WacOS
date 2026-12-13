@@ -246,7 +246,7 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
             return LRESULT(0);
         }
         // ampliada com cantos não é maximizada para o Windows: o SC_RESTORE tem de desfazer o ampliar
-        if m == WM_SYSCOMMAND && (w_.0 & 0xFFF0) as u32 == SC_RESTORE && !i.custom && i.zoomed {
+        if m == WM_SYSCOMMAND && (w_.0 & 0xFFF0) as u32 == SC_RESTORE && !i.custom && i.zoomed && !iconic(h) {
             toggle_zoom(i);
             return LRESULT(0);
         }

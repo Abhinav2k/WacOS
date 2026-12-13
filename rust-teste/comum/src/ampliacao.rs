@@ -163,20 +163,16 @@ pub fn revisar_cantos(h: HWND) {
         if IsIconic(h).as_bool() || IsZoomed(h).as_bool() || GetWindowRect(h, &mut atual).is_err() {
             return;
         }
-        let perto_ampliada = CANTOS.with(|janelas| {
-            let mut janelas = janelas.borrow_mut();
-            match janelas.get_mut(&(h.0 as usize)) {
-                Some(zoom) if perto(atual, zoom.ampliada) => {
+        // Não esquece aqui: ao voltar de minimizada, o retângulo passa por valores intermediários e
+        // esquecer nesse instante perdia o "antes" do mesmo jeito. Quem decide é o alternar: perto do
+        // ampliado restaura, longe dele trata como janela mexida à mão e amplia de novo.
+        CANTOS.with(|janelas| {
+            if let Some(zoom) = janelas.borrow_mut().get_mut(&(h.0 as usize)) {
+                if perto(atual, zoom.ampliada) {
                     zoom.ampliada = atual; // acompanha o passo de 1 px sem perder o "antes"
-                    true
                 }
-                Some(_) => false,
-                None => true,
             }
         });
-        if !perto_ampliada {
-            esquecer_cantos(h);
-        }
     }
 }
 
@@ -443,6 +439,16 @@ pub fn janela_com_cantos(h: HWND) {
     set_prop(h, PROP_ZOOM);
 }
 
+/// está ampliada com cantos agora (estado guardado e retângulo ainda perto do ampliado)?
+pub fn cantos_ampliada(h: HWND) -> bool {
+    unsafe {
+        let mut atual = RECT::default();
+        !IsIconic(h).as_bool()
+            && GetWindowRect(h, &mut atual).is_ok()
+            && CANTOS.with(|janelas| janelas.borrow().get(&(h.0 as usize)).is_some_and(|zoom| perto(atual, zoom.ampliada)))
+    }
+}
+
 /// w = 0: maximizar; w = 1: restaurar ou minimizar.
 pub fn atalho_cantos(h: HWND, restaurar: bool) {
     unsafe {
@@ -450,7 +456,7 @@ pub fn atalho_cantos(h: HWND, restaurar: bool) {
             if !alternar_cantos(h, true) {
                 let _ = ShowWindow(h, if IsZoomed(h).as_bool() { SW_RESTORE } else { SW_MINIMIZE });
             }
-        } else if !IsZoomed(h).as_bool() && !prop(h, PROP_CANTOS) && !alternar_cantos(h, false) {
+        } else if !IsZoomed(h).as_bool() && !cantos_ampliada(h) && !alternar_cantos(h, false) {
             let _ = ShowWindow(h, SW_MAXIMIZE);
         }
     }
