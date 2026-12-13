@@ -656,7 +656,7 @@ struct GanchoChromium {
     func: u32,
     sig: [u8; 16],
 }
-const G_GANCHOS: [GanchoChromium; 3] = [
+const G_GANCHOS: [GanchoChromium; 4] = [
     // Chrome 157.0.8103.79 (chrome.dll.pdb 57DD8BAFFD89996F4C4C44205044422E1): vftable 0x100845a0, slot 123
     GanchoChromium { dll: "chrome.dll", vt: 0x100845a0, slot: 123, func: 0x371cb40, sig: [0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10] },
     // Chrome 158.0.8127.37, medido sem o .pdb (27/11/2026): a única função do chrome.dll com os 16 bytes da 157 está em
@@ -667,6 +667,13 @@ const G_GANCHOS: [GanchoChromium; 3] = [
     // como a 158.0.8127.37 no arquivo do disco: uma única função com os 16 bytes (0x363ce60) e um único ponteiro para
     // ela (0x1054c218), precedido de 123 ponteiros de código: slot 123 da tabela que começa em 0x1054be40
     GanchoChromium { dll: "chrome.dll", vt: 0x1054be40, slot: 123, func: 0x363ce60, sig: [0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10] },
+    // Edge 159.0.4402.55 (14/12/2026): o msedge.dll não tem a função com os 16 bytes do Chrome (0 ocorrências). A
+    // família do BrowserFrameView tem várias tabelas de ~183 entradas quase iguais; na ranhura 159 de todas fica uma
+    // função que zera os parâmetros. Esta é a da derivada (0x1085d40): zera e chama a da base (0x1085e70), que copia
+    // a área do cliente visual de [rcx+0x3e8] como a do Chrome. É a que a janela do Edge usa (medido no Edge
+    // 158.0.4370.45, tabelas de 220 entradas, mesma ranhura e mesmos 16 bytes nas duas funções). A faixa já é cortada
+    // em região só nos cantos (PR #263), então o Edge desenha as abas dele no meio da linha, ao vivo, como no Chrome.
+    GanchoChromium { dll: "msedge.dll", vt: 0x12395608, slot: 159, func: 0x1085d40, sig: [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xd6, 0x48, 0x89, 0xcf, 0x0f, 0x57, 0xc0] },
 ];
 /// o Chrome já chamou a função trocada (o gancho funciona de verdade nesta versão): só então a faixa deixa de recusar
 /// e a medida das abas passa a valer. Se a linha da tabela apontasse para uma função que o Chrome não usa, a faixa
