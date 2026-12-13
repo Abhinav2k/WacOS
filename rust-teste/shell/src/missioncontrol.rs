@@ -1263,10 +1263,14 @@ fn finish() {
             if app_expose() && DwmGetWindowAttribute(pick, DWMWA_CLOAKED, &mut cloak as *mut _ as *mut _, 4).is_ok() && cloak & DWM_CLOAKED_SHELL != 0 {
                 crate::mesas::switch_to_window(pick);
             }
+            let mut restored_by_genie = false;
             if IsIconic(pick).as_bool() {
-                let _ = ShowWindowAsync(pick, SW_RESTORE);
+                restored_by_genie = crate::genio::restore_auto(pick);
+                if !restored_by_genie {
+                    let _ = ShowWindowAsync(pick, SW_RESTORE);
+                }
             }
-            if GetForegroundWindow() != pick {
+            if !restored_by_genie && GetForegroundWindow() != pick {
                 shell::traz_pra_frente(pick);
                 let _ = SetForegroundWindow(pick);
             }

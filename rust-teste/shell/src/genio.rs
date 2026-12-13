@@ -32,7 +32,7 @@ use comum::*;
 use crate::{anim, apps, dock, liquid, log, mesa, revelar, shell, ui};
 
 const MAX_STRIPS: i32 = 120; // uma faixa a cada ~5 px de janela: a curva do funil sem degraus
-const DURATION: f32 = 0.58; // s, com a curva padrão do Mac (era 0,42: rápido demais)
+const DURATION: f32 = 0.52; // s, ritmo equilibrado do efeito Gênio no macOS
 const WM_GN_FRAME: u32 = WM_APP + 90;
 const WM_GN_MEDIA: u32 = WM_APP + 91;
 const MAX_LEVELS: usize = 6;
@@ -124,6 +124,8 @@ struct S {
     changed_anim: bool,
     lembradas: HashMap<isize, Lembrada>,
     pause_until: u32,
+    last_min_at: f64,
+    last_min_hwnd: HWND,
     c: Comp,
 }
 static SS: Global<Option<S>> = Global::new(None);
@@ -197,7 +199,7 @@ fn fade_of(p: f32) -> f32 {
     if s().a.escala {
         1.0 - smooth(0.55, 1.0, p)
     } else {
-        1.0 - smooth(0.75, 1.0, p)
+        1.0 - smooth(0.88, 1.0, p)
     }
 }
 /// Efeito escala: o retângulo da janela no instante p, do lugar dela até o lugar no Dock (no tamanho que cabe nele, sem
@@ -214,6 +216,11 @@ fn scale_rect(p: f32) -> (f32, f32, f32, f32) {
     let t = w_.top as f32 + (ty - w_.top as f32) * p;
     (l, t, ww + (tw - ww) * p, wh + (th - wh) * p)
 }
+/// curva S senoidal profunda (gargalo de garrafa do Gênio no macOS): larga no topo, aperta fundo perto do Dock
+fn genie_scurve(u: f32) -> f32 {
+    let us = clamp01(u).powf(1.22);
+    0.5 - 0.5 * (std::f32::consts::PI * us).cos()
+}
 /// onde fica a faixa [v0, v1] da janela (v = 0 no alto, 1 no pé) no instante p (0 = janela na tela, 1 = no Dock)
 fn strip_at(p: f32, v0: f32, v1: f32) -> (f32, f32, f32, f32) {
     let a = &s().a;
@@ -223,16 +230,25 @@ fn strip_at(p: f32, v0: f32, v1: f32) -> (f32, f32, f32, f32) {
     }
     let (w_, sl) = (a.win, a.slot);
     let (wh, sh) = ((w_.bottom - w_.top) as f32, (sl.bottom - sl.top) as f32);
-    let down = sl.top as f32 - w_.top as f32;
-    let funnel = smooth(0.0, 0.35, p);
+    // Fase 1 (0..0.42): as laterais curvam fundo em S em direção ao ícone do Dock enquanto o topo ainda segura
+    let f_t = clamp01(p / 0.42);
+    let funnel = 0.5 - 0.5 * (std::f32::consts::PI * f_t).cos();
+    // Fase 2: o pé entra cedo (0.06..0.80) e o topo espera o funil abrir (0.34..1.00), escorrendo com aceleração
     let ypos = |v: f32| {
-        let k = smooth(0.05 + (1.0 - v) * 0.35, 1.0, p);
-        w_.top as f32 + v * wh + ((sl.top as f32 + v * sh) - (w_.top as f32 + v * wh)) * k
+        let start = 0.34 * (1.0 - v) + 0.06 * v;
+        let end = 1.00 * (1.0 - v) + 0.80 * v;
+        let u = clamp01((p - start) / (end - start));
+        let k = anim::bezier(u, 0.32, 0.0, 0.22, 1.0);
+        let y0 = w_.top as f32 + v * wh;
+        let y1 = sl.top as f32 + v * sh;
+        y0 + (y1 - y0) * k
     };
     let (ya, yb) = (ypos(v0), ypos(v1));
     let ym = (ya + yb) / 2.0;
-    let cc = if down > 1.0 { smooth(w_.top as f32, sl.top as f32, ym) } else { 1.0 };
-    let k = cc * funnel;
+    let y_top = w_.top as f32;
+    let y_bot = (sl.top as f32).max(y_top + 40.0);
+    let u_y = clamp01((ym - y_top) / (y_bot - y_top));
+    let k = genie_scurve(u_y) * funnel;
     (w_.left as f32 + (sl.left - w_.left) as f32 * k, w_.right as f32 + (sl.right - w_.right) as f32 * k, ya, yb)
 }
 
@@ -1009,7 +1025,7 @@ fn comp_start(h: HWND) -> bool {
         let _ = SetWindowPos(cm.wnd, HWND_TOPMOST, ovr.left, ovr.top, ovr.right - ovr.left, ovr.bottom - ovr.top, SWP_NOACTIVATE);
     }
     let d = st.a.dur;
-    const K: usize = 20; // pontos por curva (Hermite entre eles)
+    const K: usize = 28; // pontos por curva (Hermite entre eles: curva S profunda sem quebras)
     let mut total = 0;
     let restore = st.a.restore;
     let ovr = st.ov_rect;
@@ -1040,7 +1056,8 @@ fn comp_start(h: HWND) -> bool {
                 let (mut fades, mut fades2, mut low) = (false, false, false);
                 for k in 0..K {
                     let t = k as f32 / (K - 1) as f32;
-                    let pp = if restore { 1.0 - anim::ease(t) } else { anim::ease(t) };
+                    let u = if escala { anim::ease(t) } else { t };
+                    let pp = if restore { 1.0 - u } else { u };
                     let (mut l0, mut r0, ya, _) = strip_at(pp, v0, v0);
                     let (mut l1, mut r1, yb, _) = strip_at(pp, v1, v1);
                     l0 -= ovr.left as f32;
@@ -1137,7 +1154,8 @@ fn comp_start(h: HWND) -> bool {
         let op: Vec<f32> = (0..K)
             .map(|k| {
                 let t = k as f32 / (K - 1) as f32;
-                let pp = if restore { 1.0 - anim::ease(t) } else { anim::ease(t) };
+                let u = if escala { anim::ease(t) } else { t };
+                let pp = if restore { 1.0 - u } else { u };
                 fade_of(pp)
             })
             .collect();
@@ -1298,7 +1316,8 @@ fn frame() {
         return;
     }
     let t = (((anim::now() - st.a.t0) / 1000.0) as f32 / st.a.dur.max(0.05)).min(1.0);
-    let p = if st.a.restore { 1.0 - anim::ease(t) } else { anim::ease(t) }; // 0 = janela na tela, 1 = no Dock
+    let u = if st.a.escala { anim::ease(t) } else { t };
+    let p = if st.a.restore { 1.0 - u } else { u }; // 0 = janela na tela, 1 = no Dock
     if st.a.restore && t >= 0.4 {
         real_back(); // volta cedo, escondida: tem tempo de redesenhar
     }
@@ -1382,13 +1401,13 @@ fn window_area(h: HWND) -> Option<(RECT, RECT)> {
         let fh = if maxed { mi.rcWork.bottom - mi.rcWork.top + 2 * m8 } else { full.bottom - full.top };
         let mut inset = if maxed { m8 } else { border };
         let mut src = RECT { left: inset, top: if maxed { inset } else { 0 }, right: fw - inset, bottom: fh - inset };
-        // ainda na tela (pergunta do Windows antes de minimizar): o lugar de verdade manda
+        // ainda na tela (pergunta do Windows ou aviso pré-minimizar da DLL): o lugar de verdade manda
         let mut wr = RECT::default();
         let mut fb = RECT::default();
+        let on_screen = GetWindowRect(h, &mut wr).is_ok() && wr.left > -30000 && wr.top > -30000;
         if !maxed
-            && !IsIconic(h).as_bool()
+            && on_screen
             && IsWindowVisible(h).as_bool()
-            && GetWindowRect(h, &mut wr).is_ok()
             && DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut fb as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32).is_ok()
             && fb.right > fb.left
             && fb.bottom > fb.top
@@ -1519,6 +1538,10 @@ fn start(h: HWND, slot: RECT, restore: bool) {
         st.ov_rect = RECT { left: o.left.min(ms.left), top: o.top.min(ms.top), right: o.right.max(ms.right), bottom: o.bottom.max(ms.bottom) };
     }
     let (inset, maxed) = (st.a.inset, st.a.maxed); // calculados pelo window_area
+    if !restore {
+        st.last_min_at = anim::now();
+        st.last_min_hwnd = h;
+    }
     let escala = shell::setting("minimizar_efeito", "genio") == "escala";
     st.a = Anim { target: h, win: vis, slot, src, restore, inset, maxed, escala, dur: DURATION * anim::velocidade(), n: ((vis.bottom - vis.top) / 5).clamp(24, MAX_STRIPS), ..Default::default() };
     if shell::setting("genio_motor", "composicao") == "composicao" && comp_start(h) {
@@ -1577,6 +1600,28 @@ fn wanted(h: HWND) -> bool {
 fn paused() -> bool {
     (s().pause_until.wrapping_sub(unsafe { GetTickCount() }) as i32) > 0
 }
+/// gesto de 3 dedos para baixo / Win+M: várias janelas diferentes minimizando em rajada (<180 ms) — pausa o gênio para
+/// não travar nem atropelar as animações
+fn burst_minimize(h: HWND) -> bool {
+    let st = s();
+    let now = anim::now();
+    let rapid = h != st.last_min_hwnd
+        && ((st.running && !st.a.restore && st.a.target != h && now - st.a.t0 < 250.0)
+            || (st.last_min_at > 0.0 && now - st.last_min_at < 180.0));
+    if rapid {
+        if st.running {
+            if c().active {
+                finish_comp();
+            } else {
+                finish();
+            }
+        }
+        pause(900);
+        log!("gênio: várias janelas minimizando juntas; pausado");
+        return true;
+    }
+    false
+}
 unsafe extern "system" fn on_minimize(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
     if obj != OBJID_WINDOW.0 || ev != EVENT_SYSTEM_MINIMIZESTART || !wanted(h) {
         return;
@@ -1589,6 +1634,9 @@ unsafe extern "system" fn on_minimize(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i
     if st.running && st.a.target == h {
         log!("gênio: aviso de minimizou {:.1} ms depois do começo", anim::now() - st.a.t0);
         return; // já começou pela pergunta do Windows
+    }
+    if burst_minimize(h) {
+        return;
     }
     let slot = if oculta { dock::app_icon_target(h) } else { dock::minimize_target(h) };
     if slot.right > slot.left {
@@ -1712,12 +1760,17 @@ pub fn pause(ms: u32) {
 /// no Dock. false: não é uma janela nossa de animar
 pub fn on_min_rect(h: HWND, out: &mut RECT) -> bool {
     let st = s();
-    if st.ov.0.is_null() || !ligado() || !wanted(h) || revelar::owns(h) || unsafe { IsIconic(h).as_bool() } || paused() {
+    let mut wr = RECT::default();
+    let off_screen = unsafe { IsIconic(h).as_bool() && (GetWindowRect(h, &mut wr).is_err() || wr.left <= -30000 || wr.top <= -30000) };
+    if st.ov.0.is_null() || !ligado() || !wanted(h) || revelar::owns(h) || off_screen || paused() {
         return false;
     }
     if st.running && st.a.target == h {
         *out = st.a.slot;
         return true;
+    }
+    if burst_minimize(h) {
+        return false;
     }
     // oculta pelo clique no ícone do Dock: entra no ícone do app pelo gênio (issue #29); só a da frente
     let oculta = apps::is_hidden(h);
@@ -1754,4 +1807,15 @@ pub fn restore(h: HWND, from_slot: RECT) -> bool {
     }
     start(h, from_slot, true);
     true
+}
+/// restaura `h` pelo gênio saindo da miniatura ou do ícone correspondente no Dock (Alt+Tab, menu do Dock, barra de menus, Exposé)
+pub fn restore_auto(h: HWND) -> bool {
+    if s().ov.0.is_null() || !ligado() || !wanted(h) || paused() {
+        return false;
+    }
+    let from = dock::restore_origin(h);
+    if from.right > from.left {
+        return restore(h, from);
+    }
+    false
 }

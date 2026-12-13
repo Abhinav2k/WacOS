@@ -2389,8 +2389,10 @@ pub fn activate(a: &mut App) {
             force_foreground(target);
         } else if let Some(target) = windows().next() {
             crate::jogo::minimizar_para(target);
-            shell::restaurar(target);
-            force_foreground(target);
+            if !genio::restore_auto(target) {
+                shell::restaurar(target);
+                force_foreground(target);
+            }
         }
     }
 }
@@ -2416,6 +2418,10 @@ pub fn hide(a: &mut App) {
                 s().oculta_genio = z;
             }
             z = GetWindow(z, GW_HWNDNEXT).unwrap_or_default();
+        }
+        if !s().oculta_genio.0.is_null() {
+            let mut r = RECT::default();
+            crate::genio::on_min_rect(s().oculta_genio, &mut r);
         }
         for h in &hs {
             let _ = ShowWindowAsync(*h, SW_MINIMIZE);
