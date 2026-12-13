@@ -1241,3 +1241,7 @@
 { L"Compacto (visualizador)", L"Compact (visualizer)" },
 { L"Sons da Siri e do Spotlight", L"Siri and Spotlight sounds" },
 { L"Toca efeitos sonoros ao abrir ou usar a Siri e o Spotlight (usa sons\\siri\\*.wav se presentes).", L"Plays sound effects when opening or using Siri and Spotlight (uses sons\\siri\\*.wav when present)." },
+{ L"Integrar com iSla (Live Activities)", L"Integrate with iSla (Live Activities)" },
+{ L"Envia timers, downloads e notificações da ilha para o iSla via IPC local (127.0.0.1:47821, protocolo aberto MIT). Desligado por padrão.", L"Sends timers, downloads, and island notifications to iSla over local IPC (127.0.0.1:47821, MIT open protocol). Off by default." },
+{ L"Ceder o topo quando o iSla estiver ativo", L"Yield top notch when iSla is active" },
+{ L"Oculta a Ilha Dinâmica do WacOS automaticamente enquanto o iSla estiver respondendo, evitando sobreposição.", L"Automatically hides WacOS Dynamic Island while iSla is responding to avoid overlap." },

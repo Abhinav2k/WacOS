@@ -999,3 +999,7 @@
 { L"Compacto (visualizador)", L"Gọn rộng (trình hiển thị nhạc)" },
 { L"Sons da Siri e do Spotlight", L"Âm thanh cho Siri và Spotlight" },
 { L"Toca efeitos sonoros ao abrir ou usar a Siri e o Spotlight (usa sons\\siri\\*.wav se presentes).", L"Phát hiệu ứng âm thanh khi mở hoặc sử dụng Siri và Spotlight (dùng tệp sons\\siri\\*.wav nếu có)." },
+{ L"Integrar com iSla (Live Activities)", L"Tích hợp với iSla (Live Activities)" },
+{ L"Envia timers, downloads e notificações da ilha para o iSla via IPC local (127.0.0.1:47821, protocolo aberto MIT). Desligado por padrão.", L"Gửi bộ hẹn giờ, tải xuống và thông báo từ Đảo sang iSla qua IPC nội bộ (127.0.0.1:47821, giao thức mở MIT). Tắt theo mặc định." },
+{ L"Ceder o topo quando o iSla estiver ativo", L"Nhường vùng trên cùng khi iSla đang hoạt động" },
+{ L"Oculta a Ilha Dinâmica do WacOS automaticamente enquanto o iSla estiver respondendo, evitando sobreposição.", L"Tự động ẩn Dynamic Island của WacOS khi iSla đang phản hồi để tránh chồng chéo." }
