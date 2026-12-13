@@ -749,7 +749,7 @@ pub fn attach(h: HWND, mode: i32) {
             if exe_name() != "zen.exe" {
                 i.patch_r = *G_ULTIMO_PATCH.get();
             }
-            lead_w_set(lead_w(i) - *G_SETA_AJUSTE.get());
+            lead_w_set(lead_alvo(i));
             if i.cromo && gancho_abas(true) {
                 let _ = SetPropW(h, w!("MacJanelaAbas"), HANDLE(1 as *mut _));
                 refaz_barra(h); // Chrome medido: as abas começam depois dos botões do Mac

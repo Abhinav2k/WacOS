@@ -791,11 +791,48 @@ pub fn lead_w_set(v: f32) {
 }
 /// quanto a área reservada encolhe para o ˅ de verdade caber debaixo dos botões do Mac (pt)
 pub static G_SETA_AJUSTE: Global<f32> = Global::new(0.0);
+/// este processo é o Edge? (a DLL roda dentro do programa)
+pub fn eh_edge() -> bool {
+    exe_name() == "msedge.exe"
+}
+/// onde a linha das abas começa (pt): no Chrome, a área dos botões menos o ajuste do ˅ escondido. No Edge o ˅ fica
+/// visível logo depois dos botões, como no Edge do Mac (no Chrome do Mac ele fica na ponta direita; no Edge do Mac,
+/// na esquerda): a área reservada é a faixa dos botões mais uma folga, fixa, sem medida nenhuma
+pub fn lead_alvo(i: &Info) -> f32 {
+    if eh_edge() {
+        patch_l(i) + 6.0
+    } else {
+        lead_w(i) - *G_SETA_AJUSTE.get()
+    }
+}
 /// Chrome com o gancho: o ˅ (~28 pt com fundo próprio) logo depois da área reservada. Achou: a área reservada encolhe
 /// para a 1ª aba ficar no lugar de sempre, com o ˅ escondido debaixo da faixa dos botões, e a cópia dele vai para a
 /// ponta direita. Não achou (desafixado): normal.
+/// No Edge nada disso: sem cópia e sem encolher a área. Medido no Edge 159 (14/12/2026): o bloco de tinta do ˅ se
+/// funde com a 1ª aba (largura 72) e a medida alternava aceita/recusada a cada foto; cada aceite encolhia a área e
+/// refez a linha, o que mudava a medida seguinte: ~68 fotos, ~68 mudanças de lugar das cópias e ~235 voltas da faixa
+/// ao topo a cada 5 s, sem parar, com o ˅ pulando entre os botões e a ponta direita. Com a área fixa o ˅ de verdade
+/// fica à mostra na esquerda e a linha não se mexe.
 #[allow(clippy::too_many_arguments)]
 pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32, u32) -> i32, bg: u32, x0: i32, x1: i32, y0: i32, ya: i32, yb: i32, sc: f32) {
+    // com o mouse na linha das abas o realce da 1ª aba muda a medida do ˅: o ajuste só muda com o ponteiro fora dela.
+    // Maximizada, cada ajuste refaz a janela (restaurar e ampliar de novo) e o realce mudava a medida de novo: os
+    // botões do Mac e a área reservada sumiam com o mouse na 1ª aba (Discord, TON)
+    let parado = i.sobre != 0 || i.recap_on || ponteiro_na_barra(i);
+    if eh_edge() {
+        i.seta_w = 0;
+        let diag = ((lead_w_get() * sc).round() as i32 & 0xFFF) << 20;
+        unsafe {
+            let _ = SetPropW(i.owner, w!("MacJanelaSeta"), HANDLE(diag as isize as *mut _));
+        }
+        let alvo = lead_alvo(i);
+        if !parado && (lead_w_get() - alvo).abs() > 1.0 {
+            lead_w_set(alvo);
+            i.remedir = true; // mede de novo depois de o Edge refazer a linha
+            refaz_barra(i.owner);
+        }
+        return;
+    }
     let lead = x0 + (lead_w_get() * sc).round() as i32;
     // só na faixa do meio da linha (±10 pt): embaixo, o "pé" curvo da 1ª aba encosta no fundo do ˅
     let cy = (ya + yb) / 2;
@@ -849,10 +886,6 @@ pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32,
         aj = *G_SETA_AJUSTE.get() + ((i.seta_x + i.seta_w) as f32 / sc + 7.0 - alvo);
     }
     let aj = aj.max(0.0f32);
-    // com o mouse na linha das abas o realce da 1ª aba muda a medida do ˅: o ajuste só muda com o ponteiro fora dela.
-    // Maximizada, cada ajuste refaz a janela (restaurar e ampliar de novo) e o realce mudava a medida de novo: os
-    // botões do Mac e a área reservada sumiam com o mouse na 1ª aba (Discord, TON)
-    let parado = i.sobre != 0 || i.recap_on || ponteiro_na_barra(i);
     if !parado && (aj - *G_SETA_AJUSTE.get()).abs() > 1.0 {
         *G_SETA_AJUSTE.get() = aj;
         lead_w_set(lead_w(i) - aj);
