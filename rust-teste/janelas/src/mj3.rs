@@ -800,6 +800,19 @@ pub fn sample_bar(i: &mut Info) {
             bar_h = bar_h_esq;
         }
         i.bar_cor = bar_h;
+        if gancho_vivo() {
+            let h5 = f32::from_bits(G_LP_H5.load(Ordering::SeqCst));
+            let h9 = f32::from_bits(G_LP_H9.load(Ordering::SeqCst));
+            // a linha das abas do Chromium tem a altura dos botões do Windows (h9): a barra medida por cor pode parar no
+            // mínimo de 30 pt e os botões ficavam ~5 px acima das abas (Thorium); só cresce, nunca encolhe
+            if h9 >= 30.0 && h9 <= 48.0 {
+                bar_h = bar_h.max((h9 * sc) as i32);
+            }
+            if i.lp_h_log != (h5 as i32, h9 as i32, bar_h) {
+                i.lp_h_log = (h5 as i32, h9 as i32, bar_h);
+                conta(i.owner, &format!("gancho: altura original {} / {} pt, barra medida {} px", h5, h9, bar_h));
+            }
+        }
         if !i.sem_botoes_dir && i.bar_glyph != 0 {
             bar_h = i.bar_glyph; // a medida pelos botões do app vale mais (medir_barra)
         }

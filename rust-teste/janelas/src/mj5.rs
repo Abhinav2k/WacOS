@@ -1039,7 +1039,7 @@ static CHROMIUM: AtomicI32 = AtomicI32::new(-1);
 /// este processo é Chromium/Electron? (só eles recebem o modo barra própria). Calculado uma vez.
 pub fn processo_chromium() -> bool {
     if CHROMIUM.load(Ordering::SeqCst) < 0 {
-        let mut ok = ["chrome.dll", "msedge.dll", "libcef.dll", "opera_browser.dll", "vivaldi.dll"].iter().any(|d| unsafe { GetModuleHandleW(pc(&wz(d))) }.is_ok());
+        let mut ok = ["chrome.dll", "msedge.dll", "libcef.dll", "opera_browser.dll", "vivaldi.dll", "whale.dll"].iter().any(|d| unsafe { GetModuleHandleW(pc(&wz(d))) }.is_ok());
         if !ok {
             let mut p = [0u16; 260];
             let n = unsafe { GetModuleFileNameW(None, &mut p) } as usize;

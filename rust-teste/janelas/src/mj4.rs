@@ -768,7 +768,7 @@ struct GanchoChromium {
     func: u32,
     sig: [u8; 16],
 }
-const G_GANCHOS: [GanchoChromium; 13] = [
+const G_GANCHOS: [GanchoChromium; 15] = [
     // Helium 0.23.1.1 (Chromium 159.0.8154.58), informado no PR #347.
     GanchoChromium { dll: "chrome.dll", vt: 0x10144848, slot: 123, func: 0x34af9c0, sig: [0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10] },
     // Chrome 157.0.8103.79 (chrome.dll.pdb 57DD8BAFFD89996F4C4C44205044422E1): vftable 0x100845a0, slot 123
@@ -810,6 +810,15 @@ const G_GANCHOS: [GanchoChromium; 13] = [
     GanchoChromium { dll: "msedge.dll", vt: 0x12395608, slot: 159, func: 0x1085d40, sig: [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xd6, 0x48, 0x89, 0xcf, 0x0f, 0x57, 0xc0] },
     GanchoChromium { dll: "msedge.dll", vt: 0x12394a88, slot: 159, func: 0x1085e70, sig: [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xd6, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42] },
     GanchoChromium { dll: "msedge.dll", vt: 0x12395048, slot: 159, func: 0x1085e70, sig: [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xd6, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42] },
+    // Thorium 158.0.8127.41 (chrome.dll, medido no arquivo do disco): compilado com AVX, então a mesma função tem os bytes VEX
+    // (vxorps/vmovups) e não casa com a assinatura do Chrome. Achada pelas strings "BrowserFrameViewWin::*" -> vftable
+    // 0x10f50430 (Layout no slot 23, OnPaint no 89, como nos outros) e o slot 123 tem o corpo igual ao do Helium
+    GanchoChromium { dll: "chrome.dll", vt: 0x10f50430, slot: 123, func: 0x3a8a780, sig: [0x48, 0x89, 0xd0, 0xc5, 0xf8, 0x57, 0xc0, 0xc5, 0xfc, 0x11, 0x42, 0x10, 0xc5, 0xf8, 0x10, 0x81] },
+    // NAVER Whale 5.41.429.8 (whale.dll): a vftable tem 156 virtuais a mais na frente (Layout 179, OnPaint 245), então o
+    // slot esperado 123+156 = 279, mas o 279 é uma função de 3 bytes: o slot 280 tem o prólogo do Edge (xmm6-9 salvos) e
+    // foi conferido ao vivo (gancho no slot 280, faixa à esquerda, aba ao lado). O Slimjet (classe Slimjet64_WidgetWin_1,
+    // sem faixa do WacOS) não entra: nada cobre a aba lá
+    GanchoChromium { dll: "whale.dll", vt: 0x1089c968, slot: 280, func: 0x9558020, sig: [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x60, 0x44, 0x0f, 0x29, 0x4c, 0x24, 0x50, 0x44, 0x0f, 0x29] },
 ];
 /// o segundo ponteiro trocado (versões com duas tabelas apontando para a mesma função, como o Brave)
 static G_LP_SLOT2: AtomicIsize = AtomicIsize::new(0);
@@ -817,6 +826,8 @@ static G_LP_SLOT2: AtomicIsize = AtomicIsize::new(0);
 /// e a medida das abas passa a valer. Se a linha da tabela apontasse para uma função que o Chrome não usa, a faixa
 /// cobriria a 1ª aba sem recusar (as regressões da build-63)
 pub static G_LP_CHAMADO: AtomicBool = AtomicBool::new(false);
+pub static G_LP_H5: AtomicU32 = AtomicU32::new(0);
+pub static G_LP_H9: AtomicU32 = AtomicU32::new(0);
 pub fn gancho_vivo() -> bool {
     G_LP_SLOT.load(Ordering::SeqCst) != 0 && G_LP_CHAMADO.load(Ordering::SeqCst)
 }
@@ -832,6 +843,11 @@ unsafe fn layout_params_corpo(self_: *mut core::ffi::c_void, out: *mut core::ffi
     let r = orig(self_, out);
     G_LP_CHAMADO.store(true, Ordering::SeqCst);
     let need = lead_w_get();
+    if !out.is_null() {
+        let p = out as *const f32;
+        G_LP_H5.store((*p.add(5)).to_bits(), Ordering::SeqCst);
+        G_LP_H9.store((*p.add(9)).to_bits(), Ordering::SeqCst);
+    }
     if !out.is_null() && need > 0.0 {
         let p = out as *mut f32;
         if *p.add(4) < need {
