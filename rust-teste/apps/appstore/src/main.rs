@@ -1493,8 +1493,9 @@ fn tela_de(s: &str) -> Option<Tela> {
     if low.starts_with("ms-windows-store:") {
         // ms-windows-store://pdp/?productid=9NKSQGP7F2NH  |  ...://search/?query=x  |  ...://downloadsandupdates
         let q = |k: &str| -> Option<String> {
-            let i = low.find(&format!("{k}="))?;
-            let v = &s[i + k.len() + 1..];
+            // a posição vem do texto original: o to_lowercase muda o tamanho em bytes de letras como "İ"
+            let i = s.find(&format!("{k}=")).or_else(|| s.to_ascii_lowercase().find(&format!("{k}=")))?;
+            let v = s.get(i + k.len() + 1..)?;
             let f = v.find('&').unwrap_or(v.len());
             Some(v[..f].replace("%20", " ").replace('+', " "))
         };

@@ -109,8 +109,9 @@ fn our_canonical(path: &str) -> String {
     if !low.starts_with("sequoia") || low.len() < 12 {
         return path.into();
     }
-    let Some(cut) = low.find(['-', '.']) else { return path.into() };
-    if &low[cut..] == ".exe" {
+    // a posição vem do nome original (o to_lowercase muda o tamanho em bytes de letras como "İ")
+    let Some(cut) = file.find(['-', '.']) else { return path.into() };
+    if file[cut..].eq_ignore_ascii_case(".exe") {
         return path.into();
     }
     let canon = format!("{}\\{}.exe", shell::dir(), &file[..cut]);
