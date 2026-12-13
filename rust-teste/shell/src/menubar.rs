@@ -2788,7 +2788,7 @@ fn click(p: Ponto, right: bool) {
     if tipo != Some(Kind::Sound) && som::is_open() {
         som::toggle(RECT::default());
     }
-    if !(tipo == Some(Kind::Cc) && !right) && central::is_open() {
+    if tipo != Some(Kind::Cc) && central::is_open() {
         central::toggle();
     }
     if !(tipo == Some(Kind::Clock) && !right) && notificacoes::is_open() {
@@ -2870,8 +2870,9 @@ fn click(p: Ponto, right: bool) {
             }
         },
         Kind::Tray => tray::click(h.index as usize, if right { WM_RBUTTONUP } else { WM_LBUTTONUP }, spt),
-        Kind::Cc | Kind::More if h.kind == Kind::More || right => {
-            // lista dos ícones guardados: abrir, menu do app, mostrar na barra (botão direito da Central também)
+        Kind::More => {
+            // lista dos ícones guardados: abrir, menu do app, mostrar na barra. O botão direito da Central de Controle
+            // abria esta lista; no macOS ele abre a própria Central, como o esquerdo
             let icons = tray::icons();
             let mut items = Vec::new();
             // PR #517 (Enesuygurs): os ícones já desenhados na barra vão para um submenu "Barra de Menus", para não
