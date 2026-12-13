@@ -824,23 +824,16 @@ pub fn fechar(h: HWND, bar: isize) -> bool {
         }
     }
     an.a = layer;
-    // Tahoe (guia, seção 44): some com fade e encolhe para 98 % numa cubic-bezier(0.25, 1, 0.5, 1) de 0,21 s
-    let th = liquid::on();
-    let d = (if th { 0.21 } else { 0.18 }) * anim::velocidade();
+    // Fechar com fade ease-in-out suave e encolhimento equilibrado (100% -> 93%) simétrico ao abrir
+    let d = (if liquid::on() { 0.20 } else { 0.19 }) * anim::velocidade();
     const K: usize = 16;
     let (vx, vy) = virt();
     let (mut ox, mut oy, mut sx, mut sy, mut op) = (vec![0f32; K], vec![0f32; K], vec![0f32; K], vec![0f32; K], vec![0f32; K]);
     for k in 0..K {
         let t = k as f32 / (K - 1) as f32;
-        let e = t * t; // acelera saindo
-        let mut sc = 1.0 - 0.05 * e;
-        if th {
-            let q = anim::bezier(t, 0.25, 1.0, 0.5, 1.0);
-            sc = 1.0 - 0.02 * q;
-            op[k] = 1.0 - q;
-        } else {
-            op[k] = 1.0 - t * t * (3.0 - 2.0 * t);
-        }
+        let q = anim::bezier(t, 0.4, 0.0, 0.2, 1.0);
+        let sc = 1.0 - 0.07 * q;
+        op[k] = 1.0 - t * t * (3.0 - 2.0 * t);
         ox[k] = vis.left as f32 + ww as f32 * (1.0 - sc) / 2.0 - vx;
         oy[k] = vis.top as f32 + hh_ as f32 * (1.0 - sc) / 2.0 - vy;
         sx[k] = ww as f32 * sc / w as f32;
