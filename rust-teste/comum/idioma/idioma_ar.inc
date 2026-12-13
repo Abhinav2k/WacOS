@@ -1362,3 +1362,8 @@
 { L"Mostra \"Modo Jogo ligado\" no alto da tela por alguns segundos quando um jogo é reconhecido.", L"يعرض \"وضع الألعاب قيد التشغيل\" أعلى الشاشة لبضع ثوانٍ عند التعرف على لعبة." },
 { L"Modo Jogo ligado", L"وضع الألعاب قيد التشغيل" },
 { L"O jogo fica com a CPU e a placa de vídeo", L"تحصل اللعبة على أولوية المعالج وبطاقة الرسوميات" },
+{ L"Pré-visualização do ponteiro", L"معاينة المؤشر" },
+{ L"Cor do contorno do ponteiro", L"لون حدود المؤشر" },
+{ L"Cor de preenchimento do ponteiro", L"لون تعبئة المؤشر" },
+{ L"Redefinir cores do ponteiro", L"إعادة تعيين ألوان المؤشر" },
+{ L"Redefinir cores", L"إعادة تعيين الألوان" },

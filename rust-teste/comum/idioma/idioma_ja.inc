@@ -924,3 +924,8 @@
 { L"Mostra \"Modo Jogo ligado\" no alto da tela por alguns segundos quando um jogo é reconhecido.", L"ゲームが認識されると、画面上部に「ゲームモード オン」を数秒間表示します。" },
 { L"Modo Jogo ligado", L"ゲームモード オン" },
 { L"O jogo fica com a CPU e a placa de vídeo", L"ゲームがCPUとGPUを優先して使います" },
+{ L"Pré-visualização do ponteiro", L"ポインタのプレビュー" },
+{ L"Cor do contorno do ponteiro", L"ポインタの枠線カラー" },
+{ L"Cor de preenchimento do ponteiro", L"ポインタの塗りつぶしカラー" },
+{ L"Redefinir cores do ponteiro", L"ポインタのカラーをリセット" },
+{ L"Redefinir cores", L"カラーをリセット" },

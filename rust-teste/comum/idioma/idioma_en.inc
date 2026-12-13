@@ -1232,3 +1232,8 @@
 { L"Mostra \"Modo Jogo ligado\" no alto da tela por alguns segundos quando um jogo é reconhecido.", L"Shows \"Game Mode on\" at the top of the screen for a few seconds when a game is recognized." },
 { L"Modo Jogo ligado", L"Game Mode on" },
 { L"O jogo fica com a CPU e a placa de vídeo", L"The game gets the CPU and the graphics card" },
+{ L"Pré-visualização do ponteiro", L"Pointer preview" },
+{ L"Cor do contorno do ponteiro", L"Pointer outline color" },
+{ L"Cor de preenchimento do ponteiro", L"Pointer fill color" },
+{ L"Redefinir cores do ponteiro", L"Reset pointer colors" },
+{ L"Redefinir cores", L"Reset Colors" },

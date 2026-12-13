@@ -2222,6 +2222,9 @@ fn ajustes_mudaram() {
         log!("tema: {} (janelas avisadas)", u.theme);
         ponteiro::tema_leopard(u.theme == 3);
     }
+    if !shell::foto() {
+        comum::cursor::sync();
+    }
     dock::reload_settings();
     dock::apply_theme();
     menubar::apply_theme();
@@ -2965,6 +2968,9 @@ pub fn rodar(args: &[String]) -> i32 {
             ponteiro::start();
         }
         ponteiro::tema_leopard(liquid::leopard());
+        if !shell::foto() {
+            comum::cursor::sync();
+        }
         genio::create(hi);
         palco::recupera();
         if !so_dock {

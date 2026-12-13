@@ -1095,3 +1095,8 @@
 { L"Mostra \"Modo Jogo ligado\" no alto da tela por alguns segundos quando um jogo é reconhecido.", L"识别到游戏时，在屏幕顶部显示“游戏模式已开启”几秒钟。" },
 { L"Modo Jogo ligado", L"游戏模式已开启" },
 { L"O jogo fica com a CPU e a placa de vídeo", L"游戏优先使用 CPU 和 GPU" },
+{ L"Pré-visualização do ponteiro", L"指针预览" },
+{ L"Cor do contorno do ponteiro", L"指针轮廓颜色" },
+{ L"Cor de preenchimento do ponteiro", L"指针填充颜色" },
+{ L"Redefinir cores do ponteiro", L"还原指针颜色" },
+{ L"Redefinir cores", L"还原颜色" },

@@ -924,3 +924,8 @@
 { L"Mostra \"Modo Jogo ligado\" no alto da tela por alguns segundos quando um jogo é reconhecido.", L"Показывает «Игровой режим включён» вверху экрана на несколько секунд, когда игра распознана." },
 { L"Modo Jogo ligado", L"Игровой режим включён" },
 { L"O jogo fica com a CPU e a placa de vídeo", L"Игра получает приоритет на ЦП и ГП" },
+{ L"Pré-visualização do ponteiro", L"Предпросмотр указателя" },
+{ L"Cor do contorno do ponteiro", L"Цвет контура указателя" },
+{ L"Cor de preenchimento do ponteiro", L"Цвет заливки указателя" },
+{ L"Redefinir cores do ponteiro", L"Сбросить цвета указателя" },
+{ L"Redefinir cores", L"Сбросить цвета" },

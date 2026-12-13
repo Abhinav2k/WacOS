@@ -990,3 +990,8 @@
 { L"Mostra \"Modo Jogo ligado\" no alto da tela por alguns segundos quando um jogo é reconhecido.", L"Hiển thị \"Đã bật Chế độ trò chơi\" ở đầu màn hình trong vài giây khi nhận diện được trò chơi." },
 { L"Modo Jogo ligado", L"Đã bật Chế độ trò chơi" },
 { L"O jogo fica com a CPU e a placa de vídeo", L"Trò chơi được ưu tiên dùng CPU và GPU" },
+{ L"Pré-visualização do ponteiro", L"Xem trước con trỏ" },
+{ L"Cor do contorno do ponteiro", L"Màu viền con trỏ" },
+{ L"Cor de preenchimento do ponteiro", L"Màu tô con trỏ" },
+{ L"Redefinir cores do ponteiro", L"Đặt lại màu con trỏ" },
+{ L"Redefinir cores", L"Đặt lại màu" },

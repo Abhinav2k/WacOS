@@ -1160,3 +1160,8 @@
 { L"Mostra \"Modo Jogo ligado\" no alto da tela por alguns segundos quando um jogo é reconhecido.", L"Bir oyun tanındığında ekranın üstünde birkaç saniye \"Oyun Modu açık\" gösterir." },
 { L"Modo Jogo ligado", L"Oyun Modu açık" },
 { L"O jogo fica com a CPU e a placa de vídeo", L"Oyun, CPU ve GPU’da öncelik alır" },
+{ L"Pré-visualização do ponteiro", L"İmleç önizlemesi" },
+{ L"Cor do contorno do ponteiro", L"İmleç dış çizgi rengi" },
+{ L"Cor de preenchimento do ponteiro", L"İmleç dolgu rengi" },
+{ L"Redefinir cores do ponteiro", L"İmleç renklerini sıfırla" },
+{ L"Redefinir cores", L"Renkleri Sıfırla" },

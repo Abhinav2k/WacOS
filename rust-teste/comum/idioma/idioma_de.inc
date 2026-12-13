@@ -924,3 +924,8 @@
 { L"Mostra \"Modo Jogo ligado\" no alto da tela por alguns segundos quando um jogo é reconhecido.", L"Zeigt einige Sekunden lang „Spielmodus an“ oben auf dem Bildschirm, wenn ein Spiel erkannt wird." },
 { L"Modo Jogo ligado", L"Spielmodus an" },
 { L"O jogo fica com a CPU e a placa de vídeo", L"Das Spiel hat Vorrang bei CPU und GPU" },
+{ L"Pré-visualização do ponteiro", L"Zeigervorschau" },
+{ L"Cor do contorno do ponteiro", L"Zeiger-Umrissfarbe" },
+{ L"Cor de preenchimento do ponteiro", L"Zeiger-Füllfarbe" },
+{ L"Redefinir cores do ponteiro", L"Zeigerfarben zurücksetzen" },
+{ L"Redefinir cores", L"Farben zurücksetzen" },

@@ -924,3 +924,8 @@
 { L"Mostra \"Modo Jogo ligado\" no alto da tela por alguns segundos quando um jogo é reconhecido.", L"Pokazuje „Tryb gry włączony” u góry ekranu przez kilka sekund, gdy gra zostanie rozpoznana." },
 { L"Modo Jogo ligado", L"Tryb gry włączony" },
 { L"O jogo fica com a CPU e a placa de vídeo", L"Gra ma pierwszeństwo do CPU i GPU" },
+{ L"Pré-visualização do ponteiro", L"Podgląd wskaźnika" },
+{ L"Cor do contorno do ponteiro", L"Kolor konturu wskaźnika" },
+{ L"Cor de preenchimento do ponteiro", L"Kolor wypełnienia wskaźnika" },
+{ L"Redefinir cores do ponteiro", L"Przywróć kolory wskaźnika" },
+{ L"Redefinir cores", L"Przywróć kolory" },
