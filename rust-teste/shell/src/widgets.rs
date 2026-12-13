@@ -2172,6 +2172,27 @@ fn puxa_canto(i: usize, c_: &Canto, dx: i32, dy: i32) {
 fn of(h: HWND) -> Option<usize> {
     s().w.iter().position(|w| w.wnd == h || w.back == h)
 }
+// O widget de Lembretes reutiliza a janela aberta, sem mudar os outros atalhos do app.
+fn mostra_lembretes(app: &str) -> bool {
+    unsafe {
+        let Ok(h) = FindWindowW(w!("LembretesJanela"), None) else { return false };
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if pid == 0 || !apps::exe_of_pid(pid).eq_ignore_ascii_case(app) || !IsWindow(h).as_bool() {
+            return false;
+        }
+        if IsIconic(h).as_bool() {
+            let _ = ShowWindowAsync(h, SW_RESTORE);
+        } else if !IsWindowVisible(h).as_bool() {
+            let _ = ShowWindowAsync(h, SW_SHOW);
+        }
+        let popup = GetLastActivePopup(h);
+        let alvo = if !popup.0.is_null() && IsWindowVisible(popup).as_bool() && IsWindowEnabled(popup).as_bool() { popup } else { h };
+        shell::traz_pra_frente(alvo);
+        let _ = SetForegroundWindow(alvo);
+        true
+    }
+}
 fn click(i: usize) {
     let target: String = match s().w[i].kind {
         Kind::Weather | Kind::Sun | Kind::Moon => {
@@ -2215,6 +2236,9 @@ fn click(i: usize) {
             // os apps do WacOS; sem eles não há o que abrir
             let exe = if s().w[i].kind == Kind::Notes { comum::nomes::EXE_NOTES } else { comum::nomes::EXE_REMINDERS };
             let app = format!("{}\\{}", shell::dir(), exe);
+            if s().w[i].kind == Kind::Reminders && mostra_lembretes(&app) {
+                return;
+            }
             if std::path::Path::new(&app).exists() {
                 shell::abrir(Some("open"), &app, "", &shell::dir(), SW_SHOWNORMAL);
             }
