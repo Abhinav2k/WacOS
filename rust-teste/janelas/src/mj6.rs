@@ -30,7 +30,7 @@ pub fn open_close_eligible(h: HWND) -> bool {
             }
         }
         let c = class_name(h);
-        if c == "#32768" || c == "tooltips_class32" {
+        if c == "#32768" || c == "tooltips_class32" || (c == "Chrome_WidgetWin_1" && chromium_native_frame(h)) {
             return false;
         }
     }
