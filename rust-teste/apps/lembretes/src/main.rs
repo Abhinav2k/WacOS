@@ -49,6 +49,8 @@ struct Rem {
     done_at: u64,
     repeat: i32,
     parent: i32,
+    /// dia do mês escolhido para a repetição mensal/anual (0 = ainda não guardado: usa o dia do vencimento)
+    dia: u16,
 }
 #[derive(Clone, Copy)]
 struct Hit {
@@ -118,7 +120,7 @@ fn save() {
         out.push(format!("L\t{}\t{}\t{}", l.id, esc(&l.name), l.color));
     }
     for r in &a.rems {
-        out.push(format!("R\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", r.id, r.list, if r.done { 1 } else { 0 }, r.due, esc(&r.title), esc(&r.notes), if r.flag { 1 } else { 0 }, r.repeat, r.parent));
+        out.push(format!("R\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", r.id, r.list, if r.done { 1 } else { 0 }, r.due, esc(&r.title), esc(&r.notes), if r.flag { 1 } else { 0 }, r.repeat, r.parent, r.dia));
     }
     write_lines(&a.file, &out);
 }
@@ -136,6 +138,9 @@ fn load() {
             if f.len() >= 10 {
                 r.repeat = ni(8);
                 r.parent = ni(9);
+            }
+            if f.len() >= 11 {
+                r.dia = f[10].parse().unwrap_or(0);
             }
             a.rems.push(r);
         }
@@ -700,7 +705,11 @@ fn set_due(id: i32, opt: i32) {
         }
         _ => r.due = 0,
     }
+    atualizar_dia_repeticao(r);
     save();
+}
+fn atualizar_dia_repeticao(r: &mut Rem) {
+    r.dia = if matches!(r.repeat, 4 | 5) && r.due != 0 { from_min(r.due).wDay } else { 0 };
 }
 fn repeat_days(due: i64, days: i64) -> i64 {
     let next = to_min(&local_days(due, days));
@@ -721,8 +730,19 @@ fn advance(r: &mut Rem) {
             3 => r.due = repeat_days(r.due, 7),
             4 | 5 => {
                 let mut s = from_min(r.due);
-                (s.wYear, s.wMonth, s.wDay) = repeat::add_months(s.wYear, s.wMonth, s.wDay, if r.repeat == 4 { 1 } else { 12 });
-                r.due = to_min(&s);
+                // ancora no dia escolhido: sem ele, 31/jan -> 28/fev -> 28/mar
+                if !(1..=31).contains(&r.dia) {
+                    r.dia = s.wDay;
+                }
+                if !(1..=31).contains(&r.dia) {
+                    return;
+                }
+                (s.wYear, s.wMonth, s.wDay) = repeat::add_months(s.wYear, s.wMonth, r.dia, if r.repeat == 4 { 1 } else { 12 });
+                let next = to_min(&s);
+                if next <= r.due {
+                    return;
+                }
+                r.due = next;
             }
             _ => return,
         }
@@ -745,6 +765,16 @@ mod repeat_tests {
         let expected = repeat::add_months(year, 1, 31, 1);
         assert_eq!((next.wYear, next.wMonth, next.wDay), expected);
         assert_eq!((next.wHour, next.wMinute), (12, 30));
+    }
+
+    #[test]
+    fn advance_monthly_keeps_the_original_day() {
+        let start = SYSTEMTIME { wYear: local_now().wYear + 1, wMonth: 1, wDay: 31, wHour: 12, ..Default::default() };
+        let mut r = Rem { due: to_min(&start), repeat: 4, ..Default::default() };
+        advance(&mut r); // 28/fev (fevereiro não tem 31)
+        advance(&mut r); // com o dia guardado volta para 31, não fica no 28
+        let s = from_min(r.due);
+        assert_eq!((s.wMonth, s.wDay), (3, 31));
     }
 
     #[test]
@@ -919,12 +949,20 @@ fn row_menu(id: i32, scr: POINT) {
             106 => {
                 let mut d = r.due;
                 if pick_date_time(&mut d) {
-                    find_rem(id).unwrap().due = d;
+                    let rem = find_rem(id).unwrap();
+                    if rem.due != d {
+                        rem.due = d;
+                        atualizar_dia_repeticao(rem);
+                    }
                     save();
                 }
             }
             400..=405 => {
-                find_rem(id).unwrap().repeat = c - 400;
+                let r = find_rem(id).unwrap();
+                if r.repeat != c - 400 {
+                    r.repeat = c - 400;
+                    atualizar_dia_repeticao(r);
+                }
                 if c > 400 && r.due == 0 {
                     set_due(id, 3);
                 }
