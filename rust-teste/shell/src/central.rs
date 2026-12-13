@@ -778,6 +778,33 @@ fn localsend() -> Option<String> {
         achou
     }
 }
+/// liga ou desliga o Foco de verdade: o Assistente de Foco do Windows (o "Não Perturbe" dele: sem toast, sem som de
+/// notificação, os apps sabem que é para não incomodar) e o ToastEnabled, que os banners do WacOS e a Central leem.
+/// Só o registro não bastava: o Windows não percebe a mudança dele até reiniciar, e o som das notificações continuava
+fn aplica_foco(on: bool) {
+    reg_set_dw(PUSH, "ToastEnabled", if on { 0 } else { 1 });
+    if !shell::foto() {
+        assistente_de_foco(on);
+    }
+}
+/// o Assistente de Foco do Windows pelo estado WNF que o próprio Configurações publica
+/// (WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED: 0 desligado, 1 só prioridade, 2 só alarmes); "só alarmes" é o
+/// equivalente ao Não Perturbe do Mac. Sem a função no ntdll (não deve acontecer), fica só o registro
+fn assistente_de_foco(on: bool) {
+    type Atualiza = unsafe extern "system" fn(*const u64, *const c_void, u32, *const c_void, *const c_void, u32, u32) -> i32;
+    const QUIETHOURS: u64 = 0x0D83_063E_A3BF_1C75;
+    unsafe {
+        use comum::windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+        let Ok(nt) = GetModuleHandleW(w!("ntdll.dll")) else { return };
+        let Some(f) = GetProcAddress(nt, s!("NtUpdateWnfStateData")) else { return };
+        let f: Atualiza = std::mem::transmute(f);
+        let perfil: u32 = if on { 2 } else { 0 };
+        let r = f(&QUIETHOURS, &perfil as *const u32 as *const c_void, 4, std::ptr::null(), std::ptr::null(), 0, 0);
+        if r != 0 {
+            log!("foco: o Assistente de Foco do Windows recusou (0x{r:08X})");
+        }
+    }
+}
 pub(crate) fn toasts_do_windows_ligados() -> bool {
     reg_dw(PUSH, "ToastEnabled", 1) != 0
 }
@@ -1255,7 +1282,7 @@ fn read_fast_agora() {
             mute = v.GetMute().map(|m| m.as_bool()).unwrap_or(false);
         }
     }
-    let focus = !toasts_do_windows_ligados();
+    let focus = foco_ligado();
     let air = reg_dw(CDP, "NearShareChannelUserAuthzPolicy", 0) as i32;
     let mut radio_live: [Option<i32>; 2] = [None, None];
     if !shell::foto() {
@@ -3869,7 +3896,7 @@ fn click(p: Ponto) {
                     Det::Foco => {
                         // um modo: liga o Foco (notificações silenciadas) nele; o mesmo de novo desliga
                         let on = foco_modo(st0.focus) != hit.arg;
-                        reg_set_dw(PUSH, "ToastEnabled", if on { 0 } else { 1 });
+                        aplica_foco(on);
                         if on {
                             shell::set_setting("foco_modo", &hit.arg.to_string());
                         }
@@ -3999,7 +4026,7 @@ fn click(p: Ponto) {
             return;
         }
         HitId::Focus => {
-            reg_set_dw(PUSH, "ToastEnabled", if st.focus { 1 } else { 0 });
+            aplica_foco(!st.focus);
             with_st(|s| s.focus = !st.focus);
         }
         HitId::Mission => {
@@ -4187,7 +4214,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
                 cs.press_at = anim::now();
                 ui::frame_clock(h, WM_CC_FRAME, true);
             }
-            // Wi-Fi, Bluetooth e Som podem ser arrastados para a barra de menus, como no Mac: o clique deles espera o
+            // Wi-Fi, Bluetooth, Som e Foco podem ser arrastados para a barra de menus, como no Mac: o clique deles espera o
             // botão subir (sem ter arrastado) para não ligar ou desligar nada só por pegar o módulo
             let p = lp_pt(h, l);
             if !cs.editing && cs.detail.is_none() {
@@ -4520,10 +4547,35 @@ pub fn ilha_brilho(v: f32) {
         bright_pedir(v);
     }
 }
+/// o item Foco da barra de menus: o Não Perturbe está ligado (as notificações do Windows silenciadas)?
+pub fn foco_ligado() -> bool {
+    !toasts_do_windows_ligados() || assistente_ligado()
+}
+/// o Assistente de Foco do Windows está ligado (pelo WacOS, pelo Windows ou por uma regra automática dele)?
+fn assistente_ligado() -> bool {
+    type Le = unsafe extern "system" fn(*const u64, *const c_void, *const c_void, *mut u32, *mut c_void, *mut u32) -> i32;
+    const QUIETHOURS: u64 = 0x0D83_063E_A3BF_1C75;
+    unsafe {
+        use comum::windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+        let Ok(nt) = GetModuleHandleW(w!("ntdll.dll")) else { return false };
+        let Some(f) = GetProcAddress(nt, s!("NtQueryWnfStateData")) else { return false };
+        let f: Le = std::mem::transmute(f);
+        let (mut carimbo, mut perfil, mut tam) = (0u32, 0u32, 4u32);
+        f(&QUIETHOURS, std::ptr::null(), std::ptr::null(), &mut carimbo, &mut perfil as *mut u32 as *mut c_void, &mut tam) == 0 && tam == 4 && perfil != 0
+    }
+}
+/// o item Foco da barra de menus liga ou desliga o Não Perturbe (o mesmo registro da Central de Controle)
+pub fn foco_definir(on: bool) {
+    aplica_foco(on);
+    if on {
+        shell::set_setting("foco_modo", "0");
+    }
+    with_st(|s| s.focus = on);
+}
 pub fn ilha_foco() {
     let f = with_st(|s| s.focus);
     if !shell::foto() {
-        reg_set_dw(PUSH, "ToastEnabled", if f { 1 } else { 0 });
+        aplica_foco(!f);
     }
     with_st(|s| s.focus = !f);
 }
@@ -4685,6 +4737,7 @@ fn item_da_barra(id: HitId) -> Option<(&'static str, &'static str, u16)> {
         HitId::WifiBtn | HitId::Wifi => Some(("barra_wifi", "wifi", 0xE701)),
         HitId::BtBtn | HitId::Bt => Some(("barra_bluetooth", "proprio.bluetooth", 0xE702)),
         HitId::Sound => Some(("barra_som", "speaker.wave.3.fill", 0xE767)),
+        HitId::Focus | HitId::FocusText => Some(("barra_foco", "moon.fill", 0xE708)),
         _ => None,
     }
 }
@@ -4693,6 +4746,7 @@ fn modulo_caixa(id: HitId) -> RectF {
     let par = match id {
         HitId::WifiBtn | HitId::Wifi => [HitId::WifiBtn, HitId::Wifi],
         HitId::BtBtn | HitId::Bt => [HitId::BtBtn, HitId::Bt],
+        HitId::Focus | HitId::FocusText => [HitId::Focus, HitId::FocusText],
         _ => [id, id],
     };
     let mut r: Option<RectF> = None;
@@ -4816,6 +4870,7 @@ fn fantasma_arrasta(a: &Arrasto, c_: POINT) {
     let (titulo, sub, ligado) = match a.chave {
         "barra_wifi" => ("Wi‑Fi".to_string(), if st.radio[0] == 1 { if st.ssid.is_empty() { tr("Ligado") } else { st.ssid.clone() } } else { tr("Desligado") }, st.radio[0] == 1),
         "barra_bluetooth" => ("Bluetooth".to_string(), if st.radio[1] == 1 { tr("Ligado") } else { tr("Desligado") }, st.radio[1] == 1),
+        "barra_foco" => (tr("Foco"), if foco_ligado() { tr("Ligado") } else { tr("Desligado") }, foco_ligado()),
         _ => (tr("Som"), String::new(), true),
     };
     let (sym, fb) = (a.sym, a.fb);
@@ -4827,7 +4882,9 @@ fn fantasma_arrasta(a: &Arrasto, c_: POINT) {
             rt.FillRoundedRectangle(&comum::rr(rf(0.0, 0.0, wpt, hpt), 10.0, 10.0), &b);
             let d = (hpt - 12.0).min(32.0);
             let cx = 6.0 + d / 2.0;
-            b.SetColor(&if ligado { col(0.04, 0.52, 1.0, 0.85) } else { col(1.0, 1.0, 1.0, 0.25) });
+            // o Foco é índigo, como o módulo dele na Central
+            let cor_ligado = if a.chave == "barra_foco" { col(0.37, 0.36, 0.90, 0.85) } else { col(0.04, 0.52, 1.0, 0.85) };
+            b.SetColor(&if ligado { cor_ligado } else { col(1.0, 1.0, 1.0, 0.25) });
             rt.FillEllipse(&comum::ell(pt(cx, hpt / 2.0), d / 2.0, d / 2.0), &b);
             b.SetColor(&col(1.0, 1.0, 1.0, 0.9));
             fantasma_simbolo(rt, sym, fb, rf(cx - d * 0.3, hpt / 2.0 - d * 0.3, cx + d * 0.3, hpt / 2.0 + d * 0.3), &b);
