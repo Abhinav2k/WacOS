@@ -1100,3 +1100,4 @@
 { L"Cor de preenchimento do ponteiro", L"指针填充颜色" },
 { L"Redefinir cores do ponteiro", L"还原指针颜色" },
 { L"Redefinir cores", L"还原颜色" },
+{ L"Energia (Monitor)", L"能源" },

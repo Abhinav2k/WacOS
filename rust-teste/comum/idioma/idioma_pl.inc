@@ -929,3 +929,4 @@
 { L"Cor de preenchimento do ponteiro", L"Kolor wypełnienia wskaźnika" },
 { L"Redefinir cores do ponteiro", L"Przywróć kolory wskaźnika" },
 { L"Redefinir cores", L"Przywróć kolory" },
+{ L"Energia (Monitor)", L"Energia" },

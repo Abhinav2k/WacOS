@@ -247,6 +247,16 @@ fn hm(m: i64) -> String {
     let s = from_min(m);
     format!("{}:{:02}", s.wHour, s.wMinute)
 }
+/// título do mês: em chinês/japonês/coreano o ano vem antes (2026年12月)
+fn titulo_ano_mes(ano: u16, mes: &str) -> (String, String) {
+    if matches!(idioma::current(), idioma::ZH | idioma::ZHTW | idioma::JA) {
+        (format!("{ano}年"), mes.to_string())
+    } else if idioma::current() == idioma::KO {
+        (format!("{ano}년"), mes.to_string())
+    } else {
+        (mes.to_string(), ano.to_string())
+    }
+}
 fn mes_cap(m: i32) -> String {
     let mn = month_name(m);
     if idioma::en() {
@@ -373,10 +383,10 @@ fn recuo_dir() -> f32 {
 
 fn toolbar(sz: (f32, f32), dark: bool, text_c: Cor, gray: Cor) {
     let an = from_min(a().anchor);
-    let mon = mes_cap(an.wMonth as i32);
+    let (mon, ano) = titulo_ano_mes(an.wYear, &mes_cap(an.wMonth as i32));
     let mw = text_w(tf("month"), &mon);
     text(&mon, tf("month"), rf(20.0, 12.0, 20.0 + mw + 4.0, 52.0), text_c);
-    text(&an.wYear.to_string(), tf("year"), rf(26.0 + mw, 12.0, 26.0 + mw + 120.0, 52.0), gray);
+    text(&ano, tf("year"), rf(26.0 + mw, 12.0, 26.0 + mw + 120.0, 52.0), gray);
     let names = ["Dia", "Semana", "Mês", "Ano"];
     let seg_w = 70.0;
     let sx = sz.0 / 2.0 - seg_w * 2.0;
@@ -614,7 +624,9 @@ fn mini_month(x0: f32, bottom: f32, dark: bool, text_c: Cor) {
     let first = week_start(ms);
     let am = from_min(ms);
     let ty = bottom - 190.0;
-    text(&format!("{} {}", mes_cap(am.wMonth as i32), am.wYear), tf("minit"), rf(x0 + 40.0, ty - 10.0, x0 + 180.0, ty + 10.0), soft);
+    let (p1, p2) = titulo_ano_mes(am.wYear, &mes_cap(am.wMonth as i32));
+    let sep = if p1.ends_with("年") || p1.ends_with("년") { "" } else { " " };
+    text(&format!("{p1}{sep}{p2}"), tf("minit"), rf(x0 + 40.0, ty - 10.0, x0 + 180.0, ty + 10.0), soft);
     let pv = rf(x0 + 16.0, ty - 10.0, x0 + 36.0, ty + 10.0);
     let nx = rf(x0 + 184.5, ty - 10.0, x0 + 204.5, ty + 10.0);
     text("‹", tf("month"), rf(pv.left, pv.top - 8.0, pv.right, pv.bottom + 4.0), soft);
@@ -815,13 +827,13 @@ fn paint_golden() {
     hit(12, 0, 0, srch);
     bar_button(srch);
     let an = from_min(a().anchor);
-    let mon = if a().view == V_YEAR { String::new() } else { mes_cap(an.wMonth as i32) };
+    let (mon, ano) = if a().view == V_YEAR { (String::new(), an.wYear.to_string()) } else { titulo_ano_mes(an.wYear, &mes_cap(an.wMonth as i32)) };
     let tx = cl + 16.5;
-    let mw = if mon.is_empty() { 0.0 } else { text_w(tf("titleg"), &mon) + 10.0 };
+    let mw = if mon.is_empty() { 0.0 } else { text_w(tf("titleg"), &mon) + if mon.ends_with("年") || mon.ends_with("년") { 2.0 } else { 10.0 } };
     if !mon.is_empty() {
         text(&mon, tf("titleg"), rf(tx, 58.0, tx + mw + 4.0, 100.0), text_c);
     }
-    text(&an.wYear.to_string(), tf("titleyg"), rf(tx + mw, 58.0, tx + mw + 160.0, 100.0), text_c);
+    text(&ano, tf("titleyg"), rf(tx + mw, 58.0, tx + mw + 160.0, 100.0), text_c);
     let pill = if dark { rgb(255, 255, 255, 0.12) } else { rgb(234, 234, 234, 1.0) };
     let nx = rf(cr - 34.5, 69.0, cr - 10.5, 93.0);
     let td = rf(nx.left - 71.0, 69.0, nx.left - 6.0, 93.0);

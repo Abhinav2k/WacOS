@@ -1367,3 +1367,4 @@
 { L"Cor de preenchimento do ponteiro", L"لون تعبئة المؤشر" },
 { L"Redefinir cores do ponteiro", L"إعادة تعيين ألوان المؤشر" },
 { L"Redefinir cores", L"إعادة تعيين الألوان" },
+{ L"Energia (Monitor)", L"الطاقة" },

@@ -929,3 +929,4 @@
 { L"Cor de preenchimento do ponteiro", L"포인터 채우기 색상" },
 { L"Redefinir cores do ponteiro", L"포인터 색상 재설정" },
 { L"Redefinir cores", L"색상 재설정" },
+{ L"Energia (Monitor)", L"에너지" },

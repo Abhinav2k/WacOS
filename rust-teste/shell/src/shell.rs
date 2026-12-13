@@ -371,11 +371,16 @@ pub fn hora(st: &SYSTEMTIME, segundos: bool, ampm: bool) -> String {
     let mut suf = [0u16; 16];
     let n = unsafe { GetLocaleInfoEx(PCWSTR::null(), if st.wHour < 12 { LOCALE_S1159 } else { LOCALE_S2359 }, Some(&mut suf)) };
     let sufixo = if n > 1 { from_w(&suf) } else if st.wHour < 12 { "AM".into() } else { "PM".into() };
-    let mut r = if segundos { format!("{h}:{:02}:{:02}", st.wMinute, st.wSecond) } else { format!("{h}:{:02}", st.wMinute) };
-    if ampm {
-        r += &format!(" {sufixo}");
+    let r = if segundos { format!("{h}:{:02}:{:02}", st.wMinute, st.wSecond) } else { format!("{h}:{:02}", st.wMinute) };
+    if !ampm {
+        return r;
     }
-    r
+    // em chinês o AM/PM vem antes da hora (下午 12:39, como no macOS de Taiwan)
+    if matches!(comum::idioma::current(), comum::idioma::ZH | comum::idioma::ZHTW) {
+        format!("{sufixo} {r}")
+    } else {
+        format!("{r} {sufixo}")
+    }
 }
 /// a pasta do programa por trás de um item da pasta Aplicativos, de um atalho ou de um .exe (issue #38: DELTARUNE)
 pub fn pasta_do_app(alvo: &str) -> String {

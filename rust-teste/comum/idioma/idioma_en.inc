@@ -1237,3 +1237,4 @@
 { L"Cor de preenchimento do ponteiro", L"Pointer fill color" },
 { L"Redefinir cores do ponteiro", L"Reset pointer colors" },
 { L"Redefinir cores", L"Reset Colors" },
+{ L"Energia (Monitor)", L"Energy" },

@@ -1165,3 +1165,4 @@
 { L"Cor de preenchimento do ponteiro", L"İmleç dolgu rengi" },
 { L"Redefinir cores do ponteiro", L"İmleç renklerini sıfırla" },
 { L"Redefinir cores", L"Renkleri Sıfırla" },
+{ L"Energia (Monitor)", L"Enerji" },

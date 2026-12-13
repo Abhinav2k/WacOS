@@ -929,3 +929,4 @@
 { L"Cor de preenchimento do ponteiro", L"Цвет заливки указателя" },
 { L"Redefinir cores do ponteiro", L"Сбросить цвета указателя" },
 { L"Redefinir cores", L"Сбросить цвета" },
+{ L"Energia (Monitor)", L"Энергосбережение" },

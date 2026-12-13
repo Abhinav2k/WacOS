@@ -929,3 +929,4 @@
 { L"Cor de preenchimento do ponteiro", L"ポインタの塗りつぶしカラー" },
 { L"Redefinir cores do ponteiro", L"ポインタのカラーをリセット" },
 { L"Redefinir cores", L"カラーをリセット" },
+{ L"Energia (Monitor)", L"エネルギー" },

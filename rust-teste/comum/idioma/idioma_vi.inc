@@ -995,3 +995,4 @@
 { L"Cor de preenchimento do ponteiro", L"Màu tô con trỏ" },
 { L"Redefinir cores do ponteiro", L"Đặt lại màu con trỏ" },
 { L"Redefinir cores", L"Đặt lại màu" },
+{ L"Energia (Monitor)", L"Năng lượng" },

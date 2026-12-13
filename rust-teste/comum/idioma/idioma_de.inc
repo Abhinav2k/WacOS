@@ -929,3 +929,4 @@
 { L"Cor de preenchimento do ponteiro", L"Zeiger-Füllfarbe" },
 { L"Redefinir cores do ponteiro", L"Zeigerfarben zurücksetzen" },
 { L"Redefinir cores", L"Farben zurücksetzen" },
+{ L"Energia (Monitor)", L"Energie" },
