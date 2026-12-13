@@ -996,3 +996,4 @@
 { L"Redefinir cores do ponteiro", L"Đặt lại màu con trỏ" },
 { L"Redefinir cores", L"Đặt lại màu" },
 { L"Energia (Monitor)", L"Năng lượng" },
+{ L"Compacto (visualizador)", L"Gọn rộng (trình hiển thị nhạc)" },
