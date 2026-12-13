@@ -821,6 +821,8 @@ pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32,
     let parado = i.sobre != 0 || i.recap_on || ponteiro_na_barra(i);
     if eh_edge() {
         i.seta_w = 0;
+        i.seta_pend_n = 0;
+        i.seta_aj_n = 0;
         let diag = ((lead_w_get() * sc).round() as i32 & 0xFFF) << 20;
         unsafe {
             let _ = SetPropW(i.owner, w!("MacJanelaSeta"), HANDLE(diag as isize as *mut _));
@@ -856,7 +858,7 @@ pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32,
         x += 1;
     }
     let w_ = e - s + 1;
-    i.seta_w = 0;
+    let mut m = [0; 4]; // a medida desta foto: x, y, largura, altura do ˅ (largura 0: não achou)
     if s >= 0 && w_ >= (18.0 * sc) as i32 && w_ <= (44.0 * sc) as i32 && s <= lead + (14.0 * sc) as i32 {
         let (mut ymin, mut ymax) = (i32::MAX, -1);
         for xx in s + 2..=e - 2 {
@@ -868,16 +870,34 @@ pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32,
             }
         }
         if ymax > ymin {
-            i.seta_x = s - x0;
-            i.seta_w = w_;
-            i.seta_y = ymin - y0;
-            i.seta_h = ymax - ymin + 1;
+            m = [s - x0, ymin - y0, w_, ymax - ymin + 1];
         }
     }
     // diagnóstico: onde achou o ˅ e onde a busca começou
     let diag = (if s < 0 { 0 } else { (s - x0) & 0xFFF }) | (if w_ > 0 { w_ & 0xFF } else { 0 }) << 12 | ((lead - x0) & 0xFFF) << 20;
     unsafe {
         let _ = SetPropW(i.owner, w!("MacJanelaSeta"), HANDLE(diag as isize as *mut _));
+    }
+    // aparecer/sumir só vale repetido numa segunda foto (como a recusa, issue #497): o bloco de tinta do ˅ às vezes
+    // se funde com a 1ª aba e a medida alterna a cada foto; sem a confirmação a cópia pulava e cada troca refez a
+    // linha, o que mudava a medida seguinte (o vai-e-vem do Edge 159, 14/12/2026)
+    if (m[2] != 0) == (i.seta_w != 0) {
+        i.seta_pend_n = 0;
+        [i.seta_x, i.seta_y, i.seta_w, i.seta_h] = m;
+    } else {
+        let perto = m[2] == 0 || ((m[0] - i.seta_pend[0]).abs() <= 2 && (m[2] - i.seta_pend[2]).abs() <= 2);
+        if i.seta_pend_n > 0 && (i.seta_pend[2] != 0) == (m[2] != 0) && perto {
+            i.seta_pend_n += 1;
+        } else {
+            i.seta_pend = m;
+            i.seta_pend_n = 1;
+        }
+        if i.seta_pend_n >= 2 {
+            i.seta_pend_n = 0;
+            [i.seta_x, i.seta_y, i.seta_w, i.seta_h] = m;
+        } else {
+            i.remedir = true; // confere na próxima foto
+        }
     }
     let (lx0, lp, lr) = lights_layout(i);
     let alvo = lx0 + 2.0 * lp + lr + 16.0; // onde a 1ª aba fica (pt)
@@ -886,11 +906,37 @@ pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32,
         aj = *G_SETA_AJUSTE.get() + ((i.seta_x + i.seta_w) as f32 / sc + 7.0 - alvo);
     }
     let aj = aj.max(0.0f32);
+    // o ajuste também só muda com a mesma medida duas vezes seguidas, e 4 trocas em 2 min congelam ele por 30 s
+    // (como a recusa, issue #497): uma alternância aceita/recusada não pode refazer a linha sem parar
+    let agora = tick();
+    if i.seta_trocas > 0 && i.seta_troca_at != 0 && agora.wrapping_sub(i.seta_troca_at) > 120_000 {
+        i.seta_trocas = 0; // sem trocar há 2 min: conta de novo
+    }
+    if i.seta_trocas >= 4 && i.seta_pausa_ate != 0 && (agora.wrapping_sub(i.seta_pausa_ate) as i32) >= 0 {
+        i.seta_trocas = 0;
+        i.seta_pausa_ate = 0;
+    }
     if !parado && (aj - *G_SETA_AJUSTE.get()).abs() > 1.0 {
-        *G_SETA_AJUSTE.get() = aj;
-        lead_w_set(lead_w(i) - aj);
-        i.remedir = true; // mede de novo depois de o Chrome refazer a linha
-        refaz_barra(i.owner);
+        if i.seta_trocas >= 4 {
+            if i.seta_pausa_ate == 0 {
+                i.seta_pausa_ate = agora.wrapping_add(30_000) | 1;
+            }
+            i.seta_aj_n = 0;
+        } else if i.seta_aj_n > 0 && (aj - i.seta_aj_pend).abs() <= 1.0 {
+            i.seta_aj_n = 0;
+            i.seta_trocas = i.seta_trocas.saturating_add(1);
+            i.seta_troca_at = agora | 1;
+            *G_SETA_AJUSTE.get() = aj;
+            lead_w_set(lead_w(i) - aj);
+            i.remedir = true; // mede de novo depois de o Chrome refazer a linha
+            refaz_barra(i.owner);
+        } else {
+            i.seta_aj_pend = aj;
+            i.seta_aj_n = 1;
+            i.remedir = true; // confere na próxima foto
+        }
+    } else if (aj - *G_SETA_AJUSTE.get()).abs() <= 1.0 {
+        i.seta_aj_n = 0;
     }
 }
 /// sem o Shell (ShellMensagens) e sem o WacOSTitleBars (WacOSBarrasDeTitulo) há mais de 20 s? Confere no máximo a cada

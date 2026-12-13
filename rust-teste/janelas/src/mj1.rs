@@ -131,6 +131,17 @@ pub struct Info {
     pub seta_w: i32,
     pub seta_h: i32,
     pub th_seta: isize,
+    /// medida do ˅ que contradiz a forma atual (apareceu/sumiu), esperando a confirmação de uma segunda (como a
+    /// recusa, issue #497): uma foto só não faz a cópia aparecer nem sumir
+    pub seta_pend: [i32; 4],
+    pub seta_pend_n: u8,
+    /// ajuste candidato esperando a segunda medida igual; e quantas vezes o ajuste já trocou nesta janela (4 trocas
+    /// em 2 min congelam o ajuste por 30 s, como a recusa)
+    pub seta_aj_pend: f32,
+    pub seta_aj_n: u8,
+    pub seta_trocas: u8,
+    pub seta_troca_at: u32,
+    pub seta_pausa_ate: u32,
     /// o mouse está em cima de: 1 o grupo movido, 2 o ˅, 3 o grupo da direita (repassado ao app)
     pub sobre: i32,
     pub bar_glyph: i32,
@@ -290,6 +301,13 @@ impl Info {
             seta_w: 0,
             seta_h: 0,
             th_seta: 0,
+            seta_pend: [0; 4],
+            seta_pend_n: 0,
+            seta_aj_pend: 0.0,
+            seta_aj_n: 0,
+            seta_trocas: 0,
+            seta_troca_at: 0,
+            seta_pausa_ate: 0,
             sobre: 0,
             bar_glyph: 0,
             bar_cor: 0,
