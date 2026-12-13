@@ -4616,6 +4616,74 @@ pub fn watchdog(args: &[String]) -> bool {
     }
     true
 }
+// ---------------------------------------------------------------------------
+// Vigia da partida: o vigia da mesa só começa no fim da partida (mesa::start). Se o Shell registrado como shell do
+// Windows caísse, travasse ou desistisse antes disso (Direct2D indisponível, janelas não criadas, pânico), ninguém
+// abria o Explorador e a tela ficava preta até reiniciar o PC. Este ajudante nasce logo no começo e só cuida disso.
+fn nome_pronta(pid: u32) -> Vec<u16> {
+    wz(&format!("SequoiaShellPartidaPronta-{pid}"))
+}
+/// no começo da partida: com o Shell registrado no Winlogon e sem Explorador, abre o vigia da partida
+pub fn vigia_partida_inicia() {
+    if shell::foto() || !winlogon_is_ours() || !explorer_progman().0.is_null() {
+        return;
+    }
+    unsafe {
+        let pid = GetCurrentProcessId();
+        // o evento fica aberto até o Shell sair (o vigia o abre pelo nome)
+        let _ = CreateEventW(None, true, false, pc(&nome_pronta(pid)));
+        let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new(&exe).arg("--vigia-partida").arg(pid.to_string()).creation_flags(0x0800_0000).spawn();
+    }
+}
+/// fim da partida (o vigia da mesa já está de pé): o vigia da partida sai
+pub fn vigia_partida_pronta() {
+    unsafe {
+        if let Ok(h) = OpenEventW(EVENT_MODIFY_STATE, false, pc(&nome_pronta(GetCurrentProcessId()))) {
+            let _ = SetEvent(h);
+            let _ = CloseHandle(h);
+        }
+    }
+}
+/// WacOSShell.exe --vigia-partida <pid>: o Shell saiu antes de ficar pronto, ou ficou 2 min sem ficar pronto, e não há
+/// Explorador: abre o Explorador (encerrando o Shell preso) para a tela não ficar preta
+pub fn vigia_partida(args: &[String]) -> bool {
+    let Some(i) = args.iter().position(|a| a == "--vigia-partida") else { return false };
+    let pid: u32 = args.get(i + 1).and_then(|p| p.parse().ok()).unwrap_or(0);
+    unsafe {
+        let Ok(proc_) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid) else { return true };
+        let pronta = OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, pc(&nome_pronta(pid))).unwrap_or_default();
+        let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        let log_path = format!("{}\\shell.log", parent(&exe));
+        let vlog = |t: &str| {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(&log_path) {
+                let st = GetLocalTime();
+                let _ = writeln!(f, "{:02}:{:02}:{:02} vigia da partida: {t}", st.wHour, st.wMinute, st.wSecond);
+            }
+        };
+        let r = if pronta.is_invalid() { WaitForSingleObject(proc_, 120_000) } else { WaitForMultipleObjects(&[pronta, proc_], false, 120_000) };
+        let saiu = if pronta.is_invalid() { r == WAIT_OBJECT_0 } else { r.0 == WAIT_OBJECT_0.0 + 1 };
+        let pronto = !pronta.is_invalid() && r == WAIT_OBJECT_0;
+        if !pronto && GetSystemMetrics(SM_SHUTTINGDOWN) == 0 && explorer_progman().0.is_null() {
+            if saiu {
+                vlog("o Shell saiu antes de terminar a partida; abrindo o Explorador");
+            } else {
+                vlog("o Shell não terminou a partida em 2 min; encerrando e abrindo o Explorador");
+                let _ = TerminateProcess(proc_, 1);
+                WaitForSingleObject(proc_, 5000);
+            }
+            start_explorer("vigia da partida");
+        }
+        for h in [pronta, proc_] {
+            if !h.is_invalid() {
+                let _ = CloseHandle(h);
+            }
+        }
+    }
+    true
+}
 /// modo foto: os ícones da Área de Trabalho do usuário por cima do papel de parede (lê a pasta e o mesa.txt, nunca grava)
 pub fn foto(tela_w: i32, tela_h: i32, escala: f32) {
     let st = s();
