@@ -1,0 +1,395 @@
+diff --git a/shell/auth/authux/consolelogon/lib/macfundo.h b/shell/auth/authux/consolelogon/lib/macfundo.h
+index c842b82..0e6b390 100644
+--- a/shell/auth/authux/consolelogon/lib/macfundo.h
++++ b/shell/auth/authux/consolelogon/lib/macfundo.h
+@@ -67,16 +67,113 @@ static const wchar_t* MacInputName()
+ {
+ 	switch (PRIMARYLANGID(LOWORD((UINT_PTR)GetKeyboardLayout(0))))
+ 	{
+-	case LANG_PORTUGUESE: return L"Brasileiro";
+-	case LANG_SPANISH: return L"Español";
++	case LANG_PORTUGUESE: return L"PTB";
++	case LANG_SPANISH: return L"ESP";
++	case LANG_TURKISH: return L"TRK";
++	case LANG_GERMAN: return L"DEU";
++	case LANG_FRENCH: return L"FRA";
++	case LANG_ITALIAN: return L"ITA";
++	case LANG_RUSSIAN: return L"RUS";
++	case LANG_POLISH: return L"POL";
+ 	default: return L"ABC";
+ 	}
+ }
+ 
+-static IDWriteTextLayout* MacLayout(IDWriteFactory* dw, const wchar_t* s, const wchar_t* family, float size, DWRITE_FONT_WEIGHT weight, float boxW)
++#include <iphlpapi.h>
++#pragma comment(lib, "iphlpapi.lib")
++
++static bool MacHasFont(IDWriteFactory* dw, const wchar_t* fam)
++{
++	IDWriteFontCollection* fc = nullptr;
++	if (FAILED(dw->GetSystemFontCollection(&fc, FALSE)) || !fc)
++		return false;
++	UINT32 idx = 0;
++	BOOL exists = FALSE;
++	bool ok = SUCCEEDED(fc->FindFamilyName(fam, &idx, &exists)) && exists;
++	fc->Release();
++	return ok;
++}
++
++static void MacAuthRegStr(const wchar_t* name, const wchar_t* defVal, wchar_t* out, DWORD cap)
++{
++	DWORD cb = cap * sizeof(wchar_t);
++	if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\AuthUX", name, RRF_RT_REG_SZ, nullptr, out, &cb) != ERROR_SUCCESS || !out[0])
++		wcsncpy_s(out, cap, defVal, _TRUNCATE);
++}
++
++static DWORD MacAuthRegDword(const wchar_t* name, DWORD defVal)
++{
++	DWORD v = defVal, cb = sizeof(v);
++	if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\AuthUX", name, RRF_RT_REG_DWORD, nullptr, &v, &cb) == ERROR_SUCCESS)
++		return v;
++	return defVal;
++}
++
++static void MacResolveClockFont(IDWriteFactory* dw, const wchar_t* preset, wchar_t* famOut, size_t famCap, DWRITE_FONT_STRETCH* stretchOut)
++{
++	*stretchOut = DWRITE_FONT_STRETCH_NORMAL;
++	auto pick = [&](const wchar_t* a, const wchar_t* b) {
++		wcsncpy_s(famOut, famCap, MacHasFont(dw, a) ? a : b, _TRUNCATE);
++	};
++	if (_wcsicmp(preset, L"rounded") == 0)
++		pick(L"SF Pro Rounded", L"SF Pro Display");
++	else if (_wcsicmp(preset, L"sans") == 0)
++		pick(L"SF Pro Display", L"Segoe UI");
++	else if (_wcsicmp(preset, L"condensed") == 0)
++	{
++		if (MacHasFont(dw, L"Stencil"))
++			wcsncpy_s(famOut, famCap, L"Stencil", _TRUNCATE);
++		else
++		{
++			pick(L"Bahnschrift", L"SF Pro Display");
++			*stretchOut = DWRITE_FONT_STRETCH_CONDENSED;
++		}
++	}
++	else if (_wcsicmp(preset, L"slab") == 0)
++		pick(L"Rockwell", L"Cambria");
++	else if (_wcsicmp(preset, L"outline") == 0)
++		pick(L"SF Pro Display", L"Segoe UI");
++	else
++		pick(L"New York", L"Georgia");
++}
++
++static const wchar_t* MacNetIcon()
++{
++	ULONG sz = 16 * 1024;
++	BYTE* buf = (BYTE*)malloc(sz);
++	if (!buf)
++		return L"\xE701";
++	DWORD rc = GetAdaptersInfo((PIP_ADAPTER_INFO)buf, &sz);
++	if (rc == ERROR_BUFFER_OVERFLOW)
++	{
++		BYTE* nb = (BYTE*)realloc(buf, sz);
++		if (nb)
++		{
++			buf = nb;
++			rc = GetAdaptersInfo((PIP_ADAPTER_INFO)buf, &sz);
++		}
++	}
++	bool wired = false;
++	if (rc == ERROR_SUCCESS)
++	{
++		for (PIP_ADAPTER_INFO a = (PIP_ADAPTER_INFO)buf; a; a = a->Next)
++		{
++			const char* gw = a->GatewayList.IpAddress.String;
++			if (a->Type == MIB_IF_TYPE_ETHERNET && gw[0] && strcmp(gw, "0.0.0.0") != 0)
++			{
++				wired = true;
++				break;
++			}
++		}
++	}
++	free(buf);
++	return wired ? L"\xE839" : L"\xE701";
++}
++
++static IDWriteTextLayout* MacLayoutStretch(IDWriteFactory* dw, const wchar_t* s, const wchar_t* family, float size, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STRETCH stretch, float boxW)
+ {
+ 	IDWriteTextFormat* tf = nullptr;
+-	if (FAILED(dw->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, MacIdiomaLocale(), &tf)))
++	if (FAILED(dw->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, stretch, size, MacIdiomaLocale(), &tf)))
+ 		return nullptr;
+ 	tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+ 	tf->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+@@ -86,6 +183,11 @@ static IDWriteTextLayout* MacLayout(IDWriteFactory* dw, const wchar_t* s, const
+ 	return l;
+ }
+ 
++static IDWriteTextLayout* MacLayout(IDWriteFactory* dw, const wchar_t* s, const wchar_t* family, float size, DWRITE_FONT_WEIGHT weight, float boxW)
++{
++	return MacLayoutStretch(dw, s, family, size, weight, DWRITE_FONT_STRETCH_NORMAL, boxW);
++}
++
+ // desenha centrado em cx com a primeira linha de base em `base`
+ static void MacDrawAt(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx, float base, ID2D1Brush* br)
+ {
+@@ -107,7 +209,7 @@ static void MacDrawInkCentered(ID2D1DeviceContext* dc, IDWriteTextLayout* l, flo
+ 	dc->DrawTextLayout({ cx - l->GetMaxWidth() / 2, cy - (inkTop + inkBottom) / 2 }, l, br);
+ }
+ 
+-static void MacGlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx, float base, ID2D1BitmapBrush* vib, float sc)
++static void MacGlassTextEx(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx, float base, ID2D1BitmapBrush* vib, float sc, bool outlineOnly)
+ {
+ 	ID2D1SolidColorBrush* white = nullptr;
+ 	dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &white);
+@@ -138,20 +240,19 @@ static void MacGlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx,
+ 		shadow->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::Vector4F(0, 0, 0, 0.16f));
+ 		dc->DrawImage(shadow, D2D1::Point2F(0, 3 * sc));
+ 	}
+-	// corpo: o papel de parede desfocado e clareado através do algarismo, mais um véu branco leve
+-	if (vib)
++	if (!outlineOnly)
+ 	{
+-		vib->SetOpacity(1.f);
+-		MacDrawAt(dc, l, cx, base, vib);
++		if (vib)
++		{
++			vib->SetOpacity(1.f);
++			MacDrawAt(dc, l, cx, base, vib);
++		}
++		white->SetOpacity(vib ? 0.16f : 0.85f);
++		MacDrawAt(dc, l, cx, base, white);
+ 	}
+-	// véu branco por cima do vidro: o relógio fica encorpado e legível mesmo em papel claro (antes 0 com vidro)
+-	// macOS 27: os algarismos são o papel clareado e tingido, não brancos. Medido na captura: sobre um fundo
+-	// (95,75,60) o algarismo é (205,180,165), ~55-60% de branco por cima da cor do papel — o "vib" já traz 55%
+-	white->SetOpacity(vib ? 0.08f : 0.85f);
+-	MacDrawAt(dc, l, cx, base, white);
+ 	if (erode && ring)  // o fio de luz: a máscara menos ela mesma encolhida
+ 	{
+-		UINT32 r = max(1u, (UINT32)(3 * sc + 0.5f));
++		UINT32 r = max(1u, (UINT32)(2.2f * sc + 0.5f));
+ 		erode->SetInput(0, mask);
+ 		erode->SetValue(D2D1_MORPHOLOGY_PROP_MODE, D2D1_MORPHOLOGY_MODE_ERODE);
+ 		erode->SetValue(D2D1_MORPHOLOGY_PROP_WIDTH, r);
+@@ -159,9 +260,13 @@ static void MacGlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx,
+ 		ring->SetInput(0, mask);
+ 		ring->SetInputEffect(1, erode);
+ 		ring->SetValue(D2D1_COMPOSITE_PROP_MODE, D2D1_COMPOSITE_MODE_DESTINATION_OUT);
+-		dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 0.f), nullptr);
+-		dc->DrawImage(ring);
+-		dc->PopLayer();
++		float ringOp = outlineOnly ? 0.88f : 0.42f;
++		if (ringOp > 0.0f)
++		{
++			dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), ringOp), nullptr);
++			dc->DrawImage(ring);
++			dc->PopLayer();
++		}
+ 	}
+ 	SafeRelease(&shadow);
+ 	SafeRelease(&erode);
+@@ -171,6 +276,11 @@ static void MacGlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx,
+ 	white->Release();
+ }
+ 
++static void MacGlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx, float base, ID2D1BitmapBrush* vib, float sc)
++{
++	MacGlassTextEx(dc, l, cx, base, vib, sc, false);
++}
++
+ 
+ // escala dos elementos para qualquer resolução: tamanho em pontos (DPI) como no Mac, ajustado de leve pela altura
+ // lógica da tela (1080 = 1; 768 -> 0,85; 1440 -> 1,15; 2160 lógico -> 1,25). Posições ficam em fração da altura.
+@@ -234,10 +344,11 @@ static HBITMAP MacComposeBackground(HBITMAP wallpaper, int W, int H, const RECT*
+ 		// O modo 3 (só o papel, para a saída) não usa o desfoque: pula.
+ 		const int q = 4;
+ 		const UINT32 qw = (UINT32)(W + q - 1) / q, qh = (UINT32)(H + q - 1) / q;
++		DWORD desfoqueFundo = MacAuthRegDword(L"DesfoqueFundo", 0);
+ 		dc->GetTarget(&mainTarget);
+ 		auto targetProps = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+ 		ID2D1Bitmap1* reduzido = nullptr;
+-		if (src && mode != 3 && SUCCEEDED(dc->CreateBitmap(D2D1::SizeU(qw, qh), nullptr, 0, targetProps, &reduzido)))
++		if (src && (mode != 3 || desfoqueFundo != 0) && SUCCEEDED(dc->CreateBitmap(D2D1::SizeU(qw, qh), nullptr, 0, targetProps, &reduzido)))
+ 		{
+ 			dc->SetTarget(reduzido);
+ 			dc->BeginDraw();
+@@ -292,9 +403,18 @@ static HBITMAP MacComposeBackground(HBITMAP wallpaper, int W, int H, const RECT*
+ 		dc->Clear(g_macFundoCamada ? D2D1::ColorF(0, 0, 0, 0) : D2D1::ColorF(0.10f, 0.12f, 0.45f));  // sem papel: o azul do Sequoia
+ 		if (src && !g_macFundoCamada)
+ 		{
+-			dc->SetTransform(cover);
+-			dc->DrawBitmap(src, D2D1::RectF(0, 0, ss.width, ss.height), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+-			dc->SetTransform(D2D1::Matrix3x2F::Identity());
++			if (desfoqueFundo != 0 && blurBmp)
++			{
++				dc->SetTransform(D2D1::Matrix3x2F::Scale((float)q, (float)q));
++				dc->DrawBitmap(blurBmp, D2D1::RectF(0, 0, (float)qw, (float)qh), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
++				dc->SetTransform(D2D1::Matrix3x2F::Identity());
++			}
++			else
++			{
++				dc->SetTransform(cover);
++				dc->DrawBitmap(src, D2D1::RectF(0, 0, ss.width, ss.height), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
++				dc->SetTransform(D2D1::Matrix3x2F::Identity());
++			}
+ 		}
+ 		// a janela de login do macOS 27 escurece o papel: medido no mesmo papel (Golden Gate claro), em 8 pontos, o
+ 		// do Mac sai ~16% mais escuro que o nosso com 4% -> 19%
+@@ -362,39 +482,76 @@ static HBITMAP MacComposeBackground(HBITMAP wallpaper, int W, int H, const RECT*
+ 			MacDateTime(dateText, ARRAYSIZE(dateText), timeText, ARRAYSIZE(timeText));
+ 			if (vibBmp && SUCCEEDED(dc->CreateBitmapBrush(vibBmp, &vib)))
+ 				vib->SetTransform(D2D1::Matrix3x2F::Scale((float)q, (float)q));  // a tinta é 1/4 do tamanho
+-			// medidas do macOS 27 (Login-Window do 512 Pixels, 2x): data em 27 pt com a base a 104 pt do topo, relógio
+-			// em 128 pt (algarismos de 90 pt) com a base a 211 pt. Tamanho fixo em pontos, como no Mac: não cresce nem
+-			// encolhe com a altura da tela. A data é branca um pouco translúcida, sem sombra.
+-			if (auto* l = MacLayout(dw, dateText, L"SF Pro Display", 27 * sc, DWRITE_FONT_WEIGHT_SEMI_BOLD, (float)W))
++			wchar_t preset[32] = L"", vidro[32] = L"", clockFam[64] = L"";
++			MacAuthRegStr(L"EstiloRelogio", L"serif", preset, ARRAYSIZE(preset));
++			MacAuthRegStr(L"VidroRelogio", L"glass", vidro, ARRAYSIZE(vidro));
++			DWORD showClock = MacAuthRegDword(L"MostrarRelogio", 1);
++			DWORD peso = MacAuthRegDword(L"PesoRelogio", 700);
++			if (peso < 100) peso = 100;
++			if (peso > 900) peso = 900;
++			DWORD tam = MacAuthRegDword(L"TamRelogio", 100);
++			if (tam < 70) tam = 70;
++			if (tam > 140) tam = 140;
++			DWRITE_FONT_STRETCH stretch = DWRITE_FONT_STRETCH_NORMAL;
++			MacResolveClockFont(dw, preset, clockFam, ARRAYSIZE(clockFam), &stretch);
++			if (showClock != 0)
+ 			{
+-				br->SetColor(D2D1::ColorF(1, 1, 1, 0.80f));
+-				MacDrawAt(dc, l, W / 2.f, 104 * sc, br);
+-				l->Release();
+-			}
+-			if (auto* l = MacLayout(dw, timeText, L"SF Pro Display", 128 * sc, DWRITE_FONT_WEIGHT_SEMI_BOLD, (float)W))
+-			{
+-				MacGlassText(dc, l, W / 2.f, 211 * sc, vib, sc);
+-				l->Release();
++				float baseClock = (_wcsicmp(preset, L"condensed") == 0) ? 130.f : ((_wcsicmp(preset, L"serif") == 0 || _wcsicmp(preset, L"slab") == 0) ? 122.f : 124.f);
++				float clockSize = baseClock * sc * (tam / 100.f);
++				float dateBase = 116.f * sc;
++				float clockBase = dateBase + clockSize * 0.88f;
++				if (auto* l = MacLayout(dw, dateText, L"SF Pro Display", 24.f * sc, DWRITE_FONT_WEIGHT_SEMI_BOLD, (float)W))
++				{
++					br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f));
++					MacDrawAt(dc, l, W / 2.f, dateBase, br);
++					l->Release();
++				}
++				if (auto* l = MacLayoutStretch(dw, timeText, clockFam, clockSize, (DWRITE_FONT_WEIGHT)peso, stretch, (float)W))
++				{
++					bool isOutline = _wcsicmp(preset, L"outline") == 0;
++					bool isSolid = _wcsicmp(vidro, L"solid") == 0;
++					if (isOutline)
++						MacGlassTextEx(dc, l, W / 2.f, clockBase, vib, sc, true);
++					else if (isSolid)
++					{
++						br->SetColor(D2D1::ColorF(1, 1, 1, 0.94f));
++						MacDrawAt(dc, l, W / 2.f, clockBase, br);
++					}
++					else
++						MacGlassTextEx(dc, l, W / 2.f, clockBase, vib, sc, false);
++					l->Release();
++				}
+ 			}
+ 			(void)sy;
+ 
+-			// canto de cima: fonte de entrada e o ícone do teclado, na mesma linha dos botões de acessibilidade/energia
+-			// do layout (que ficam à direita: 30 de altura, 3 do topo, ~104 de largura; medidas em DIP, seguem o DPI)
+-			br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f));
++			// topo centro (cadeado) e canto direito (fonte de entrada, teclado, rede) alinhados com os botões do Windows
++			br->SetColor(D2D1::ColorF(1, 1, 1, 0.88f));
+ 			UINT dpi = GetDpiForSystem();
+ 			float d = (dpi ? dpi : 96) / 96.f;
+-			float cy = 18 * d, gx = W - 122 * d;
+-			MacSimb teclado = MacSimbolo(dw, L"\xDBC0\xDDF3");
+-			if (auto* l = MacLayout(dw, teclado.texto, teclado.familia, 13 * d, DWRITE_FONT_WEIGHT_NORMAL, 60 * d))  // keyboard (SF Symbols)
++			float cy = 18.f * d;
++			const wchar_t* iconFam = MacHasFont(dw, L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets";
++			if (auto* l = MacLayout(dw, L"\xE72E", iconFam, 12.f * d, DWRITE_FONT_WEIGHT_NORMAL, 40 * d))
++			{
++				MacDrawInkCentered(dc, l, W / 2.f, cy, br);
++				l->Release();
++			}
++			br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f));
++			if (auto* l = MacLayout(dw, MacNetIcon(), iconFam, 14.f * d, DWRITE_FONT_WEIGHT_NORMAL, 40 * d))
++			{
++				MacDrawInkCentered(dc, l, W - 54 * d, cy, br);
++				l->Release();
++			}
++			float gx = W - 82 * d;
++			if (auto* l = MacLayout(dw, L"\xE765", iconFam, 14.5f * d, DWRITE_FONT_WEIGHT_NORMAL, 40 * d))
+ 			{
+ 				MacDrawInkCentered(dc, l, gx, cy, br);
+ 				l->Release();
+ 			}
+-			if (auto* l = MacLayout(dw, MacInputName(), L"SF Pro Text", 12 * d, DWRITE_FONT_WEIGHT_SEMI_BOLD, 200 * d))
++			if (auto* l = MacLayout(dw, MacInputName(), L"SF Pro Text", 12.f * d, DWRITE_FONT_WEIGHT_SEMI_BOLD, 200 * d))
+ 			{
+ 				DWRITE_TEXT_METRICS tm{};
+ 				l->GetMetrics(&tm);
+-				MacDrawInkCentered(dc, l, gx - 14 * d - tm.width / 2, cy, br);
++				MacDrawInkCentered(dc, l, gx - 17 * d - tm.width / 2, cy, br);
+ 				l->Release();
+ 			}
+ 			}  // mode != 3
+diff --git a/shell/auth/authux/consolelogon/lib/maccomp.cpp b/shell/auth/authux/consolelogon/lib/maccomp.cpp
+index a108e84..e6dbdf4 100644
+--- a/shell/auth/authux/consolelogon/lib/maccomp.cpp
++++ b/shell/auth/authux/consolelogon/lib/maccomp.cpp
+@@ -933,7 +933,7 @@ void MacCompBar(int mask, RECT options)
+ 		// o nome do registro ("Portuguese (Brazil ABNT2)") é mais comprido que o rótulo curto que aparece na tela
+ 		// ("Brasileiro"); a largura do indicador, medida na tela de bloqueio em 1080p, é de 89 px até os ícones
+ 		if (*klid)
+-			kbd = 89 * d;
++			kbd = 84 * d;
+ 		static float s_kbd = -1;
+ 		if (s_kbd != kbd)
+ 		{
+@@ -949,7 +949,7 @@ void MacCompBar(int mask, RECT options)
+ 	g.bar.Offset({ cx - box / 2, cy - box / 2, 0 });
+ 	Draw(g.barS, [&](ID2D1DeviceContext* dc) {
+ 		// person.2 (SF Symbols, de dentro da SF Pro), no tamanho dos ícones ao lado
+-		{ auto s = MacSimbolo(g.dw.get(), L"\xDBC0\xDE6B"); Text(dc, s.texto, s.familia, 13 * d, DWRITE_FONT_WEIGHT_REGULAR, box / 2, box / 2, 0.95f, box); }
++		{ auto s = MacSimbolo(g.dw.get(), L"\xDBC0\xDE6B"); Text(dc, s.texto, s.familia, 14.f * d, DWRITE_FONT_WEIGHT_REGULAR, box / 2, box / 2, 0.95f, box); }
+ 	});
+ 	g.barHit[0] = { (LONG)(cx - 14 * d), (LONG)(cy - 14 * d), (LONG)(cx + 14 * d), (LONG)(cy + 14 * d) };
+ 	g.bar.Opacity(1.f);
+diff --git a/resources/authui.xml b/resources/authui.xml
+index c99db40..21b0d30 100644
+--- a/resources/authui.xml
++++ b/resources/authui.xml
+@@ -233,7 +233,7 @@
+ 				</if>
+ 			</if>
+ 			<if id="atom(ShutdownOptions)">
+-				<button width="54rp" height="30rp" padding="rect(0,0,0,0)" margin="rect(2rp,0rp,2rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
++				<button width="0rp" height="0rp" padding="rect(0,0,0,0)" margin="rect(0rp,0rp,0rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
+ 			</if>
+ 			<if id="atom(CancelPLAP)">
+ 				<button visible="false"/>
+diff --git a/resources/authui2.xml b/resources/authui2.xml
+index c99db40..21b0d30 100644
+--- a/resources/authui2.xml
++++ b/resources/authui2.xml
+@@ -233,7 +233,7 @@
+ 				</if>
+ 			</if>
+ 			<if id="atom(ShutdownOptions)">
+-				<button width="54rp" height="30rp" padding="rect(0,0,0,0)" margin="rect(2rp,0rp,2rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
++				<button width="0rp" height="0rp" padding="rect(0,0,0,0)" margin="rect(0rp,0rp,0rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
+ 			</if>
+ 			<if id="atom(CancelPLAP)">
+ 				<button visible="false"/>
+diff --git a/resources/authui3.xml b/resources/authui3.xml
+index c99db40..21b0d30 100644
+--- a/resources/authui3.xml
++++ b/resources/authui3.xml
+@@ -233,7 +233,7 @@
+ 				</if>
+ 			</if>
+ 			<if id="atom(ShutdownOptions)">
+-				<button width="54rp" height="30rp" padding="rect(0,0,0,0)" margin="rect(2rp,0rp,2rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
++				<button width="0rp" height="0rp" padding="rect(0,0,0,0)" margin="rect(0rp,0rp,0rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
+ 			</if>
+ 			<if id="atom(CancelPLAP)">
+ 				<button visible="false"/>

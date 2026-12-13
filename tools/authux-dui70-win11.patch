@@ -1,0 +1,38 @@
+diff --git a/DirectUI/Core/Element.h b/DirectUI/Core/Element.h
+index ea890d4..f9f181d 100644
+--- a/DirectUI/Core/Element.h
++++ b/DirectUI/Core/Element.h
+@@ -2,6 +2,7 @@
+ 
+ #include "Value.h"
+ 
++struct IDuiBehavior;
+ namespace DirectUI
+ {
+ 	enum PropertyFlags
+@@ -271,8 +272,8 @@ namespace DirectUI
+ 		HRESULT AddListener(IElementListener* pel);
+ 		void RemoveListener(IElementListener* pel);
+ 
+-		virtual HRESULT AddBehavior(interface IDuiBehavior* pBehavior);
+-		virtual HRESULT RemoveBehavior(interface IDuiBehavior* pBehavior);
++		virtual HRESULT AddBehavior(::IDuiBehavior* pBehavior);
++		virtual HRESULT RemoveBehavior(::IDuiBehavior* pBehavior);
+ 
+ 		void InvokeAnimation(int dAni, UINT nTypeMask);
+ 		void InvokeAnimation(UINT nTypes, UINT nInterpol, float flDuration, float flDelay, bool fPushToChildren);
+diff --git a/DirectUI/DirectUI.cpp b/DirectUI/DirectUI.cpp
+index 87eddf9..cfcd9a7 100644
+--- a/DirectUI/DirectUI.cpp
++++ b/DirectUI/DirectUI.cpp
+@@ -237,8 +237,8 @@ bool Element::EnsureVisible(int x, int y, int cx, int cy) STUB_ZERO;
+ void Element::SetKeyFocus() STUB_VOID;
+ HRESULT Element::AddListener(IElementListener* pel) STUB_ZERO;
+ void Element::RemoveListener(IElementListener* pel) STUB_VOID;
+-HRESULT Element::AddBehavior(IDuiBehavior* pBehavior) STUB_ZERO;
+-HRESULT Element::RemoveBehavior(IDuiBehavior* pBehavior) STUB_ZERO;
++HRESULT Element::AddBehavior(::IDuiBehavior* pBehavior) STUB_ZERO;
++HRESULT Element::RemoveBehavior(::IDuiBehavior* pBehavior) STUB_ZERO;
+ void Element::InvokeAnimation(int dAni, UINT nTypeMask) STUB_VOID;
+ void Element::InvokeAnimation(UINT nTypes, UINT nInterpol, float flDuration, float flDelay, bool fPushToChildren) STUB_VOID;
+ void Element::StopAnimation(UINT nTypes) STUB_VOID;
