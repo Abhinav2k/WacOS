@@ -3906,6 +3906,20 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             paint();
             return LRESULT(0);
         }
+        WM_CAPTURECHANGED if st.dragging || st.resizing || st.press >= 0 => {
+            // Outro aplicativo tomou a captura: não haverá botão solto para encerrar o arrasto.
+            st.resizing = false;
+            st.press = -1;
+            st.dragging = false;
+            st.drag_out = false;
+            st.drag_to = -1;
+            st.mouse_x = -1.0;
+            st.hover = -1;
+            arrasta_fim();
+            ui::frame_clock(st.icons, WM_DOCKFRAME, true);
+            paint();
+            return LRESULT(0);
+        }
         WM_LBUTTONUP => {
             if st.resizing {
                 st.resizing = false;
@@ -3915,11 +3929,11 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 paint();
                 return LRESULT(0);
             }
+            // ReleaseCapture também manda WM_CAPTURECHANGED; já consome o estado deste botão solto.
+            let p = std::mem::replace(&mut st.press, -1);
+            let dragging = std::mem::take(&mut st.dragging);
             let _ = ReleaseCapture();
-            let p = st.press;
-            st.press = -1;
-            if st.dragging {
-                st.dragging = false;
+            if dragging {
                 arrasta_fim();
                 if p >= 0 && st.items[p as usize].kind == Kind::App {
                     let ai = st.items[p as usize].app;
