@@ -586,6 +586,8 @@
 { L"Rotas", L"Rotalar" },
 { L"Relatar um Problema", L"Sorun Bildir" },
 { L"Conta", L"Hesap" },
+
+// 2026-12-05: as chaves de idioma_en.inc que faltavam aqui (saíam em inglês) e textos dos Ajustes, Siri e ilha
 { L"App Store", L"App Store" },
 { L"Descobrir", L"Keşfet" },
 { L"Arcade", L"Arcade" },
