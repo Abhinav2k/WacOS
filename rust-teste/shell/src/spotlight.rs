@@ -632,9 +632,13 @@ fn palavras_casam(busca: &str, q: &str) -> bool {
     alguma
 }
 /// atalhos que não são apps (desinstaladores, manuais, sites)
-fn skip(n: &str) -> bool {
+fn skip(n: &str, parsing: &str) -> bool {
     let l = n.to_lowercase();
-    ["uninstall", "desinstalar", "remover ", "readme", "leia-me", "read me", "website", "manual", "documentation", "documentação", "release notes", "license", "licença"].iter().any(|w| l.contains(w))
+    if ["remover ", "readme", "leia-me", "read me", "website", "manual", "documentation", "documentação", "release notes", "license", "licença"].iter().any(|w| l.contains(w)) {
+        return true;
+    }
+    // desinstalador se reconhece pelo alvo do atalho: pelo nome, "Revo Uninstaller" (o app) sumia da busca
+    (l.contains("uninstall") || l.contains("desinstalar")) && apps::atalho_desinstalador(parsing)
 }
 // ---- o que o usuário mais usa (spotlight-uso.txt + UserAssist)
 #[derive(Clone, Default)]
@@ -947,7 +951,7 @@ fn load_apps() {
                     CoTaskMemFree(Some(parse.0 as *const c_void));
                     // atalho do Menu Iniciar para um programa que não existe mais: fica de fora
                     let quebrado = p.as_bytes().get(1) == Some(&b':') && p.as_bytes().get(2) == Some(&b'\\') && !std::path::Path::new(&p).exists();
-                    if !skip(&n) && !quebrado {
+                    if !skip(&n, &p) && !quebrado {
                         found.push(LApp { lower: fold(&n), name: n, parsing: p, ..Default::default() });
                     }
                 }

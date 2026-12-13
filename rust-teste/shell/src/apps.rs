@@ -764,6 +764,25 @@ pub(super) fn same_app_exe(pinned_lower: &str, win_lower: &str) -> bool {
     false
 }
 /// issue #49: um .exe que é um app só (não navegador Chromium, não app da Loja nem o hospedeiro UWP)
+/// o atalho é mesmo de um desinstalador? Pelo alvo, não pelo nome: "Revo Uninstaller" é o app, não o desinstalador.
+/// Chamado nas threads de leitura de apps, com COM inicializado.
+pub fn atalho_desinstalador(parsing: &str) -> bool {
+    if parsing.is_empty() || parsing.contains('!') {
+        return false;
+    }
+    let full = wz(&format!("shell:AppsFolder\\{parsing}"));
+    let target = unsafe {
+        let Ok(si) = SHCreateItemFromParsingName::<_, _, IShellItem2>(pc(&full), None) else { return false };
+        let Ok(p) = si.GetString(&PKEY_Link_TargetParsingPath) else { return false };
+        let t = from_w(p.as_wide());
+        CoTaskMemFree(Some(p.0 as *const c_void));
+        t
+    };
+    let alvo = expand_known_folder(&target).to_ascii_lowercase();
+    let arq = alvo.rsplit(['\\', '/']).next().unwrap_or(&alvo);
+    arq.contains("unins") || arq.contains("uninstall")
+}
+
 fn exe_de_um_app(exe_lower: &str) -> bool {
     !exe_lower.is_empty() && !exe_lower.contains("\\windowsapps\\") && !exe_lower.contains("applicationframehost.exe") && !is_shared_browser_exe(exe_lower)
 }
