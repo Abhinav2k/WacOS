@@ -826,9 +826,10 @@ fn paint_menu() {
     }
     let k = sc_menu();
     let (wpx, hpx) = ((mw() * k).round() as i32, (menu_h() * k).round() as i32);
-    // aparece de uma vez, como os menus da bateria, da rede e a Central de Controle: a mola de crescer (96% -> passa de
-    // 100% -> volta) parecia o menu fechando e abrindo de novo
-    let mo = anim::Panel { fade: 1.0, scale: 1.0, done: true };
+    // abre com a mesma animação curta dos outros painéis da barra (Wi-Fi, Bateria, Tempo). Ela tinha sido desligada
+    // porque o painel parecia abrir, fechar e abrir de novo; a causa era a janela aparecer antes do primeiro quadro, e
+    // isso já está resolvido: o primeiro quadro (transparente) é desenhado antes de a janela aparecer
+    let mo = anim::panel_in(anim::now() - st.open_at);
     let Some(dc) = ui::gpu_begin(&mut st.m.s, wpx, hpx, k) else { return };
     unsafe { paint_menu_on(&dc, mo.fade) };
     ui::gpu_end(&mut st.m.s);
