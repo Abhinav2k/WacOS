@@ -974,6 +974,17 @@ const ZEN_USER_CHROME: &str = r#"/* WACOS-ZEN-TITLEBAR-START */
   -moz-window-dragging: drag !important;
 }
 
+#main-window[zen-little-window]:not([zen-little-window-urlbar-only]):not([inDOMFullscreen="true"]) #nav-bar {
+  box-sizing: border-box !important;
+  padding-inline: 68px 8px !important;
+  -moz-window-dragging: drag !important;
+}
+
+#main-window[zen-little-window]:not([zen-little-window-urlbar-only]):not([inDOMFullscreen="true"]) #zen-little-window-open-in-space,
+#main-window[zen-little-window]:not([zen-little-window-urlbar-only]):not([inDOMFullscreen="true"]) #nav-bar toolbarbutton {
+  -moz-window-dragging: no-drag !important;
+}
+
 #zen-settings-window #zen-settings-sidebar {
   padding-top: 44px !important;
   -moz-window-dragging: drag !important;
