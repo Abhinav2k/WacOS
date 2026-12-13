@@ -57,7 +57,12 @@ fn lang_inicial() -> usize {
     if let Some(v) = comum::ajustes::ler_padrao().get("idioma") {
         return from_code(v);
     }
-    let lang = unsafe { comum::windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF;
+    let langid = unsafe { comum::windows::Win32::Globalization::GetUserDefaultUILanguage() };
+    // chinês: a sublíngua decide a escrita (zh-TW 0x0404, zh-HK 0x0C04, zh-MO 0x1404 = tradicional)
+    if matches!(langid, 0x0404 | 0x0C04 | 0x1404) {
+        return ZHTW;
+    }
+    let lang = langid & 0x3FF;
     match lang {
         0x16 => PT,
         0x0A => ES,
