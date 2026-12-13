@@ -3411,6 +3411,8 @@ fn background_menu(x: f32) {
     }
     if id == 2 {
         st.magnify = !st.magnify;
+        // como os outros itens deste menu: a escolha fica gravada, senão a próxima recarga dos ajustes a desfazia
+        shell::set_setting("ampliacao", if st.magnify { "1" } else { "0" });
     }
     if id == 3 {
         shell::open_settings("dock");
