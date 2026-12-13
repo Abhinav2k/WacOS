@@ -2832,7 +2832,7 @@ pub fn rodar(args: &[String]) -> i32 {
                 }
             }
         }
-        if bloqueio::watchdog(args) || mesa::watchdog(args) || vigia_teclado(args) {
+        if bloqueio::watchdog(args) || mesa::watchdog(args) || mesa::vigia_partida(args) || vigia_teclado(args) {
             return 0;
         }
         let single = CreateMutexW(None, true, w!("ShellProprioUmaInstancia")).unwrap_or_default();
@@ -2851,6 +2851,7 @@ pub fn rodar(args: &[String]) -> i32 {
         let _ = std::fs::rename(format!("{dir}\\shell.log"), format!("{dir}\\shell-anterior.log"));
         shell::log_abrir(&format!("{dir}\\shell.log"));
         log!("Shell iniciando (porte em Rust)");
+        mesa::vigia_partida_inicia(); // tela preta se a partida falhar antes do vigia da mesa
         let _ = OleInitialize(None);
         if !ui::init() {
             log!("erro: Direct2D/DirectWrite");
@@ -2960,6 +2961,7 @@ pub fn rodar(args: &[String]) -> i32 {
         boot::progress(0.7);
         tray::start(Box::new(menubar::update));
         mesa::start(hi, g_msg);
+        mesa::vigia_partida_pronta();
         menus::start();
         if !so_dock {
             dialogs::start();
