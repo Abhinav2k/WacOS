@@ -1683,8 +1683,12 @@ fn on_mouse_move(li: usize, p: POINT) {
         cancel_pending();
     }
     let l = &mut s.levels[li];
-    if i != l.hover {
-        l.hover = i;
+    // num separador ou item desabilitado: -2, "nenhum, com o ponteiro aqui dentro". O -1 é "o ponteiro saiu" e deixa o
+    // item do submenu aberto aceso (o ponteiro foi para o submenu); com -1 também aqui, descendo o menu com um submenu
+    // ainda aberto (ele fecha 260 ms depois), o destaque voltava para o item dele a cada separador
+    let novo = if i == -1 { -2 } else { i };
+    if novo != l.hover {
+        l.hover = novo;
         invalidate(l);
     }
     if i == -1 {
@@ -1904,7 +1908,7 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
             }
             continue;
         }
-        let hot = i as i32 == l.hover || (i as i32 == l.open_child && l.hover < 0);
+        let hot = i as i32 == l.hover || (i as i32 == l.open_child && l.hover == -1);
         if hot && !m.disabled && leo {
             // Leopard: degradê azul de ponta a ponta, com o fio claro em cima
             let st = [D2D1_GRADIENT_STOP { position: 0.0, color: col(0.39, 0.56, 0.96, 1.0) }, D2D1_GRADIENT_STOP { position: 1.0, color: col(0.13, 0.35, 0.88, 1.0) }];
