@@ -53,16 +53,45 @@ pub mod rg {
     }
     // Ritmo sob carga: um vídeo ou app ocupado atrás da barra pedia ~40-70 montagens/s e a montagem custava 10-18 ms,
     // quase metade da thread da interface. Quando a carga estimada (quadros pedidos/s x custo médio da montagem) passa de
-    // 100 ms/s por 2 s seguidos, as montagens por quadro de janela ficam em até 10/s; abaixo de 60 ms/s por 3 s, volta
+    // 100 ms/s por 2 amostras seguidas, as montagens por quadro de janela ficam em até 10/s; abaixo de 60 ms/s por 3, volta
     // ao ritmo cheio. Só vale para o conteúdo das janelas: mover/abrir/fechar janela e as próprias peças não mudam.
     static LIMITADO: AtomicBool = AtomicBool::new(false);
     static PEDIDOS: AtomicI32 = AtomicI32::new(0); // quadros de janela pedidos neste segundo (sem o papel de parede)
+    static SEG_INICIO: Global<Option<f64>> = Global::new(None);
     static SEG_MS: Global<f64> = Global::new(0.0);
     static SEG_N: Global<i32> = Global::new(0);
     static MEDIA_MS: Global<f64> = Global::new(3.0);
     static SEG_ACIMA: Global<i32> = Global::new(0);
     static SEG_ABAIXO: Global<i32> = Global::new(0);
     const LIM_GAP: f64 = 100.0;
+    fn janela_gap(economia: bool) -> f64 {
+        if economia { 32.0 } else { 15.5 }
+    }
+    // Os avisos compartilham a mesma montagem. Estima a carga no ritmo normal, não no ritmo já limitado.
+    fn carga_janelas(pedidos: i32, segundos: f64, gap: f64, media_ms: f64) -> f64 {
+        (pedidos as f64 / segundos).min(1000.0 / gap) * media_ms
+    }
+    #[cfg(test)]
+    mod ritmo_tests {
+        use super::*;
+
+        #[test]
+        fn coalesce_busy_capture_notifications() {
+            assert!(carga_janelas(580, 1.0, janela_gap(false), 1.0) < 100.0);
+        }
+
+        #[test]
+        fn still_limits_expensive_frames_and_accounts_for_economy() {
+            assert!(carga_janelas(100, 1.0, janela_gap(false), 12.0) > 100.0);
+            assert!(carga_janelas(100, 1.0, janela_gap(true), 2.0) < 100.0);
+        }
+
+        #[test]
+        fn normalizes_delayed_samples_and_recovers_with_lighter_work() {
+            assert_eq!(carga_janelas(80, 2.0, janela_gap(false), 1.0), 40.0);
+            assert!(carga_janelas(580, 1.0, janela_gap(false), 0.74) < 60.0);
+        }
+    }
     /// a cada 1 s (thread da interface): liga ou desliga o ritmo sob carga
     fn avalia_ritmo() {
         let n = std::mem::replace(SEG_N.get(), 0);
@@ -71,7 +100,13 @@ pub mod rg {
             *MEDIA_MS.get() = ms / n as f64;
         }
         let pedidos = PEDIDOS.swap(0, Ordering::SeqCst);
-        let carga = pedidos as f64 * *MEDIA_MS.get();
+        let agora = crate::anim::now();
+        let Some(inicio) = SEG_INICIO.get().replace(agora) else { return };
+        let segundos = (agora - inicio) / 1000.0;
+        if segundos <= 0.0 {
+            return;
+        }
+        let carga = carga_janelas(pedidos, segundos, janela_gap(crate::leve::economia()), *MEDIA_MS.get());
         if !LIMITADO.load(Ordering::Relaxed) {
             *SEG_ABAIXO.get() = 0;
             if carga > 100.0 {
@@ -82,7 +117,7 @@ pub mod rg {
             if *SEG_ACIMA.get() >= 2 {
                 *SEG_ACIMA.get() = 0;
                 LIMITADO.store(true, Ordering::Relaxed);
-                log!("vidro real: ritmo sob carga ({pedidos} quadros/s x {:.1} ms = ~{carga:.0} ms/s): até 10 montagens/s por quadro de janela", *MEDIA_MS.get());
+                log!("vidro real: ritmo sob carga (~{carga:.0} ms/s estimados no ritmo normal): até 10 montagens/s por quadro de janela");
             }
         } else {
             *SEG_ACIMA.get() = 0;
@@ -408,7 +443,7 @@ pub mod rg {
                 PEDIDOS.fetch_add(1, Ordering::Relaxed);
             }
             // issue #490: na bateria, até 30 montagens por segundo
-            let gap = if so_papel { papel_gap() } else if crate::leve::economia() { 32.0 } else { 15.5 };
+            let gap = if so_papel { papel_gap() } else { janela_gap(crate::leve::economia()) };
             if crate::anim::now() - *LAST.get() >= gap {
                 *LAST.get() = crate::anim::now();
                 POLL_SO_PAPEL.store(so_papel, Ordering::SeqCst);
@@ -1270,6 +1305,7 @@ pub mod rg {
         }
         let mut go = CAP_DIRTY.swap(false, Ordering::SeqCst);
         let so_papel = !go && POLL_SO_PAPEL.load(Ordering::SeqCst);
+        let quadro_de_janela = !go && !so_papel;
         let limitado = !so_papel && LIMITADO.load(Ordering::Relaxed);
         let lim = if so_papel { papel_gap() - 1.0 } else if limitado { LIM_GAP - 1.0 } else { 15.0 };
         if !go && FRAME_DIRTY.load(Ordering::SeqCst) {
@@ -1284,6 +1320,7 @@ pub mod rg {
             }
         }
         if go {
+            let inicio_montagem = crate::anim::now();
             FRAME_DIRTY.store(false, Ordering::SeqCst);
             r.last_frame_compose = crate::anim::now();
             ST_COMPOSES.fetch_add(1, Ordering::Relaxed);
@@ -1301,8 +1338,10 @@ pub mod rg {
                 }
             }
             let ms_ = crate::anim::now() - t0;
-            *SEG_MS.get() += ms_;
-            *SEG_N.get() += 1;
+            if quadro_de_janela {
+                *SEG_MS.get() += crate::anim::now() - inicio_montagem;
+                *SEG_N.get() += 1;
+            }
             r.ms_soma += ms_;
             r.ms_max = r.ms_max.max(ms_);
             static SLOW: Global<i32> = Global::new(0);
@@ -1463,6 +1502,14 @@ pub mod rg {
             return;
         }
         r.active = on;
+        if on {
+            *SEG_INICIO.get() = Some(crate::anim::now());
+            *SEG_MS.get() = 0.0;
+            *SEG_N.get() = 0;
+            *SEG_ACIMA.get() = 0;
+            *SEG_ABAIXO.get() = 0;
+            PEDIDOS.store(0, Ordering::Relaxed);
+        }
         unsafe {
             if on {
                 SetTimer(r.msg_wnd, T_RG, 250, None);
