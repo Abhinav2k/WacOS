@@ -9,7 +9,7 @@
 # -SoRust); o resto (ícones do sistema, ícones, sons, fontes, cursor, scripts) continua vindo daqui
 # -AuthUX: a pasta pronta da tela de bloqueio do Mac (EXPERIMENTAL, build-63): vai em tools\authux e os Ajustes
 # (Experimental) só mostram a opção quando ela existe. Padrão: Documents\AuthUX\dist-wacos, se existir.
-param([switch]$SemAjustes, [switch]$SemSistema, [switch]$Atualizacao, [string]$Zip = '', [string]$Bin = '', [string]$AuthUX = '')
+param([switch]$SemAjustes, [switch]$SemSistema, [switch]$Atualizacao, [switch]$AtualizarAuthUX, [string]$Zip = '', [string]$Bin = '', [string]$AuthUX = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $binCpp = Join-Path $root 'bin'
@@ -34,6 +34,11 @@ foreach ($p in $progs) {
 }
 
 # a tela de bloqueio do Mac (AuthUX), experimental: os scripts dela instalam e desinstalam com administrador
+if ($AtualizarAuthUX -and (Test-Path (Join-Path $PSScriptRoot 'aplicar-patch-authux.ps1'))) {
+    $authArgs = @{}
+    if ($AuthUX) { $authArgs.AuthUXRoot = (Split-Path $AuthUX -Parent) }
+    & (Join-Path $PSScriptRoot 'aplicar-patch-authux.ps1') @authArgs
+}
 if (-not $AuthUX) { $AuthUX = @((Join-Path $env:USERPROFILE 'Documents\AuthUX\dist-wacos'), (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AuthUX\dist-wacos')) | Where-Object { Test-Path (Join-Path $_ 'instalar.ps1') } | Select-Object -First 1 }  # Documentos pode estar no OneDrive
 if ($AuthUX -and (Test-Path (Join-Path $AuthUX 'instalar.ps1'))) {
     New-Item -ItemType Directory -Force "$pkg\tools\authux" | Out-Null
