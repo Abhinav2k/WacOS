@@ -980,7 +980,10 @@ fn arrange(forget_saved: bool) {
     // barra ainda sem o tamanho) vai para outro lugar só por enquanto: o lugar guardado não é apagado
     let mut provisorio: Vec<usize> = Vec::new();
     let lv = livre();
-    for i in 0..st.items.len() {
+    // quem já está na tela fica com a casa dele: um item novo com um lugar velho guardado (de um arquivo apagado com o
+    // mesmo nome) tomava a casa e o dono dela ia para o lugar do clique, parecendo que os dois trocaram de lugar
+    let ordem: Vec<usize> = (0..st.items.len()).filter(|&i| st.items[i].col >= 0).chain((0..st.items.len()).filter(|&i| st.items[i].col < 0)).collect();
+    for i in ordem {
         let it = &mut st.items[i];
         if forget_saved {
             (it.col, it.row, it.ox, it.oy) = (-1, -1, 0.0, 0.0);
@@ -1330,10 +1333,21 @@ fn reload() {
     }
 }
 fn queue_icons() {
+    queue_icons_em(false);
+}
+/// relê os ícones de todos sem tirar os atuais da tela (take_icons troca cada um quando o novo chega)
+fn renova_icones() {
+    ICON_GEN.fetch_add(1, Ordering::Relaxed);
+    for it in s().items.iter_mut() {
+        it.loading = false;
+    }
+    queue_icons_em(true);
+}
+fn queue_icons_em(todos: bool) {
     let st = s();
     let mut todo = Vec::new();
     for it in st.items.iter_mut() {
-        if !it.stack && it.px.is_empty() && !it.loading {
+        if !it.stack && (todos || it.px.is_empty()) && !it.loading {
             it.loading = true;
             todo.push((it.path.clone(), it.disco));
         }
@@ -2332,17 +2346,26 @@ fn new_folder(client: POINT) {
         log!("mesa: ERRO criando pasta ({e})");
         return;
     }
+    esquece_lugar(&p);
     let (c, r) = cell_at(client);
     st.drop_hint = POINT { x: c, y: r };
     st.drop_hint_at = unsafe { GetTickCount() };
     st.rename_after = lower(&p);
     reload();
 }
+/// o item criado agora nasce onde foi o clique, não no lugar guardado de um item antigo apagado com o mesmo nome
+fn esquece_lugar(p: &str) {
+    let st = s();
+    let k = lower(p);
+    st.pos.remove(&k);
+    st.off.remove(&k);
+}
 /// Novo Arquivo › (issue #454): o arquivo do tipo escolhido no lugar do clique, já com o nome em edição
 fn new_file(client: POINT, t: &comum::novoarq::Tipo) {
     let st = s();
     match comum::novoarq::criar(&st.user_desk, t) {
         Ok(p) => {
+            esquece_lugar(&p);
             let (c, r) = cell_at(client);
             st.drop_hint = POINT { x: c, y: r };
             st.drop_hint_at = unsafe { GetTickCount() };
@@ -3982,9 +4005,9 @@ unsafe extern "system" fn ctl_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LR
                 let _ = SHChangeNotification_Unlock(lock);
             }
             if ev & (SHCNE_ASSOCCHANGED.0 | SHCNE_UPDATEIMAGE.0) as i32 != 0 {
-                forget_icons();
-                queue_icons();
-                redraw();
+                // o Lixo cheio/vazio manda UPDATEIMAGE a cada exclusão: apagar os ícones fazia a mesa inteira sumir por um
+                // instante até eles voltarem. Os antigos ficam na tela até os novos chegarem
+                renova_icones();
             }
             reload_logo(h);
             return LRESULT(0);
