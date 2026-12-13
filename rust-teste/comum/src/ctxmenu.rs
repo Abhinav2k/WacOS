@@ -1687,6 +1687,17 @@ fn on_mouse_move(li: usize, p: POINT) {
         l.hover = i;
         invalidate(l);
     }
+    if i == -1 {
+        // dentro do menu, mas num separador, num item desabilitado ou na margem: o submenu que estava para abrir (o
+        // ponteiro só passou pelo item dele) não abre mais, e o que está aberto fecha como ao parar num item comum.
+        // Antes saía daqui sem cancelar: o submenu abria sozinho e o item dele acendia com o ponteiro em outro lugar
+        if s.levels.len() > li + 1 {
+            schedule(li as i32, -1, 260);
+        } else {
+            cancel_pending();
+        }
+        return;
+    }
     if i < 0 {
         return;
     }
