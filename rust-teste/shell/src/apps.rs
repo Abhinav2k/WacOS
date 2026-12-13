@@ -1148,6 +1148,35 @@ pub fn renomear(name: &str, exe: &str) {
     }
     shell::abrir(Some("open"), &format!("{}\\{}", shell::dir(), nomes::EXE_SETTINGS), &format!("\"--pagina={pedido}\""), "", SW_SHOWNORMAL);
 }
+/// A identidade do ícone vem do executável do atalho, não do nome exibido pelo AppsFolder.
+fn icon_exe_from_metadata(parsing: &str, target: &str) -> String {
+    if parsing.to_ascii_lowercase().ends_with(".exe") {
+        return parsing.into(); // caminho direto: mantém a identidade anterior
+    }
+    let low = target.to_ascii_lowercase();
+    if !parsing.contains('!') && target.as_bytes().get(1..3) == Some(b":\\") && low.ends_with(".exe") && exe_de_um_app(&low) {
+        return target.into();
+    }
+    String::new() // não mistura apps empacotados ou atalhos que compartilham um navegador
+}
+
+/// Resolve só o alvo registrado para esta entrada; nunca tenta adivinhar pelo nome do app.
+/// Chamado nas threads de leitura de ícones, com COM inicializado.
+pub(crate) fn apps_folder_icon_exe(parsing: &str) -> String {
+    if parsing.to_ascii_lowercase().ends_with(".exe") || parsing.is_empty() || parsing.contains('!') {
+        return icon_exe_from_metadata(parsing, "");
+    }
+    let full = wz(&format!("shell:AppsFolder\\{parsing}"));
+    let target = unsafe {
+        let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem2>(pc(&full), None) else { return String::new() };
+        let Ok(raw) = item.GetString(&PKEY_Link_TargetParsingPath) else { return String::new() };
+        let target = from_w(raw.as_wide());
+        CoTaskMemFree(Some(raw.0 as *const c_void));
+        target
+    };
+    icon_exe_from_metadata(parsing, &expand_known_folder(&target))
+}
+
 pub fn custom_icon(name: &str, exe: &str) -> String {
     let dir = custom_icon_dir();
     if dir.is_empty() {
@@ -1515,6 +1544,16 @@ fn pack_icon_for(a: &App) -> String {
 /// ícone do pacote do Mac pelo nome (ou pelo .exe)
 pub fn pack_icon_by_name(name: &str, exe: &str) -> String {
     pack_icon_for(&App { name: name.into(), exe: exe.into(), ..Default::default() })
+}
+/// Resolução extra só para a escolha do usuário; os fallbacks antigos do tema continuam iguais.
+pub(crate) fn launcher_icon_path(name: &str, legacy_exe: &str, icon_exe: &str) -> String {
+    if !icon_exe.is_empty() && icon_exe != legacy_exe {
+        let own = custom_icon(name, icon_exe);
+        if !own.is_empty() {
+            return own;
+        }
+    }
+    pack_icon_by_name(name, legacy_exe)
 }
 pub fn ensure_icon(a: &mut App, px: i32) {
     if !a.icon.is_empty() && (a.mac || a.iw.max(a.ih) as i32 >= px) {
@@ -2730,6 +2769,26 @@ mod dock_match_tests {
         for dir in [&profile, &root, exe.parent().unwrap(), root.parent().unwrap(), &local.join("Google"), &local] {
             fs::remove_dir(dir).unwrap();
         }
+    }
+
+    #[test]
+    fn apps_folder_word_uses_the_dock_icon_key() {
+        let target = r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE";
+        let dock = custom_keys("Microsoft Word", target);
+        let exe = icon_exe_from_metadata("Office.Word.Application", target);
+        let launchpad = custom_keys("Word", &exe);
+        assert_eq!(dock[0], "WINWORD");
+        assert_eq!(launchpad[0], dock[0]);
+        assert_eq!(launchpad[1], "Word"); // fallback para ícones salvos só pelo nome
+        assert_eq!(icon_exe_from_metadata(target, ""), target);
+    }
+
+    #[test]
+    fn apps_folder_does_not_share_keys_for_packaged_or_browser_shortcuts() {
+        assert!(icon_exe_from_metadata("Vendor.App_123!App", r"C:\Apps\Vendor.exe").is_empty());
+        assert!(icon_exe_from_metadata("Browser.WebMail", r"C:\Browser\msedge_proxy.exe").is_empty());
+        assert!(icon_exe_from_metadata("Broken.Shortcut", "not-a-path.exe").is_empty());
+        assert_eq!(custom_keys("Word", &icon_exe_from_metadata("Unknown", "")), vec!["Word"]);
     }
 
     #[test]
