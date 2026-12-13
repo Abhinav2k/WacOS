@@ -1239,3 +1239,5 @@
 { L"Redefinir cores", L"Reset Colors" },
 { L"Energia (Monitor)", L"Energy" },
 { L"Compacto (visualizador)", L"Compact (visualizer)" },
+{ L"Sons da Siri e do Spotlight", L"Siri and Spotlight sounds" },
+{ L"Toca efeitos sonoros ao abrir ou usar a Siri e o Spotlight (usa sons\\siri\\*.wav se presentes).", L"Plays sound effects when opening or using Siri and Spotlight (uses sons\\siri\\*.wav when present)." },

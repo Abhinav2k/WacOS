@@ -997,3 +997,5 @@
 { L"Redefinir cores", L"Đặt lại màu" },
 { L"Energia (Monitor)", L"Năng lượng" },
 { L"Compacto (visualizador)", L"Gọn rộng (trình hiển thị nhạc)" },
+{ L"Sons da Siri e do Spotlight", L"Âm thanh cho Siri và Spotlight" },
+{ L"Toca efeitos sonoros ao abrir ou usar a Siri e o Spotlight (usa sons\\siri\\*.wav se presentes).", L"Phát hiệu ứng âm thanh khi mở hoặc sử dụng Siri và Spotlight (dùng tệp sons\\siri\\*.wav nếu có)." },
