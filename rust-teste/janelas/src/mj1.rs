@@ -131,6 +131,30 @@ pub struct Info {
     pub seta_w: i32,
     pub seta_h: i32,
     pub th_seta: isize,
+    /// medida do ˅ que contradiz a forma atual (apareceu/sumiu), esperando a confirmação de uma segunda (como a
+    /// recusa, issue #497): uma foto só não faz a cópia aparecer nem sumir
+    pub seta_pend: [i32; 4],
+    pub seta_pend_n: u8,
+    /// ajuste candidato esperando a segunda medida igual; e quantas vezes o ajuste já trocou nesta janela (4 trocas
+    /// em 2 min congelam o ajuste por 30 s, como a recusa)
+    pub seta_aj_pend: f32,
+    pub seta_aj_n: u8,
+    pub seta_trocas: u8,
+    pub seta_troca_at: u32,
+    pub seta_pausa_ate: u32,
+    /// Edge: o vazio da linha das abas que ele não desenha (preto puro na foto), em px a partir da esquerda do
+    /// quadro; a faixa pinta o fundo da linha por cima dele. 0 = nenhum
+    pub vazio_x0: i32,
+    pub vazio_x1: i32,
+    /// o vazio está escondido agora (botão esquerdo apertado com o ponteiro na barra: arrastando uma aba)
+    pub vazio_oculto: bool,
+    /// abas verticais (Chrome/Edge): a coluna da esquerda é a barra lateral das abas; a faixa da esquerda sai na
+    /// cor dela (não na da linha das ferramentas) e não há ˅ para copiar
+    pub vert: bool,
+    /// medida que contradiz o vert atual, esperando a confirmação de uma segunda (como a recusa, issue #497)
+    pub vert_pend_n: u8,
+    /// borda direita da barra lateral (px a partir da esquerda do quadro); 0 = sem barra lateral
+    pub vert_x: i32,
     /// o mouse está em cima de: 1 o grupo movido, 2 o ˅, 3 o grupo da direita (repassado ao app)
     pub sobre: i32,
     pub bar_glyph: i32,
@@ -293,6 +317,19 @@ impl Info {
             seta_w: 0,
             seta_h: 0,
             th_seta: 0,
+            seta_pend: [0; 4],
+            seta_pend_n: 0,
+            seta_aj_pend: 0.0,
+            seta_aj_n: 0,
+            seta_trocas: 0,
+            seta_troca_at: 0,
+            seta_pausa_ate: 0,
+            vazio_x0: 0,
+            vazio_x1: 0,
+            vazio_oculto: false,
+            vert: false,
+            vert_pend_n: 0,
+            vert_x: 0,
             sobre: 0,
             bar_glyph: 0,
             bar_cor: 0,
@@ -1011,6 +1048,11 @@ pub fn lead_w(i: &Info) -> f32 {
     let (lx0, lp, lr) = lights_layout(i);
     lx0 + 2.0 * lp + lr + 4.0
 }
+/// o fundo do vazio das abas (Edge) está à mostra: some enquanto o botão esquerdo está apertado com o ponteiro na
+/// barra, que é quando uma aba arrastada passa por cima dele
+pub fn vazio_a_mostra(i: &mut Info) -> bool {
+    i.vazio_x1 > i.vazio_x0 && !(unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } < 0 && ponteiro_na_barra(i))
+}
 /// altura (pt) do centro dos botões: no meio da barra do app (a linha das abas no Chrome, como no Mac)
 pub fn lights_y(i: &Info, hh: f32) -> f32 {
     if i.custom && i.bar_h != 0 {
@@ -1262,6 +1304,7 @@ pub fn paint(i: &mut Info) {
     let r = bar_rect(i);
     let (w_, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
     let sc = scale(i.owner);
+    i.vazio_oculto = i.vazio_x1 > i.vazio_x0 && !vazio_a_mostra(i);
     unsafe {
         let screen = GetDC(None);
         let mem = CreateCompatibleDC(screen);
@@ -1391,6 +1434,10 @@ pub fn paint(i: &mut Info) {
                     let x0 = w_ - (10.0 * sc).round() as i32 - i.gr_w;
                     add(x0, oy + i.gr_top, x0 + i.gr_w, oy + i.gr_top + i.gr_h);
                 }
+                if vazio_a_mostra(i) {
+                    // o vazio das abas do Edge pintado com o fundo da linha (ver paint_conteudo)
+                    add(ox + i.vazio_x0, oy, ox + i.vazio_x1, oy + if i.bar_h > 0 { i.bar_h } else { h });
+                }
                 let old = CreateRectRgn(0, 0, 0, 0);
                 let same = GetWindowRgn(i.overlay, old) != GDI_REGION_TYPE(0) && EqualRgn(old, rg).as_bool();
                 let _ = DeleteObject(old);
@@ -1482,6 +1529,15 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
             let c = if i.sem_botoes_dir { i.left_color } else { i.right_color };
             b.SetColor(&cor_d2d(c, 1.0));
             rt.FillRectangle(&rf(ww - pr, 0.0, ww, hh), b);
+        }
+        // Edge: o vazio da linha das abas entre o "+" e a faixa da direita ele não desenha (preto puro, medido na
+        // foto): a faixa pinta o fundo da linha ali, só até o pé da linha. O clique atravessa (HTTRANSPARENT)
+        if vazio_a_mostra(i) {
+            let fr = frame_rect(owner);
+            let ox = (fr.left - r.left) as f32 / sc;
+            let bh = if i.bar_h > 0 { i.bar_h as f32 / sc } else { hh };
+            b.SetColor(&cor_d2d(i.left_color, 1.0));
+            rt.FillRectangle(&rf(ox + i.vazio_x0 as f32 / sc, 0.0, ox + i.vazio_x1 as f32 / sc, bh.min(hh)), b);
         }
         if i.filho {
             // o grupo movido e o ˅ (cópias da foto do app), no lugar deles na faixa

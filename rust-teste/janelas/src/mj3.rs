@@ -129,6 +129,14 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             let _ = PostMessageW(i.owner, undo, WPARAM(0), LPARAM(0));
                             return LRESULT(0);
                         }
+                        // o fundo do vazio das abas (Edge) some com o botão apertado na barra (arrastando uma aba) e
+                        // volta ao soltar: repinta quando o estado muda
+                        if i.vazio_x1 > i.vazio_x0 {
+                            let oculto = !vazio_a_mostra(i);
+                            if oculto != i.vazio_oculto {
+                                paint(i);
+                            }
+                        }
                         sample_bar(i);
                         if !i.cromo && botoes_winui(i.owner, !i.recusa) {
                             i.n_regiao += 1;
@@ -149,6 +157,9 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             (false, true) => 8000,
                             (false, false) => 30000,
                         };
+                        // com o fundo do vazio das abas pintado (Edge), abrir/fechar aba muda o vazio: a foto
+                        // confere mais seguido para o fundo acompanhar
+                        let cada = if i.vazio_x1 > i.vazio_x0 { cada.min(1500) } else { cada };
                         // fora do Chromium a foto é a janela inteira (PrintWindow com o conteúdo do DWM), e no WinUI ela faz
                         // a janela piscar: lá só mede quando pedido (aparecer, mudar de tamanho) ou recusada, sem a volta
                         // periódica
@@ -718,6 +729,34 @@ pub fn sample_bar(i: &mut Info) {
         // dela (o Brave: a faixa atrás dos botões saía na cor da aba ativa, #39393B, e não na da barra, #1F1F23)
         let yl = (3.0 * sc) as i32;
         let linha: Vec<u32> = (lx..w_.min(lx + (24.0 * sc) as i32)).map(|x| at(x, yl)).collect();
+        // com o gancho, logo depois da faixa fica o ˅ (Edge: fundo próprio 282828) ou a 1ª aba (333333), e a faixa
+        // saía nessa cor, um retângulo arredondado em volta dos botões. A cor dela é o fundo da linha das abas. A
+        // mais comum da linha a 5 pt entre as faixas pegava a aba ativa (333333, a cor das ferramentas) porque o
+        // vazio que o Edge nem desenha, preto puro, ficava fora da conta e a aba dominava o trecho; o fundo de
+        // verdade é o escuro em volta do ˅ e da aba (161616 na janela real do Edge, 14/12/2026). Ele aparece na
+        // linha do topo (2 pt), acima dos cartões das abas e do ˅, logo depois da faixa da esquerda. As duas
+        // faixas e o vazio pintado levam essa cor
+        let fundo_linha = if gancho_vivo() && !i.vert {
+            let yy2 = (2.0 * sc) as i32;
+            let a = ((patch_left(i) * sc) as i32 + 1).max(0);
+            let v: Vec<u32> = (a..w_.min(a + (40.0 * sc) as i32)).map(|x| at(x, yy2)).filter(|&c| c != 0).collect();
+            mais_comum(&v).or_else(|| {
+                let v: Vec<u32> = (lx.max(0)..xr.max(lx)).step_by(2).map(|x| at(x, y0)).filter(|&c| c != 0).collect();
+                mais_comum(&v)
+            })
+        } else {
+            None
+        };
+        // abas verticais: a faixa da esquerda fica sobre o cabeçalho da barra lateral, cuja cor difere da linha das
+        // ferramentas (medido no Chrome 159, 14/12/2026: barra lateral 2B2B2B, ferramentas 3C3C3C na janela
+        // inativa; com tema, 1E2C34 contra 2B3E49). A cor dela é a mais comum da linha do topo dentro da barra
+        // lateral, depois da faixa dos botões
+        let fundo_lateral = if i.vert && i.vert_x > lx + (24.0 * sc) as i32 {
+            let v: Vec<u32> = (lx.max(0)..w_.min(i.vert_x - 4)).step_by(2).map(|x| at(x, y0)).filter(|&c| c != 0).collect();
+            mais_comum(&v)
+        } else {
+            None
+        };
         // fora do Chromium a altura também é medida do lado esquerdo, logo depois da faixa, e vale a menor: no WhatsApp
         // (WinUI) o cabeçalho da conversa aberta tem a cor da barra e a medida do lado direito descia até o limite de
         // 48 pt; a faixa da esquerda cobria 10 px do topo do painel ao lado (o canto e a borda dele), um retângulo da
@@ -740,7 +779,10 @@ pub fn sample_bar(i: &mut Info) {
         let _ = DeleteObject(bmp);
         let _ = DeleteDC(mem);
         ReleaseDC(None, screen);
-        let left = mais_comum(&linha).unwrap_or(right);
+        let left = fundo_lateral.or(fundo_linha).or_else(|| mais_comum(&linha)).unwrap_or(right);
+        // à direita também é o fundo da linha das abas: a leitura perto dos botões do Windows lê a própria faixa
+        // (e o vazio pintado) e perpetuava a cor da aba ativa
+        let right = fundo_linha.unwrap_or(right);
         bar_h = bar_h.clamp((30.0 * sc) as i32, (48.0 * sc) as i32); // mínimo 30 pt (o Discord media 20)
         if !ver_dir {
             bar_h = if i.bar_cor > 0 { i.bar_cor } else { (32.0 * sc) as i32 }; // medida do lado direito: coberto, fica a de antes
@@ -815,11 +857,56 @@ pub fn lead_w_set(v: f32) {
 }
 /// quanto a área reservada encolhe para o ˅ de verdade caber debaixo dos botões do Mac (pt)
 pub static G_SETA_AJUSTE: Global<f32> = Global::new(0.0);
+/// este processo é o Edge? (a DLL roda dentro do programa)
+pub fn eh_edge() -> bool {
+    exe_name() == "msedge.exe"
+}
+/// onde a linha das abas começa (pt): no Chrome, a área dos botões menos o ajuste do ˅ escondido. No Edge o ˅ fica
+/// visível logo depois dos botões, como no Edge do Mac (no Chrome do Mac ele fica na ponta direita; no Edge do Mac,
+/// na esquerda): a área reservada é a faixa dos botões mais uma folga, fixa, sem medida nenhuma
+pub fn lead_alvo(i: &Info) -> f32 {
+    if eh_edge() {
+        patch_l(i) + 6.0
+    } else if i.vert {
+        // abas verticais: sem ˅ escondido, a área reservada é a dos botões e pronto (o ≡ do cabeçalho da barra
+        // lateral começa logo depois dela, como medido no Chrome 159, 14/12/2026)
+        lead_w(i)
+    } else {
+        lead_w(i) - *G_SETA_AJUSTE.get()
+    }
+}
 /// Chrome com o gancho: o ˅ (~28 pt com fundo próprio) logo depois da área reservada. Achou: a área reservada encolhe
 /// para a 1ª aba ficar no lugar de sempre, com o ˅ escondido debaixo da faixa dos botões, e a cópia dele vai para a
 /// ponta direita. Não achou (desafixado): normal.
+/// No Edge nada disso: sem cópia e sem encolher a área. Medido no Edge 159 (14/12/2026): o bloco de tinta do ˅ se
+/// funde com a 1ª aba (largura 72) e a medida alternava aceita/recusada a cada foto; cada aceite encolhia a área e
+/// refez a linha, o que mudava a medida seguinte: ~68 fotos, ~68 mudanças de lugar das cópias e ~235 voltas da faixa
+/// ao topo a cada 5 s, sem parar, com o ˅ pulando entre os botões e a ponta direita. Com a área fixa o ˅ de verdade
+/// fica à mostra na esquerda e a linha não se mexe.
 #[allow(clippy::too_many_arguments)]
 pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32, u32) -> i32, bg: u32, x0: i32, x1: i32, y0: i32, ya: i32, yb: i32, sc: f32) {
+    // com o mouse na linha das abas o realce da 1ª aba muda a medida do ˅: o ajuste só muda com o ponteiro fora dela.
+    // Maximizada, cada ajuste refaz a janela (restaurar e ampliar de novo) e o realce mudava a medida de novo: os
+    // botões do Mac e a área reservada sumiam com o mouse na 1ª aba (Discord, TON)
+    let parado = i.sobre != 0 || i.recap_on || ponteiro_na_barra(i);
+    // abas verticais (Chrome): também não há ˅ na linha de cima para esconder nem copiar; a área reservada fica
+    // fixa como no Edge, senão a medida do bloco de tinta do cabeçalho da barra lateral mexia no ajuste à toa
+    if eh_edge() || i.vert {
+        i.seta_w = 0;
+        i.seta_pend_n = 0;
+        i.seta_aj_n = 0;
+        let diag = ((lead_w_get() * sc).round() as i32 & 0xFFF) << 20;
+        unsafe {
+            let _ = SetPropW(i.owner, w!("MacJanelaSeta"), HANDLE(diag as isize as *mut _));
+        }
+        let alvo = lead_alvo(i);
+        if !parado && (lead_w_get() - alvo).abs() > 1.0 {
+            lead_w_set(alvo);
+            i.remedir = true; // mede de novo depois de o Edge refazer a linha
+            refaz_barra(i.owner);
+        }
+        return;
+    }
     let lead = x0 + (lead_w_get() * sc).round() as i32;
     // só na faixa do meio da linha (±10 pt): embaixo, o "pé" curvo da 1ª aba encosta no fundo do ˅
     let cy = (ya + yb) / 2;
@@ -843,7 +930,7 @@ pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32,
         x += 1;
     }
     let w_ = e - s + 1;
-    i.seta_w = 0;
+    let mut m = [0; 4]; // a medida desta foto: x, y, largura, altura do ˅ (largura 0: não achou)
     if s >= 0 && w_ >= (18.0 * sc) as i32 && w_ <= (44.0 * sc) as i32 && s <= lead + (14.0 * sc) as i32 {
         let (mut ymin, mut ymax) = (i32::MAX, -1);
         for xx in s + 2..=e - 2 {
@@ -855,16 +942,34 @@ pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32,
             }
         }
         if ymax > ymin {
-            i.seta_x = s - x0;
-            i.seta_w = w_;
-            i.seta_y = ymin - y0;
-            i.seta_h = ymax - ymin + 1;
+            m = [s - x0, ymin - y0, w_, ymax - ymin + 1];
         }
     }
     // diagnóstico: onde achou o ˅ e onde a busca começou
     let diag = (if s < 0 { 0 } else { (s - x0) & 0xFFF }) | (if w_ > 0 { w_ & 0xFF } else { 0 }) << 12 | ((lead - x0) & 0xFFF) << 20;
     unsafe {
         let _ = SetPropW(i.owner, w!("MacJanelaSeta"), HANDLE(diag as isize as *mut _));
+    }
+    // aparecer/sumir só vale repetido numa segunda foto (como a recusa, issue #497): o bloco de tinta do ˅ às vezes
+    // se funde com a 1ª aba e a medida alterna a cada foto; sem a confirmação a cópia pulava e cada troca refez a
+    // linha, o que mudava a medida seguinte (o vai-e-vem do Edge 159, 14/12/2026)
+    if (m[2] != 0) == (i.seta_w != 0) {
+        i.seta_pend_n = 0;
+        [i.seta_x, i.seta_y, i.seta_w, i.seta_h] = m;
+    } else {
+        let perto = m[2] == 0 || ((m[0] - i.seta_pend[0]).abs() <= 2 && (m[2] - i.seta_pend[2]).abs() <= 2);
+        if i.seta_pend_n > 0 && (i.seta_pend[2] != 0) == (m[2] != 0) && perto {
+            i.seta_pend_n += 1;
+        } else {
+            i.seta_pend = m;
+            i.seta_pend_n = 1;
+        }
+        if i.seta_pend_n >= 2 {
+            i.seta_pend_n = 0;
+            [i.seta_x, i.seta_y, i.seta_w, i.seta_h] = m;
+        } else {
+            i.remedir = true; // confere na próxima foto
+        }
     }
     let (lx0, lp, lr) = lights_layout(i);
     let alvo = lx0 + 2.0 * lp + lr + 16.0; // onde a 1ª aba fica (pt)
@@ -873,15 +978,37 @@ pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32,
         aj = *G_SETA_AJUSTE.get() + ((i.seta_x + i.seta_w) as f32 / sc + 7.0 - alvo);
     }
     let aj = aj.max(0.0f32);
-    // com o mouse na linha das abas o realce da 1ª aba muda a medida do ˅: o ajuste só muda com o ponteiro fora dela.
-    // Maximizada, cada ajuste refaz a janela (restaurar e ampliar de novo) e o realce mudava a medida de novo: os
-    // botões do Mac e a área reservada sumiam com o mouse na 1ª aba (Discord, TON)
-    let parado = i.sobre != 0 || i.recap_on || ponteiro_na_barra(i);
+    // o ajuste também só muda com a mesma medida duas vezes seguidas, e 4 trocas em 2 min congelam ele por 30 s
+    // (como a recusa, issue #497): uma alternância aceita/recusada não pode refazer a linha sem parar
+    let agora = tick();
+    if i.seta_trocas > 0 && i.seta_troca_at != 0 && agora.wrapping_sub(i.seta_troca_at) > 120_000 {
+        i.seta_trocas = 0; // sem trocar há 2 min: conta de novo
+    }
+    if i.seta_trocas >= 4 && i.seta_pausa_ate != 0 && (agora.wrapping_sub(i.seta_pausa_ate) as i32) >= 0 {
+        i.seta_trocas = 0;
+        i.seta_pausa_ate = 0;
+    }
     if !parado && (aj - *G_SETA_AJUSTE.get()).abs() > 1.0 {
-        *G_SETA_AJUSTE.get() = aj;
-        lead_w_set(lead_w(i) - aj);
-        i.remedir = true; // mede de novo depois de o Chrome refazer a linha
-        refaz_barra(i.owner);
+        if i.seta_trocas >= 4 {
+            if i.seta_pausa_ate == 0 {
+                i.seta_pausa_ate = agora.wrapping_add(30_000) | 1;
+            }
+            i.seta_aj_n = 0;
+        } else if i.seta_aj_n > 0 && (aj - i.seta_aj_pend).abs() <= 1.0 {
+            i.seta_aj_n = 0;
+            i.seta_trocas = i.seta_trocas.saturating_add(1);
+            i.seta_troca_at = agora | 1;
+            *G_SETA_AJUSTE.get() = aj;
+            lead_w_set(lead_w(i) - aj);
+            i.remedir = true; // mede de novo depois de o Chrome refazer a linha
+            refaz_barra(i.owner);
+        } else {
+            i.seta_aj_pend = aj;
+            i.seta_aj_n = 1;
+            i.remedir = true; // confere na próxima foto
+        }
+    } else if (aj - *G_SETA_AJUSTE.get()).abs() <= 1.0 {
+        i.seta_aj_n = 0;
     }
 }
 /// sem o Shell (ShellMensagens) e sem o WacOSTitleBars (WacOSBarrasDeTitulo) há mais de 20 s? Confere no máximo a cada
