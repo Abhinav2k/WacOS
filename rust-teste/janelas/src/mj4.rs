@@ -284,6 +284,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     // (3) sem o gancho (a barra é a página do app): o grupo de ícones que começa debaixo dos botões do Mac e termina num
     // vão de 24 pt anda para depois deles, se lá estiver vazio
     let (old_w, old_dst, old_src) = (i.chunk_w, i.chunk_dst, i.chunk_src);
+    let old_vazio = [i.vazio_x0, i.vazio_x1];
     let old_seta = [i.seta_x, i.seta_y, i.seta_w, i.seta_h];
     let old_gr = [i.gr_w, i.gr_src];
     // com o mouse num grupo copiado (o ⤢ e o ▭ do Claude na borda direita, as setas do Discord) a foto é refeita só
@@ -541,7 +542,42 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             i.sobra_avisada = true;
         }
     }
+    // Edge: o vazio da linha das abas (entre o "+" e a faixa da direita) ele não desenha: na foto é preto puro de
+    // ponta a ponta da linha, e na tela fica um retângulo preto no meio da barra (medido na janela real,
+    // 14/12/2026: vazio de 384 a 705 numa janela de 866, fundo 333333). A faixa pinta o fundo da linha por cima
+    // (paint_conteudo + região). Só colunas pretas em toda a altura da linha, e só com o fundo conhecido: um tema
+    // de fundo preto puro não tem vazio para pintar. O fundo aqui é a cor da faixa (left_color), não o bg da foto:
+    // numa janela larga o vazio preto é a cor mais comum da foto e o bg sai 0. No Chrome ele desenha o fundo e
+    // não há vazio nenhum.
+    if i.filho && eh_edge() && gancho_vivo() && i.left_color != 0 {
+        let za = x0 + (patch_left(i) * sc) as i32;
+        let zb = x1 - (patch_r(i) * sc) as i32;
+        let (mut bx0, mut bx1, mut run) = (0, 0, za);
+        let mut x = za;
+        while x <= zb {
+            let vazio = x < zb && (ya..yb).all(|y| at(x, y) == 0);
+            if !vazio {
+                if x - run > bx1 - bx0 {
+                    bx0 = run;
+                    bx1 = x;
+                }
+                run = x + 1;
+            }
+            x += 1;
+        }
+        if bx1 - bx0 >= (24.0 * sc) as i32 {
+            i.vazio_x0 = bx0 - x0 + 1;
+            i.vazio_x1 = bx1 - x0;
+        } else {
+            i.vazio_x0 = 0;
+            i.vazio_x1 = 0;
+        }
+    } else {
+        i.vazio_x0 = 0;
+        i.vazio_x1 = 0;
+    }
     if congelado {
+        (i.vazio_x0, i.vazio_x1) = (old_vazio[0], old_vazio[1]);
         (i.chunk_w, i.chunk_dst, i.chunk_src, i.chunk_top, i.chunk_h, i.seta_x, i.seta_y, i.seta_w, i.seta_h, i.gr_w, i.gr_src, i.gr_top, i.gr_h) = geo_antes;
         recusa = i.recusa;
         porque = unsafe { GetPropW(h, w!("MacJanelaRecusa")).0 as i32 };
@@ -641,7 +677,10 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     if i.chunk_w != old_w || i.chunk_dst != old_dst || i.chunk_src != old_src || [i.seta_x, i.seta_y, i.seta_w, i.seta_h] != old_seta || [i.gr_w, i.gr_src] != old_gr {
         i.n_geo += 1;
     }
-    if i.chunk_w != old_w || i.chunk_dst != old_dst || i.chunk_src != old_src || [i.seta_x, i.seta_y, i.seta_w, i.seta_h] != old_seta || mudou_recusa || img_mudou || [i.gr_w, i.gr_src] != old_gr {
+    if [i.vazio_x0, i.vazio_x1] != old_vazio {
+        conta(h, &format!("vazio das abas {}-{}", i.vazio_x0, i.vazio_x1));
+    }
+    if i.chunk_w != old_w || i.chunk_dst != old_dst || i.chunk_src != old_src || [i.seta_x, i.seta_y, i.seta_w, i.seta_h] != old_seta || mudou_recusa || img_mudou || [i.gr_w, i.gr_src] != old_gr || [i.vazio_x0, i.vazio_x1] != old_vazio {
         place_overlay(i);
     }
 }

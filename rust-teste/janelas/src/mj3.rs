@@ -110,6 +110,14 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             let _ = PostMessageW(i.owner, undo, WPARAM(0), LPARAM(0));
                             return LRESULT(0);
                         }
+                        // o fundo do vazio das abas (Edge) some com o botão apertado na barra (arrastando uma aba) e
+                        // volta ao soltar: repinta quando o estado muda
+                        if i.vazio_x1 > i.vazio_x0 {
+                            let oculto = !vazio_a_mostra(i);
+                            if oculto != i.vazio_oculto {
+                                paint(i);
+                            }
+                        }
                         sample_bar(i);
                         if !i.cromo && botoes_winui(i.owner, !i.recusa) {
                             i.n_regiao += 1;
@@ -130,6 +138,9 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             (false, true) => 8000,
                             (false, false) => 30000,
                         };
+                        // com o fundo do vazio das abas pintado (Edge), abrir/fechar aba muda o vazio: a foto
+                        // confere mais seguido para o fundo acompanhar
+                        let cada = if i.vazio_x1 > i.vazio_x0 { cada.min(1500) } else { cada };
                         // fora do Chromium a foto é a janela inteira (PrintWindow com o conteúdo do DWM), e no WinUI ela faz
                         // a janela piscar: lá só mede quando pedido (aparecer, mudar de tamanho) ou recusada, sem a volta
                         // periódica
