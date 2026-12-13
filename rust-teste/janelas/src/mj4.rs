@@ -271,10 +271,37 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         // com o gancho, logo depois da faixa fica o ˅ (Edge: fundo próprio 282828) ou a 1ª aba (333333): a cor da
         // faixa é o fundo da linha das abas (bg, a cor mais comum da foto), não a do botão nem a da aba. À direita o
         // Edge nem desenha o vazio (preto puro): idem
-        let esq = if gancho_vivo() && bg != 0 { Some(bg) } else { comum_em(lx, lx + (24.0 * sc) as i32) };
-        let dir = match comum_em(xr - (30.0 * sc) as i32, xr) {
-            Some(0) if bg != 0 => Some(bg),
-            d => d,
+        // fundo da linha das abas: a linha do topo (2 pt), logo depois da faixa da esquerda, acima dos cartões das
+        // abas e do ˅. A cor mais comum da foto / o fundo da linha a 5 pt pegava a aba ativa (333333 no Edge, a cor
+        // das ferramentas) porque o vazio preto ficava fora da conta e a aba dominava o trecho; o fundo de verdade
+        // é o escuro em volta do ˅ e da aba (161616 na janela real do Edge, 14/12/2026). As duas faixas e o vazio
+        // pintado levam essa cor
+        let faixa = if gancho_vivo() {
+            let yy2 = (y0 + (2.0 * sc) as i32).clamp(0, hh - 1);
+            let a = (x0 + (patch_left(i) * sc) as i32 + 1).clamp(0, ww - 1);
+            let b = (a + (40.0 * sc) as i32).clamp(0, ww - 1);
+            let v: Vec<u32> = (a..b)
+                .map(|x| px[(yy2 * ww + x) as usize] & 0xFFFFFF)
+                .filter(|&c| c != 0)
+                .collect();
+            mais_comum(&v)
+        } else {
+            None
+        };
+        let esq = if faixa.is_some() {
+            faixa
+        } else if gancho_vivo() && bg != 0 {
+            Some(bg)
+        } else {
+            comum_em(lx, lx + (24.0 * sc) as i32)
+        };
+        let dir = if faixa.is_some() {
+            faixa
+        } else {
+            match comum_em(xr - (30.0 * sc) as i32, xr) {
+                Some(0) if bg != 0 => Some(bg),
+                d => d,
+            }
         };
         // o lado à mostra fica com a leitura da tela (sample_bar), que é a cor de agora
         let (ve, vd) = pontos_a_mostra(i);
