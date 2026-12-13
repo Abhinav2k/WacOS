@@ -169,6 +169,38 @@ pub fn medir_barra(i: &mut Info) {
 #[allow(clippy::too_many_arguments)]
 fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i32) -> u32, bg: u32, x0: i32, x1: i32, y0: i32, ya: i32, yb: i32, _hb: i32, bh: i32, sc: f32) {
     let h = i.owner;
+    // abas verticais (Chrome/Edge com o gancho): o conteúdo (Chrome_RenderWidgetHostHWND) começa depois da barra
+    // lateral e logo abaixo da linha das ferramentas; nas abas horizontais ele começa na borda esquerda do quadro.
+    // É a geometria da filha, sem depender de cor nenhuma (a aba ativa horizontal tem a cor das ferramentas e uma
+    // medida só pela foto confundia as duas). Só vale repetido numa segunda foto, como a recusa (issue #497): a
+    // filha no meio de um redimensionamento não vira o modo. Barra lateral recolhida (estreita demais) não entra:
+    // a faixa dos botões passaria dela e a cor única não serviria dos dois lados.
+    if gancho_vivo() && i.filho {
+        let f = frame_rect(h);
+        let (mut cand, mut vx) = (false, 0);
+        if let Some(r) = filha_classe(h, "Chrome_RenderWidgetHostHWND").map(|c| win_rect(c)).filter(|r| r.right > r.left && r.bottom > r.top) {
+            let (dx, dy) = (r.left - f.left, r.top - f.top);
+            if dx >= (100.0 * sc) as i32 && dx <= (640.0 * sc) as i32 && dy >= bh - (10.0 * sc) as i32 && dy <= bh + (20.0 * sc) as i32 {
+                cand = true;
+                vx = dx;
+            }
+        }
+        if cand == i.vert {
+            i.vert_pend_n = 0;
+            if cand {
+                i.vert_x = vx;
+            }
+        } else {
+            i.vert_pend_n = i.vert_pend_n.saturating_add(1);
+            i.remedir = true; // confere na próxima foto
+            if i.vert_pend_n >= 2 {
+                i.vert_pend_n = 0;
+                i.vert = cand;
+                i.vert_x = if cand { vx } else { 0 };
+                conta(h, if cand { "abas verticais: faixa da esquerda na cor da barra lateral" } else { "abas horizontais de novo" });
+            }
+        }
+    }
     let mut pr = 0.0f32;
     if i.sem_botoes_dir {
         i.patch_r = 0.0;
@@ -271,12 +303,15 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         // com o gancho, logo depois da faixa fica o ˅ (Edge: fundo próprio 282828) ou a 1ª aba (333333): a cor da
         // faixa é o fundo da linha das abas (bg, a cor mais comum da foto), não a do botão nem a da aba. À direita o
         // Edge nem desenha o vazio (preto puro): idem
+        // abas verticais: a faixa da esquerda fica sobre o cabeçalho da barra lateral; a cor dela é a mais comum da
+        // linha do topo dentro da barra lateral, depois da faixa (o bg da foto é o fundo das ferramentas, mais
+        // largo, e a faixa saía um retângulo dessa cor em volta dos botões)
         // fundo da linha das abas: a linha do topo (2 pt), logo depois da faixa da esquerda, acima dos cartões das
         // abas e do ˅. A cor mais comum da foto / o fundo da linha a 5 pt pegava a aba ativa (333333 no Edge, a cor
         // das ferramentas) porque o vazio preto ficava fora da conta e a aba dominava o trecho; o fundo de verdade
         // é o escuro em volta do ˅ e da aba (161616 na janela real do Edge, 14/12/2026). As duas faixas e o vazio
         // pintado levam essa cor
-        let faixa = if gancho_vivo() {
+        let faixa = if gancho_vivo() && !i.vert {
             let yy2 = (y0 + (2.0 * sc) as i32).clamp(0, hh - 1);
             let a = (x0 + (patch_left(i) * sc) as i32 + 1).clamp(0, ww - 1);
             let b = (a + (40.0 * sc) as i32).clamp(0, ww - 1);
@@ -288,7 +323,9 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         } else {
             None
         };
-        let esq = if faixa.is_some() {
+        let esq = if i.vert && i.vert_x > (patch_left(i) * sc) as i32 + (28.0 * sc) as i32 {
+            comum_em(lx, x0 + i.vert_x - 4).or(if bg != 0 { Some(bg) } else { None })
+        } else if faixa.is_some() {
             faixa
         } else if gancho_vivo() && bg != 0 {
             Some(bg)
@@ -582,7 +619,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     // de fundo preto puro não tem vazio para pintar. O fundo aqui é a cor da faixa (left_color), não o bg da foto:
     // numa janela larga o vazio preto é a cor mais comum da foto e o bg sai 0. No Chrome ele desenha o fundo e
     // não há vazio nenhum.
-    if i.filho && eh_edge() && gancho_vivo() && i.left_color != 0 {
+    if i.filho && eh_edge() && gancho_vivo() && i.left_color != 0 && !i.vert {
         let za = x0 + (patch_left(i) * sc) as i32;
         let zb = x1 - (patch_r(i) * sc) as i32;
         let (mut bx0, mut bx1, mut run) = (0, 0, za);
@@ -728,7 +765,7 @@ struct GanchoChromium {
     func: u32,
     sig: [u8; 16],
 }
-const G_GANCHOS: [GanchoChromium; 4] = [
+const G_GANCHOS: [GanchoChromium; 7] = [
     // Chrome 157.0.8103.79 (chrome.dll.pdb 57DD8BAFFD89996F4C4C44205044422E1): vftable 0x100845a0, slot 123
     GanchoChromium { dll: "chrome.dll", vt: 0x100845a0, slot: 123, func: 0x371cb40, sig: [0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10] },
     // Chrome 158.0.8127.37, medido sem o .pdb (27/11/2026): a única função do chrome.dll com os 16 bytes da 157 está em
@@ -739,13 +776,21 @@ const G_GANCHOS: [GanchoChromium; 4] = [
     // como a 158.0.8127.37 no arquivo do disco: uma única função com os 16 bytes (0x363ce60) e um único ponteiro para
     // ela (0x1054c218), precedido de 123 ponteiros de código: slot 123 da tabela que começa em 0x1054be40
     GanchoChromium { dll: "chrome.dll", vt: 0x1054be40, slot: 123, func: 0x363ce60, sig: [0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10] },
+    // Chrome 159.0.8154.58 (14/12/2026), medido como as anteriores no arquivo do disco: uma única função com os
+    // 16 bytes (0x376a880) e um único ponteiro para ela (0x108871c8), precedido de 123 ponteiros de código: slot 123
+    // da tabela de 144 entradas que começa em 0x10886df0
+    GanchoChromium { dll: "chrome.dll", vt: 0x10886df0, slot: 123, func: 0x376a880, sig: [0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10] },
     // Edge 159.0.4402.55 (14/12/2026): o msedge.dll não tem a função com os 16 bytes do Chrome (0 ocorrências). A
-    // família do BrowserFrameView tem várias tabelas de ~183 entradas quase iguais; na ranhura 159 de todas fica uma
-    // função que zera os parâmetros. Esta é a da derivada (0x1085d40): zera e chama a da base (0x1085e70), que copia
-    // a área do cliente visual de [rcx+0x3e8] como a do Chrome. É a que a janela do Edge usa (medido no Edge
-    // 158.0.4370.45, tabelas de 220 entradas, mesma ranhura e mesmos 16 bytes nas duas funções). A faixa já é cortada
-    // em região só nos cantos (PR #263), então o Edge desenha as abas dele no meio da linha, ao vivo, como no Chrome.
+    // família do BrowserFrameView tem várias tabelas de ~183 entradas quase iguais (206/219 iguais entre a primeira
+    // e a segunda abaixo); na ranhura 159 de todas fica uma função que zera os parâmetros. Na primeira (a derivada,
+    // 0x1085d40) ela zera e chama a da base (0x1085e70), que copia a área do cliente visual de [rcx+0x3e8] como a
+    // do Chrome; as outras duas tabelas apontam direto para a da base. A derivada vem primeiro: é a que a janela do
+    // Edge usa (medido no Edge 158.0.4370.45, tabelas de 220 entradas, 209 iguais, mesma ranhura e mesmos 16 bytes
+    // nas duas funções). A faixa já é cortada em região só nos cantos (PR #263), então o Edge desenha as abas dele
+    // no meio da linha, ao vivo, como no Chrome.
     GanchoChromium { dll: "msedge.dll", vt: 0x12395608, slot: 159, func: 0x1085d40, sig: [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xd6, 0x48, 0x89, 0xcf, 0x0f, 0x57, 0xc0] },
+    GanchoChromium { dll: "msedge.dll", vt: 0x12394a88, slot: 159, func: 0x1085e70, sig: [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xd6, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42] },
+    GanchoChromium { dll: "msedge.dll", vt: 0x12395048, slot: 159, func: 0x1085e70, sig: [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xd6, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42] },
 ];
 /// o Chrome já chamou a função trocada (o gancho funciona de verdade nesta versão): só então a faixa deixa de recusar
 /// e a medida das abas passa a valer. Se a linha da tabela apontasse para uma função que o Chrome não usa, a faixa

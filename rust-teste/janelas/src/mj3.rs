@@ -712,7 +712,7 @@ pub fn sample_bar(i: &mut Info) {
         // verdade é o escuro em volta do ˅ e da aba (161616 na janela real do Edge, 14/12/2026). Ele aparece na
         // linha do topo (2 pt), acima dos cartões das abas e do ˅, logo depois da faixa da esquerda. As duas
         // faixas e o vazio pintado levam essa cor
-        let fundo_linha = if gancho_vivo() {
+        let fundo_linha = if gancho_vivo() && !i.vert {
             let yy2 = (2.0 * sc) as i32;
             let a = ((patch_left(i) * sc) as i32 + 1).max(0);
             let v: Vec<u32> = (a..w_.min(a + (40.0 * sc) as i32)).map(|x| at(x, yy2)).filter(|&c| c != 0).collect();
@@ -720,6 +720,16 @@ pub fn sample_bar(i: &mut Info) {
                 let v: Vec<u32> = (lx.max(0)..xr.max(lx)).step_by(2).map(|x| at(x, y0)).filter(|&c| c != 0).collect();
                 mais_comum(&v)
             })
+        } else {
+            None
+        };
+        // abas verticais: a faixa da esquerda fica sobre o cabeçalho da barra lateral, cuja cor difere da linha das
+        // ferramentas (medido no Chrome 159, 14/12/2026: barra lateral 2B2B2B, ferramentas 3C3C3C na janela
+        // inativa; com tema, 1E2C34 contra 2B3E49). A cor dela é a mais comum da linha do topo dentro da barra
+        // lateral, depois da faixa dos botões
+        let fundo_lateral = if i.vert && i.vert_x > lx + (24.0 * sc) as i32 {
+            let v: Vec<u32> = (lx.max(0)..w_.min(i.vert_x - 4)).step_by(2).map(|x| at(x, y0)).filter(|&c| c != 0).collect();
+            mais_comum(&v)
         } else {
             None
         };
@@ -745,7 +755,7 @@ pub fn sample_bar(i: &mut Info) {
         let _ = DeleteObject(bmp);
         let _ = DeleteDC(mem);
         ReleaseDC(None, screen);
-        let left = fundo_linha.or_else(|| mais_comum(&linha)).unwrap_or(right);
+        let left = fundo_lateral.or(fundo_linha).or_else(|| mais_comum(&linha)).unwrap_or(right);
         // à direita também é o fundo da linha das abas: a leitura perto dos botões do Windows lê a própria faixa
         // (e o vazio pintado) e perpetuava a cor da aba ativa
         let right = fundo_linha.unwrap_or(right);
@@ -833,6 +843,10 @@ pub fn eh_edge() -> bool {
 pub fn lead_alvo(i: &Info) -> f32 {
     if eh_edge() {
         patch_l(i) + 6.0
+    } else if i.vert {
+        // abas verticais: sem ˅ escondido, a área reservada é a dos botões e pronto (o ≡ do cabeçalho da barra
+        // lateral começa logo depois dela, como medido no Chrome 159, 14/12/2026)
+        lead_w(i)
     } else {
         lead_w(i) - *G_SETA_AJUSTE.get()
     }
@@ -851,7 +865,9 @@ pub fn medir_seta(i: &mut Info, at: &dyn Fn(i32, i32) -> u32, dist: &dyn Fn(u32,
     // Maximizada, cada ajuste refaz a janela (restaurar e ampliar de novo) e o realce mudava a medida de novo: os
     // botões do Mac e a área reservada sumiam com o mouse na 1ª aba (Discord, TON)
     let parado = i.sobre != 0 || i.recap_on || ponteiro_na_barra(i);
-    if eh_edge() {
+    // abas verticais (Chrome): também não há ˅ na linha de cima para esconder nem copiar; a área reservada fica
+    // fixa como no Edge, senão a medida do bloco de tinta do cabeçalho da barra lateral mexia no ajuste à toa
+    if eh_edge() || i.vert {
         i.seta_w = 0;
         i.seta_pend_n = 0;
         i.seta_aj_n = 0;

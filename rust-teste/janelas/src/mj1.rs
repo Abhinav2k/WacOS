@@ -148,6 +148,13 @@ pub struct Info {
     pub vazio_x1: i32,
     /// o vazio está escondido agora (botão esquerdo apertado com o ponteiro na barra: arrastando uma aba)
     pub vazio_oculto: bool,
+    /// abas verticais (Chrome/Edge): a coluna da esquerda é a barra lateral das abas; a faixa da esquerda sai na
+    /// cor dela (não na da linha das ferramentas) e não há ˅ para copiar
+    pub vert: bool,
+    /// medida que contradiz o vert atual, esperando a confirmação de uma segunda (como a recusa, issue #497)
+    pub vert_pend_n: u8,
+    /// borda direita da barra lateral (px a partir da esquerda do quadro); 0 = sem barra lateral
+    pub vert_x: i32,
     /// o mouse está em cima de: 1 o grupo movido, 2 o ˅, 3 o grupo da direita (repassado ao app)
     pub sobre: i32,
     pub bar_glyph: i32,
@@ -317,6 +324,9 @@ impl Info {
             vazio_x0: 0,
             vazio_x1: 0,
             vazio_oculto: false,
+            vert: false,
+            vert_pend_n: 0,
+            vert_x: 0,
             sobre: 0,
             bar_glyph: 0,
             bar_cor: 0,
