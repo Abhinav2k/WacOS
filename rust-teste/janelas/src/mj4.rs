@@ -268,8 +268,14 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         };
         let lx = x0 + (patch_left(i) * sc) as i32 + 4;
         let xr = x1 - ((patch_r(i) + 4.0) * sc) as i32;
-        let esq = comum_em(lx, lx + (24.0 * sc) as i32);
-        let dir = comum_em(xr - (30.0 * sc) as i32, xr);
+        // com o gancho, logo depois da faixa fica o ˅ (Edge: fundo próprio 282828) ou a 1ª aba (333333): a cor da
+        // faixa é o fundo da linha das abas (bg, a cor mais comum da foto), não a do botão nem a da aba. À direita o
+        // Edge nem desenha o vazio (preto puro): idem
+        let esq = if gancho_vivo() && bg != 0 { Some(bg) } else { comum_em(lx, lx + (24.0 * sc) as i32) };
+        let dir = match comum_em(xr - (30.0 * sc) as i32, xr) {
+            Some(0) if bg != 0 => Some(bg),
+            d => d,
+        };
         // o lado à mostra fica com a leitura da tela (sample_bar), que é a cor de agora
         let (ve, vd) = pontos_a_mostra(i);
         let lc = if ve { i.left_color } else { esq.map(bgr_to_cor).unwrap_or(i.left_color) };
