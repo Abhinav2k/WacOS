@@ -698,12 +698,17 @@ unsafe fn draw(dc: &ID2D1DeviceContext, m: &Mon, ww: f32, hh: f32, now: f64) {
             draw_at(dc, l, ww / 2.0, base_y, &br.cast().unwrap());
         };
         if show_clock() {
-            let date_wt = DWRITE_FONT_WEIGHT(wt.0.clamp(400, 800));
-            let clock_size = 150.0 * sc;
-            let clock_base = 114.0 + clock_size * 0.87;
-            let bat_base = clock_base + 34.0;
-            if let Some(l) = lay(&date_text(), &fam, 30.0, date_wt, ww, false) {
-                paint_solid(&l, 114.0, 0.95, 0.16);
+            let base_clock = match preset.as_str() {
+                "condensed" => 130.0,
+                "serif" | "slab" => 122.0,
+                _ => 124.0,
+            };
+            let clock_size = base_clock * sc;
+            let date_base = 116.0;
+            let clock_base = date_base + clock_size * 0.88;
+            let bat_base = clock_base + 30.0;
+            if let Some(l) = lay(&date_text(), "SF Pro Display", 24.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, ww, false) {
+                paint_solid(&l, date_base, 0.95, 0.16);
             }
             let stretch = if preset == "condensed" && fam != "Stencil" { DWRITE_FONT_STRETCH_CONDENSED } else { DWRITE_FONT_STRETCH_NORMAL };
             if let Some(l) = lay_stretch(&time_text(), &fam, clock_size, wt, stretch, ww, false) {
@@ -752,11 +757,11 @@ unsafe fn draw(dc: &ID2D1DeviceContext, m: &Mon, ww: f32, hh: f32, now: f64) {
     br.SetOpacity(1.0);
     // canto de cima: fonte de entrada, rede (Ethernet ou Wi-Fi), bateria (se houver), energia
     {
-        let (y, mut x) = (12.0, ww - 18.0);
+        let (y, mut x) = (14.0, ww - 20.0);
         br.SetColor(&col(1.0, 1.0, 1.0, if st.menu_open { 1.0 } else { 0.92 } * top_a));
-        glyph(dc, &br, 0xE7E8, 12.5, pt(x, y));
-        st.power_rc = rf(x - 10.0, 0.0, x + 10.0, 24.0);
-        x -= 20.0;
+        glyph(dc, &br, 0xE7E8, 13.0, pt(x, y));
+        st.power_rc = rf(x - 12.0, 0.0, x + 12.0, 26.0);
+        x -= 28.0;
         let mut ps = SYSTEM_POWER_STATUS::default();
         if GetSystemPowerStatus(&mut ps).is_ok() && ps.BatteryFlag != 128 && ps.BatteryFlag != 255 && ps.BatteryLifePercent <= 100 {
             let b = rf(x - 10.0, y - 4.5, x + 8.0, y + 4.5);
@@ -766,14 +771,14 @@ unsafe fn draw(dc: &ID2D1DeviceContext, m: &Mon, ww: f32, hh: f32, now: f64) {
             br.SetColor(&col(1.0, 1.0, 1.0, 0.95 * top_a));
             let f = ps.BatteryLifePercent as f32 / 100.0;
             dc.FillRoundedRectangle(&rr(rf(b.left + 1.5, b.top + 1.5, b.left + 1.5 + (b.right - b.left - 3.0) * f, b.bottom - 1.5), 1.0, 1.0), &br);
-            x -= 24.0;
+            x -= 30.0;
         }
         br.SetColor(&col(1.0, 1.0, 1.0, 0.92 * top_a));
-        glyph(dc, &br, net_icon(), 12.5, pt(x, y));
-        x -= 18.0;
-        glyph(dc, &br, 0xE765, 13.0, pt(x, y));
-        if let Some(l) = lay(&input_name(), "SF Pro Text", 11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, 200.0, false) {
-            draw_at(dc, &l, x - 9.0 - width_of(&l) / 2.0, y + 3.5, &br.cast().unwrap());
+        glyph(dc, &br, net_icon(), 13.0, pt(x, y));
+        x -= 26.0;
+        glyph(dc, &br, 0xE765, 13.5, pt(x, y));
+        if let Some(l) = lay(&input_name(), "SF Pro Text", 11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, 200.0, false) {
+            draw_at(dc, &l, x - 14.0 - width_of(&l) / 2.0, y + 3.5, &br.cast().unwrap());
         }
     }
     // bloco de baixo: foto, nome, campo, dica
