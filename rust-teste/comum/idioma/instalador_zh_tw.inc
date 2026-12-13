@@ -47,7 +47,7 @@
 { L"Você vai escolher se instala o WacOS completo, só os apps ou só as barras de título do Mac. Tudo fica só para o seu usuário, sem administrador, e dá para desfazer depois em Aplicativos instalados.|You'll choose the full WacOS, only the apps, or only the Mac title bars. Everything is installed for your user only, without administrator rights, and can be undone later in Installed apps.", L"你可以選擇安裝完整的 WacOS、僅安裝 App，或僅安裝 Mac 標題列。所有內容僅為你的使用者安裝，無需系統管理員權限，之後可在「已安裝的套用」中復原。" },
 { L"Versão: |Version: ", L"版本：" },
 { L"O WacOS é gratuito para uso pessoal e não comercial. O código-fonte está disponível para consulta, mas não é de código aberto. © 2026 renzyxx. Todos os direitos reservados. Apple, macOS e os nomes e ícones relacionados são da Apple Inc.; este projeto não é afiliado à Apple.|WacOS is free for personal, non-commercial use. It is source-available, not open source. © 2026 renzyxx. All rights reserved. Apple, macOS and related names and icons belong to Apple Inc.; this project is not affiliated with Apple.", L"WacOS 可免費用於個人非商業用途。原始碼可供查閱，但並非開源。© 2026 renzyxx。保留所有權利。Apple、macOS 及相關名稱和圖示屬於 Apple Inc.;本項目與 Apple 無關聯。" },
-{ L"O WacOS já está instalado neste PC. O que você quer fazer?|WacOS is already installed on this PC. What would you like to do?", L"此電腦上已安裝 WacOS。你想要做什麼？" },
+{ L"O WacOS já está instalado neste PC. O que você quer fazer?|WacOS is already installed on this PC. What would you like to do?", L"本機已安裝 WacOS。你想要做什麼？" },
 { L"Atualizar para |Update to ", L"更新到" },
 { L"Procurar atualizações|Check for updates", L"檢查更新" },
 { L"Troca os programas por estes, com os seus ajustes e escolhas mantidos.|Replaces the programs with these ones; your settings and choices stay.", L"用這些程式替換現有程式，你的設定和選擇將保留。" },
