@@ -252,6 +252,11 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
             toggle_zoom(i);
             return LRESULT(0);
         }
+        // ampliada com cantos não é maximizada para o Windows: o SC_RESTORE tem de desfazer o ampliar
+        if m == WM_SYSCOMMAND && (w_.0 & 0xFFF0) as u32 == SC_RESTORE && !i.custom && i.zoomed && !iconic(h) {
+            toggle_zoom(i);
+            return LRESULT(0);
+        }
         if m == zoom && zoom != 0 && i.custom {
             // barra própria: Win+↑/↓ do Shell maximiza de verdade (w = 0)
             if w_.0 == 0 && !comum::ampliacao::alternar_cantos(h, false) {
@@ -1065,6 +1070,11 @@ unsafe fn processar_cantos(h: HWND, m: u32, w_: WPARAM) -> bool {
         return true;
     }
     if m == WM_SYSCOMMAND && (w_.0 & 0xfff0) as u32 == SC_MAXIMIZE && ampliacao::alternar_cantos(h, false) {
+        return true;
+    }
+    // ampliada com cantos não é maximizada para o Windows: sem isto o SC_RESTORE (menu do sistema,
+    // miniatura da barra de tarefas) caía no app e não acontecia nada
+    if m == WM_SYSCOMMAND && (w_.0 & 0xfff0) as u32 == SC_RESTORE && ampliacao::alternar_cantos(h, true) {
         return true;
     }
     if (m == WM_SIZE && w_.0 as u32 == SIZE_MAXIMIZED) || (m == WM_WINDOWPOSCHANGED && zoomed(h)) {
