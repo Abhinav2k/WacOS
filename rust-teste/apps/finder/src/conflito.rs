@@ -38,13 +38,21 @@ static mut GANCHO: HHOOK = HHOOK(std::ptr::null_mut());
 unsafe extern "system" fn cbt(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT {
     if code == HCBT_ACTIVATE as i32 {
         let dlg = HWND(w_.0 as *mut _);
-        // Sim = Substituir, Não = Manter Ambos, Cancelar = Parar
-        #[allow(static_mut_refs)]
-        for (id, t) in [(IDYES.0, &ROTULOS[0]), (IDNO.0, &ROTULOS[1]), (IDCANCEL.0, &ROTULOS[2])] {
-            let _ = SetDlgItemTextW(dlg, id, PCWSTR(t.as_ptr()));
+        // só a caixa do Finder (diálogo do Windows, nesta thread, com os três botões): antes a primeira
+        // janela ativada na thread levava os rótulos e o gancho desarmava, deixando a caixa sem eles
+        let mut cls = [0u16; 16];
+        let e_dialogo = GetClassNameW(dlg, &mut cls) == 6 && String::from_utf16_lossy(&cls[..6]) == "#32770";
+        let e_da_thread = GetWindowThreadProcessId(dlg, None) == GetCurrentThreadId();
+        let tem_botoes = [IDYES.0, IDNO.0, IDCANCEL.0].iter().all(|id| GetDlgItem(dlg, *id).is_ok());
+        if e_dialogo && e_da_thread && tem_botoes {
+            // Sim = Substituir, Não = Manter Ambos, Cancelar = Parar
+            #[allow(static_mut_refs)]
+            for (id, t) in [(IDYES.0, &ROTULOS[0]), (IDNO.0, &ROTULOS[1]), (IDCANCEL.0, &ROTULOS[2])] {
+                let _ = SetDlgItemTextW(dlg, id, PCWSTR(t.as_ptr()));
+            }
+            let _ = UnhookWindowsHookEx(GANCHO);
+            GANCHO = HHOOK(std::ptr::null_mut());
         }
-        let _ = UnhookWindowsHookEx(GANCHO);
-        GANCHO = HHOOK(std::ptr::null_mut());
     }
     CallNextHookEx(None, code, w_, l)
 }
