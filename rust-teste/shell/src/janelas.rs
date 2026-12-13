@@ -125,6 +125,8 @@ const EXCLUDED_EXE: &[&str] = &[
     "peazip.exe", "pea.exe",
     // SolidWorks (issue #369): com a DLL, o painel de propriedades da esquerda não aparecia ao usar uma ferramenta
     "sldworks.exe",
+    // Blender: com a barra do Mac, ocultar/restaurar pelo Dock pode travar a janela mesmo sem animações.
+    "blender.exe",
     // Outlook clássico (issue #322): com a DLL, o cabeçalho da mensagem sumia do Painel de Leitura
     "outlook.exe",
     // Outlook novo (WebView2, Discord 06/12/2026): com a DLL a interface saía errada e aparecia "Access denied." no meio
