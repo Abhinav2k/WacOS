@@ -1556,17 +1556,41 @@ pub fn work_area_for(hm: HMONITOR) -> RECT {
             }
         }
         // issue #384: a borda que outro programa reservou (AppBar, como o SideDesk) continua dele
-        for (hw, edge) in crate::tray::app_bars() {
+        for (hw, edge, pedido) in crate::tray::app_bars() {
             let mut r = RECT::default();
             if !IsWindowVisible(hw).as_bool() || GetWindowRect(hw, &mut r).is_err() || MonitorFromWindow(hw, MONITOR_DEFAULTTONULL) != hm {
                 continue;
             }
             let m = mi.rcMonitor;
+            // issue #319: o MyDockFinder usa uma janela bem maior que a faixa visível do Dock (espaço
+            // transparente para ampliação/sombra). O que o Windows reserva é o rc pedido no ABM_SETPOS,
+            // não o GetWindowRect inteiro: usar a janela inteira deixava ~165 px de desktop entre a
+            // janela maximizada e o Dock. Usa o rc pedido quando ele é válido e está neste monitor;
+            // senão cai para o retângulo da janela, como antes.
+            let na_borda = match edge {
+                0 => pedido.left <= m.left + 2,
+                1 => pedido.top <= m.top + 2,
+                2 => pedido.right >= m.right - 2,
+                3 => pedido.bottom >= m.bottom - 2,
+                _ => false,
+            };
+            let ped = if na_borda
+                && pedido.right > pedido.left
+                && pedido.bottom > pedido.top
+                && pedido.left >= m.left - 2
+                && pedido.right <= m.right + 2
+                && pedido.top >= m.top - 2
+                && pedido.bottom <= m.bottom + 2
+            {
+                pedido
+            } else {
+                r
+            };
             match edge {
-                0 if r.left <= m.left + 2 => want.left = want.left.max(r.right),
-                2 if r.right >= m.right - 2 => want.right = want.right.min(r.left),
-                1 if r.top <= m.top + 2 => want.top = want.top.max(r.bottom),
-                3 if r.bottom >= m.bottom - 2 => want.bottom = want.bottom.min(r.top),
+                0 if r.left <= m.left + 2 => want.left = want.left.max(ped.right),
+                2 if r.right >= m.right - 2 => want.right = want.right.min(ped.left),
+                1 if r.top <= m.top + 2 => want.top = want.top.max(ped.bottom),
+                3 if r.bottom >= m.bottom - 2 => want.bottom = want.bottom.min(ped.top),
                 _ => {}
             }
         }

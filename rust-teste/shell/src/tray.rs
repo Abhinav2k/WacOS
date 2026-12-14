@@ -304,7 +304,10 @@ fn forward(m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
 /// issue #384: barras de outros programas que reservam uma borda da tela (AppBar: SideDesk). O SHAppBarMessage chega
 /// como WM_COPYDATA com dwData 0 (APPBARMSGDATA3264: hWnd em 32 bits no byte 4, uEdge no 12, ABM_* no 40); o
 /// Explorador continua tratando, o Shell só anota quem reserva qual borda (principal::work_area_for desconta)
-static APPBARS: Global<Vec<(isize, u32)>> = Global::new(Vec::new());
+/// (hwnd, borda, faixa pedida no ABM_SETPOS / APPBARDATA.rc)
+/// issue #319: a janela de um appbar (MyDockFinder) pode ser bem maior que a faixa que ele realmente reserva —
+/// espaço transparente para ampliação/sombra. O Windows usa o rc pedido, não o GetWindowRect inteiro.
+static APPBARS: Global<Vec<(isize, u32, RECT)>> = Global::new(Vec::new());
 unsafe fn anota_appbar(cd: &COPYDATASTRUCT) {
     if cd.lpData.is_null() || cd.cbData < 44 {
         return;
@@ -316,6 +319,15 @@ unsafe fn anota_appbar(cd: &COPYDATASTRUCT) {
     if !IsWindow(hw).as_bool() || crate::apps::is_shell_window(hw) {
         return;
     }
+    // APPBARDATA de 32 bits viajando em WM_COPYDATA (APPBARMSGDATA3264):
+    // cbSize 0, hWnd 4, uCallbackMessage 8, uEdge 12, rc 16..32, lParam 32, uMsg 40.
+    // rc é a faixa que o app pediu ao Windows reservar (ABM_SETPOS) — issue #319.
+    let pedido = RECT {
+        left: *(b.add(16) as *const i32),
+        top: *(b.add(20) as *const i32),
+        right: *(b.add(24) as *const i32),
+        bottom: *(b.add(28) as *const i32),
+    };
     let v = APPBARS.get();
     let pos = v.iter().position(|a| a.0 == hw.0 as isize);
     if msg == 1 {
@@ -326,11 +338,12 @@ unsafe fn anota_appbar(cd: &COPYDATASTRUCT) {
         }
     } else if msg == 3 && edge <= 3 {
         // ABM_SETPOS
+        let atual = (hw.0 as isize, edge, pedido);
         match pos {
-            Some(i) => v[i].1 = edge,
+            Some(i) => v[i] = atual,
             None => {
-                v.push((hw.0 as isize, edge));
-                log!("appbar: {:?} reserva a borda {}", hw.0, edge);
+                v.push(atual);
+                log!("appbar: {:?} reserva a borda {} ({},{}-{},{})", hw.0, edge, pedido.left, pedido.top, pedido.right, pedido.bottom);
             }
         }
     } else {
@@ -343,10 +356,10 @@ unsafe fn anota_appbar(cd: &COPYDATASTRUCT) {
     SetTimer(s().tray, 384, 400, Some(depois)); // depois de o app se pôr no lugar
 }
 /// as barras que reservam uma borda (hwnd, borda: 0 esquerda, 1 topo, 2 direita, 3 embaixo)
-pub fn app_bars() -> Vec<(HWND, u32)> {
+pub fn app_bars() -> Vec<(HWND, u32, RECT)> {
     let v = APPBARS.get();
     v.retain(|a| unsafe { IsWindow(HWND(a.0 as *mut c_void)).as_bool() });
-    v.iter().map(|a| (HWND(a.0 as *mut c_void), a.1)).collect()
+    v.iter().map(|a| (HWND(a.0 as *mut c_void), a.1, a.2)).collect()
 }
 /// onde foi o último clique num ícone da bandeja (tela), para responder ao Shell_NotifyIconGetRect
 static ULTIMO_CLIQUE: AtomicI64 = AtomicI64::new(i64::MIN);
