@@ -230,7 +230,11 @@ unsafe extern "system" fn on_move_end(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i3
     }
 }
 unsafe extern "system" fn enum_clamp(h: HWND, _: LPARAM) -> BOOL {
-    if candidate(h) {
+    if IsZoomed(h).as_bool() {
+        // a maximizada que não se mexeu quando a área de trabalho mudou (o Zen, ao trocar do Windows para o WacOS) não gera
+        // aviso de posição: ficava com o topo debaixo da barra de menus até ser restaurada à mão
+        maximizada(h);
+    } else if candidate(h) {
         clamp(h, false);
     }
     TRUE
@@ -373,13 +377,20 @@ pub fn maximizada(h: HWND) {
         if !IsWindowVisible(h).as_bool() || apps::is_shell_window(h) || st.feitas.contains(&k) {
             return;
         }
-        if GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0 || !GetPropW(h, w!("MacJanela")).is_invalid() {
-            return; // a da DLL usa o ampliar
+        // como no clamp: o que o Organizador estacionou fora da tela e os programas em que o WacOS não toca
+        if palco::estacionada(h) || crate::janelas::fora_de_tudo(h) {
+            return;
+        }
+        // a da DLL (MacJanela) também entra: quem desenha a própria barra (Zen) não passa pelo WM_GETMINMAXINFO dela e
+        // ficava com o topo debaixo da barra de menus; a que a DLL já pôs no lugar sai na conferência de borda abaixo
+        if GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0 {
+            return;
         }
         let hm = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
         let wa = principal::work_area_for(hm);
         let mut wr = RECT::default();
-        if GetWindowRect(h, &mut wr).is_err() {
+        // fora da tela de propósito (o alerta do Mac esconde a caixa original em -32000)
+        if GetWindowRect(h, &mut wr).is_err() || wr.left <= -30000 || wr.top <= -30000 {
             return;
         }
         let mut fb = RECT::default();
