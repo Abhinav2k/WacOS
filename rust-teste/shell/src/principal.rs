@@ -1565,13 +1565,28 @@ pub fn work_area_for(hm: HMONITOR) -> RECT {
             // issue #319: o MyDockFinder usa uma janela bem maior que a faixa visível do Dock (espaço
             // transparente para ampliação/sombra). O que o Windows reserva é o rc pedido no ABM_SETPOS,
             // não o GetWindowRect inteiro: usar a janela inteira deixava ~165 px de desktop entre a
-            // janela maximizada e o Dock. Usa o rc pedido quando ele é válido e está neste monitor;
+            // janela maximizada e o Dock. Usa o rc pedido quando ele é uma faixa plausível nesta borda;
             // senão cai para o retângulo da janela, como antes.
+            // O rc NÃO precisa encostar no fim do monitor: num monitor de 2560x1600 o MyDockFinder pede
+            // 0,1493-2560,1528 (faixa do Dock, com a barra do Windows logo abaixo). Exigir
+            // pedido.bottom >= m.bottom fazia cair para o GetWindowRect (topo 1324), o que reabria o
+            // espaço de ~165 px. O Windows, por isso, calculava a área de trabalho até 1493 enquanto o
+            // WacOS punha 1324.
+            let (mw, mh) = (m.right - m.left, m.bottom - m.top);
             let na_borda = match edge {
-                0 => pedido.left <= m.left + 2,
-                1 => pedido.top <= m.top + 2,
-                2 => pedido.right >= m.right - 2,
-                3 => pedido.bottom >= m.bottom - 2,
+                0 => pedido.left <= m.left + 2 && pedido.right > pedido.left
+                    && pedido.right - pedido.left < mw / 2
+                    && pedido.top >= m.top - 2 && pedido.bottom <= m.bottom + 2,
+                1 => pedido.top <= m.top + 2 && pedido.bottom > pedido.top
+                    && pedido.bottom - pedido.top < mh / 2
+                    && pedido.left >= m.left - 2 && pedido.right <= m.right + 2,
+                2 => pedido.right >= m.right - 2 && pedido.right > pedido.left
+                    && pedido.right - pedido.left < mw / 2
+                    && pedido.top >= m.top - 2 && pedido.bottom <= m.bottom + 2,
+                3 => pedido.bottom <= m.bottom + 2 && pedido.top > m.top
+                    && pedido.top >= m.top + mh / 2
+                    && pedido.right - pedido.left >= mw / 2
+                    && pedido.left <= m.left + 2 && pedido.right >= m.right - 2,
                 _ => false,
             };
             let ped = if na_borda
