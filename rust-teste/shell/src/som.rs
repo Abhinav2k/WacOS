@@ -16,7 +16,7 @@ use comum::windows::Win32::Foundation::*;
 use comum::windows::Win32::Graphics::Direct2D::*;
 use comum::windows::Win32::Graphics::DirectWrite::*;
 use comum::windows::Win32::Graphics::Dwm::*;
-use comum::windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
+use comum::windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
 use comum::windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use comum::windows::Win32::Media::Audio::*;
 use comum::windows::Win32::System::Com::*;
@@ -1493,9 +1493,9 @@ pub fn toggle(icon: RECT) {
     st.stretch = 0.0;
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
-        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: icon.left, y: icon.bottom }, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: icon.left, y: icon.bottom }, MONITOR_DEFAULTTONEAREST), &mut mi);
     }
-    let k = ui::scale(menubar::hwnd());
+    let k = ui::scale_mon(unsafe { MonitorFromPoint(POINT { x: icon.left, y: icon.bottom }, MONITOR_DEFAULTTONEAREST) });
     let (w_, h) = ((mw() * k).round() as i32, (menu_h() * k).round() as i32);
     let x = icon.left.min(mi.rcMonitor.right - w_ - (5.0 * k) as i32).max(mi.rcMonitor.left + (5.0 * k) as i32);
     let mut y = icon.bottom + ((if liquid::on() { 3.0 } else { 1.0 }) * k).round() as i32;

@@ -4272,6 +4272,14 @@ pub fn top_inset() -> i32 {
         height()
     }
 }
+/// como o top_inset, com a altura da barra daquele monitor
+pub fn top_inset_on(mon: HMONITOR) -> i32 {
+    if embaixo() {
+        0
+    } else {
+        height_on(mon)
+    }
+}
 /// quantas barras dos outros monitores faltam ou sobram (só a contagem: a posição é do WM_DISPLAYCHANGE; comparar a
 /// posição refazia as barras a cada 10 s se uma nunca batesse, e cada refazer as punha por cima de tudo: #536)
 fn monitores_mudaram() -> bool {
