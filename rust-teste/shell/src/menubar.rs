@@ -598,15 +598,47 @@ fn active_app() -> Option<&'static mut App> {
     }
 }
 // ---- estado do sistema para a direita da barra
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BatteryStatus {
+    percent: i32,
+    charging: bool,
+    plugged: bool,
+    energy_saver: bool,
+}
+
+impl BatteryStatus {
+    fn from_windows(power: &SYSTEM_POWER_STATUS) -> Option<Self> {
+        if power.BatteryFlag & 128 != 0 || power.BatteryLifePercent > 100 {
+            return None;
+        }
+        Some(Self {
+            percent: i32::from(power.BatteryLifePercent),
+            charging: power.BatteryFlag & 8 != 0,
+            plugged: power.ACLineStatus == 1,
+            energy_saver: power.SystemStatusFlag == 1,
+        })
+    }
+
+    fn example() -> Self {
+        // These values are read only during an offline Shell photo.
+        let percent = shell::setting("photo_battery_percent", "64")
+            .parse::<i32>().ok().filter(|value| (0..=100).contains(value)).unwrap_or(64);
+        let power = shell::setting("photo_battery_power", "");
+        Self {
+            percent,
+            charging: power == "charging",
+            plugged: power == "charging" || power == "plugged",
+            energy_saver: shell::setting("photo_battery_saver", "0") == "1",
+        }
+    }
+}
+
 #[derive(Clone, Default, PartialEq)]
 struct Status {
     wlan: bool,
     wifi_on: bool,
     wired: bool,
-    batt: bool,
-    charging: bool,
-    ac_power: bool,
-    pct: i32,
+    battery: Option<BatteryStatus>,
     bt: bool,
     sound: bool,
     muted: bool,
@@ -860,19 +892,13 @@ fn ler_status(st: &mut Status, l: &mut Leitor) {
         }
         // bateria (só em quem tem)
         let mut ps = SYSTEM_POWER_STATUS::default();
-        if crate::foto::exemplo() {
-            st.batt = true;
-            st.pct = 64;
-            st.charging = false;
-            st.ac_power = false;
-        } else if GetSystemPowerStatus(&mut ps).is_ok() && ps.BatteryFlag & 128 == 0 && ps.BatteryFlag != 255 && ps.BatteryLifePercent <= 100 {
-            st.batt = true;
-            st.pct = ps.BatteryLifePercent as i32;
-            st.charging = ps.BatteryFlag & 8 != 0;
-            st.ac_power = ps.ACLineStatus == 1;
+        st.battery = if crate::foto::exemplo() {
+            Some(BatteryStatus::example())
+        } else if GetSystemPowerStatus(&mut ps).is_ok() {
+            BatteryStatus::from_windows(&ps)
         } else {
-            st.batt = false;
-        }
+            None
+        };
         // Bluetooth: tem rádio? (a cada 10 s)
         if l.bt_at == 0 || now.wrapping_sub(l.bt_at) > 10000 {
             l.bt_at = now;
@@ -1456,11 +1482,10 @@ unsafe fn draw_battery(
     br: &ID2D1SolidColorBrush,
     body: RectF,
     fg: D2D1_COLOR_F,
-    pct: i32,
-    charging: bool,
-    plugged: bool,
+    battery: BatteryStatus,
     inside: bool,
 ) {
+    let BatteryStatus { percent: pct, charging, plugged, energy_saver } = battery;
     let light_ink = fg.r > 0.5;
     let ink = col(fg.r, fg.g, fg.b, 1.0);
     let inverse = if light_ink { col(0.08, 0.08, 0.08, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) };
@@ -1471,7 +1496,14 @@ unsafe fn draw_battery(
     let mac = (!liquid::on() && !liquid::leopard()) && !inside;
     let plugue = mac && plugged && !charging;
     let low = pct <= 20 && !charging && !plugue;
-    let accent = if light_ink { col(1.0, 0.44, 0.39, 1.0) } else { col(0.68, 0.12, 0.09, 1.0) };
+    // The light-theme gold is dark enough for the existing white digits over the fill.
+    let accent = match (energy_saver, light_ink) {
+        (true, true) => col(1.0, 0.83, 0.04, 1.0),
+        (true, false) => col(0.59, 0.39, 0.0, 1.0),
+        (false, true) => col(1.0, 0.44, 0.39, 1.0),
+        (false, false) => col(0.68, 0.12, 0.09, 1.0),
+    };
+    let accent_outline = if energy_saver { pct == 0 } else { low };
     // Sequoia (print do Mac a 1:1): o contorno a 40%, a ponta colada nele (2 x 4) e, carregando, o raio grande da altura
     // da pilha, na cor do texto, com um vão transparente em volta. O vão é recortado numa camada (cópia com alfa 0)
     let dc_mac: Option<ID2D1DeviceContext> = if mac && (charging || plugue) { rt.cast().ok() } else { None };
@@ -1481,10 +1513,10 @@ unsafe fn draw_battery(
     }
     br.SetColor(&col(fg.r, fg.g, fg.b, 0.16));
     rt.FillRoundedRectangle(&capsule, br);
-    br.SetColor(&if low { accent } else { col(fg.r, fg.g, fg.b, if mac { 0.42 } else { 0.70 }) });
+    br.SetColor(&if accent_outline { accent } else { col(fg.r, fg.g, fg.b, if mac { 0.42 } else { 0.70 }) });
     rt.DrawRoundedRectangle(&capsule, br, 1.0, None);
     if mac {
-        if !low {
+        if !accent_outline {
             br.SetColor(&col(fg.r, fg.g, fg.b, 0.55));
         }
         rt.FillRoundedRectangle(&rr(rf(body.right + 0.5, cy - 2.0, body.right + 3.0, cy + 2.0), 0.8, 0.8), br);
@@ -1497,7 +1529,7 @@ unsafe fn draw_battery(
     let filled = rf(track.left, body.top, edge, body.bottom);
     let empty = rf(edge, body.top, body.right, body.bottom);
     if pct > 0 {
-        br.SetColor(&if low { accent } else { ink });
+        br.SetColor(&if energy_saver || low { accent } else { ink });
         rt.PushAxisAlignedClip(&filled, D2D1_ANTIALIAS_MODE_ALIASED);
         rt.FillRoundedRectangle(&rr(track, 2.0, 2.0), br);
         rt.PopAxisAlignedClip();
@@ -2134,7 +2166,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     let vao = if principal { VAO.get().clone() } else { Vao::default() };
     let visivel = |k: &str| match k {
         "barra_wifi" => shell::setting("barra_wifi", "1") == "1",
-        "barra_bateria" => st.batt && shell::setting("barra_bateria", "1") == "1",
+        "barra_bateria" => st.battery.is_some() && shell::setting("barra_bateria", "1") == "1",
         "barra_som" => st.sound && shell::setting("barra_som", "0") == "1",
         "barra_bluetooth" => show_bt || !baterias.is_empty(),
         "barra_teclado" => shell::setting("barra_teclado", "1") == "1",
@@ -2169,7 +2201,8 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             }
             "barra_bateria" => {
                 let estilo = EstiloBateria::ler(&shell::setting(BARRA_BATERIA_ESTILO, ""), liquid::golden());
-                let pct = st.pct.clamp(0, 100);
+                let Some(battery) = st.battery else { continue };
+                let pct = battery.percent;
                 let inside = estilo == EstiloBateria::Interno;
                 let body_width = if inside { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 }; // Sequoia: 22 com o contorno
                 let label = (estilo == EstiloBateria::Separado).then(|| format!("{pct}%"));
@@ -2178,7 +2211,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 // Sequoia: 12 de altura com o contorno (print do Mac)
                 let meia = if tema_seq() { 5.5 } else { 6.0 };
                 let body = rf(bx.left, hh / 2.0 - meia, bx.left + body_width, hh / 2.0 + meia);
-                draw_battery(rt, &br, body, fg_or_lit(), pct, st.charging, st.ac_power, inside);
+                draw_battery(rt, &br, body, fg_or_lit(), battery, inside);
                 if let Some(label) = label {
                     txt(rt, &label, &tf_n, rf(bx.left + icon_width + 4.0, bx.top, bx.right, bx.bottom), &br);
                 }
@@ -2797,7 +2830,7 @@ fn largura_bateria(tf: &IDWriteTextFormat) -> f32 {
     let estilo = EstiloBateria::ler(&shell::setting(BARRA_BATERIA_ESTILO, ""), liquid::golden());
     let icon_width = (if estilo == EstiloBateria::Interno { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 }) + 3.5;
     if estilo == EstiloBateria::Separado {
-        icon_width + 4.0 + ui::text_width(tf, &format!("{}%", s().st.pct.clamp(0, 100))).ceil()
+        icon_width + 4.0 + ui::text_width(tf, &format!("{}%", s().st.battery.map_or(0, |battery| battery.percent))).ceil()
     } else {
         icon_width
     }
@@ -3321,7 +3354,7 @@ fn render_if_changed() {
     *ULTIMA_LETRA.get() = letra;
     sig.push_str(&shell::setting("barra_sigla_teclado", "pais"));
     sig.push_str(&shell::setting("barra_teclado_toque", "0"));
-    sig += &format!("|{}{}{}{}{}{}{}{}{}|{}|{}|{}|{}", st.wlan as i32, st.wifi_on as i32, st.wired as i32, st.batt as i32, st.charging as i32, st.ac_power as i32, st.bt as i32, st.sound as i32, st.muted as i32, st.pct, (st.vol * 3.0).round(), st.hkl, st.phones as i32);
+    sig += &format!("|{}{}{}{}{}{}|{:?}|{}|{}|{}", st.wlan as i32, st.wifi_on as i32, st.wired as i32, st.bt as i32, st.sound as i32, st.muted as i32, st.battery, (st.vol * 3.0).round(), st.hkl, st.phones as i32);
     for t in tray::icons() {
         sig += &format!("|{}{}{}", t.icon.0 as isize, t.hidden as i32, is_shown(&t) as i32);
     }
@@ -4513,6 +4546,48 @@ fn encerra_bandeja(t: &tray::TrayIcon) {
             let _ = TerminateProcess(h, 1);
             let _ = CloseHandle(h);
             log!("bandeja: {nome} encerrado (pid {pid})");
+        }
+    }
+}
+
+#[cfg(test)]
+mod battery_tests {
+    use super::*;
+
+    #[test]
+    fn saver_is_independent_of_the_battery_level_and_charging_state() {
+        for percent in [0, 20, 100] {
+            for (ac, flags) in [(0, 0), (1, 0), (1, 8)] {
+                let mut power = SYSTEM_POWER_STATUS {
+                    ACLineStatus: ac,
+                    BatteryFlag: flags,
+                    BatteryLifePercent: percent,
+                    ..Default::default()
+                };
+                let normal = BatteryStatus::from_windows(&power).unwrap();
+                assert_eq!(normal, BatteryStatus {
+                    percent: i32::from(percent),
+                    charging: flags == 8,
+                    plugged: ac == 1,
+                    energy_saver: false,
+                });
+                power.SystemStatusFlag = 1;
+                let saver = BatteryStatus::from_windows(&power).unwrap();
+                assert_eq!(saver, BatteryStatus { energy_saver: true, ..normal });
+            }
+        }
+    }
+
+    #[test]
+    fn absent_or_unknown_battery_stays_hidden_with_saver_on() {
+        for (flags, percent) in [(128, 64), (255, 64), (0, 255), (0, 101)] {
+            let power = SYSTEM_POWER_STATUS {
+                BatteryFlag: flags,
+                BatteryLifePercent: percent,
+                SystemStatusFlag: 1,
+                ..Default::default()
+            };
+            assert!(BatteryStatus::from_windows(&power).is_none());
         }
     }
 }
