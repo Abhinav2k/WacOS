@@ -20,8 +20,18 @@ $log  = Join-Path $dest 'instalacao.log'
 $velho = Join-Path $env:LOCALAPPDATA 'Programs\SequoiaShell'
 $temVelho = Test-Path (Join-Path $velho 'bin\SequoiaShell.exe')
 
+# Robocopy usa 0 a 7 para sucesso (inclusive diferenças e arquivos extras).
+function Copy-WacOSFolder($From, $To) {
+    $skip = @('*.log')
+    if ($From -eq "$src\bin") { $skip += 'versao.txt' }
+    robocopy $From $To /E /NFL /NDL /NJH /NJS /NP /R:2 /W:1 /XF @skip | Out-Null
+    if ($LASTEXITCODE -ge 8) {
+        throw "Copy failed ($LASTEXITCODE): $From -> $To"
+    }
+}
+
 function Pergunta($texto) { if ($Silencioso) { return $true }; (Read-Host "$texto (s/n)").Trim().ToLower().StartsWith('s') }
-function Sair { if (-not $Silencioso) { Read-Host 'Enter para sair' }; exit }
+function Sair { if ($Silencioso) { exit 1 }; Read-Host 'Enter para sair'; exit }
 function Anota($linha) { Add-Content -Encoding utf8 $log ("{0:yyyy-MM-dd HH:mm:ss} {1}" -f (Get-Date), $linha) }
 
 Write-Host ("WacOS - " + $(if ($Atualizar) { "atualizar`n" } else { "instalador`n" }))
@@ -90,22 +100,75 @@ if ($abertos) {
 # 1. Programas, ícones e sons
 New-Item -ItemType Directory -Force $dest | Out-Null
 Anota "instalando de $src"
-# cursor-leopard: o cursor do tema Mac OS X Leopard, em <instalação>\cursor\Leopard (o Shell aplica ao entrar no tema)
-if (Test-Path "$src\cursor-leopard\Leopard") {
-    robocopy "$src\cursor-leopard\Leopard" "$dest\cursor\Leopard" /E /NFL /NDL /NJH /NJS /NP | Out-Null
-    Anota 'copiado: cursor\Leopard'
-}
-foreach ($pasta in 'bin', 'icones', 'sons', 'tools') {
-    if (Test-Path "$src\$pasta") {
-        robocopy "$src\$pasta" "$dest\$pasta" /E /NFL /NDL /NJH /NJS /NP /XF *.log | Out-Null
-        Anota "copiado: $pasta"
+# Antes de alterar a instalação, salve apenas os destinos que o pacote pode substituir.
+$backup = $null
+$restored = $true
+$targets = [Collections.Generic.List[string]]::new()
+if ($Atualizar -and $src -ne $dest) {
+    $backup = Join-Path ([IO.Path]::GetTempPath()) ('WacOS-rollback-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $backup | Out-Null
+    foreach ($folder in 'bin','icones','sons','tools','cursor-leopard\Leopard') {
+        $from = Join-Path $src $folder
+        if (-not (Test-Path -LiteralPath $from)) { continue }
+        $to = if ($folder -eq 'cursor-leopard\Leopard') { 'cursor\Leopard' } else { $folder }
+        foreach ($file in Get-ChildItem -LiteralPath $from -File -Recurse | Where-Object { $_.Extension -ne '.log' }) {
+            $targets.Add((Join-Path $to ($file.FullName.Substring($from.Length + 1))))
+        }
+    }
+    if (Test-Path "$src\WacOSSetup.exe") { $targets.Add('WacOSSetup.exe') }
+    if (-not $targets.Contains('bin\WacOSWindow32Host.exe')) { $targets.Add('bin\WacOSWindow32Host.exe') }
+    foreach ($rel in $targets) {
+        $path = Join-Path $dest $rel
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            $save = Join-Path $backup $rel
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($save))
+            [IO.File]::Copy($path, $save)
+        }
     }
 }
-Get-ChildItem $dest -Recurse -File | Unblock-File  # veio da internet/zip: sem o aviso de "arquivo baixado"
-# o hospedeiro de 32 bits virou o rundll32 do Windows (build-12): o exe antigo sai
-Remove-Item "$dest\bin\WacOSWindow32Host.exe" -Force -ErrorAction SilentlyContinue
-# o instalador novo (build-15) vai junto: o "Atualizar Agora" do Ajustes abre ele (sem ele, cai neste script)
-if (Test-Path "$src\WacOSSetup.exe") { Copy-Item "$src\WacOSSetup.exe" "$dest\WacOSSetup.exe" -Force -ErrorAction SilentlyContinue; Unblock-File "$dest\WacOSSetup.exe" -ErrorAction SilentlyContinue }
+try {
+    # cursor-leopard: o cursor do tema Mac OS X Leopard, em <instalação>\cursor\Leopard (o Shell aplica ao entrar no tema)
+    if (Test-Path "$src\cursor-leopard\Leopard") {
+        Copy-WacOSFolder "$src\cursor-leopard\Leopard" "$dest\cursor\Leopard"
+        Anota 'copiado: cursor\Leopard'
+    }
+    foreach ($pasta in 'bin', 'icones', 'sons', 'tools') {
+        if (Test-Path "$src\$pasta") {
+            Copy-WacOSFolder "$src\$pasta" "$dest\$pasta"
+            Anota "copiado: $pasta"
+        }
+    }
+    Get-ChildItem $dest -Recurse -File | Unblock-File  # veio da internet/zip: sem o aviso de "arquivo baixado"
+    # o hospedeiro de 32 bits virou o rundll32 do Windows (build-12): o exe antigo sai
+    Remove-Item "$dest\bin\WacOSWindow32Host.exe" -Force -ErrorAction SilentlyContinue
+    # o instalador novo (build-15) vai junto: o "Atualizar Agora" do Ajustes abre ele (sem ele, cai neste script)
+    if ($src -ne $dest -and (Test-Path "$src\WacOSSetup.exe")) { Copy-Item "$src\WacOSSetup.exe" "$dest\WacOSSetup.exe" -Force -ErrorAction Stop; Unblock-File "$dest\WacOSSetup.exe" -ErrorAction SilentlyContinue }
+    # Só anunciar a nova versão depois de copiar todas as pastas.
+    if ($src -ne $dest -and (Test-Path "$src\bin\versao.txt")) {
+        Copy-Item -LiteralPath "$src\bin\versao.txt" -Destination "$dest\bin\versao.txt" -Force
+    }
+} catch {
+    $failure = $_
+    if ($backup) {
+        foreach ($rel in $targets) {
+            $path = Join-Path $dest $rel
+            $save = Join-Path $backup $rel
+            try {
+                if ([IO.File]::Exists($save)) {
+                    if (-not [IO.File]::Exists($path) -or (Get-FileHash -LiteralPath $save).Hash -ne (Get-FileHash -LiteralPath $path).Hash) {
+                        [IO.File]::Copy($save, $path, $true)
+                    }
+                } elseif ([IO.File]::Exists($path)) {
+                    [IO.File]::Delete($path)
+                }
+            } catch { $restored = $false }
+        }
+        if (-not $restored) { throw "Rollback incomplete. Backup: $backup. $failure" }
+    }
+    throw $failure
+} finally {
+    if ($backup -and $restored -ne $false) { Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue }
+}
 Write-Host "Programas copiados para $dest"
 
 # 1b. Instalação com o nome antigo (Sequoia Shell): a tarefa do login e o atalho passam para o WacOS e a pasta velha
@@ -186,7 +249,7 @@ if ($Atualizar) {  # só os arquivos; o resto (ajustes, fontes, cursor, atalho, 
     if ($shellAberto) { Start-Process $exe -WorkingDirectory (Split-Path $exe); Write-Host "`nAtualizado. O WacOS abriu de novo." }
     elseif ($Silencioso) { Write-Host "`nAtualizado." }
     else { Write-Host "`nAtualizado."; if (Pergunta 'Abrir o WacOS agora?') { Start-Process $exe -WorkingDirectory (Split-Path $exe) } }
-    exit
+    exit 0
 }
 
 # 1c. O que é da Apple e não vem no pacote do GitHub (fontes SF, sons de alerta, cursor): baixado aqui, no próprio
@@ -239,7 +302,7 @@ if (-not (Get-ChildItem $curRaiz -Directory -ErrorAction SilentlyContinue)) { $c
 $cur = Get-ChildItem $curRaiz -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($completo -and $cur -and ($curRaiz -like "$apple*" -or (Pergunta "Usar o cursor do Mac ($($cur.Name))?"))) {
     $cdir = Join-Path $dest "cursor\$($cur.Name)"
-    robocopy $cur.FullName $cdir /E /NFL /NDL /NJH /NJS /NP | Out-Null
+    Copy-WacOSFolder $cur.FullName $cdir
     Get-ChildItem $cdir -File | Unblock-File
     $creg = 'HKCU:\Control Panel\Cursors'
     $mapa = Get-Content "$curRaiz\cursores.txt" -Encoding utf8  # papel=arquivo (ex.: Arrow=arrowS.cur)

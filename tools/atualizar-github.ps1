@@ -69,15 +69,26 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 $zip = Join-Path $tmp ([IO.Path]::GetFileName([string]$asset.name))
 Write-Host "Downloading $($asset.name)$(if ($asset.size) { " ($([math]::Round($asset.size / 1MB)) MB)" })..."
 $ProgressPreference = 'SilentlyContinue'  # the PowerShell progress bar makes downloads very slow
-Invoke-WebRequest -UseBasicParsing -Headers $h -Uri $url -OutFile $zip
-if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha) { Remove-Item $tmp -Recurse -Force; Fim 'The download does not match the published package (SHA-256). Nothing was installed.' 8 }
-Write-Host 'SHA-256 checked.'
-Write-Host 'Extracting...'
-Expand-Archive $zip (Join-Path $tmp 'pacote') -Force
-$script = Get-ChildItem (Join-Path $tmp 'pacote') -Recurse -Filter instalar.ps1 | Select-Object -First 1
-if (-not $script) { Fim 'The package has no instalar.ps1.' 8 }
-Write-Host 'Installing (only the files that changed; WacOS closes and reopens by itself)...'
-# in this same PowerShell, no second PowerShell started on the downloaded file
-& $script.FullName -Atualizar -Silencioso
-Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+try {
+    Invoke-WebRequest -UseBasicParsing -Headers $h -Uri $url -OutFile $zip -TimeoutSec 1200
+    if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha) { throw 'The downloaded package failed SHA-256 verification.' }
+    Write-Host 'SHA-256 checked.'
+    Write-Host 'Extracting...'
+    Expand-Archive $zip (Join-Path $tmp 'pacote') -Force
+    $scripts = @(Get-ChildItem (Join-Path $tmp 'pacote') -Recurse -File -Filter instalar.ps1 | Where-Object {
+        Test-Path -LiteralPath (Join-Path $_.DirectoryName 'bin\WacOSShell.exe')
+    })
+    if ($scripts.Count -ne 1) { throw 'Expected one WacOS installer beside bin.' }
+    $script = $scripts[0]
+    $version = Get-Content -LiteralPath (Join-Path $script.DirectoryName 'bin\versao.txt') -TotalCount 1
+    if ($version.Trim() -cne $novo) { throw 'The package build does not match the release.' }
+    Write-Host 'Installing WacOS...'
+    & $script.FullName -Atualizar -Silencioso
+    if ($LASTEXITCODE -ne 0) { throw "Installation failed ($LASTEXITCODE)." }
+    if ((Get-Content -LiteralPath $vf -TotalCount 1).Trim() -cne $novo) {
+        throw 'The installed build did not change as expected.'
+    }
+} finally {
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}
 Fim "Done: WacOS $novo installed."
