@@ -1969,16 +1969,59 @@ fn valid_extraction(root: &str) -> bool {
     let exes: Vec<_> = files.iter().filter(|f| ext_of(f) == ".exe").collect();
     !exes.is_empty() && exes.iter().all(|f| std::fs::metadata(format!("{root}\\bin\\{f}")).map(|m| m.len() > 0).unwrap_or(false))
 }
+// Os vigias também se chamam WacOSShell.exe. Só a janela da instância
+// principal desta instalação confirma que a fila de mensagens funciona.
+fn responsive_pid(exe: &str) -> Option<u32> {
+    let class = if exe.eq_ignore_ascii_case("WacOSShell.exe") { w!("ShellMensagens") } else { w!("WacOSBarrasDeTitulo") };
+    unsafe {
+        let hwnd = FindWindowW(class, None).ok()?;
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if !pids(exe).contains(&pid) || SendMessageTimeoutW(hwnd, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, None).0 == 0 {
+            return None;
+        }
+        Some(pid)
+    }
+}
+
+#[derive(Default)]
+struct StartupProbe {
+    first: Option<(u32, u64)>,
+}
+impl StartupProbe {
+    fn observe(&mut self, pid: Option<u32>, elapsed_ms: u64) -> bool {
+        match (self.first, pid) {
+            (Some((prev, since)), Some(now)) if prev == now => elapsed_ms.saturating_sub(since) >= 5000,
+            _ => {
+                self.first = pid.map(|p| (p, elapsed_ms));
+                false
+            }
+        }
+    }
+}
+
+#[test]
+fn restart_needs_one_responsive_instance() {
+    let mut probe = StartupProbe::default();
+    assert!(!probe.observe(None, 0));
+    assert!(!probe.observe(Some(11), 100));
+    assert!(!probe.observe(None, 4900));
+    assert!(!probe.observe(Some(11), 5100));
+    assert!(!probe.observe(Some(12), 10100));
+    assert!(!probe.observe(Some(12), 15099));
+    assert!(probe.observe(Some(12), 15100));
+}
+
 fn wait_running(exe: &str, ms: u32) -> bool {
-    let mut waited = 0;
-    while waited < ms {
-        if running(exe) {
+    let start = std::time::Instant::now();
+    let mut probe = StartupProbe::default();
+    while start.elapsed() < std::time::Duration::from_millis(ms.into()) {
+        if probe.observe(responsive_pid(exe), start.elapsed().as_millis() as u64) {
             return true;
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
-        waited += 250;
     }
-    running(exe)
+    false
 }
 fn relaunch_checked(exe: &str) -> bool {
     if !exists(exe) {
