@@ -392,6 +392,12 @@ pub fn minimizar_para(alvo: HWND) {
     }
 }
 
+/// a janela é do jogo do modo jogo
+pub fn e_do_jogo(h: HWND) -> bool {
+    let pid = GAME_PID.load(Ordering::Relaxed);
+    pid != 0 && window_pid(h) == pid
+}
+
 pub fn na_frente() -> bool {
     let pid = GAME_PID.load(Ordering::Relaxed);
     pid != 0 && window_pid(unsafe { GetForegroundWindow() }) == pid

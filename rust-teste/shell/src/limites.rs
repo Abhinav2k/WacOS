@@ -378,7 +378,7 @@ pub fn maximizada(h: HWND) {
             return;
         }
         // como no clamp: o que o Organizador estacionou fora da tela e os programas em que o WacOS não toca
-        if palco::estacionada(h) || crate::janelas::fora_de_tudo(h) {
+        if palco::estacionada(h) || crate::janelas::fora_de_tudo(h) || crate::jogo::e_do_jogo(h) {
             return;
         }
         // a da DLL (MacJanela) também entra: quem desenha a própria barra (Zen) não passa pelo WM_GETMINMAXINFO dela e
