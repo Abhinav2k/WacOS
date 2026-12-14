@@ -48,30 +48,12 @@ pub fn take(dlg: HWND) {
     log!("desligar: Desligar do Windows no alerta do Mac");
 }
 /// Alt+F4 na mesa do Shell (mesa.rs): a mesa não fecha (fechar a janela apagava todos os ícones da área de trabalho).
-/// Com desligar_mac=1 o alerta do Mac abre direto, já no 1º toque e sem a do Windows piscar antes; sem ele, a
-/// "Desligar o Windows" vem do Progman do Explorador, como no Alt+F4 da área de trabalho do Windows; sem o
-/// Explorador, o Desligar… do menu da Apple
+/// O alerta do Mac abre direto, já no 1º toque e sem a "Desligar o Windows" piscar antes
 pub fn alt_f4_na_mesa() {
-    if ligado() {
-        if pergunta() {
-            log!("desligar: Alt+F4 na mesa, alerta do Mac");
-        }
-        return;
+    // o usuário pediu (13/12): na mesa o Alt+F4 abre sempre o alerta do Mac, mesmo com o desligar_mac desligado
+    if pergunta() {
+        log!("desligar: Alt+F4 na mesa, alerta do Mac");
     }
-    unsafe {
-        let pm = GetShellWindow();
-        let mut pid = 0u32;
-        if !pm.0.is_null() {
-            GetWindowThreadProcessId(pm, Some(&mut pid));
-        }
-        if !pm.0.is_null() && pid != std::process::id() && shell::class_name(pm) == "Progman" {
-            log!("desligar: Alt+F4 na mesa, Desligar do Windows (Progman)");
-            let _ = PostMessageW(pm, WM_CLOSE, WPARAM(0), LPARAM(0));
-            return;
-        }
-    }
-    log!("desligar: Alt+F4 na mesa sem o Explorador, Desligar… do menu da Apple");
-    menubar::acao_da_apple(106);
 }
 /// o alerta do Mac (Desligar, Cancelar, Reiniciar, com a contagem de 60 s); false se outro alerta já está na tela
 fn pergunta() -> bool {
