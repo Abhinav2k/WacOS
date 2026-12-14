@@ -3167,3 +3167,26 @@ mod tests {
         assert!(super::vigia_teclado(&a(&["--teclado-vigia", "x"])));
     }
 }
+
+#[cfg(test)]
+mod testes_tela_cheia {
+    use super::*;
+    use comum::windows::core::w;
+
+    #[test]
+    fn sem_borda_um_pixel_menor_que_a_tela_e_tela_cheia() {
+        unsafe {
+            let (cx, cy) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+            let cheia = |largura: i32, altura: i32| {
+                let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!("fullscreen test"), WS_POPUP | WS_VISIBLE, 0, 0, largura, altura, None, None, None, None).unwrap();
+                let r = is_fullscreen(h);
+                let _ = DestroyWindow(h);
+                r
+            };
+            assert!(cheia(cx, cy));
+            assert!(cheia(cx - 1, cy - 1)); // 150% de escala: 2559x1599 numa tela 2560x1600
+            assert!(!cheia(cx - 3, cy));
+            assert!(!cheia(cx, cy - 3));
+        }
+    }
+}
