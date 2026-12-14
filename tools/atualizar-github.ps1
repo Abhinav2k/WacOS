@@ -57,8 +57,12 @@ if ($Verificar) { Fim '' }
 
 Write-Host "Latest version: $novo"
 if ($msgs) { Write-Host 'What changes:'; $msgs | Select-Object -First 20 | ForEach-Object { Write-Host "  - $_" } }
-$asset = @($rel.assets) | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
-if (-not $asset) { Fim 'The latest release has no .zip package.' 8 }
+function Get-WacOSPackage($Release) {
+    $expected = "WacOS-$($Release.tag_name).zip"
+    return $Release.assets | Where-Object { $_.name -eq $expected } | Select-Object -First 1
+}
+$asset = Get-WacOSPackage $rel
+if (-not $asset) { throw "No WacOS package for $novo." }
 $url = [string]$asset.browser_download_url
 # only a package of the project itself, and only with its SHA-256 (GitLab issue #3: fail closed)
 if (-not $url.StartsWith($origem, [StringComparison]::OrdinalIgnoreCase)) { Fim 'The package is not on the WacOS project. Nothing was installed.' 8 }
