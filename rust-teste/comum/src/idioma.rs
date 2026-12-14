@@ -58,7 +58,7 @@ pub const MENU_ORDER: [usize; COUNT] = [EN, PT, ES, FR, DE, IT, PL, SK, RU, TR, 
 
 static LANG: Global<Option<usize>> = Global::new(None);
 static DICTS: Global<[Option<HashMap<&'static str, &'static str>>; COUNT]> =
-    Global::new([None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None]));
+    Global::new([None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None]);
 
 pub fn from_code(c: &str) -> usize {
     let c = c.to_lowercase().replace('_', "-");
