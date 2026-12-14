@@ -1,3 +1,7 @@
+{ L"Não foi possível ler o texto.", L"Could not read the text." },
+{ L"Nenhum texto encontrado.", L"No text found." },
+{ L"Copiar Tudo", L"Copy All" },
+{ L"Texto Detectado", L"Detected Text" },
 // Gerado a partir do dicionário pt -> en (um par por linha). Texto em português exatamente como está no código.
 { L"” já existe. Deseja substituí-lo?", L"” already exists. Do you want to replace it?" },
 { L"Já existe um item com este nome. Deseja substituí-lo?", L"An item with this name already exists. Do you want to replace it?" },
