@@ -1609,6 +1609,29 @@ pub fn work_area_for(hm: HMONITOR) -> RECT {
                 _ => {}
             }
         }
+        // issue #319 (boot): o MyDockFinder registra o AppBar antes de o Shell começar, então a
+        // primeira mensagem ABM_SETPOS já passou quando o WacOS arranca e APPBARS ainda está vazio.
+        // O Windows já tinha calculado a área de trabalho correta (mi.rcWork, ex.: bottom 1493),
+        // mas o WacOS recalculava a partir do monitor inteiro (1600) e maximizava a janela por cima
+        // do Dock; quando a mensagem do Dock chegava, a janela saltava. Enquanto não há nenhum
+        // AppBar registrado, manter a borda que o Windows já calculou evita esse salto no arranque.
+        // Só se aplica quando a diferença é uma reserva de borda plausível (não uma área inválida).
+        if crate::tray::app_bars().is_empty() {
+            let cur = mi.rcWork;
+            let m = mi.rcMonitor;
+            if cur.bottom < m.bottom && cur.bottom > m.top + 200 {
+                want.bottom = want.bottom.min(cur.bottom);
+            }
+            if cur.top > m.top && cur.top < m.bottom - 200 {
+                want.top = want.top.max(cur.top);
+            }
+            if cur.right < m.right && cur.right > m.left + 200 {
+                want.right = want.right.min(cur.right);
+            }
+            if cur.left > m.left && cur.left < m.right - 200 {
+                want.left = want.left.max(cur.left);
+            }
+        }
         if want.right - want.left < 200 || want.bottom - want.top < 200 {
             want = mi.rcMonitor; // conta errada: como antes
             want.top += menubar::reserved_on(hm);
