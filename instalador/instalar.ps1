@@ -6,7 +6,7 @@
 # Para desfazer: desinstalar.cmd
 # -Atualizar (atualizar.cmd): só troca os programas, ícones e sons de uma instalação que já existe; não mexe em
 # ajustes, fontes, cursor, atalho nem início automático, e não faz perguntas além de fechar o que está aberto.
-# -Silencioso (o botão Atualizar Agora do Ajustes, tools\atualizar-github.ps1): sem perguntas; fecha o que estiver aberto
+# -Silencioso (tools\atualizar-github.ps1): adia a atualização se houver apps interativos abertos
 # O que instalar (perguntado no começo; fica em modo.txt e a atualização mantém): o WacOS completo, só os apps
 # escolhidos (atalhos no Menu Iniciar, pasta "WacOS"), só as barras de título do Mac nos outros programas
 # (WacOSTitleBars.exe) ou apps + barras. Fora do completo: a barra de tarefas do Windows, o Explorador e as pastas
@@ -40,6 +40,31 @@ if ($Atualizar -and -not (Test-Path (Join-Path $dest 'bin\WacOSShell.exe')) -and
     Write-Host "O WacOS ainda não está instalado neste PC ($dest). Use instalar.cmd."
     Sair
 }
+$apps = 'WacOSFinder','WacOSSettings','WacOSActivityMonitor','WacOSTerminal','WacOSCalculator','WacOSNotes','WacOSScreenshot','WacOSWindow32Host',
+        'WacOSPreview','WacOSReminders','WacOSCalendar','WacOSTextEdit','WacOSClock','WacOSWeather','WacOSContacts','WacOSPhotos',
+        'WacOSTimeMachine','WacOSMusic','WacOSQuickTime','WacOSForceQuit','WacOSMaps','WacOSAppStore','WacOSArchiveUtility','WacOSSafari',
+        'SequoiaFinder','SequoiaSettings','SequoiaActivityMonitor','SequoiaTerminal','SequoiaCalculator','SequoiaNotes','SequoiaScreenshot','SequoiaWindow32Host'
+# Never discard unsaved work. A background update must not close documents
+# or shut down the shell while waiting for the user to answer a save prompt.
+# Finder e Captura têm processos residentes que o Shell encerra ao sair.
+$residentes = 'WacOSFinder','WacOSScreenshot','SequoiaFinder','SequoiaScreenshot'
+$interativos = @($apps | Where-Object { $_ -notin $residentes })
+$abertos = @(Get-Process $interativos -ErrorAction SilentlyContinue)
+if ($abertos) {
+    $names = ($abertos.ProcessName | Sort-Object -Unique) -join ', '
+    if ($Silencioso) { throw "Save your work and close $names before updating." }
+    Write-Host "Abertos: $names"
+    if (-not (Pergunta 'Fechar esses apps?')) { exit 1 }
+    foreach ($p in $abertos) {
+        if (-not $p.HasExited) { [void]$p.CloseMainWindow() }
+    }
+    for ($i = 0; $i -lt 40 -and (Get-Process $interativos -ErrorAction SilentlyContinue); $i++) {
+        Start-Sleep -Milliseconds 500
+    }
+    if (Get-Process $interativos -ErrorAction SilentlyContinue) {
+        throw 'Save your work and close WacOS apps before trying again.'
+    }
+}
 $shellAberto = [bool](Get-Process WacOSShell, SequoiaShell -ErrorAction SilentlyContinue)
 $build = [Environment]::OSVersion.Version.Build
 if ($build -lt 22621) {
@@ -54,6 +79,7 @@ function Ajudante([string[]]$lista) {
     foreach ($e in $lista) {
         if (-not (Test-Path $e)) { continue }
         $b = [IO.File]::ReadAllBytes($e)
+        if ([Text.Encoding]::UTF8.GetString($b).Contains('--desfazer-janelas')) { return (Resolve-Path $e).Path }
         foreach ($o in 0, 1) { if ([Text.Encoding]::Unicode.GetString($b, $o, $b.Length - $o).Contains('--desfazer-janelas')) { return (Resolve-Path $e).Path } }
     }
     return $null
@@ -75,16 +101,16 @@ if ($barrasAbertas) {
     if (Test-Path $tb) { Start-Process $tb -ArgumentList '--sair' -Wait }
     for ($i = 0; $i -lt 20 -and (Get-Process WacOSTitleBars -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }
 }
-$apps = 'WacOSFinder','WacOSSettings','WacOSActivityMonitor','WacOSTerminal','WacOSCalculator','WacOSNotes','WacOSScreenshot','WacOSWindow32Host',
-        'WacOSPreview','WacOSReminders','WacOSCalendar','WacOSTextEdit','WacOSClock','WacOSWeather','WacOSContacts','WacOSPhotos',
-        'WacOSTimeMachine','WacOSMusic','WacOSQuickTime','WacOSForceQuit','WacOSTitleBars',
-        'SequoiaFinder','SequoiaSettings','SequoiaActivityMonitor','SequoiaTerminal','SequoiaCalculator','SequoiaNotes','SequoiaScreenshot','SequoiaWindow32Host'
-$abertos = Get-Process $apps -ErrorAction SilentlyContinue
-if ($abertos) {
-    Write-Host ("Abertos: " + (($abertos | Select-Object -ExpandProperty ProcessName -Unique) -join ', '))
-    if (-not (Pergunta 'Fechar esses apps?')) { exit }
-    $abertos | Stop-Process -Force
-    Start-Sleep 1
+if (Get-Process WacOSTitleBars -ErrorAction SilentlyContinue) {
+    throw 'Close WacOS Title Bars and try again.'
+}
+
+# Reconfira inclusive os residentes e os apps abertos durante a saída do Shell.
+for ($i = 0; $i -lt 10 -and (Get-Process $apps -ErrorAction SilentlyContinue); $i++) {
+    Start-Sleep -Milliseconds 500
+}
+if (Get-Process $apps -ErrorAction SilentlyContinue) {
+    throw 'Close the remaining WacOS apps before trying again.'
 }
 
 # 1. Programas, ícones e sons
