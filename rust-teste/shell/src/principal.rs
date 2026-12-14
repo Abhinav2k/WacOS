@@ -559,6 +559,10 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         ALT_SEGURO.store(down, Ordering::Relaxed);
     }
+    // seletor do Mac desligado: todo Alt+Tab é do Windows, e a janela dele não é a Visão de Tarefas
+    if !SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && alt {
+        ALT_TAB_WIN.store(true, Ordering::Relaxed);
+    }
     if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && alt && !ctrl && !ALT_TAB.load(Ordering::Relaxed) && (ALT_TAB_WIN.load(Ordering::Relaxed) || alt_tab_do_windows_no_jogo()) {
         if !ALT_TAB_WIN.swap(true, Ordering::Relaxed) {
             log_fora("Alt+Tab routed to the Windows game switcher".into());
