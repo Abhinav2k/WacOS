@@ -4005,6 +4005,18 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             let it = st.items[i as usize];
             match it.kind {
                 Kind::App => {
+                    // opção do Dock (desligada por padrão): o botão do meio fecha o app
+                    if shell::setting("dock_meio_fecha", "0") == "1" {
+                        let id = apps::list()[it.app as usize].id.clone();
+                        if let Some(ap) = apps::find_by_id(&id) {
+                            if !ap.wins.is_empty() {
+                                apps::quit(ap);
+                                update();
+                                paint();
+                                return LRESULT(0);
+                            }
+                        }
+                    }
                     let a = &mut apps::list()[it.app as usize];
                     let exe = a.exe.rsplit('\\').next().unwrap_or("").to_lowercase();
                     let chromium = ["chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "thorium.exe"].contains(&exe.as_str());
