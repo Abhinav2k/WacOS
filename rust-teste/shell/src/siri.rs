@@ -1228,10 +1228,11 @@ fn mostra_painel(teste: bool) {
         return;
     }
     // alinhada ao Spotlight: o mesmo monitor (o do ponteiro), o mesmo centro e o topo do painel na altura do campo dele
-    let k = ui::scale(st.wnd);
     st.w = spotlight::largura_campo();
-    let (wpx, hpx) = (((st.w + 2.0 * M) * k).round() as i32, ((ORB + PAD * 2.0 + 2.0 * M) * k).round() as i32);
     let sp = spotlight::lugar();
+    // a escala é a do monitor de destino: a da janela ainda é a do monitor onde abriu da última vez
+    let k = ui::scale_mon(unsafe { MonitorFromPoint(POINT { x: (sp.left + sp.right) / 2, y: sp.top }, MONITOR_DEFAULTTOPRIMARY) });
+    let (wpx, hpx) = (((st.w + 2.0 * M) * k).round() as i32, ((ORB + PAD * 2.0 + 2.0 * M) * k).round() as i32);
     let (x, y) = ((sp.left + sp.right - wpx) / 2, sp.top - (M * k).round() as i32);
     unsafe {
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);

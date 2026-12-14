@@ -1947,16 +1947,16 @@ pub(crate) fn check_fullscreen() {
         let locked = bloqueio::active();
         let mut lista = telas_cheias_lembradas();
         if locked {
-            lista.clear();
+            lista.clear(); // a lista guardada fica: a do outro monitor continua lembrada depois de destravar
         } else {
             telas_cheias(&mut lista, fg.0 as isize, ainda_cheia, monitor_de);
+            if let Ok(mut l) = FS_JANELAS.lock() {
+                l.clone_from(&lista);
+            }
         }
         // a ativa é a última da lista: a da frente, ou a que continua em outro monitor
         let ativa = janela(lista.last().copied().unwrap_or(0));
         let fs = !ativa.0.is_null();
-        if let Ok(mut l) = FS_JANELAS.lock() {
-            l.clone_from(&lista);
-        }
         FS_JANELA.store(ativa.0 as isize, Ordering::Relaxed);
         let fm = if fs { MonitorFromWindow(ativa, MONITOR_DEFAULTTONEAREST) } else { HMONITOR::default() };
         if fs && VISTO.load(Ordering::Relaxed) != ativa.0 as isize {
@@ -1965,7 +1965,7 @@ pub(crate) fn check_fullscreen() {
         VISTO.store(ativa.0 as isize, Ordering::Relaxed);
         let cheios: Vec<HMONITOR> = lista.iter().map(|&h| HMONITOR(monitor_de(h) as *mut _)).collect();
         dock::set_fullscreen_mon(locked, &cheios); // PR #355: some só o Dock dos monitores com tela cheia
-        menubar::set_outras_cheias(cheios.into_iter().filter(|&m| m != fm).collect());
+        menubar::set_outras_cheias(lista.iter().zip(&cheios).filter(|(_, &m)| m != fm).map(|(&h, &m)| (m, janela(h))).collect());
         menubar::set_fullscreen(locked || fs, fm, ativa);
         menubar::set_maximizada(if locked { HWND::default() } else { GetForegroundWindow() }); // modo imersivo (Discord)
         ilha::set_fullscreen(locked);

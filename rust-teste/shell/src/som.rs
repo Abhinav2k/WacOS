@@ -1317,13 +1317,13 @@ fn place_hud() {
     let icon = menubar::sound_icon();
     let rp = icon.map(|i| POINT { x: (i.left + i.right) / 2, y: i.bottom }).unwrap_or_default();
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let hm = unsafe { MonitorFromPoint(rp, MONITOR_DEFAULTTOPRIMARY) };
     unsafe {
-        let _ = GetMonitorInfoW(MonitorFromPoint(rp, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        let _ = GetMonitorInfoW(hm, &mut mi);
     }
-    // a escala segue o monitor da barra (o aviso pode estar em outro)
-    let dpi = unsafe { GetDpiForWindow(menubar::hwnd()) };
-    let k = if dpi != 0 { dpi as f32 / 96.0 } else { ui::scale(st.h.wnd) };
-    let (x, y) = hud_pos(mi.rcMonitor, icon, k, menubar::top_inset());
+    // a escala e a altura da barra são as do monitor onde o aviso aparece
+    let k = ui::scale_mon(hm);
+    let (x, y) = hud_pos(mi.rcMonitor, icon, k, menubar::top_inset_on(hm));
     glass_place(&st.h, x, y, (hud_w() * k).round() as i32, (hud_h() * k).round() as i32, false);
 }
 fn show_hud() {

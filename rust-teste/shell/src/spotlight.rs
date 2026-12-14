@@ -3463,7 +3463,7 @@ fn place_rect() -> RECT {
         let (mut x, mut y) = (m.left + (m.right - m.left - wpx) / 2, m.top + ((m.bottom - m.top) as f32 * if liquid::on() { 0.30 } else { 0.22 }) as i32);
         if liquid::leopard() {
             x = m.right - wpx - 2;
-            y = m.top + menubar::height();
+            y = m.top + menubar::top_inset_on(hm);
         } else {
             // issue #88: a 125 % (1080p) o painel Apps passava da área livre e caía em cima do Dock: sobe o que faltar
             let wk = mi.rcWork;
