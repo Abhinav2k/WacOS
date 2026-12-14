@@ -729,6 +729,83 @@ fn medir_margens(px: &[u32], w_: i32, hh: i32, max: i32) -> (i32, i32, i32, i32)
     let b = (0..max.min(hh / 4)).take_while(|&y| row(hh - 1 - y)).count() as i32;
     (l, t, r, b)
 }
+unsafe extern "system" fn barra_cb(w_: HWND, l: LPARAM) -> BOOL {
+    let b = &mut *(l.0 as *mut (HWND, HWND));
+    if GetWindow(w_, GW_OWNER).unwrap_or_default() != b.0 {
+        return TRUE;
+    }
+    let mut cl = [0u16; 32];
+    let n = GetClassNameW(w_, &mut cl);
+    if String::from_utf16_lossy(&cl[..n.max(0) as usize]) == "MacJanelaBarra" {
+        b.1 = w_;
+        return FALSE;
+    }
+    TRUE
+}
+/// a faixa do Mac (janela separada, modo 1) não entra na foto da janela: sem ela, o gênio mostrava o desenho de
+/// título do próprio app (WinUI: título à esquerda e fechar à direita) que a faixa cobre na tela. Compõe a faixa
+/// por cima da foto, no lugar dela
+fn compoe_barra(h: HWND, px: &mut [u32], w_: i32, hh: i32, win: RECT) {
+    unsafe {
+        let mut b = (h, HWND::default());
+        let _ = EnumWindows(Some(barra_cb), LPARAM(&mut b as *mut _ as isize));
+        let barra = b.1;
+        if barra.0.is_null() || !IsWindowVisible(barra).as_bool() {
+            return;
+        }
+        let mut br = RECT::default();
+        if GetWindowRect(barra, &mut br).is_err() {
+            return;
+        }
+        let (bw, bh) = (br.right - br.left, br.bottom - br.top);
+        let (dx, dy) = (br.left - win.left, br.top - win.top);
+        if bw <= 0 || bh <= 0 || bw > 16384 || bh > 16384 || dx < -bw || dy < -bh || dx >= w_ || dy >= hh {
+            return;
+        }
+        let sdc = GetDC(None);
+        let mdc = CreateCompatibleDC(sdc);
+        let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: bw, biHeight: -bh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+        let mut bits = std::ptr::null_mut();
+        if let Ok(bm) = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            let old = SelectObject(mdc, bm);
+            if PrintWindow(barra, mdc, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool() {
+                let _ = GdiFlush();
+                let src = std::slice::from_raw_parts(bits as *const u32, (bw * bh) as usize);
+                for y in 0..bh {
+                    let ty = dy + y;
+                    if ty < 0 || ty >= hh {
+                        continue;
+                    }
+                    for x in 0..bw {
+                        let tx = dx + x;
+                        if tx < 0 || tx >= w_ {
+                            continue;
+                        }
+                        let sp = src[(y * bw + x) as usize];
+                        let a = (sp >> 24) as u32;
+                        if a == 0 {
+                            continue;
+                        }
+                        let dp = &mut px[(ty * w_ + tx) as usize];
+                        if a == 255 {
+                            *dp = sp;
+                        } else {
+                            let inv = 255 - a;
+                            let r = ((sp >> 16) & 0xFF) + (((*dp >> 16) & 0xFF) * inv) / 255;
+                            let g = ((sp >> 8) & 0xFF) + (((*dp >> 8) & 0xFF) * inv) / 255;
+                            let bl = (sp & 0xFF) + ((*dp & 0xFF) * inv) / 255;
+                            *dp = 0xFF00_0000 | (r.min(255) << 16) | (g.min(255) << 8) | bl.min(255);
+                        }
+                    }
+                }
+            }
+            SelectObject(mdc, old);
+            let _ = DeleteObject(bm);
+        }
+        let _ = DeleteDC(mdc);
+        ReleaseDC(None, sdc);
+    }
+}
 fn snap(h: HWND, show: bool) -> Option<(Vec<u32>, i32, i32)> {
     let st = s();
     if c().cap_th != 0 {
@@ -845,6 +922,7 @@ fn snap(h: HWND, show: bool) -> Option<(Vec<u32>, i32, i32)> {
                 st.a.src = antes;
             }
         }
+        compoe_barra(h, &mut px, w_, hh, st.a.win);
         // opaca, com os cantos arredondados das janelas do Windows 11 (maximizada não tem)
         let mut dpi = GetDpiForWindow(h);
         if dpi == 0 {
