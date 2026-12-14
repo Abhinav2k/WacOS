@@ -491,12 +491,7 @@ pub fn read_entries(folder: &str) -> Vec<Entry> {
             let _ = FindClose(f);
         }
     }
-    out.sort_by(|a_, b| {
-        if a_.dir != b.dir {
-            return b.dir.cmp(&a_.dir);
-        }
-        cmp_logical(&a_.name, &b.name)
-    });
+    out.sort_by_cached_key(|entry| (!entry.dir, WindowsSortName::new(&entry.name)));
     pedir_etiquetas(&out);
     out
 }
