@@ -744,13 +744,18 @@ unsafe extern "system" fn barra_cb(w_: HWND, l: LPARAM) -> BOOL {
 }
 /// a faixa do Mac (janela separada, modo 1) não entra na foto da janela: sem ela, o gênio mostrava o desenho de
 /// título do próprio app (WinUI: título à esquerda e fechar à direita) que a faixa cobre na tela. Compõe a faixa
-/// por cima da foto, no lugar dela
+/// por cima da foto, no lugar dela. Com a faixa ainda na tela (minimizar: ela só some depois da foto, ver
+/// comp_start), a cópia é da tela mesma (BitBlt): é a faixa já composta sobre a barra do app, com o alfa certo.
+/// Escondida (restaurar, ou outra janela por cima dela), o PrintWindow dela devolve o desenho pré-multiplicado
+/// sobre preto e o alfa todo 255 (medido 14/12/2026, visível e escondida dão os mesmos pixels): o preto puro é
+/// o transparente e fica de fora; o resto entra opaco. Uma barra pintada de preto puro perde o fundo nesse
+/// caminho, mas os botões e o título entram
 fn compoe_barra(h: HWND, px: &mut [u32], w_: i32, hh: i32, win: RECT) {
     unsafe {
         let mut b = (h, HWND::default());
         let _ = EnumWindows(Some(barra_cb), LPARAM(&mut b as *mut _ as isize));
         let barra = b.1;
-        if barra.0.is_null() || !IsWindowVisible(barra).as_bool() {
+        if barra.0.is_null() {
             return;
         }
         let mut br = RECT::default();
@@ -762,15 +767,27 @@ fn compoe_barra(h: HWND, px: &mut [u32], w_: i32, hh: i32, win: RECT) {
         if bw <= 0 || bh <= 0 || bw > 16384 || bh > 16384 || dx < -bw || dy < -bh || dx >= w_ || dy >= hh {
             return;
         }
+        // a faixa está à mostra, sem outra janela por cima dos botões e do título?
+        let na_tela = IsWindowVisible(barra).as_bool()
+            && [(br.left + 24, (br.top + br.bottom) / 2), ((br.left + br.right) / 2, (br.top + br.bottom) / 2)].iter().all(|&(x, y)| {
+                let sob = GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT);
+                sob == barra || sob == h
+            });
         let sdc = GetDC(None);
         let mdc = CreateCompatibleDC(sdc);
         let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: bw, biHeight: -bh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
         let mut bits = std::ptr::null_mut();
         if let Ok(bm) = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
             let old = SelectObject(mdc, bm);
-            if PrintWindow(barra, mdc, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool() {
+            let ok = if na_tela {
+                BitBlt(mdc, 0, 0, bw, bh, sdc, br.left, br.top, SRCCOPY | CAPTUREBLT).is_ok()
+            } else {
+                PrintWindow(barra, mdc, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool()
+            };
+            if ok {
                 let _ = GdiFlush();
                 let src = std::slice::from_raw_parts(bits as *const u32, (bw * bh) as usize);
+                let mut postos = 0usize;
                 for y in 0..bh {
                     let ty = dy + y;
                     if ty < 0 || ty >= hh {
@@ -782,22 +799,14 @@ fn compoe_barra(h: HWND, px: &mut [u32], w_: i32, hh: i32, win: RECT) {
                             continue;
                         }
                         let sp = src[(y * bw + x) as usize];
-                        let a = (sp >> 24) as u32;
-                        if a == 0 {
-                            continue;
+                        if !na_tela && sp & 0xFF_FFFF == 0 {
+                            continue; // o transparente do PrintWindow
                         }
-                        let dp = &mut px[(ty * w_ + tx) as usize];
-                        if a == 255 {
-                            *dp = sp;
-                        } else {
-                            let inv = 255 - a;
-                            let r = ((sp >> 16) & 0xFF) + (((*dp >> 16) & 0xFF) * inv) / 255;
-                            let g = ((sp >> 8) & 0xFF) + (((*dp >> 8) & 0xFF) * inv) / 255;
-                            let bl = (sp & 0xFF) + ((*dp & 0xFF) * inv) / 255;
-                            *dp = 0xFF00_0000 | (r.min(255) << 16) | (g.min(255) << 8) | bl.min(255);
-                        }
+                        px[(ty * w_ + tx) as usize] = sp | 0xFF00_0000;
+                        postos += 1;
                     }
                 }
+                log!("gênio: faixa composta na foto ({}, {postos} px)", if na_tela { "tela" } else { "print" });
             }
             SelectObject(mdc, old);
             let _ = DeleteObject(bm);
@@ -1042,6 +1051,9 @@ fn comp_start(h: HWND) -> bool {
         return false;
     };
     let t_snap = anim::now() - t0;
+    if !st.a.restore {
+        esconde_anexos(h); // a foto já tem a faixa; a de verdade some antes de o compositor entrar
+    }
     // faixas de ~6 px de janela no nível 0 (em trapézio a borda é uma linha quebrada sem degraus); cada nível menor só
     // aparece com a janela já estreita e baixa no funil, com menos faixas
     // Efeito escala: a janela não se deforma, então uma faixa por nível basta (eram centenas de visuais animados para
@@ -1602,13 +1614,15 @@ unsafe extern "system" fn esconde_anexo(w_: HWND, l: LPARAM) -> BOOL {
     }
     TRUE
 }
+fn esconde_anexos(h: HWND) {
+    unsafe {
+        let _ = EnumWindows(Some(esconde_anexo), LPARAM(h.0 as isize));
+    }
+}
 fn start(h: HWND, slot: RECT, restore: bool) {
     let st = s();
-    if !restore {
-        unsafe {
-            let _ = EnumWindows(Some(esconde_anexo), LPARAM(h.0 as isize));
-        }
-    }
+    // a faixa só some depois da foto (comp_start): escondida antes, a foto saía sem ela e o gênio mostrava a
+    // barra de título do próprio app (iCloud, 14/12/2026). No motor antigo ela some logo abaixo, antes das faixas
     if st.running {
         // uma de cada vez
         if c().active {
@@ -1619,6 +1633,9 @@ fn start(h: HWND, slot: RECT, restore: bool) {
     }
     let area = window_area(h);
     let Some((vis, src)) = area.filter(|_| slot.right > slot.left) else {
+        if !restore {
+            esconde_anexos(h);
+        }
         if restore {
             shell::restaurar(h);
             unsafe {
@@ -1644,6 +1661,9 @@ fn start(h: HWND, slot: RECT, restore: bool) {
     st.a = Anim { target: h, win: vis, slot, src, restore, inset, maxed, escala, dur: DURATION * anim::velocidade(), n: ((vis.bottom - vis.top) / 5).clamp(24, MAX_STRIPS), ..Default::default() };
     if shell::setting("genio_motor", "composicao") == "composicao" && comp_start(h) {
         return;
+    }
+    if !restore {
+        esconde_anexos(h);
     }
     let o = st.ov_rect;
     unsafe {
