@@ -1576,10 +1576,10 @@ unsafe fn draw_battery(
         dc.PopLayer();
     }
     if inside || (charging && dc_mac.is_none()) {
-        let number = pct.to_string();
+        let number = w(&pct.to_string());
         let tf = inside.then(|| ui::format(9.5, DWRITE_FONT_WEIGHT_BOLD, false, DWRITE_TEXT_ALIGNMENT_CENTER));
         let text_right = body.right - if charging { 6.5 } else { 0.0 };
-        let text_rect = rf(body.left, body.top - 0.5, text_right, body.bottom - 0.5);
+        let text_rect = rf(body.left, body.top, text_right, body.bottom);
         let bolt_x = if inside { body.right - 6.0 } else { (body.left + body.right - 3.8) * 0.5 };
         let bolt = if charging {
             (|| {
@@ -1600,7 +1600,8 @@ unsafe fn draw_battery(
                 rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_ALIASED);
                 br.SetColor(&color);
                 if let Some(tf) = &tf {
-                    txt(rt, &number, tf, text_rect, br);
+                    // Keep the digits centered in the battery instead of using the menu text offset.
+                    rt.DrawText(&number, tf, &text_rect, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                 }
                 if let Some(bolt) = &bolt {
                     rt.FillGeometry(bolt, br, None);
