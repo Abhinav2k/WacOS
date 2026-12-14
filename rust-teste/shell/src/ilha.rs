@@ -5717,8 +5717,10 @@ fn app_vol_do_ponto(p: Ponto) {
 
 // ---- o visual premium do painel (aprovado pelo usuário em 01/12/2026, artboards "Início" e "Música"): ícones em
 // quadradinhos com degradê, manchas de cor no fundo, o campo com a borda da Siri, cartões e a música tingida pela capa
-/// as cores dos quadradinhos de cada seção (de cima para baixo), na ordem de SECOES
-const SECAO_COR: [(u32, u32); 18] = [
+/// as cores dos quadradinhos de cada seção (de cima para baixo), na ordem de SECOES. O tamanho vem de SECOES: com a
+/// Guia entrou a 19ª seção e a cor dos Ajustes da Ilha ficou faltando; a engrenagem abria os Ajustes, o trilho lia
+/// SECAO_COR[18] e o Shell caía (índice fora, panic = "abort"; Discord, build-69). Agora a falta não compila.
+const SECAO_COR: [(u32, u32); SECOES.len()] = [
     (0xff9f5a, 0xff6a3d),
     (0x5aa9ff, 0x2f6bff),
     (0xff7ab8, 0xe0438f),
@@ -5737,6 +5739,7 @@ const SECAO_COR: [(u32, u32); 18] = [
     (0xb18cff, 0x7a4dff),
     (0x5aa9ff, 0x2f6bff),
     (0x8e8e9a, 0x5b5b66),
+    (0x8e8e9a, 0x5b5b66), // Ajustes da Ilha: o cinza da engrenagem
 ];
 const fn hexcor(h: u32, a: f32) -> Cor {
     col(((h >> 16) & 255) as f32 / 255.0, ((h >> 8) & 255) as f32 / 255.0, (h & 255) as f32 / 255.0, a)
