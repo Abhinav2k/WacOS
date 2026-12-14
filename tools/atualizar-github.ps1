@@ -47,7 +47,16 @@ if (-not $rel) { Erro "could not reach GitHub or GitLab ($($falhas -join '; '))"
 $novo = [string]$rel.tag_name
 $out.Add("novo=$novo")
 if ($rel.published_at) { try { $out.Add("data=$(([datetime]$rel.published_at).ToLocalTime().ToString('dd/MM/yyyy HH:mm'))") } catch { } }
-if ($atual -and $atual -eq $novo) { Fim 'WacOS is up to date.' }
+function Get-WacOSBuild([string]$Tag) {
+    [uint64]$number = 0
+    if ($Tag.Trim() -cmatch '^build-([0-9]+)$' -and [uint64]::TryParse($Matches[1], [ref]$number)) {
+        return $number
+    }
+}
+$currentBuild = Get-WacOSBuild $atual
+$nextBuild = Get-WacOSBuild $novo
+if ($null -eq $currentBuild -or $null -eq $nextBuild) { Erro 'Could not compare WacOS build numbers.' }
+if ($nextBuild -le $currentBuild) { Fim 'WacOS is up to date.' }
 
 # what changes: the release notes
 $msgs = @()
