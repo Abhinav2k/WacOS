@@ -1753,14 +1753,17 @@ pub fn stop() {
         st.changed_anim = false;
     }
 }
+pub fn compositor_running() -> bool {
+    c().active && s().running
+}
 /// rede de segurança (GitHub PR #67, Badalemo): se o fim do gênio (T_END/T_SETTLE) não chegou muito depois da hora,
 /// termina aqui. Chamado pelo Dock a cada quadro; sem isto um timer perdido deixa o Dock animando para sempre.
 /// Porte: o limite usa a duração real (`a.dur`, já com a Velocidade das animações), não a constante
 pub fn vigia() {
-    let (cm, st) = (c(), s());
-    if !cm.active || !st.running {
+    if !compositor_running() {
         return;
     }
+    let st = s();
     let limite = (st.a.dur as f64) * 1000.0 + 20.0 + 320.0 + (FADE_MS * anim::velocidade()) as f64 + 1500.0;
     let passou = anim::now() - st.a.t0;
     if passou > limite {

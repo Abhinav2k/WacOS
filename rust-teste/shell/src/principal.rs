@@ -1952,6 +1952,10 @@ fn changed() {
     apps::refresh();
     menubar::update();
 }
+
+fn app_refresh_due(tick: u32, fullscreen_game: bool, monitors: i32) -> bool {
+    !fullscreen_game || monitors != 1 || tick % 5 == 0
+}
 /// Aparência "Automático": claro das 7h às 19h, escuro no resto do dia
 // papel de parede dinâmico: par claro|escuro escolhido na página Papel de Parede; segue o tema Claro/Escuro
 pub(crate) fn dynamic_wallpaper() {
@@ -2621,12 +2625,18 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                         update_keyboard_remap();
                     }
                     static TICKS: AtomicU32 = AtomicU32::new(0);
-                    if TICKS.fetch_add(1, Ordering::Relaxed) % 60 == 0 {
+                    let tick = TICKS.fetch_add(1, Ordering::Relaxed);
+                    if tick % 60 == 0 {
                         auto_appearance();
                         dynamic_wallpaper();
                     }
-                    changed();
                     check_fullscreen();
+                    // Window events still refresh immediately. Only slow the fallback scan
+                    // while a foreground game covers the only display.
+                    let gaming = tela_cheia() && jogo::vidro_pausado() && jogo::na_frente();
+                    if app_refresh_due(tick, gaming, GetSystemMetrics(SM_CMONITORS)) {
+                        changed();
+                    }
                     hide_taskbars();
                     apply_work_area();
                     if shell::setting("finder_reserva", "1") == "1" {
@@ -3127,6 +3137,15 @@ pub fn rodar(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::key_thread_needed;
+
+    #[test]
+    fn only_single_display_fullscreen_games_defer_the_fallback_scan() {
+        for tick in 1..=10 {
+            assert!(super::app_refresh_due(tick, false, 1));
+            assert!(super::app_refresh_due(tick, true, 2));
+            assert_eq!(super::app_refresh_due(tick, true, 1), tick % 5 == 0);
+        }
+    }
 
     #[test]
     fn key_thread_stays_needed_for_custom_shortcuts_and_spotlight_hotkey() {

@@ -4047,6 +4047,11 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             }
             return LRESULT(0);
         }
+        // A timer or frame posted before the fullscreen transition can still be queued.
+        WM_TIMER if st.fullscreen && matches!(w.0, TIMER_SAIDA | TIMER_NEVE | TIMER_HIDECHECK) => {
+            let _ = KillTimer(h, w.0);
+            return LRESULT(0);
+        }
         WM_TIMER if w.0 == TIMER_SAIDA => {
             if st.mouse_x < 0.0 {
                 let _ = KillTimer(h, TIMER_SAIDA);
@@ -4093,6 +4098,12 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         WM_DOCKFRAME => {
             genio::vigia(); // um gênio sem fim deixaria o Dock animando para sempre (GitHub PR #67)
+            if st.fullscreen {
+                // Keep the existing watchdog only until the in-flight window animation ends.
+                ui::frame_clock(h, WM_DOCKFRAME, genio::compositor_running());
+                ui::frame_ack(h, WM_DOCKFRAME);
+                return LRESULT(0);
+            }
             let now = anim::now();
             let dt = if st.last_frame != 0.0 { ((now - st.last_frame) / 1000.0).clamp(0.0, 0.05) as f32 } else { 0.016 };
             st.last_frame = now;
@@ -4284,7 +4295,7 @@ pub fn start_bounce() {
     each(start_bounce_v);
 }
 fn start_bounce_v() {
-    if !d().icons.0.is_null() && animating() {
+    if !d().fullscreen && !d().icons.0.is_null() && animating() {
         ui::frame_clock(d().icons, WM_DOCKFRAME, true);
     }
 }
@@ -4315,6 +4326,9 @@ fn badges_changed_v() {
             }
         }
         d().last_badge.insert(a.id.clone(), n);
+    }
+    if d().fullscreen {
+        return;
     }
     if any_bounce {
         ui::frame_clock(d().icons, WM_DOCKFRAME, true);
@@ -4653,6 +4667,12 @@ fn update_v() {
     redraw_updated_v();
 }
 fn redraw_updated_v() {
+    if d().fullscreen {
+        if genio::compositor_running() {
+            ui::frame_clock(d().icons, WM_DOCKFRAME, true);
+        }
+        return;
+    }
     if anim::now() - d().last_frame >= 100.0 {
         d().last_frame = 0.0;
     }
@@ -4675,8 +4695,20 @@ fn set_fullscreen_v(on: bool) {
         return;
     }
     st.fullscreen = on;
+    st.last_frame = 0.0;
     unsafe {
         if on {
+            // Stop only this monitor's clock. Display discovery must keep running.
+            ui::frame_clock(st.icons, WM_DOCKFRAME, genio::compositor_running());
+            for timer in [TIMER_HIDECHECK, TIMER_SAIDA, TIMER_NEVE] {
+                let _ = KillTimer(st.icons, timer);
+            }
+            if st.mouse_x >= 0.0 && !st.dragging {
+                st.mouse_x = -1.0;
+                st.hover = -1;
+                crate::neve::dock_solta();
+                crate::previa::solta();
+            }
             let _ = ShowWindow(st.icons, SW_HIDE);
             let _ = ShowWindow(st.back, SW_HIDE);
             if !st.thumb_wnd.0.is_null() {
@@ -4684,10 +4716,16 @@ fn set_fullscreen_v(on: bool) {
             }
             return;
         }
+        if crate::neve::dock_crescendo() {
+            SetTimer(st.icons, TIMER_NEVE, crate::neve::CRESCE_MS, None);
+        }
     }
+    // Recheck the edge and settle any interrupted animation at the monitor's normal cadence.
+    st.cover_at = 0;
     st.win = RECT::default();
     st.last_bg = rf(0.0, 0.0, 0.0, 0.0);
-    paint();
+    paint_v();
+    ui::frame_clock(st.icons, WM_DOCKFRAME, true);
 }
 pub fn apply_theme() {
     each(apply_theme_v); // PR #355: em todos os Docks
@@ -4905,6 +4943,23 @@ fn label_of_an_app_index_outside_the_list_is_empty() {
 #[cfg(test)]
 mod dock_physics_tests {
     use super::*;
+
+    #[test]
+    fn fullscreen_dock_ignores_a_frame_already_in_the_queue() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut view = new_d();
+        let _view = UseView::new(&mut view as *mut D as usize);
+        view.fullscreen = true;
+        view.autohide = true;
+        view.mag_amt = 0.5;
+        let before = view.reveal;
+        unsafe {
+            icons_proc_v(HWND::default(), WM_DOCKFRAME, WPARAM(0), LPARAM(0));
+        }
+        assert_eq!(view.last_frame, 0.0);
+        assert_eq!(view.reveal, before);
+        assert_eq!(view.mag_amt, 0.5);
+    }
 
     #[test]
     fn magnification_detects_overlap_above_the_glass() {

@@ -84,15 +84,51 @@ fn cache_get(k: &str, p: &str) -> Option<ui::Img> {
     let c = CACHE.lock().unwrap();
     c.as_ref()?.get(k).filter(|e| e.len == len && e.modi == modi).map(|e| copia(&e.img))
 }
-fn cache_put(k: String, p: &str, img: &ui::Img) {
+fn cache_put(k: String, p: &str, img: &ui::Img, generation: i32) {
     let (len, modi) = assinatura(p);
     let mut c = CACHE.lock().unwrap();
+    if generation != GEN.load(Ordering::Relaxed) {
+        return;
+    }
     let m = c.get_or_insert_with(Default::default);
     if m.len() > 300 {
         m.clear();
     }
     m.insert(k, Cache { len, modi, img: copia(img) });
 }
+
+/// Drop closed stack previews on game entry. Keep the current Dock icons warm.
+pub(crate) fn release_hidden_thumbnails() {
+    if s().open {
+        return;
+    }
+    GEN.fetch_add(1, Ordering::Relaxed);
+    FILES.lock().unwrap().clear();
+    COUNT.store(0, Ordering::Relaxed);
+    CACHE.lock().unwrap().take();
+}
+
+#[cfg(test)]
+#[test]
+fn game_mode_only_releases_closed_stacks_and_rejects_late_thumbnails() {
+    let image = ui::Img { w: 1, h: 1, px: vec![255; 4] };
+    let generation = GEN.load(Ordering::Relaxed);
+    let path = "missing-test-thumbnail";
+    cache_put("preview".into(), path, &image, generation);
+    s().open = true;
+    release_hidden_thumbnails();
+    assert!(cache_get("preview", path).is_some());
+
+    s().open = false;
+    release_hidden_thumbnails();
+    assert!(cache_get("preview", path).is_none());
+    cache_put("late".into(), path, &image, generation);
+    assert!(cache_get("late", path).is_none());
+    cache_put("current".into(), path, &image, GEN.load(Ordering::Relaxed));
+    assert!(cache_get("current", path).is_some());
+    release_hidden_thumbnails();
+}
+
 #[derive(Default)]
 struct S {
     wnd: HWND,
@@ -257,6 +293,9 @@ fn hide_now() {
         let _ = KillTimer(st.wnd, TIMER_FORA);
         let _ = ShowWindow(st.wnd, SW_HIDE);
         let _ = ShowWindow(st.back, SW_HIDE);
+    }
+    if crate::jogo::vidro_pausado() {
+        release_hidden_thumbnails();
     }
 }
 /// a mola de abrir (crescendo a partir do ícone): só escala e opacidade, sem redesenhar
@@ -1008,6 +1047,9 @@ fn load_files(files: &[String], px: i32, manter: bool) {
     }
     let job = move || {
         for (i, p) in falta.iter() {
+            if gen != GEN.load(Ordering::Relaxed) {
+                break;
+            }
             let (i, p) = (*i, p);
             let mut img = None;
             if apps_icons {
@@ -1031,7 +1073,7 @@ fn load_files(files: &[String], px: i32, manter: bool) {
                 img = ui::file_image(p, px);
             }
             let Some(img) = img else { continue };
-            cache_put(chave(p), p, &img);
+            cache_put(chave(p), p, &img, gen);
             {
                 let mut v = FILES.lock().unwrap();
                 if gen != GEN.load(Ordering::Relaxed) || i >= v.len() || v[i].path != *p {
