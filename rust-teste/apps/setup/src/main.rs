@@ -638,49 +638,68 @@ fn del_file(p_: &str) -> bool {
     let z = wz(p_);
     unsafe { DeleteFileW(pc(&z)).is_ok() }
 }
-/// copia; arquivo preso (exe aberto): renomeia o velho para a pasta de antigos e copia de novo
-fn copy_one(from: &str, to: &str) -> bool {
+// Um executável ainda aberto pode deixar o .bak na pasta (inclusive quando a instalação fica em
+// outro volume). Duas cópias no mesmo tique do Windows não podem disputar esse nome.
+fn copy_paths(to: &str) -> Result<(String, String)> {
+    let base = format!("{}\\.wacos-copy-{:032x}", parent(to), GUID::new()?.to_u128());
+    Ok((format!("{base}.tmp"), format!("{base}.bak")))
+}
+fn move_local(from: &str, to: &str) -> Result<()> {
+    let (src, dst) = (wz(from), wz(to));
+    // A janela acabou de fechar, mas um processo pode segurar o arquivo por mais alguns milissegundos.
+    let mut delays = [25, 50, 100, 200, 400].into_iter();
+    loop {
+        let Err(e) = (unsafe { MoveFileExW(pc(&src), pc(&dst), MOVE_FILE_FLAGS(0)) }) else { return Ok(()) };
+        let transient = [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_ACCESS_DENIED]
+            .iter().any(|code| e.code() == HRESULT::from_win32(code.0));
+        let Some(ms) = delays.next().filter(|_| transient) else { return Err(e) };
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+}
+fn replace_file(from: &str, to: &str) -> Result<()> {
+    if same_file(from, to) {
+        return Ok(()); // não mexe nas DLLs que continuam em uso se o pacote não as alterou
+    }
     mk_dirs(&parent(to));
-    let st = app2d::local_now();
-    let stamp = unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount64() };
-    let tmp = format!("{}\\.wacos-copy-{}-{stamp}.tmp", parent(to), st.wSecond);
-    if !copy_file(from, &tmp) {
-        del_file(&tmp);
-        return false;
-    }
-    if !exists(to) {
-        let (a_, b) = (wz(&tmp), wz(to));
-        let moved = unsafe { MoveFileExW(pc(&a_), pc(&b), MOVEFILE_COPY_ALLOWED).is_ok() };
-        if moved {
-            del_file(&format!("{to}:Zone.Identifier"));
-            return true;
+    let (tmp, backup) = copy_paths(to)?;
+    let (src, dst) = (wz(from), wz(&tmp));
+    if let Err(e) = unsafe { CopyFileW(pc(&src), pc(&dst), TRUE) } {
+        if e.code() != HRESULT::from_win32(ERROR_FILE_EXISTS.0) && e.code() != HRESULT::from_win32(ERROR_ALREADY_EXISTS.0) {
+            del_file(&tmp);
         }
-        del_file(&tmp);
-        return false;
+        return Err(e);
     }
-
-    // o velho sai do caminho por renomeação na mesma pasta, sem copiar (a cópia de segurança da atualização inteira é a
-    // UpdateBackup); um executável ainda aberto também aceita ser renomeado
-    let backup = format!("{}\\.wacos-copy-{}-{stamp}.bak", parent(to), st.wSecond);
-    let (a_, b) = (wz(to), wz(&backup));
-    if unsafe { MoveFileExW(pc(&a_), pc(&b), MOVE_FILE_FLAGS(0)).is_ok() } {
-        let (a_, b) = (wz(&tmp), wz(to));
-        if unsafe { MoveFileExW(pc(&a_), pc(&b), MOVE_FILE_FLAGS(0)).is_ok() } {
-            if !del_file(&backup) {
-                // preso (exe aberto): vai para a pasta de antigos, como antes
-                let old = format!("{}\\inst-{:02}{:02}{:02}-{}-{stamp}", old_dir(), st.wHour, st.wMinute, st.wSecond, leaf(to));
-                let (a_, b) = (wz(&backup), wz(&old));
-                let _ = unsafe { MoveFileExW(pc(&a_), pc(&b), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) };
-            }
-            del_file(&format!("{to}:Zone.Identifier"));
-            return true;
+    let had_old = exists(to);
+    if had_old {
+        if let Err(e) = move_local(to, &backup) {
+            del_file(&tmp);
+            return Err(e);
         }
-        // não entrou: o velho volta para o lugar
-        let (a_, b) = (wz(&backup), wz(to));
-        let _ = unsafe { MoveFileExW(pc(&a_), pc(&b), MOVEFILE_REPLACE_EXISTING) };
     }
-    del_file(&tmp);
-    false
+    if let Err(e) = move_local(&tmp, to) {
+        del_file(&tmp);
+        if had_old {
+            move_local(&backup, to)?;
+        }
+        return Err(e);
+    }
+    if had_old && !del_file(&backup) {
+        // O próprio instalador ainda está rodando. Tenta guardar o antigo fora da instalação.
+        let old = format!("{}\\inst-{}-{}", old_dir(), leaf(to), leaf(&backup));
+        let (a, b) = (wz(&backup), wz(&old));
+        let _ = unsafe { MoveFileExW(pc(&a), pc(&b), MOVEFILE_COPY_ALLOWED) };
+    }
+    del_file(&format!("{to}:Zone.Identifier"));
+    Ok(())
+}
+fn copy_one(from: &str, to: &str) -> bool {
+    match replace_file(from, to) {
+        Ok(()) => true,
+        Err(e) => {
+            anota(&format!("falha ao copiar {from} -> {to}: {e}"));
+            false
+        }
+    }
 }
 fn copy_trees_filtered(trees: &[(String, String)], excluded: &[String], p0: f32, p1: f32) -> i32 {
     let mut files = Vec::new();
@@ -1867,6 +1886,59 @@ mod tests {
     use super::{app_required, format_modo_txt, is_excluded_bin_path, package_matches, parse_modo_excluded_exes, select_release_zip, AppInfo, Mode, APP_LIST};
     const GOOD: &str = "debe85f48db809eaf93ae180e251699262a856ecc9ac49dda41976708137bd3b";
     const ORIG: &str = "https://github.com/renzyxreal/WacOS/releases/download/";
+    #[test]
+    fn copies_in_one_directory_do_not_share_staging_or_backup_names() {
+        let path = r"C:\WacOS\bin\app.exe";
+        let mut names = std::collections::HashSet::new();
+        for _ in 0..128 {
+            let (tmp, backup) = super::copy_paths(path).unwrap();
+            for name in [tmp, backup] {
+                assert_eq!(super::parent(&name), super::parent(path));
+                assert!(names.insert(name));
+            }
+        }
+    }
+
+    #[test]
+    fn update_skips_unchanged_locked_files_and_retries_a_short_lock() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("wacos-test-{:?}", super::GUID::new().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let src = dir.join("package").to_string_lossy().into_owned();
+        let dst = dir.join("installed").to_string_lossy().into_owned();
+        std::fs::write(&src, b"before").unwrap();
+        super::replace_file(&src, &dst).unwrap();
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(super::FILE_SHARE_READ.0).open(&dst).unwrap();
+        super::replace_file(&src, &dst).unwrap();
+        std::fs::write(&src, b"after").unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            drop(lock);
+        });
+        super::replace_file(&src, &dst).unwrap();
+        release.join().unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"after");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_replacement_preserves_the_existing_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("wacos-test-{:?}", super::GUID::new().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let src = dir.join("package").to_string_lossy().into_owned();
+        let dst = dir.join("installed").to_string_lossy().into_owned();
+        std::fs::write(&src, b"after").unwrap();
+        std::fs::write(&dst, b"before").unwrap();
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(super::FILE_SHARE_READ.0).open(&dst).unwrap();
+        assert!(super::replace_file(&src, &dst).is_err());
+        drop(lock);
+        assert_eq!(std::fs::read(&dst).unwrap(), b"before");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn accepts_a_matching_digest_in_any_case() {
         assert!(package_matches(GOOD, GOOD));
