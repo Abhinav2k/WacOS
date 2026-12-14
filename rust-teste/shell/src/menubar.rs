@@ -159,6 +159,8 @@ struct St {
     vidro_ult: HashMap<isize, (RECT, bool, bool)>,
     fs_on: bool,
     fs_mon: HMONITOR,
+    /// os outros monitores com um app em tela cheia (fs_mon é o da ativa)
+    fs_outras: Vec<HMONITOR>,
     overview_mon: HMONITOR,
     fs_revela: bool,
     /// barra_ocultar_maximizada: monitor da janela maximizada na frente (nulo: nenhuma)
@@ -200,6 +202,7 @@ fn s() -> &'static mut St {
         vidro_ult: HashMap::new(),
         fs_on: false,
         fs_mon: HMONITOR::default(),
+        fs_outras: Vec::new(),
         overview_mon: HMONITOR::default(),
         fs_revela: false,
         max_mon: HMONITOR::default(),
@@ -4035,6 +4038,9 @@ fn escondida(_b: HWND, hm: HMONITOR) -> bool {
     if desligada() || (!s().overview_mon.0.is_null() && s().overview_mon == hm) {
         return true;
     }
+    if s().fs_outras.contains(&hm) {
+        return true;
+    }
     if s().fs_on && (s().fs_mon.0.is_null() || s().fs_mon == hm) {
         return !(s().fs_revela && s().revelada);
     }
@@ -4120,7 +4126,8 @@ fn tique_ocultar() {
                 && p.y <= mi.rcMonitor.top + 1
                 && !botao
                 && !crate::ilha::ponto_no_topo(p)
-                && !(s().fs_on && !s().fs_revela && (s().fs_mon.0.is_null() || s().fs_mon == hm));
+                && !(s().fs_on && !s().fs_revela && (s().fs_mon.0.is_null() || s().fs_mon == hm))
+                && !s().fs_outras.contains(&hm);
             if !topo {
                 *no_topo = 0;
                 return;
@@ -4151,6 +4158,10 @@ fn tique_ocultar() {
 }
 /// app em tela cheia na frente: some (só no monitor dele; None = todos). issue #53: fora de jogos, aparece com o
 /// ponteiro encostado no topo (barra_tela_cheia=1)
+/// antes do set_fullscreen, que mostra e esconde as barras
+pub fn set_outras_cheias(mons: Vec<HMONITOR>) {
+    s().fs_outras = mons;
+}
 pub fn set_fullscreen(on: bool, mon: HMONITOR, janela: HWND) {
     if s().bar.0.is_null() {
         return;

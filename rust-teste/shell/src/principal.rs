@@ -1900,43 +1900,73 @@ pub fn nao_incomodar(mon: HMONITOR) -> bool {
 /// issue #126 (PR #177): a janela em tela cheia continua em tela cheia quando o usuário clica num app de outro
 /// monitor; o monitor dela fica sem a barra (e sem o Dock, se ele estiver lá) até algo nele vir para a frente
 static FS_JANELA: AtomicIsize = AtomicIsize::new(0);
+/// uma tela cheia lembrada por monitor, a mais recente no fim: entrar em tela cheia num monitor não devolve a barra
+/// ao app que continua em tela cheia no outro
+static FS_JANELAS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+fn telas_cheias_lembradas() -> Vec<isize> {
+    FS_JANELAS.lock().map(|l| l.clone()).unwrap_or_default()
+}
+/// atualiza a lista com a janela da frente (`fg`, 0 = nenhuma). Sai quem deixou a tela cheia e quem tinha a tela cheia
+/// no monitor onde outra janela veio para a frente
+fn telas_cheias(lista: &mut Vec<isize>, fg: isize, cheia: impl Fn(isize) -> bool, mon: impl Fn(isize) -> isize) {
+    let mut ocupados: Vec<isize> = if fg != 0 { vec![mon(fg)] } else { Vec::new() };
+    let mut fica = Vec::new();
+    for &h in lista.iter().rev() {
+        if h != fg && cheia(h) && !ocupados.contains(&mon(h)) {
+            ocupados.push(mon(h));
+            fica.push(h);
+        }
+    }
+    fica.reverse();
+    if fg != 0 && cheia(fg) {
+        fica.push(fg);
+    }
+    *lista = fica;
+}
+fn janela(h: isize) -> HWND {
+    HWND(h as *mut _)
+}
+fn monitor_de(h: isize) -> isize {
+    unsafe { MonitorFromWindow(janela(h), MONITOR_DEFAULTTONEAREST).0 as isize }
+}
+fn ainda_cheia(h: isize) -> bool {
+    unsafe { IsWindow(janela(h)).as_bool() && is_fullscreen(janela(h)) }
+}
 /// um app em tela cheia na frente (em algum monitor)
 pub fn tela_cheia() -> bool {
     FS_JANELA.load(Ordering::Relaxed) != 0
 }
 /// a janela em tela cheia no monitor `mon`, conferida de novo (a Ilha pergunta também fora dos eventos de janela)
 pub fn janela_cheia(mon: HMONITOR) -> Option<HWND> {
-    let h = HWND(FS_JANELA.load(Ordering::Relaxed) as *mut _);
-    (!h.0.is_null() && unsafe { IsWindow(h).as_bool() && MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == mon } && is_fullscreen(h)).then_some(h)
+    telas_cheias_lembradas().into_iter().rev().find(|&h| monitor_de(h) == mon.0 as isize && ainda_cheia(h)).map(janela)
 }
 pub(crate) fn check_fullscreen() {
     static VISTO: AtomicIsize = AtomicIsize::new(0);
     unsafe {
-        let mut fg = GetForegroundWindow();
+        let fg = GetForegroundWindow();
         let locked = bloqueio::active();
-        let mut fs = !locked && is_fullscreen(fg);
-        let fsj = HWND(FS_JANELA.load(Ordering::Relaxed) as *mut _);
-        if fs {
-            FS_JANELA.store(fg.0 as isize, Ordering::Relaxed);
-        } else if !locked
-            && !fsj.0.is_null()
-            && fg != fsj
-            && IsWindow(fsj).as_bool()
-            && is_fullscreen(fsj)
-            && (fg.0.is_null() || MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != MonitorFromWindow(fsj, MONITOR_DEFAULTTONEAREST))
-        {
-            fg = fsj; // a janela da frente está em outro monitor: o app em tela cheia continua lá
-            fs = true;
+        let mut lista = telas_cheias_lembradas();
+        if locked {
+            lista.clear();
         } else {
-            FS_JANELA.store(0, Ordering::Relaxed);
+            telas_cheias(&mut lista, fg.0 as isize, ainda_cheia, monitor_de);
         }
-        let fm = if fs { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) } else { HMONITOR::default() };
-        if fs && VISTO.load(Ordering::Relaxed) != fg.0 as isize {
-            log!("tela cheia: janela {:?} classe '{}' título '{}'", fg.0, shell::class_name(fg), shell::window_text(fg));
+        // a ativa é a última da lista: a da frente, ou a que continua em outro monitor
+        let ativa = janela(lista.last().copied().unwrap_or(0));
+        let fs = !ativa.0.is_null();
+        if let Ok(mut l) = FS_JANELAS.lock() {
+            l.clone_from(&lista);
         }
-        VISTO.store(if fs { fg.0 as isize } else { 0 }, Ordering::Relaxed);
-        dock::set_fullscreen_mon(locked, fs, fm); // PR #355: some só o Dock do monitor da tela cheia
-        menubar::set_fullscreen(locked || fs, fm, if fs { fg } else { HWND::default() });
+        FS_JANELA.store(ativa.0 as isize, Ordering::Relaxed);
+        let fm = if fs { MonitorFromWindow(ativa, MONITOR_DEFAULTTONEAREST) } else { HMONITOR::default() };
+        if fs && VISTO.load(Ordering::Relaxed) != ativa.0 as isize {
+            log!("tela cheia: janela {:?} classe '{}' título '{}'", ativa.0, shell::class_name(ativa), shell::window_text(ativa));
+        }
+        VISTO.store(ativa.0 as isize, Ordering::Relaxed);
+        let cheios: Vec<HMONITOR> = lista.iter().map(|&h| HMONITOR(monitor_de(h) as *mut _)).collect();
+        dock::set_fullscreen_mon(locked, &cheios); // PR #355: some só o Dock dos monitores com tela cheia
+        menubar::set_outras_cheias(cheios.into_iter().filter(|&m| m != fm).collect());
+        menubar::set_fullscreen(locked || fs, fm, ativa);
         menubar::set_maximizada(if locked { HWND::default() } else { GetForegroundWindow() }); // modo imersivo (Discord)
         ilha::set_fullscreen(locked);
     }
@@ -1946,7 +1976,7 @@ unsafe extern "system" fn on_win_event(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: 
     if ev == EVENT_OBJECT_LOCATIONCHANGE && obj == OBJID_WINDOW.0 && !h.0.is_null() && GetAncestor(h, GA_ROOT) == h {
         limites::maximizada(h);
     }
-    if ev == EVENT_OBJECT_LOCATIONCHANGE && (obj != OBJID_WINDOW.0 || (h != GetForegroundWindow() && h.0 as isize != FS_JANELA.load(Ordering::Relaxed))) {
+    if ev == EVENT_OBJECT_LOCATIONCHANGE && (obj != OBJID_WINDOW.0 || (h != GetForegroundWindow() && !telas_cheias_lembradas().contains(&(h.0 as isize)))) {
         return;
     }
     if ev == EVENT_SYSTEM_FOREGROUND {
@@ -3188,5 +3218,36 @@ mod testes_tela_cheia {
             assert!(!cheia(cx - 3, cy));
             assert!(!cheia(cx, cy - 3));
         }
+    }
+
+    // janelas 1 e 2 no monitor 10, janela 3 no monitor 20
+    fn rodar(lista: &mut Vec<isize>, fg: isize, cheias: &[isize]) {
+        telas_cheias(lista, fg, |h| cheias.contains(&h), |h| if h == 3 { 20 } else { 10 });
+    }
+
+    #[test]
+    fn segunda_tela_cheia_nao_esquece_a_do_outro_monitor() {
+        let mut l = Vec::new();
+        rodar(&mut l, 3, &[3]);
+        rodar(&mut l, 1, &[1, 3]);
+        assert_eq!(l, [3, 1]);
+        rodar(&mut l, 0, &[3]); // a do monitor 10 fechou
+        assert_eq!(l, [3]);
+    }
+
+    #[test]
+    fn outra_janela_no_mesmo_monitor_tira_so_a_dele() {
+        let mut l = vec![3, 1];
+        rodar(&mut l, 2, &[1, 3]); // janela comum na frente, no monitor 10
+        assert_eq!(l, [3]);
+    }
+
+    #[test]
+    fn foco_em_outro_monitor_mantem_a_tela_cheia() {
+        let mut l = vec![3];
+        rodar(&mut l, 2, &[3]);
+        assert_eq!(l, [3]);
+        rodar(&mut l, 3, &[]); // saiu da tela cheia
+        assert!(l.is_empty());
     }
 }

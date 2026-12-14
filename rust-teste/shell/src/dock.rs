@@ -4663,8 +4663,8 @@ fn redraw_updated_v() {
 }
 /// app em tela cheia na frente: some (as miniaturas das minimizadas também)
 /// PR #355: tela cheia no monitor `fm` (ou tela travada): some o Dock daquele monitor
-pub fn set_fullscreen_mon(locked: bool, fs: bool, fm: HMONITOR) {
-    each(|| set_fullscreen_v(locked || (fs && fm == dock_mon())));
+pub fn set_fullscreen_mon(locked: bool, cheios: &[HMONITOR]) {
+    each(|| set_fullscreen_v(locked || cheios.contains(&dock_mon())));
 }
 pub fn set_fullscreen(on: bool) {
     each(|| set_fullscreen_v(on));
