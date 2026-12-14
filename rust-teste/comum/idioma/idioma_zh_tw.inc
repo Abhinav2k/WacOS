@@ -3268,3 +3268,6 @@
 { L"Por 1 hora", L"1 小時" },
 { L"Até esta noite", L"直到今晚" },
 { L"Até amanhã de manhã", L"直到明天早上" },
+{ L"Abrir página de login da rede", L"開啟網路登入頁面" },
+{ L"Esta rede exige um perfil de Wi-Fi.", L"此網路需要 Wi-Fi 設定檔。" },
+{ L"Não foi possível conectar.", L"無法連線。" },

@@ -1307,3 +1307,6 @@
 { L"Manter Ambos", L"Keep Both" },
 { L"Não foi possível adicionar ao Launchpad", L"Couldn't add to Launchpad" },
 { L"Tentar Novamente", L"Try Again" },
+{ L"Abrir página de login da rede", L"Open network sign-in page" },
+{ L"Esta rede exige um perfil de Wi-Fi.", L"This network needs a Wi-Fi profile." },
+{ L"Não foi possível conectar.", L"Couldn’t connect." },
