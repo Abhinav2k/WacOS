@@ -3781,8 +3781,9 @@ fn tick() {
         }
         refresh_live_labels(); // com ele, a cor dos nomes acompanha o papel de parede (PR #270)
         // issue #504: um widget apareceu, sumiu ou mudou de lugar: os ícones saem de baixo dele (e voltam quando ele sai)
+        // (no meio de um arraste os widgets ainda estão andando: refazer e repintar a mesa a cada segundo dava trancos)
         let w = crate::widgets::areas();
-        if w != s().widgets_vistos && !s().items.is_empty() {
+        if w != s().widgets_vistos && !s().items.is_empty() && !crate::widgets::movendo() {
             s().widgets_vistos = w;
             arrange(false);
             redraw();

@@ -99,6 +99,9 @@ struct Move {
     from: POINT,
     to: POINT,
     t0: f64,
+    // posição atual em fração de pixel (usada enquanto se arrasta)
+    px: f64,
+    py: f64,
 }
 /// o widget puxado por um canto: qual canto e como ele estava ao começar
 #[derive(Clone, Copy)]
@@ -140,6 +143,11 @@ struct S {
     ghost_to: POINT,
     target_rc: i32,
     target_row: i32,
+    /// a casa de cada widget quando o arraste começou (os empurrados voltam para ela se o arrastado sair de cima)
+    casa_antes: Vec<(i32, i32)>,
+    /// a casa embaixo do cursor ainda não aplicada: os outros só abrem espaço quando ele para nela um instante (casa,
+    /// desde quando, onde estava o widget)
+    casa_pendente: Option<((i32, i32), f64, POINT)>,
     /// Tahoe "Estilo de ícones e widgets" Transparente ou Tingido: o widget vira vidro claro e tudo por cima fica branco
     vidro_widgets: bool,
     last_work: RECT,
@@ -1941,6 +1949,86 @@ fn overlaps(i: usize, rc: i32, row: i32) -> bool {
         a0 <= b1 && b0 <= a1 && r0 <= s1 && s0 <= r1
     })
 }
+/// os dois widgets ocupam alguma casa em comum
+fn colidem(a: usize, b: usize) -> bool {
+    let st = s();
+    let (x, y) = (&st.w[a], &st.w[b]);
+    x.rc <= y.rc + cols(y) - 1 && y.rc <= x.rc + cols(x) - 1 && x.row <= y.row + rows(y) - 1 && y.row <= x.row + rows(x) - 1
+}
+/// arrastando por cima de outros widgets: como no Mac, o arrastado fica na casa embaixo do cursor e os que estavam nela
+/// vão para a casa livre mais perto (voltam para a casa deles quando ele sai de cima). Sem lugar para eles, vale a casa
+/// livre mais perto para o arrastado, como antes
+/// a casa mais perto do widget arrastado, ocupada ou não
+fn casa_embaixo(g: &Grid, d: usize, p: POINT) -> (i32, i32) {
+    let st = s();
+    let (mut best, mut trc, mut trow) = (f64::MAX, 0, 0);
+    for r in 0..=max_row(g, &st.w[d]) {
+        for cc in 0..=max_rc(g, &st.w[d]) {
+            let q = cell_px(g, &st.w[d], cc, r);
+            let dist = ((q.x - p.x) as f64).powi(2) + ((q.y - p.y) as f64).powi(2);
+            if dist < best {
+                (best, trc, trow) = (dist, cc, r);
+            }
+        }
+    }
+    (trc, trow)
+}
+/// o cursor parou na casa nova: os outros abrem espaço (chamado pelos quadros enquanto arrasta)
+fn aplica_casa_pendente() {
+    let st = s();
+    let (Some(d), Some((_, desde, p))) = (st.drag, st.casa_pendente) else { return };
+    if !st.dragging || anim::now() - desde < 120.0 {
+        return;
+    }
+    st.casa_pendente = None;
+    let g = grid_now(st.w[d].wnd);
+    abre_espaco(&g, d, p);
+    st.ghost_to = cell_px(&g, &st.w[d], st.target_rc, st.target_row);
+}
+fn abre_espaco(g: &Grid, d: usize, p: POINT) {
+    let st = s();
+    let (mut trc, mut trow) = casa_embaixo(g, d, p);
+    if (trc, trow) == (st.target_rc, st.target_row) {
+        return;
+    }
+    let volta = |st: &mut S| {
+        for j in 0..st.w.len() {
+            if j != d {
+                if let Some(&(rc, row)) = st.casa_antes.get(j) {
+                    (st.w[j].rc, st.w[j].row) = (rc, row);
+                }
+            }
+        }
+    };
+    volta(st);
+    (st.w[d].rc, st.w[d].row) = (trc, trow);
+    let mut cabe = true;
+    for j in 0..st.w.len() {
+        if j == d || !st.w[j].on || st.w[j].rc < 0 || !colidem(d, j) {
+            continue;
+        }
+        let casa = cell_px(g, &st.w[j], st.w[j].rc, st.w[j].row);
+        st.w[j].rc = -1;
+        let (rc, row) = nearest(g, j, casa);
+        if overlaps(j, rc, row) {
+            cabe = false;
+            break;
+        }
+        (st.w[j].rc, st.w[j].row) = (rc, row);
+    }
+    st.w[d].rc = -1;
+    if !cabe {
+        volta(st);
+        (trc, trow) = nearest(g, d, p);
+    }
+    (st.target_rc, st.target_row) = (trc, trow);
+    for j in 0..st.w.len() {
+        if j != d && st.w[j].on && st.w[j].rc >= 0 {
+            let to = cell_px(g, &st.w[j], st.w[j].rc, st.w[j].row);
+            animate_to(j, to);
+        }
+    }
+}
 /// a casa livre mais perto de px (canto superior esquerdo do widget, em px)
 fn nearest(g: &Grid, i: usize, px: POINT) -> (i32, i32) {
     let w = &s().w[i];
@@ -2000,12 +2088,19 @@ fn animate_to(i: usize, to: POINT) {
     unsafe {
         let _ = GetWindowRect(st.w[i].wnd, &mut r);
     }
+    // já indo para lá: não recomeça a mola (arrastando por cima dos outros, cada casa nova recomeçava todas e os widgets
+    // e a sombra davam trancos)
+    if st.moves.iter().any(|m| m.w == i && m.to == to) {
+        return;
+    }
     st.moves.retain(|m| m.w != i);
     if r.left == to.x && r.top == to.y {
         return;
     }
-    st.moves.push(Move { w: i, from: POINT { x: r.left, y: r.top }, to, t0: anim::now() });
-    animate(true);
+    st.moves.push(Move { w: i, from: POINT { x: r.left, y: r.top }, to, t0: anim::now(), px: r.left as f64, py: r.top as f64 });
+    if !st.dragging {
+        animate(true); // arrastando, o relógio dos quadros já está ligado
+    }
 }
 fn paint_ghost(i: usize) {
     let st = s();
@@ -2027,8 +2122,36 @@ fn paint_ghost(i: usize) {
 fn frame() {
     let st = s();
     let now = anim::now();
+    // arrastando: os quadros chegavam a cada ~5 ms, um colado no outro, e a fila nunca esvaziava; o Windows só entrega
+    // o movimento do mouse com a fila vazia, então o widget arrastado ficava parado até 200 ms (os trancos)
+    if st.dragging && now - st.last_frame < 14.0 {
+        return;
+    }
+    aplica_casa_pendente();
     let dur = anim::spring_duration(SPRING_RESPONSE, SPRING_DAMPING);
     let mut i = 0;
+    // arrastando: os empurrados seguem o destino com suavização exponencial; trocar de destino no meio do caminho
+    // mantém a velocidade (a mola recomeçava do zero e dava microtrancos)
+    let dt = 50f64.min(now - st.last_frame).max(0.0);
+    let k = 1.0 - (-dt / 70.0).exp();
+    while st.dragging && i < st.moves.len() {
+        let m = &mut st.moves[i];
+        let (dx, dy) = (m.to.x as f64 - m.px, m.to.y as f64 - m.py);
+        if dx.abs() < 0.75 && dy.abs() < 0.75 {
+            let (w, to) = (m.w, m.to);
+            move_win(w, to.x, to.y);
+            st.moves.remove(i);
+            continue;
+        }
+        m.px += dx * k;
+        m.py += dy * k;
+        let (w, x, y) = (m.w, m.px.round() as i32, m.py.round() as i32);
+        // se soltar no meio do caminho, a mola parte daqui
+        m.from = POINT { x, y };
+        m.t0 = now;
+        move_win(w, x, y);
+        i += 1;
+    }
     while i < st.moves.len() {
         let (w, from, to, t0) = (st.moves[i].w, st.moves[i].from, st.moves[i].to, st.moves[i].t0);
         let t = ((now - t0) / 1000.0) as f32;
@@ -2474,6 +2597,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
                         st.moves.retain(|mv| mv.w != d);
                         place_at_desktop(d);
                         let g = grid_now(st.w[d].wnd);
+                        st.casa_antes = st.w.iter().map(|w| (w.rc, w.row)).collect();
+                        st.casa_pendente = None;
                         st.target_rc = st.w[d].rc;
                         st.target_row = st.w[d].row;
                         st.w[d].rc = -1; // a casa dele fica livre enquanto arrasta
@@ -2493,7 +2618,16 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
                         let p = POINT { x: st.win_start.x + dx, y: st.win_start.y + dy };
                         move_win(d, p.x, p.y);
                         let g = grid_now(st.w[d].wnd);
-                        (st.target_rc, st.target_row) = nearest(&g, d, p);
+                        // como no Mac, os outros só abrem espaço quando o cursor para um instante na casa: passando
+                        // rápido por cima, cada casa movia todos e eles iam e voltavam (os trancos ao arrastar depressa)
+                        let casa = casa_embaixo(&g, d, p);
+                        if casa == (st.target_rc, st.target_row) {
+                            st.casa_pendente = None;
+                        } else if st.casa_pendente.map(|c| c.0) != Some(casa) {
+                            st.casa_pendente = Some((casa, anim::now(), p));
+                        } else if let Some(c) = st.casa_pendente.as_mut() {
+                            c.2 = p;
+                        }
                         st.ghost_to = cell_px(&g, &st.w[d], st.target_rc, st.target_row);
                     }
                 }
@@ -2519,10 +2653,21 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
                         let g = grid_now(st.w[d].wnd);
                         encaixa(d, &g, false); // pego no meio da mola, ele parava fora da casa
                     } else if dragged {
+                        // solto antes do instante de espera: a casa embaixo vale assim mesmo
+                        if let Some((_, _, p)) = st.casa_pendente.take() {
+                            let g = grid_now(st.w[d].wnd);
+                            abre_espaco(&g, d, p);
+                        }
                         // encaixa na casa com a mola
                         st.w[d].rc = st.target_rc;
                         st.w[d].row = st.target_row;
                         save_cell(d);
+                        // os que abriram espaço ficam na casa nova
+                        for j in 0..st.w.len() {
+                            if j != d && st.casa_antes.get(j).is_some_and(|c| *c != (st.w[j].rc, st.w[j].row)) {
+                                save_cell(j);
+                            }
+                        }
                         let g = grid_now(st.w[d].wnd);
                         let to = cell_px(&g, &st.w[d], st.w[d].rc, st.w[d].row);
                         animate_to(d, to);
@@ -2862,6 +3007,11 @@ pub fn create(hi: HINSTANCE) -> bool {
     fetch();
     log!("widgets: {} na mesa (tempo de {})", st.w.len(), city());
     true
+}
+/// arrastando um widget ou com algum ainda deslizando para a casa: as janelas estão no meio do caminho
+pub fn movendo() -> bool {
+    let st = s();
+    st.drag.is_some() || !st.moves.is_empty()
 }
 pub fn areas() -> Vec<RECT> {
     s().w
