@@ -335,15 +335,26 @@ unsafe fn anota_appbar(cd: &COPYDATASTRUCT) {
         if let Some(i) = pos {
             v.remove(i);
             log!("appbar: saiu {:?}", hw.0);
+            // O app pode estar apenas trocando de sessão/janela e já volta com um rc de animação.
+            // Preserva a última área estável em vez de adotar o valor temporário.
+            crate::principal::refresh_after_session_change();
         }
     } else if msg == 3 && edge <= 3 {
         // ABM_SETPOS
         let atual = (hw.0 as isize, edge, pedido);
         match pos {
-            Some(i) => v[i] = atual,
+            Some(i) => {
+                if v[i] != atual {
+                    log!("appbar: {:?} muda a borda {} ({},{}-{},{})", hw.0, edge, pedido.left, pedido.top, pedido.right, pedido.bottom);
+                }
+                v[i] = atual;
+            }
             None => {
                 v.push(atual);
                 log!("appbar: {:?} reserva a borda {} ({},{}-{},{})", hw.0, edge, pedido.left, pedido.top, pedido.right, pedido.bottom);
+                if shell::class_name(hw) == "MyDockAPP" {
+                    crate::principal::preserve_stable_mydock_area();
+                }
             }
         }
     } else {
@@ -353,7 +364,11 @@ unsafe fn anota_appbar(cd: &COPYDATASTRUCT) {
         let _ = KillTimer(h, id);
         crate::principal::apply_work_area();
     }
-    SetTimer(s().tray, 384, 400, Some(depois)); // depois de o app se pôr no lugar
+    // O MyDockFinder anima a faixa do Dock no arranque e só manda o rc final quando a animação termina.
+    // Aplicar um valor intermédio (ex.: 1422 em vez de 1493) interrompe a própria animação. Esperar
+    // 5 s de silêncio deixa o app terminar e usa o rc estável; depois de bloquear/desbloquear, o
+    // principal::refresh_after_session_change mantém a última área estável durante esse intervalo.
+    SetTimer(s().tray, 384, 5000, Some(depois));
 }
 /// as barras que reservam uma borda (hwnd, borda: 0 esquerda, 1 topo, 2 direita, 3 embaixo)
 pub fn app_bars() -> Vec<(HWND, u32, RECT)> {

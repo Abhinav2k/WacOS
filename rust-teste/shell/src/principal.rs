@@ -16,6 +16,7 @@ use comum::windows::Win32::System::Diagnostics::Debug::*;
 use comum::windows::Win32::System::LibraryLoader::*;
 use comum::windows::Win32::System::Ole::OleInitialize;
 use comum::windows::Win32::System::Registry::*;
+use comum::windows::Win32::System::RemoteDesktop::*;
 use comum::windows::Win32::System::SystemInformation::GetTickCount;
 use comum::windows::Win32::System::Threading::*;
 use comum::windows::Win32::UI::Accessibility::*;
@@ -66,6 +67,12 @@ static QUITTING: AtomicBool = AtomicBool::new(false);
 static CRASHED: AtomicBool = AtomicBool::new(false);
 static SESSION_ENDING: AtomicBool = AtomicBool::new(false);
 static ORIG_WORK: Mutex<RECT> = Mutex::new(RECT { left: 0, top: 0, right: 0, bottom: 0 });
+/// Última área de trabalho estável por monitor. Ao bloquear/desbloquear, o MyDockFinder remove e
+/// registra o AppBar de novo e passa valores de animação (ex.: 1422) antes do rc final (1493).
+/// Manter a área já estável evita que esse valor temporário abra um espaço entre a janela e o Dock.
+static LAST_WORK: Global<Vec<(isize, RECT)>> = Global::new(Vec::new());
+/// Até quando GetTickCount() + 15000 os AppBars estão em re-registro depois da sessão/acordar.
+static SESSION_REFRESH_UNTIL: AtomicU32 = AtomicU32::new(0);
 static HIDDEN_BARS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 static WM_SHELLHOOK: AtomicU32 = AtomicU32::new(0);
 // estado do gancho do teclado (só a thread do gancho mexe)
@@ -1521,9 +1528,65 @@ fn secondary_taskbars_restore() {
     log!("registro: MMTaskbarEnabled devolvido ({before})");
     tell_explorer_tray();
 }
+fn session_refresh_active() -> bool {
+    unsafe { SESSION_REFRESH_UNTIL.load(Ordering::Relaxed).wrapping_sub(GetTickCount()) < 15_000 }
+}
+
+fn remember_work(hm: HMONITOR, r: RECT) {
+    let v = LAST_WORK.get();
+    if let Some(i) = v.iter().position(|a| a.0 == hm.0 as isize) {
+        v[i].1 = r;
+    } else {
+        v.push((hm.0 as isize, r));
+    }
+}
+
+/// Chamado nas notificações WTS_SESSION_LOCK/UNLOCK e ao acordar. O Dock pode levar alguns segundos
+/// para se registrar novamente; durante esse intervalo a última área estável vale mais que o rc de animação.
+pub fn refresh_after_session_change() {
+    SESSION_REFRESH_UNTIL.store(unsafe { GetTickCount().wrapping_add(15_000) }, Ordering::Relaxed);
+    log!("área de trabalho: aguardando o Dock se registrar de novo (15 s)");
+    apply_work_area();
+    unsafe extern "system" fn fim(h: HWND, _: u32, id: usize, _: u32) {
+        let _ = KillTimer(h, id);
+        if session_refresh_active() {
+            SetTimer(h, id, 500, Some(fim));
+        } else {
+            // Não aplica o rc provisório ao terminar a espera: sem uma nova mensagem estável do Dock,
+            // a área já corrigida continua valendo. Mudanças posteriores passam pelo fluxo normal.
+            log!("área de trabalho: fim da espera do Dock; última área estável mantida");
+        }
+    }
+    let h = msg();
+    if !h.0.is_null() {
+        unsafe { SetTimer(h, 0x181, 500, Some(fim)); }
+    }
+}
+
+/// Primeiro ABM_SETPOS do MyDockFinder depois do arranque: se já havia uma reserva estável
+/// (mi.rcWork do Windows antes de o Shell calcular a sua), não troca por um rc de animação.
+pub fn preserve_stable_mydock_area() {
+    let reserva = unsafe {
+        LAST_WORK.get().iter().any(|(h, r)| {
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            GetMonitorInfoW(HMONITOR(*h as *mut _), &mut mi).as_bool()
+                && (r.bottom < mi.rcMonitor.bottom - 2 || r.left > mi.rcMonitor.left + 2
+                    || r.right < mi.rcMonitor.right - 2)
+        })
+    };
+    if reserva {
+        refresh_after_session_change();
+    }
+}
+
 /// a área de trabalho de um monitor: a barra de menus em cima e o Dock na borda dele
 pub fn work_area_for(hm: HMONITOR) -> RECT {
     unsafe {
+        if session_refresh_active() {
+            if let Some((_, r)) = LAST_WORK.get().iter().find(|a| a.0 == hm.0 as isize) {
+                return *r;
+            }
+        }
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         if !GetMonitorInfoW(hm, &mut mi).as_bool() {
             return RECT::default();
@@ -1651,13 +1714,22 @@ pub fn apply_work_area() {
         }
         let mut want = work_area_for(hm);
         let cur = mi.rcWork;
+        let stable = !session_refresh_active();
         if want == cur {
+            if stable {
+                remember_work(hm, want);
+            }
             return TRUE;
         }
         log!("área de trabalho estava {},{}-{},{}; agora {},{}-{},{}", cur.left, cur.top, cur.right, cur.bottom, want.left, want.top, want.right, want.bottom);
         // sem SPIF_SENDCHANGE: o aviso geral fazia o Explorador recalcular e desfazer
-        let _ = SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut want as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
-        *(l.0 as *mut bool) = true;
+        let ok = SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut want as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+        if ok.is_ok() {
+            if stable {
+                remember_work(hm, want);
+            }
+            *(l.0 as *mut bool) = true;
+        }
         TRUE
     }
     unsafe {
@@ -2313,11 +2385,15 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     if let Some(r) = menus::vidro_msg(m, w_, l) {
         return r; // menu de contexto de um app nosso pedindo o vidro
     }
+    if m == WM_WTSSESSION_CHANGE && matches!(w_.0 as u32, WTS_SESSION_LOCK | WTS_SESSION_UNLOCK) {
+        refresh_after_session_change();
+        return LRESULT(0);
+    }
     // PBT_APMRESUMEAUTOMATIC (0x12) e PBT_APMRESUMESUSPEND (7)
     if m == WM_POWERBROADCAST && (w_.0 == 0x12 || w_.0 == 0x7) {
         // acordou: o Windows reposiciona as janelas contra a tela inteira antes da barra de menus voltar a reservar o
         // espaço dela; elas sobem para debaixo da barra (Huli_Reece). A área volta e as janelas são conferidas
-        apply_work_area();
+        refresh_after_session_change();
         crate::limites::reconferir_todas();
     }
     if m == WM_SETTINGCHANGE && w_.0 == SPI_SETWORKAREA.0 as usize && !QUITTING.load(Ordering::Relaxed) {
@@ -3024,6 +3100,7 @@ pub fn rodar(args: &[String]) -> i32 {
         MSG_WND.store(g_msg.0 as isize, Ordering::Relaxed);
         shell::set_msg_wnd(g_msg);
         apps::ours().push(g_msg);
+        let _ = WTSRegisterSessionNotification(g_msg, NOTIFY_FOR_THIS_SESSION);
         let _ = ChangeWindowMessageFilterEx(g_msg, RegisterWindowMessageW(w!("WacOSMenuVidro")), MSGFLT_ALLOW, None);
         atualizacao::start(g_msg);
         // cantos do Mac pelo DWM (cantos_dwm=1): o ajudante elevado desta versão ainda não instalado pede o UAC uma vez,
@@ -3176,6 +3253,7 @@ pub fn rodar(args: &[String]) -> i32 {
             let _ = TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+        let _ = WTSUnRegisterSessionNotification(g_msg);
         restore();
         let _ = DeregisterShellHookWindow(g_msg);
         // sai direto, com tudo já devolvido ao Windows (as threads de fundo ainda rodando escreviam no log fechado)
