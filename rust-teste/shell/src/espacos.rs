@@ -101,7 +101,7 @@ fn load_spaces() {
         st.sp.push(Space { id: GUID::zeroed(), wins: Vec::new() });
     }
 }
-fn icon_px(h: HWND) -> Option<ui::Img> {
+pub(crate) fn icon_px(h: HWND) -> Option<ui::Img> {
     unsafe {
         let mut res = 0usize;
         let mut ic = HICON::default();
