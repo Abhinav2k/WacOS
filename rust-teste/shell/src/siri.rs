@@ -459,6 +459,8 @@ struct S {
     /// campo de digitar (aberta pelo ícone da barra, ou digitando depois de uma resposta)
     entrada: bool,
     texto: String,
+    /// Ctrl+A: o texto todo selecionado; a próxima tecla escrita substitui-o
+    sel: bool,
     cursor_on: bool,
     mic: RectF,
     w: f32,
@@ -792,6 +794,18 @@ fn paint() {
                     dc.DrawLine(pt(mx, my + 6.0), pt(mx, my + 10.0), &br, 1.6, None);
                 }
                 text_w -= 34.0;
+                if st.sel && !vazio {
+                    // Ctrl+A: pinta o texto todo selecionado, como nos outros campos
+                    let mut wsel = text_w;
+                    if let Ok(lay) = ui::dw().CreateTextLayout(&w(&st.texto), &tf_a, text_w, 10000.0) {
+                        let mut mt = DWRITE_TEXT_METRICS::default();
+                        if lay.GetMetrics(&mut mt).is_ok() {
+                            wsel = mt.widthIncludingTrailingWhitespace.min(text_w);
+                        }
+                    }
+                    br.SetColor(&col(0.40, 0.52, 1.0, 0.35));
+                    dc.FillRoundedRectangle(&rr(rf(x - 2.0, y0 - 1.0, x + wsel + 2.0, y0 + ah + 1.0), 3.0, 3.0), &br);
+                }
                 br.SetColor(&match (vazio, dark) {
                     (true, true) => col(1.0, 1.0, 1.0, 0.38),
                     (true, false) => col(0.0, 0.0, 0.0, 0.35),
@@ -957,6 +971,7 @@ fn nova_entrada() {
     let st = s();
     st.entrada = true;
     st.texto.clear();
+    st.sel = false;
     st.q.clear();
     st.a.clear();
     st.scroll = 0.0;
@@ -1001,6 +1016,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             match voz::Tipo::de(w_) {
                 voz::Tipo::Parcial => {
                     st.texto = t;
+                    st.sel = false;
                     paint();
                 }
                 voz::Tipo::Final => {
@@ -1095,7 +1111,12 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                 return LRESULT(0);
             }
             if ch == 8 {
-                if st.entrada && st.texto.pop().is_some() {
+                if st.entrada && st.sel {
+                    st.texto.clear();
+                    st.sel = false;
+                    st.cursor_on = true;
+                    paint();
+                } else if st.entrada && st.texto.pop().is_some() {
                     st.cursor_on = true;
                     paint();
                 }
@@ -1105,6 +1126,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             if ch >= 32 && ch != 127 && !ctrl_sem_alt {
                 if !st.entrada {
                     nova_entrada(); // digitou depois da resposta: outra pergunta
+                }
+                if st.sel {
+                    st.texto.clear();
+                    st.sel = false;
                 }
                 if st.texto.chars().count() < 2000 {
                     if let Some(c_) = char::from_u32(ch) {
@@ -1127,10 +1152,23 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                     if !st.entrada {
                         nova_entrada();
                     }
+                    if st.sel {
+                        st.texto.clear();
+                        st.sel = false;
+                    }
                     let livre = 2000usize.saturating_sub(st.texto.chars().count());
                     st.texto.extend(t.chars().take(livre));
                 }
                 paint();
+                return LRESULT(0);
+            }
+            if vk.0 == b'A' as u16 && ctrl {
+                // Ctrl+A: seleciona o texto todo, como nos outros campos
+                if !st.texto.is_empty() {
+                    st.sel = true;
+                    st.cursor_on = true;
+                    paint();
+                }
                 return LRESULT(0);
             }
             if vk == VK_ESCAPE {
@@ -1307,6 +1345,7 @@ pub fn perguntar_com(q: &str, teste: bool) {
     }
     st.entrada = false;
     st.texto.clear();
+    st.sel = false;
     unsafe {
         let _ = KillTimer(st.wnd, T_CURSOR);
     }
