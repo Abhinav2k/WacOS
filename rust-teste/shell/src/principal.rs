@@ -1863,10 +1863,12 @@ pub(crate) fn is_fullscreen(mut fg: HWND) -> bool {
             let moldura = GetWindowLongW(fg, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0;
             let quase = !com_titulo
                 && GetWindowRect(fg, &mut w).is_ok()
-                && w.left <= m.left
-                && w.top <= m.top
-                && w.right >= m.right
-                && w.bottom >= m.bottom
+                // 2 px de folga: com a escala em 150% o jogo sem borda sem noção de DPI (Terraria) fica com 2559x1599 numa tela
+                // 2560x1600, e a barra de menus, o Dock e a Ilha ficavam por cima dele
+                && w.left <= m.left + 2
+                && w.top <= m.top + 2
+                && w.right >= m.right - 2
+                && w.bottom >= m.bottom - 2
                 && (moldura || (folga(r.left, m.left) && folga(r.top, m.top) && folga(r.right, m.right) && folga(r.bottom, m.bottom)));
             if !quase {
                 return false;
