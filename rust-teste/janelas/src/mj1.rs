@@ -603,11 +603,22 @@ pub fn caption_rect(h: HWND) -> RECT {
 pub fn unified_bar(h: HWND) -> i32 {
     unsafe { GetPropW(h, w!("WacOSBarraUnificada")) }.0 as isize as i32
 }
+/// janela auxiliar do Google Chrome (o seletor de perfis, MR !20): fica com a moldura nativa. Só o Chrome da Google: o
+/// Helium, o Thorium, o Chromium e outros também rodam como chrome.exe, mas o título deles termina em " - Helium" etc.,
+/// e a regra tirava os botões do Mac de todas as janelas deles (Discord, 14/12/2026, build-70)
 pub fn chromium_native_frame(h: HWND) -> bool {
-    match exe_name().as_str() {
-        "chrome.exe" => !window_text(h).ends_with(" - Google Chrome"),
-        _ => false,
+    exe_name() == "chrome.exe" && chrome_da_google() && !window_text(h).ends_with(" - Google Chrome")
+}
+/// o chrome.exe deste processo é o da Google (pasta ...\Google\Chrome\..., inclusive Beta/Dev/Canary)
+fn chrome_da_google() -> bool {
+    static G: AtomicI32 = AtomicI32::new(-1);
+    if G.load(Ordering::Relaxed) < 0 {
+        let mut p = [0u16; 260];
+        let n = unsafe { GetModuleFileNameW(None, &mut p) } as usize;
+        let s = String::from_utf16_lossy(&p[..n]).to_lowercase();
+        G.store((s.contains("\\google\\chrome") || s.contains("\\google\\chrome sxs")) as i32, Ordering::Relaxed);
     }
+    G.load(Ordering::Relaxed) == 1
 }
 
 /// 0: não mexe; 1: barra padrão do Windows; 2: barra desenhada pelo próprio app (Chromium/Electron e afins).
