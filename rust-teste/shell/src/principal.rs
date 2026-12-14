@@ -1850,18 +1850,18 @@ pub(crate) fn is_fullscreen(mut fg: HWND) -> bool {
             // do Qt, para o Windows não tratar como tela cheia exclusiva) e a área de conteúdo não cobria o monitor:
             // o Dock continuava por cima do vídeo. Sem barra de título, a janela inteira cobrindo o monitor e o conteúdo
             // a até 2 px de cada borda também é tela cheia
+            // Jogo sem borda que guarda o WS_THICKFRAME (SDL, Unreal; Discord, build 69): a janela cobre o monitor e a
+            // moldura de redimensionar come a borda da área de conteúdo; também é tela cheia
             let mut w = RECT::default();
             let folga = |a: i32, b: i32| (a - b).abs() <= 2;
+            let moldura = GetWindowLongW(fg, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0;
             let quase = !com_titulo
                 && GetWindowRect(fg, &mut w).is_ok()
                 && w.left <= m.left
                 && w.top <= m.top
                 && w.right >= m.right
                 && w.bottom >= m.bottom
-                && folga(r.left, m.left)
-                && folga(r.top, m.top)
-                && folga(r.right, m.right)
-                && folga(r.bottom, m.bottom);
+                && (moldura || (folga(r.left, m.left) && folga(r.top, m.top) && folga(r.right, m.right) && folga(r.bottom, m.bottom)));
             if !quase {
                 return false;
             }
