@@ -62,6 +62,10 @@ const B_EXPORT: i32 = 6;
 const B_SIDE: i32 = 7;
 const B_COPY: i32 = 8;
 const B_OCR: i32 = 9;
+const B_COPIA_TUDO: i32 = 100;
+const B_FECHA_TEXTO: i32 = 101;
+/// aviso "Copiado": o timer apaga a marca
+const T_COPIADO: usize = 9;
 
 const T_PEN: i32 = 0;
 const T_HILITE: i32 = 1;
@@ -204,6 +208,9 @@ struct App {
     list: Vec<String>,
     tf_corpo: IDWriteTextFormat,
     ocr: bool,
+    pressed: i32,
+    copiado: bool,
+    copiado_txt: bool,
     ocr_ok: bool,
     ocr_linhas: Vec<String>,
     ocr_scroll: f32,
@@ -1340,6 +1347,17 @@ fn paint() {
                     br.SetColor(&c2(dark, col(1.0, 1.0, 1.0, 0.12), col(0.0, 0.0, 0.0, 0.06)));
                     rt.FillRoundedRectangle(&rr(r, 18.0, 18.0), &br);
                 }
+                if id == a().pressed {
+                    br.SetColor(&c2(dark, col(1.0, 1.0, 1.0, 0.24), col(0.0, 0.0, 0.0, 0.16)));
+                    rt.FillRoundedRectangle(&rr(rf(r.left + 2.0, r.top + 2.0, r.right - 2.0, r.bottom - 2.0), 17.0, 17.0), &br);
+                }
+                if id == B_COPY && a().copiado {
+                    br.SetColor(&col(0.13, 0.66, 0.31, 1.0));
+                    rt.FillRoundedRectangle(&rr(r, 18.0, 18.0), &br);
+                    br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+                    glyph(&rt, &br, 0xE73E, r);
+                    continue;
+                }
                 let off = (id == B_ROT && pdf) || empty;
                 br.SetColor(&c2(dark, col(1.0, 1.0, 1.0, if off { 0.3 } else { 0.88 }), col(0.0, 0.0, 0.0, if off { 0.25 } else { 0.8 })));
                 if id == B_SIDE {
@@ -1360,6 +1378,17 @@ fn paint() {
                 if i as i32 == hover || (id == B_MARK && markup) {
                     br.SetColor(&c2(dark, col(1.0, 1.0, 1.0, 0.12), col(0.0, 0.0, 0.0, 0.07)));
                     rt.FillRoundedRectangle(&rr(r, 7.0, 7.0), &br);
+                }
+                if id == a().pressed {
+                    br.SetColor(&c2(dark, col(1.0, 1.0, 1.0, 0.24), col(0.0, 0.0, 0.0, 0.16)));
+                    rt.FillRoundedRectangle(&rr(rf(r.left + 1.0, r.top + 1.0, r.right - 1.0, r.bottom - 1.0), 6.0, 6.0), &br);
+                }
+                if id == B_COPY && a().copiado {
+                    br.SetColor(&col(0.13, 0.66, 0.31, 1.0));
+                    rt.FillRoundedRectangle(&rr(r, 7.0, 7.0), &br);
+                    br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+                    glyph(&rt, &br, 0xE73E, r);
+                    continue;
                 }
                 let off = (id == B_ROT && pdf) || empty;
                 br.SetColor(&c2(dark, col(1.0, 1.0, 1.0, if off { 0.3 } else { 0.82 }), col(0.0, 0.0, 0.0, if off { 0.25 } else { 0.72 })));
@@ -1510,14 +1539,22 @@ fn copiar_pagina() {
         }
         // no CF_DIB nao ha alfa: o fundo fica preto se ele vier 0
         let _ = GlobalUnlock(g);
+        let mut ok = false;
         if OpenClipboard(a().hwnd).is_ok() {
             let _ = EmptyClipboard();
-            if SetClipboardData(8 /* CF_DIB */, HANDLE(g.0)).is_err() {
+            if SetClipboardData(8 /* CF_DIB */, HANDLE(g.0)).is_ok() {
+                ok = true;
+            } else {
                 let _ = GlobalFree(g);
             }
             let _ = CloseClipboard();
         } else {
             let _ = GlobalFree(g);
+        }
+        if ok {
+            a().copiado = true;
+            invalidate();
+            SetTimer(a().hwnd, T_COPIADO, 1400, None);
         }
     }
 }
@@ -1544,6 +1581,10 @@ unsafe fn paint_ocr(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, dark: boo
     txt(rt, br, &tr("Texto Detectado"), &a().tf_title, rf(area.left + 18.0, area.top + 12.0, area.right - 48.0, area.top + 34.0), true);
     let f = rf(area.right - 40.0, area.top + 8.0, area.right - 12.0, area.top + 36.0);
     a().ocr_fechar = f;
+    if a().pressed == B_FECHA_TEXTO {
+        br.SetColor(&c2(dark, col(1.0, 1.0, 1.0, 0.16), col(0.0, 0.0, 0.0, 0.10)));
+        rt.FillRoundedRectangle(&rr(f, 6.0, 6.0), br);
+    }
     br.SetColor(&c2(dark, col(1.0, 1.0, 1.0, 0.6), col(0.0, 0.0, 0.0, 0.55)));
     glyph(rt, br, 0xE711, f);
     // o texto, com rolagem pela roda do mouse
@@ -1563,10 +1604,18 @@ unsafe fn paint_ocr(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, dark: boo
     rt.PopAxisAlignedClip();
     let cp = rf(area.right - 116.0, area.bottom - 44.0, area.right - 18.0, area.bottom - 14.0);
     a().ocr_copiar = cp;
-    br.SetColor(&col(0.04, 0.52, 1.0, if a().ocr_ok { 1.0 } else { 0.35 }));
-    rt.FillRoundedRectangle(&rr(cp, 7.0, 7.0), br);
-    br.SetColor(&col(1.0, 1.0, 1.0, if a().ocr_ok { 1.0 } else { 0.55 }));
-    txt(rt, br, &tr("Copiar Tudo"), &a().tf_thumb, cp, false);
+    if a().copiado_txt {
+        br.SetColor(&col(0.13, 0.66, 0.31, 1.0));
+        rt.FillRoundedRectangle(&rr(cp, 7.0, 7.0), br);
+        br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+        txt(rt, br, &tr("Copiado"), &a().tf_thumb, cp, false);
+    } else {
+        let azul = if !a().ocr_ok { 0.35 } else if a().pressed == B_COPIA_TUDO { 0.75 } else { 1.0 };
+        br.SetColor(&col(0.04, 0.52, 1.0, azul));
+        rt.FillRoundedRectangle(&rr(cp, 7.0, 7.0), br);
+        br.SetColor(&col(1.0, 1.0, 1.0, if a().ocr_ok { 1.0 } else { 0.55 }));
+        txt(rt, br, &tr("Copiar Tudo"), &a().tf_thumb, cp, false);
+    }
 }
 
 fn scroll(dx: f32, dy: f32) {
@@ -1839,6 +1888,12 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_SETTINGCHANGE => invalidate(),
             WM_TIMER if w_.0 == 7 => foto_check(),
             WM_TIMER if w_.0 == T_GIF => gif_tick(),
+            WM_TIMER if w_.0 == T_COPIADO => {
+                let _ = KillTimer(h, T_COPIADO);
+                a().copiado = false;
+                a().copiado_txt = false;
+                invalidate();
+            }
             WM_PV_ASK => open_dialog(),
             WM_PV_INFO => {
                 let info = Box::from_raw(l.0 as *mut InfoResult);
@@ -1896,18 +1951,26 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 if a().ocr {
                     let (area, cp, fx) = (a().ocr_area, a().ocr_copiar, a().ocr_fechar);
                     if hit(&cp, x, y) {
+                        a().pressed = B_COPIA_TUDO;
                         if a().ocr_ok && !a().ocr_linhas.is_empty() {
                             let t = a().ocr_linhas.join("
 ");
-                            comum::util::clipboard_set_text(a().hwnd, &t);
+                            if comum::util::clipboard_set_text(a().hwnd, &t) {
+                                a().copiado_txt = true;
+                                SetTimer(h, T_COPIADO, 1400, None);
+                            }
                         }
-                    } else if hit(&fx, x, y) || !hit(&area, x, y) {
+                    } else if hit(&fx, x, y) {
+                        a().pressed = B_FECHA_TEXTO;
+                        a().ocr = false;
+                    } else if !hit(&area, x, y) {
                         a().ocr = false;
                     }
                     invalidate();
                     return LRESULT(0);
                 }
                 if let Some(id) = a().btns.iter().find(|b| hit(&b.r, x, y)).map(|b| b.id) {
+                    a().pressed = id;
                     action(id);
                     return LRESULT(0);
                 }
@@ -2019,8 +2082,9 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 let _ = TrackMouseEvent(&mut t);
             }
             WM_MOUSELEAVE => {
-                if a().hover_btn >= 0 {
+                if a().hover_btn >= 0 || a().pressed != -1 {
                     a().hover_btn = -1;
+                    a().pressed = -1;
                     invalidate();
                 }
             }
@@ -2043,6 +2107,10 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 if a().drag {
                     a().drag = false;
                     let _ = ReleaseCapture();
+                }
+                if a().pressed != -1 {
+                    a().pressed = -1;
+                    invalidate();
                 }
             }
             WM_RBUTTONUP => {
@@ -2312,6 +2380,9 @@ fn main() {
         list: Vec::new(),
         tf_corpo,
         ocr: false,
+        pressed: -1,
+        copiado: false,
+        copiado_txt: false,
         ocr_ok: false,
         ocr_linhas: Vec::new(),
         ocr_scroll: 0.0,

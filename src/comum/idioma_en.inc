@@ -1,3 +1,4 @@
+{ L"Copiado", L"Copied" },
 { L"Não foi possível ler o texto.", L"Could not read the text." },
 { L"Nenhum texto encontrado.", L"No text found." },
 { L"Copiar Tudo", L"Copy All" },
