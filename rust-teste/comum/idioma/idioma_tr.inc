@@ -993,6 +993,7 @@
 { L"Criar Atalho", L"Kısayol Yarat" },
 // Sugestões do Discord, rodada 3 (06/12/2026)
 { L"Minimizar janelas usando", L"Pencereleri şununla küçült" },
+{ L"Animar jogos ao minimizar", L"Oyunları küçültürken canlandır" },
 { L"Efeito gênio", L"Cin Efekti" },
 { L"Efeito escala", L"Ölçek Efekti" },
 { L"Velocidade das animações", L"Animasyon hızı" },

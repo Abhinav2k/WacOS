@@ -1015,6 +1015,7 @@
 { L"Criar Atalho", L"Make Alias" },
 // Sugestões do Discord, rodada 3 (06/12/2026)
 { L"Minimizar janelas usando", L"Minimize windows using" },
+{ L"Animar jogos ao minimizar", L"Animate games when minimizing" },
 { L"Efeito gênio", L"Genie Effect" },
 { L"Efeito escala", L"Scale Effect" },
 { L"Velocidade das animações", L"Animation speed" },
