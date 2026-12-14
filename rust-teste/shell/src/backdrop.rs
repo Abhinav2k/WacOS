@@ -907,7 +907,12 @@ pub fn fade_out_anim(h: HWND, ms_: i32) {
 pub fn set(h: HWND, w: f32, hgt: f32, radius: f32, tint: Cor) {
     let Some(e) = entry(h) else { return };
     let same_tint = e.tint_in.r == tint.r && e.tint_in.g == tint.g && e.tint_in.b == tint.b && e.tint_in.a == tint.a;
-    if e.has_set && e.w == w && e.h == hgt && e.radius == radius && same_tint {
+    if e.has_set && e.w == w && e.h == hgt && e.radius == radius && same_tint && e.pieces.is_empty() {
+        // abriu noutro monitor: o material (vidro real / fosco) troca já neste quadro
+        if rg::trocou_monitor(e) {
+            let _ = apply(e);
+            return;
+        }
         // vidro real: redesenha sempre com o fundo atual (o seletor do Alt+Tab reabre no mesmo lugar)
         if e.real {
             rg::redraw_se_mudou(e);
@@ -947,6 +952,12 @@ pub fn set_pieces(h: HWND, w: f32, hgt: f32, pieces: &[Piece], tint: Cor, min_fr
         && e.piece_tint.a == tint.a
         && e.pieces.iter().zip(pieces).all(|(a, b)| a.r.left == b.r.left && a.r.top == b.r.top && a.r.right == b.r.right && a.r.bottom == b.r.bottom && a.radius == b.radius && a.goo == b.goo && a.broken == b.broken && a.circ.len() == b.circ.len());
     if same {
+        // as mesmas peças, mas a janela abriu noutro monitor (Spotlight pelo Win no 2º monitor): troca o material já
+        // neste quadro, sem esperar o tique de 250 ms do vidro real
+        if rg::trocou_monitor(e) {
+            let _ = apply(e);
+            return;
+        }
         if e.real {
             rg::redraw_se_mudou(e); // o Central, o Spotlight e a Ilha chamam a cada quadro da animação
         }

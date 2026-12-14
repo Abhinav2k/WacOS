@@ -589,13 +589,12 @@ pub mod rg {
             for k in hs {
                 if let Some(e) = st().entries.get_mut(&k) {
                     // issue #538: a peça passou para outro monitor (ou voltou): fosco lá, vidro real aqui
-                    let dentro = no_monitor(e.hwnd);
-                    if e.real && !dentro {
-                        use_(e, true);
-                        continue;
-                    }
-                    if e.real_fora && dentro {
-                        use_(e, true);
+                    if trocou_monitor(e) {
+                        // o apply inteiro, não só o use_: com várias peças o fosco é recortado peça a peça
+                        // (pecas_sem_real). Só o use_ deixava o fosco da janela inteira visível no 2º monitor, um
+                        // retângulo desfocado do tamanho máximo do Spotlight em volta da caixa (Discord, builds 68/69;
+                        // GitLab "Second blur behind spotlight box"); e na volta, as peças de fosco por cima do vidro real
+                        let _ = apply(e);
                         continue;
                     }
                     if e.real && win_rect(e.hwnd) != e.last_rect {
@@ -2128,6 +2127,14 @@ pub mod rg {
         let m = rg().mon;
         let (cx, cy) = ((w.left + w.right) / 2, (w.top + w.bottom) / 2);
         m.right <= m.left || (cx >= m.left && cx < m.right && cy >= m.top && cy < m.bottom)
+    }
+    /// a peça mudou de monitor desde a última escolha do material (vidro real no da montagem, fosco nos outros)
+    pub(super) fn trocou_monitor(e: &Entry) -> bool {
+        if !e.real && !e.real_fora {
+            return false;
+        }
+        let dentro = no_monitor(e.hwnd);
+        (e.real && !dentro) || (e.real_fora && dentro)
     }
     pub(super) fn use_(e: &mut Entry, want: bool) {
         let r = rg();
