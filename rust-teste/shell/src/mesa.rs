@@ -3461,6 +3461,15 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
             }
             return LRESULT(0);
         }
+        // Alt+F4 com a mesa na frente (Discord, build-69): o DefWindowProc virava SC_CLOSE -> WM_CLOSE -> DestroyWindow,
+        // a janela da mesa sumia com todos os ícones e só o 2º Alt+F4 (já no Progman do Explorador) abria a "Desligar o
+        // Windows", que piscava antes do alerta do Mac. Agora a mesa nunca fecha: o Alt+F4 abre o Desligar daqui
+        // (desligar.rs). Quem destrói a mesa é o próprio Shell, com DestroyWindow direto
+        WM_SYSCOMMAND if (wp.0 & 0xFFF0) as u32 == SC_CLOSE => {
+            crate::desligar::alt_f4_na_mesa();
+            return LRESULT(0);
+        }
+        WM_CLOSE => return LRESULT(0),
         WM_DESTROY => {
             if is_primary {
                 let _ = RevokeDragDrop(h);
