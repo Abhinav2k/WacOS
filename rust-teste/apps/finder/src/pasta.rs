@@ -554,6 +554,8 @@ pub fn reload() {
         return;
     }
     let sel: HashSet<String> = s().items.iter().filter(|e| e.sel).map(|e| e.path.clone()).collect();
+    let item_path = |i: i32| if i >= 0 && (i as usize) < s().items.len() { Some(s().items[i as usize].path.clone()) } else { None };
+    let (foco, ancora) = (item_path(s().focus), item_path(s().anchor));
     read_folder();
     let keys: HashSet<String> = s().all.iter().map(|e| e.key()).collect();
     let gone: Vec<String> = s().images.keys().filter(|k| !keys.contains(*k)).cloned().collect();
@@ -566,6 +568,15 @@ pub fn reload() {
     for e in s().items.iter_mut() {
         e.sel = sel.contains(&e.path);
     }
+    // o apply_filter acima calcula o foco com a lista vazia (sempre -1): devolve o foco e a âncora ao mesmo item de
+    // antes (ou ao 1º selecionado). Sem isso, o T_RELOAD que chega ~150 ms depois de um renomear deixava o foco em -1
+    // com o arquivo ainda selecionado, e o Enter seguinte (start_rename(-1)) não fazia nada (Discord, build 69:
+    // "Enter, nome, Enter, ↓, Enter..." parava de renomear)
+    let achar = |p: &Option<String>| p.as_ref().and_then(|p| s().items.iter().position(|e| &e.path == p)).map(|k| k as i32);
+    let primeiro = s().items.iter().position(|e| e.sel).map(|k| k as i32).unwrap_or(-1);
+    let f = achar(&foco).unwrap_or(primeiro);
+    s().focus = f;
+    s().anchor = achar(&ancora).unwrap_or(f);
     if !s().select_after_reload.is_empty() {
         let n = s().select_after_reload.clone();
         if let Some(i) = s().items.iter().position(|e| same_path(&e.name, &n)) {
