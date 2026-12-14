@@ -70,6 +70,8 @@ static HIDDEN_BARS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 static WM_SHELLHOOK: AtomicU32 = AtomicU32::new(0);
 // estado do gancho do teclado (só a thread do gancho mexe)
 static ALT_TAB: AtomicBool = AtomicBool::new(false);
+/// o Alt+Tab deste aperto do Alt ficou com o seletor do Windows
+static ALT_TAB_WIN: AtomicBool = AtomicBool::new(false);
 static KB_HOOK: AtomicIsize = AtomicIsize::new(0);
 static MAC_KEYS: AtomicBool = AtomicBool::new(true);
 static WIN_H_VOZ: AtomicBool = AtomicBool::new(false);
@@ -549,7 +551,6 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     // issue #360: com um jogo na frente (modo jogo), o Alt+Tab fica com o Windows, que sabe tirar o jogo da tela cheia.
     // issue #474: e fica com ele até soltar o Alt. O seletor do Windows vira a janela da frente, o jogo "sai da frente" e,
     // no Tab seguinte, o nosso abria também (os dois juntos)
-    static ALT_TAB_WIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     // o Alt solto, ou um Alt novo apertado (o soltar pode ter ido para outra área de trabalho, como a do UAC): de novo nosso
     static ALT_SEGURO: AtomicBool = AtomicBool::new(false);
     if is(VK_LMENU) || is(VK_RMENU) || is(VK_MENU) {
@@ -981,7 +982,8 @@ unsafe extern "system" fn iniciar_evento(_: HWINEVENTHOOK, _ev: u32, h: HWND, ob
     }
     // Visão de Tarefas do Windows (Win+Tab / gesto de 3 dedos para cima): XamlExplorerHostIslandWindow em tela inteira.
     // Fecha ela imediatamente e abre o Mission Control do WacOS (evita sobreposição e engasgo do fundo)
-    if shell::class_name(h) == "XamlExplorerHostIslandWindow" && !crate::jogo::na_frente() {
+    // O Alt+Tab do Windows usa a mesma janela: com ele em uso (voltando para um jogo) não é a Visão de Tarefas
+    if shell::class_name(h) == "XamlExplorerHostIslandWindow" && !crate::jogo::na_frente() && !ALT_TAB_WIN.load(Ordering::Relaxed) {
         let mut wr = RECT::default();
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         if GetWindowRect(h, &mut wr).is_ok()

@@ -386,6 +386,11 @@ pub fn minimizar_para(alvo: HWND) {
     }
     let monitor = unsafe { MonitorFromWindow(alvo, MONITOR_DEFAULTTONEAREST) };
     let Some(game) = fullscreen_window_on_monitor(pid, monitor) else { return };
+    // sem borda e sem "sempre em cima", a outra janela cobre o jogo, como no Alt+Tab do Windows. Minimizar fazia o jogo
+    // refazer a tela na volta (às vezes do tamanho errado, ou sem voltar)
+    if unsafe { GetWindowLongW(game, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 == 0 {
+        return;
+    }
     if unsafe { ShowWindowAsync(game, SW_SHOWMINNOACTIVE).as_bool() } {
         FULLSCREEN_WINDOW.store(game.0 as isize, Ordering::Relaxed);
         log!("game mode: requested minimizing {} to switch apps", s().name);
