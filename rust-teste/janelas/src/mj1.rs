@@ -713,6 +713,13 @@ pub fn pinta_barra_na_faixa(h: HWND) -> bool {
     }
     class_name(h).starts_with("gdkWindow")
 }
+/// WinUI com a filha dos botões do Windows (iCloud, 14/12/2026): o título à esquerda e o fechar à direita são
+/// compostos pelo WinUI na superfície da janela, não pintados pela filha — a região vazia de botoes_winui tira o
+/// clique, mas o desenho continua aparecendo pela faixa transparente. A faixa pinta a cor da barra por cima (só a
+/// pintura da faixa: o resto do caminho do pinta_barra_na_faixa, moldura dos cantos inclusa, não vale aqui)
+pub fn winui_caption_child(h: HWND) -> bool {
+    !fundo_dwm(h) && class_name(h) == "WinUIDesktopWin32WindowClass" && filha_classe(h, "ReunionWindowingCaptionControls").is_some()
+}
 
 // ---- Window Wobble (mod do Windhawk): tira a foto da janela com PrintWindow e balança a foto. As nossas janelas por
 // cima não saem nela (issue #26): o PrintWindow que o mod importa passa por aqui e desenhamos a barra e a moldura nela.
@@ -1073,12 +1080,23 @@ pub fn bar_rect(i: &mut Info) -> RECT {
     if !i.custom {
         let mut r = caption_rect(i.owner);
         // tamanho fixo (diálogos): o recorte pega a janela inteira; a barra vai até o recorte (sobrava uma faixa lisa)
-        if i.rgn.cx != 0 && !zoomed(i.owner) {
+        if (i.rgn.cx != 0 || winui_caption_child(i.owner)) && !zoomed(i.owner) {
             let (l, t, rr, _b) = insets(i);
             let wr = win_rect(i.owner);
             r.left = r.left.min(wr.left + l);
             r.right = r.right.max(wr.right - rr);
             r.top = r.top.min(wr.top + t);
+        }
+        if winui_caption_child(i.owner) && !zoomed(i.owner) {
+            // a faixa cobre o quadro visível inteiro (o retângulo estendido do DWM, 1 px mais largo de cada lado
+            // que a área do cliente no iCloud): com a largura do cliente, a superfície da janela aparecia 1 px
+            // por fora do arco da faixa nos cantos (14/12/2026)
+            let mut f = RECT::default();
+            if unsafe { DwmGetWindowAttribute(i.owner, DWMWA_EXTENDED_FRAME_BOUNDS, &mut f as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32) }.is_ok() && f.right > f.left {
+                r.left = r.left.min(f.left);
+                r.right = r.right.max(f.right);
+                r.top = r.top.min(f.top);
+            }
         }
         return r;
     }
@@ -1618,20 +1636,39 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
     let leo = leopard::on() && !i.custom && !i.tool && u == 0;
     if leo {
         leopard::metal(rt, rf(0.0, 0.0, ww, hh), i.active, i.dark, true, if zoomed(owner) { 0.0 } else { corner_radius(owner) as f32 / sc });
-    } else if !i.custom && !i.tool && u == 0 && pinta_barra_na_faixa(owner) {
+    } else if !i.custom && !i.tool && u == 0 && (pinta_barra_na_faixa(owner) || winui_caption_child(owner)) {
         // janela que desenha tudo pela placa de vídeo (Windows Terminal, GTK): a barra que o PaintNC pinta não aparece e,
         // com o recorte, ficava transparente (issues #20 e #26): a cor da barra vai aqui, com os cantos de cima
         b.SetColor(&cor_d2d(cap_color(i), 1.0));
-        let rad = if zoomed(owner) { 0.0 } else { corner_radius(owner) as f32 / sc };
+        // WinUI com a filha dos botões: quem arredonda é o DWM (a região não corta a superfície composta dele e o
+        // canto quadrado da janela aparecia por fora do squircle da faixa, iCloud 14/12/2026). A faixa acompanha o
+        // arco do DWM: 8 px do Windows, ou o raio do tema com o ajudante de cantos ligado (cantos_dwm=1, 16 pt no
+        // Tahoe) — com 8 fixo o canto de cima ficava menor que o de baixo, que o DWM já arredondava com 16
+        let winui = winui_caption_child(owner);
+        let rad = if zoomed(owner) {
+            0.0
+        } else if winui {
+            dwm_corner_radius(owner) as f32 / sc
+        } else {
+            corner_radius(owner) as f32 / sc
+        };
         rt.PushAxisAlignedClip(&rf(0.0, 0.0, ww, hh), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        if i.capas && rad > 0.0 {
-            let e = sq_ext(rad, 1e6, hh + rad);
+        if rad > 0.0 {
+            let e = if winui { rad } else { sq_ext(rad, 1e6, hh + rad) };
             if let Some(g) = geo(|sk| {
                 sk.BeginFigure(pt(0.0, hh + 1.0), D2D1_FIGURE_BEGIN_FILLED);
                 sk.AddLine(pt(0.0, e));
-                sq_canto(sk, e, e, e, false);
+                if winui {
+                    sk.AddArc(&arc(e, 0.0, e));
+                } else {
+                    sq_canto(sk, e, e, e, false);
+                }
                 sk.AddLine(pt(ww - e, 0.0));
-                sq_canto(sk, ww - e, e, e, true);
+                if winui {
+                    sk.AddArc(&arc(ww, e, e));
+                } else {
+                    sq_canto(sk, ww - e, e, e, true);
+                }
                 sk.AddLine(pt(ww, hh + 1.0));
                 sk.EndFigure(D2D1_FIGURE_END_CLOSED);
             }) {
@@ -1959,6 +1996,8 @@ static G_PROPRIA: AtomicBool = AtomicBool::new(false);
 static G_TAHOE: AtomicBool = AtomicBool::new(false);
 /// semaforos_direita=1 (lights_right)
 static G_DIREITA: AtomicBool = AtomicBool::new(false);
+/// cantos_dwm=1: o ajudante elevado troca o raio do DWM pelo do tema (comum::cantos_dwm)
+static G_CANTOS_DWM: AtomicBool = AtomicBool::new(false);
 static LENDO_TEMA: AtomicBool = AtomicBool::new(false);
 static TEMA_AT: AtomicU32 = AtomicU32::new(0);
 /// o Chrome de teste conta como ligado: as provas continuam
@@ -1998,6 +2037,7 @@ fn ler_tema() {
     G_GOLDEN.store(s.contains("golden_gate=1"), Ordering::SeqCst);
     G_PROPRIA.store(s.contains("barra_mac_propria=1"), Ordering::SeqCst);
     G_DIREITA.store(s.contains("semaforos_direita=1"), Ordering::SeqCst);
+    G_CANTOS_DWM.store(s.contains("cantos_dwm=1"), Ordering::SeqCst);
     // o tema dos botões (semaforo.h com SEMAFORO_SEM_ESPERA): lido aqui, fora da thread da janela
     semaforo::definir_externo(semaforo::ler_do_arquivo());
 }
@@ -2020,6 +2060,16 @@ pub fn tema_tahoe() -> bool {
 /// Tahoe e Golden Gate: 16 pt; Sequoia: 12 pt
 pub fn corner_radius(h: HWND) -> i32 {
     ((if tema_tahoe() { 16.0 } else { 12.0 }) * scale(h)).round() as i32
+}
+/// o raio com que o DWM arredonda a janela: 8 px do Windows, ou o do tema com o ajudante de cantos ligado
+/// (cantos_dwm=1; o mesmo de comum::cantos_dwm::raio_do_tema)
+pub fn dwm_corner_radius(h: HWND) -> i32 {
+    tema_tahoe();
+    if G_CANTOS_DWM.load(Ordering::SeqCst) {
+        corner_radius(h)
+    } else {
+        (8.0 * scale(h)).round() as i32
+    }
 }
 /// moldura e prévia: transparentes para cliques. A moldura confere sozinha (timer) se a janela dela ainda existe, está
 /// visível e ainda a reconhece como moldura: senão some
@@ -2311,7 +2361,13 @@ pub fn update_shadow(i: &mut Info) {
         return;
     }
     if i.rgn.cx == 0 {
-        i.shadow.update(i.active, None);
+        // WinUI com a filha dos botões: sem recorte (cantos do DWM), a sombra segue a parte visível como nas de
+        // barra própria; o retângulo estendido inclui a borda invisível e a sombra saía 8 px deslocada
+        if winui_caption_child(i.owner) {
+            i.shadow.update(i.active, Some(frame_rect(i.owner)));
+        } else {
+            i.shadow.update(i.active, None);
+        }
         hide_corners(i);
         return;
     }
