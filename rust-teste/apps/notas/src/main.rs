@@ -2812,7 +2812,10 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 paint();
                 let _ = EndPaint(h, &ps);
             }
-            WM_WINDOWPOSCHANGED => sombra_update(),
+            WM_WINDOWPOSCHANGED => {
+                sombra_update();
+                return DefWindowProcW(h, m, w_, l); // WM_SIZE e WM_MOVE (sem isso, maximizada, o desenho ficava do tamanho antigo no canto)
+            }
             WM_ACTIVATE => {
                 a().active = loword(w_.0) != WA_INACTIVE;
                 if let Some(sh) = SOMBRA.get().as_mut() {

@@ -3413,7 +3413,10 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 }
                 invalidate();
             }
-            WM_WINDOWPOSCHANGED => sombra_update(),
+            WM_WINDOWPOSCHANGED => {
+                sombra_update();
+                return DefWindowProcW(h, m, w_, l); // WM_SIZE e WM_MOVE (sem isso, maximizada, o desenho ficava do tamanho antigo no canto)
+            }
             WM_SETTINGCHANGE => {
                 if a().page.refresh_when_idle.is_some() {
                     invalidate();
