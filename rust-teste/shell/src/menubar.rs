@@ -66,6 +66,10 @@ const MENU_FUNDO_EXTRA: f32 = 5.0;
 const WIFI_PT_SEQUOIA: f32 = 12.1;
 const LUPA_PT_SEQUOIA: f32 = 12.7;
 const CC_PT_SEQUOIA: f32 = 13.0;
+/// Sequoia: largura da caixa do Wi-Fi e da lupa (com 8 de folga de cada lado), para os centros ficarem onde estão no
+/// print do Mac: bateria a Wi-Fi 40,25, Wi-Fi a lupa 34,75, lupa a Central de Controle 33,5 pt
+const WIFI_W_SEQUOIA: f32 = 20.5;
+const LUPA_W_SEQUOIA: f32 = 17.0;
 /// issue #68: Ajustes > Central de Controle > "Altura da barra de menus" (barra_altura = menor | padrao | maior): -3 ou
 /// +6 pt sobre a do tema. Lida na hora (o ajuste está na memória): com cache, o aviso dos Ajustes chegava antes de ele
 /// vencer e o apply_theme não via a mudança, a janela ficava com a altura velha até reiniciar o Shell
@@ -2165,7 +2169,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         let r0 = r;
         match vis[j] {
             "barra_wifi" => {
-                let bx = slot(18.0, Kind::Net, 0, &mut r);
+                let bx = slot(if tema_seq() { WIFI_W_SEQUOIA } else { 18.0 }, Kind::Net, 0, &mut r);
                 if st.wired && !st.wifi_on {
                     glyph(0xE839, bx); // Ethernet (Segoe Fluent Icons e MDL2 Assets)
                 } else if !sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, bx, if tema_seq() { WIFI_PT_SEQUOIA } else { 14.0 }) {
@@ -2222,7 +2226,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 }
             }
             "barra_spotlight" => {
-                let bx = slot(15.0, Kind::Spot, 0, &mut r);
+                let bx = slot(if tema_seq() { LUPA_W_SEQUOIA } else { 15.0 }, Kind::Spot, 0, &mut r);
                 if !sym("magnifyingglass", bx, if tema_seq() { LUPA_PT_SEQUOIA } else { 15.0 }) {
                     glyph(0xE721, bx);
                 }
@@ -2800,7 +2804,8 @@ fn render_principal() {
 /// a largura do ícone da bateria no estilo escolhido (o mesmo no desenho e no vão do arrasto)
 fn largura_bateria(tf: &IDWriteTextFormat) -> f32 {
     let estilo = EstiloBateria::ler(&shell::setting(BARRA_BATERIA_ESTILO, ""), liquid::golden());
-    let icon_width = (if estilo == EstiloBateria::Interno { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 }) + 3.5;
+    // Sequoia: 4,75 depois do corpo (a ponta e a folga), para o centro ficar a 40,25 do Wi-Fi como no print do Mac
+    let icon_width = (if estilo == EstiloBateria::Interno { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 }) + if tema_seq() { 4.75 } else { 3.5 };
     if estilo == EstiloBateria::Separado {
         icon_width + 4.0 + ui::text_width(tf, &format!("{}%", s().st.pct.clamp(0, 100))).ceil()
     } else {
@@ -2811,10 +2816,10 @@ fn largura_bateria(tf: &IDWriteTextFormat) -> f32 {
 fn largura_item(chave: &str) -> f32 {
     let st = &s().st;
     let w = match chave {
-        "barra_wifi" => 18.0,
+        "barra_wifi" => if tema_seq() { WIFI_W_SEQUOIA } else { 18.0 },
         "barra_som" => if st.phones { 16.0 } else { 21.0 },
         "barra_bateria" => s().tf.clone().map(|tf| largura_bateria(&tf)).unwrap_or(27.0),
-        "barra_spotlight" => 15.0,
+        "barra_spotlight" => if tema_seq() { LUPA_W_SEQUOIA } else { 15.0 },
         "barra_siri" => 16.0,
         "barra_ia" => return IA_W.get().max(9.0 + 2.0 * pad()),
         "barra_foco" => 15.0,
