@@ -1462,43 +1462,9 @@ fn draw_button(c: &Ctx, b: RectF, label: &str, enabled: bool, primary: bool) {
             text(c, label, b, &cf_, col(0.0, 0.0, 0.0, if enabled { 0.9 } else { 0.35 }));
             return;
         }
-        if a().tahoe {
-            let rad = (b.bottom - b.top) / 2.0;
-            if primary {
-                // Tahoe: o botão padrão também é cápsula, na cor de destaque
-                fill_rr(c, b, rad, c.accent);
-                text(c, label, b, &cf_, col(1.0, 1.0, 1.0, if enabled { 1.0 } else { 0.5 }));
-            } else {
-                // cápsula cinza translúcida, sem sombra nem borda
-                fill_rr(c, b, rad, if dark { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.07) });
-                let mut t = c.text;
-                if !enabled {
-                    t.a *= 0.45;
-                }
-                text(c, label, b, &cf_, t);
-            }
-            return;
-        }
-        if primary {
-            fill_rr(c, b, 5.5, c.accent);
-            text(c, label, b, &cf_, col(1.0, 1.0, 1.0, if enabled { 1.0 } else { 0.5 }));
-            return;
-        }
-        if !dark {
-            // botão branco com sombra fina embaixo
-            fill_rr(c, rf(b.left, b.top + 0.5, b.right, b.bottom + 0.8), 5.5, col(0.0, 0.0, 0.0, 0.1));
-            fill_rr(c, b, 5.5, col(1.0, 1.0, 1.0, 1.0));
-            stroke_rr(c, b, 5.5, col(0.0, 0.0, 0.0, 0.08), 0.6);
-        } else {
-            fill_rr(c, b, 5.5, col(1.0, 1.0, 1.0, 0.17));
-            c.br.SetColor(&col(1.0, 1.0, 1.0, 0.06));
-            c.rt.DrawLine(pt(b.left + 4.0, b.top + 0.5), pt(b.right - 4.0, b.top + 0.5), &c.br, 0.8, None);
-        }
-        let mut t = c.text;
-        if !enabled {
-            t.a *= 0.45;
-        }
-        text(c, label, b, &cf_, t);
+        let papel = if primary { comum::kit::Papel::Principal } else { comum::kit::Papel::Plano };
+        let rotulo = tr(label);
+        comum::kit::Botao::novo(b, &rotulo, papel).ativo(enabled).em(&c.rt, &c.br).formato(&cf_).destaque(c.accent).tema(dark, a().tahoe).raio(if a().tahoe { (b.bottom - b.top) / 2.0 } else { 5.5 }).desenhar();
     }
 }
 fn slider_value(r: &Row) -> f32 {

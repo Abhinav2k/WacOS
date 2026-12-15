@@ -5,6 +5,7 @@
 //!
 //! Para o app que já tem as suas cores (Forçar Encerrar, Relógio), `Papel::Cores` e `Botao::borda` mantêm o visual
 //! que ele tinha; quem não tem usa `Papel::Normal`/`Principal`/`Perigo` e herda o tema.
+use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 
 use crate::app2d::{self, br, dark, fill, fmt_wa, rt, stroke_rect, text};
@@ -25,11 +26,15 @@ pub enum Papel {
     Principal,
     /// a ação comum: vidro no Tahoe, cinza chapado nos outros temas
     Normal,
+    /// a ação comum sem vidro: cápsula cinza translúcida (Tahoe) ou o botão branco com sombra fina (Sequoia)
+    Plano,
     /// ação destrutiva: vermelho, texto branco
     Perigo,
     /// o app manda o fundo e o texto
     Cores { fundo: Cor, texto: Cor },
 }
+
+type Alvo<'a> = (&'a ID2D1RenderTarget, &'a ID2D1SolidColorBrush);
 
 #[derive(Clone, Copy)]
 pub struct Botao<'a> {
@@ -44,11 +49,20 @@ pub struct Botao<'a> {
     /// raio dos cantos; None = cápsula no vidro e 6 nos outros temas
     pub raio: Option<f32>,
     pub tamanho: f32,
+    /// para o app que desenha num alvo próprio (Finder, Ajustes): None = o alvo do app2d
+    pub alvo: Option<Alvo<'a>>,
+    /// a fonte do app (com a troca de fonte para CJK); None = a do app2d no `tamanho`
+    pub formato: Option<&'a IDWriteTextFormat>,
+    /// a cor de destaque do app (a escolhida nos Ajustes); None = o azul do sistema
+    pub destaque: Option<Cor>,
+    /// força escuro/claro e vidro/chapado (o app que já sabe); None = o do tema atual
+    pub escuro: Option<bool>,
+    pub vidro: Option<bool>,
 }
 
 impl<'a> Botao<'a> {
     pub fn novo(r: RectF, texto: &'a str, papel: Papel) -> Self {
-        Botao { r, texto, papel, ativo: true, hover: false, borda: None, raio: None, tamanho: 13.0 }
+        Botao { r, texto, papel, ativo: true, hover: false, borda: None, raio: None, tamanho: 13.0, alvo: None, formato: None, destaque: None, escuro: None, vidro: None }
     }
     pub fn ativo(mut self, v: bool) -> Self {
         self.ativo = v;
@@ -70,6 +84,23 @@ impl<'a> Botao<'a> {
         self.tamanho = v;
         self
     }
+    pub fn em(mut self, rt: &'a ID2D1RenderTarget, br: &'a ID2D1SolidColorBrush) -> Self {
+        self.alvo = Some((rt, br));
+        self
+    }
+    pub fn formato(mut self, f: &'a IDWriteTextFormat) -> Self {
+        self.formato = Some(f);
+        self
+    }
+    pub fn destaque(mut self, c: Cor) -> Self {
+        self.destaque = Some(c);
+        self
+    }
+    pub fn tema(mut self, escuro: bool, vidro: bool) -> Self {
+        self.escuro = Some(escuro);
+        self.vidro = Some(vidro);
+        self
+    }
     pub fn desenhar(self) {
         botao(self)
     }
@@ -78,50 +109,107 @@ impl<'a> Botao<'a> {
 fn clarear(c: Cor, d: f32) -> Cor {
     col((c.r + d).min(1.0), (c.g + d).min(1.0), (c.b + d).min(1.0), c.a)
 }
+unsafe fn cheio(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, r: RectF, c: Cor, rad: f32) {
+    br.SetColor(&c);
+    rt.FillRoundedRectangle(&rr(r, rad, rad), br);
+}
+unsafe fn contorno(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, r: RectF, c: Cor, rad: f32, larg: f32) {
+    br.SetColor(&c);
+    rt.DrawRoundedRectangle(&rr(r, rad, rad), br, larg, None);
+}
+
+/// o botão redondo de vidro (sombra em três camadas, fundo claro/escuro, fio fino). Usado pelo `Botao` e por
+/// `app2d::glass_button`.
+pub unsafe fn vidro_botao(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, r: RectF, escuro: bool, hot: bool, rad: f32) {
+    for k in (1..=3).rev() {
+        let k = k as f32;
+        cheio(rt, br, rf(r.left - k * 0.5, r.top + k * 0.6, r.right + k * 0.5, r.bottom + k * 1.1), col(0.0, 0.0, 0.0, if escuro { 0.10 } else { 0.035 }), rad + k);
+    }
+    let v = if hot { 0.95 } else { 0.985 };
+    let mut c = if escuro { col(0.24, 0.24, 0.245, 1.0) } else { col(v, v, v, 1.0) };
+    if escuro && hot {
+        c = col(0.29, 0.29, 0.295, 1.0);
+    }
+    cheio(rt, br, r, c, rad);
+    contorno(rt, br, rf(r.left + 0.25, r.top + 0.25, r.right - 0.25, r.bottom - 0.25), if escuro { col(1.0, 1.0, 1.0, 0.13) } else { col(0.0, 0.0, 0.0, 0.09) }, rad - 0.25, 0.5);
+}
 
 /// desenha um botão (o texto centralizado, o fundo conforme o papel e o estado)
 pub fn botao(b: Botao) {
-    let escuro = dark();
-    let vidro = crate::tema::vidro();
+    let escuro = b.escuro.unwrap_or_else(dark);
+    let vidro = b.vidro.unwrap_or_else(crate::tema::vidro);
+    let (rt_, br_) = b.alvo.unwrap_or_else(|| (rt(), br()));
     let r = b.r;
-    let rad = b.raio.unwrap_or(if vidro || (r.bottom - r.top) < 14.0 { (r.bottom - r.top) / 2.0 } else { 6.0 });
+    let alt = r.bottom - r.top;
+    let rad = b.raio.unwrap_or(if vidro || alt < 14.0 { alt / 2.0 } else { 6.0 });
     let mut cor_texto = if escuro { rgb(255, 255, 255, 1.0) } else { rgb(0, 0, 0, 0.85) };
-    let preenchido = |c: Cor| {
-        let c = if b.hover { clarear(c, 0.06) } else { c };
-        fill(r, c, rad);
-    };
-    match b.papel {
-        Papel::Principal | Papel::Perigo if b.ativo => {
-            let base = if matches!(b.papel, Papel::Perigo) { perigo() } else { destaque() };
-            preenchido(base);
-            if vidro {
-                // um brilho fino no alto, como o botão de destaque do Tahoe
-                stroke_rect(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), col(1.0, 1.0, 1.0, 0.28), (rad - 0.5).max(0.0), 0.7);
+    let azul = b.destaque.unwrap_or_else(destaque);
+    unsafe {
+        let preenchido = |c: Cor| cheio(rt_, br_, r, if b.hover { clarear(c, 0.06) } else { c }, rad);
+        match b.papel {
+            Papel::Principal | Papel::Perigo if b.ativo => {
+                preenchido(if matches!(b.papel, Papel::Perigo) { perigo() } else { azul });
+                if vidro && b.destaque.is_none() {
+                    // um brilho fino no alto, como o botão de destaque do Tahoe
+                    contorno(rt_, br_, rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), col(1.0, 1.0, 1.0, 0.28), (rad - 0.5).max(0.0), 0.7);
+                }
+                cor_texto = rgb(255, 255, 255, 1.0);
             }
-            cor_texto = rgb(255, 255, 255, 1.0);
-        }
-        Papel::Cores { fundo, texto } => {
-            preenchido(fundo);
-            cor_texto = texto;
-        }
-        _ => {
-            // Normal, ou principal/perigo desligado
-            if vidro && b.borda.is_none() {
-                app2d::glass_button_radius(r, escuro, b.hover && b.ativo, rad);
-            } else {
-                let base = if escuro { col(1.0, 1.0, 1.0, 0.14) } else { col(0.0, 0.0, 0.0, 0.07) };
-                fill(r, if b.hover && b.ativo { Cor { a: (base.a + 0.05).min(1.0), ..base } } else { base }, rad);
+            Papel::Cores { fundo, texto } => {
+                preenchido(fundo);
+                cor_texto = texto;
+            }
+            Papel::Principal | Papel::Perigo => {
+                // desligado: o destaque apagado
+                cheio(rt_, br_, r, Cor { a: 0.5, ..if matches!(b.papel, Papel::Perigo) { perigo() } else { azul } }, rad);
+                cor_texto = col(1.0, 1.0, 1.0, 0.5);
+            }
+            Papel::Plano if !vidro => {
+                // Sequoia: branco com a sombra fina embaixo, ou o cinza claro no escuro
+                if escuro {
+                    cheio(rt_, br_, r, col(1.0, 1.0, 1.0, if b.hover { 0.22 } else { 0.17 }), rad);
+                    br_.SetColor(&col(1.0, 1.0, 1.0, 0.06));
+                    rt_.DrawLine(pt(r.left + 4.0, r.top + 0.5), pt(r.right - 4.0, r.top + 0.5), br_, 0.8, None);
+                } else {
+                    cheio(rt_, br_, rf(r.left, r.top + 0.5, r.right, r.bottom + 0.8), col(0.0, 0.0, 0.0, 0.1), rad);
+                    cheio(rt_, br_, r, if b.hover { col(0.93, 0.93, 0.94, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) }, rad);
+                    contorno(rt_, br_, r, col(0.0, 0.0, 0.0, 0.08), rad, 0.6);
+                }
+            }
+            Papel::Plano => {
+                // Tahoe: a cápsula cinza translúcida, sem sombra nem borda
+                let base = if escuro { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.07) };
+                cheio(rt_, br_, r, Cor { a: base.a + if b.hover && b.ativo { 0.05 } else { 0.0 }, ..base }, rad);
+            }
+            Papel::Normal => {
+                if vidro && b.borda.is_none() {
+                    vidro_botao(rt_, br_, r, escuro, b.hover && b.ativo, rad);
+                } else {
+                    let base = if escuro { col(1.0, 1.0, 1.0, 0.14) } else { col(0.0, 0.0, 0.0, 0.07) };
+                    cheio(rt_, br_, r, if b.hover && b.ativo { Cor { a: (base.a + 0.05).min(1.0), ..base } } else { base }, rad);
+                }
             }
         }
+        if let Some(c) = b.borda {
+            contorno(rt_, br_, rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), c, rad, 1.0);
+        }
+        if !b.ativo && !matches!(b.papel, Papel::Principal | Papel::Perigo) {
+            cor_texto = Cor { a: cor_texto.a * 0.45, ..cor_texto };
+        }
+        if b.texto.is_empty() {
+            return;
+        }
+        let padrao;
+        let f = match b.formato {
+            Some(f) => f,
+            None => {
+                padrao = fmt_wa(b.tamanho, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER);
+                &padrao
+            }
+        };
+        br_.SetColor(&cor_texto);
+        rt_.DrawText(&crate::util::w(b.texto), f, &r, br_, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
     }
-    if let Some(c) = b.borda {
-        stroke_rect(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), c, rad, 1.0);
-    }
-    if !b.ativo {
-        cor_texto = Cor { a: cor_texto.a * 0.4, ..cor_texto };
-    }
-    let f = fmt_wa(b.tamanho, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER);
-    text(b.texto, &f, r, cor_texto);
 }
 
 /// o interruptor (38 x 22): trilho verde ligado, cinza desligado, bolinha branca
