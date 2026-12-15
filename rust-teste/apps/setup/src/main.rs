@@ -74,6 +74,7 @@ fn lang_inicial() -> usize {
         0x12 => KO,
         0x19 => RU,
         0x15 => PL,
+        0x1B => SK,
         0x1F => TR,
         0x2A => VI,
         _ => EN,
