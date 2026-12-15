@@ -264,7 +264,14 @@ fn load_user() {
 }
 // ---- texto
 fn lay(t: &str, fam: &str, size: f32, wt: DWRITE_FONT_WEIGHT, box_w: f32, wrap: bool) -> Option<IDWriteTextLayout> {
-    let tf = cjk::format(ui::dw(), fam, wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br").or_else(|| cjk::format(ui::dw(), &ui::family(), wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br"))?;
+    lay_stretch(t, fam, size, wt, DWRITE_FONT_STRETCH_NORMAL, box_w, wrap)
+}
+fn lay_stretch(t: &str, fam: &str, size: f32, wt: DWRITE_FONT_WEIGHT, stretch: DWRITE_FONT_STRETCH, box_w: f32, wrap: bool) -> Option<IDWriteTextLayout> {
+    let tf = unsafe {
+        let (wf, wl) = (wz(fam), wz("pt-br"));
+        ui::dw().CreateTextFormat(pc(&wf), None, wt, DWRITE_FONT_STYLE_NORMAL, stretch, size, pc(&wl)).ok()
+    }.or_else(|| cjk::format(ui::dw(), fam, wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br"))
+     .or_else(|| cjk::format(ui::dw(), &ui::family(), wt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br"))?;
     unsafe {
         let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
         let _ = comum::cjk::quebrar(&tf, if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
@@ -427,6 +434,9 @@ unsafe fn glyph(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, g: u16, size
 /// Tahoe: o relógio de vidro: algarismos finos, translúcidos (o papel de parede aparece através deles, clareado), com um
 /// fio de luz na borda de cada algarismo e uma sombra suave embaixo
 unsafe fn glass_text(dc: &ID2D1DeviceContext, l: &IDWriteTextLayout, cx: f32, base: f32, vib: Option<&ID2D1BitmapBrush1>, a: f32) {
+    glass_text_ex(dc, l, cx, base, vib, a, false);
+}
+unsafe fn glass_text_ex(dc: &ID2D1DeviceContext, l: &IDWriteTextLayout, cx: f32, base: f32, vib: Option<&ID2D1BitmapBrush1>, a: f32, outline_only: bool) {
     let Ok(white) = dc.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 1.0), None) else { return };
     let mut tr_ = mat::ident();
     dc.GetTransform(&mut tr_);
@@ -454,13 +464,15 @@ unsafe fn glass_text(dc: &ID2D1DeviceContext, l: &IDWriteTextLayout, cx: f32, ba
         }
     }
     dc.SetTransform(&tr_);
-    // corpo: o papel de parede (desfocado e clareado) através do algarismo, mais um véu branco leve
-    if let Some(v) = vib {
-        v.SetOpacity(0.55 * a);
-        draw_at(dc, l, cx, base, &v.cast().unwrap());
+    if !outline_only {
+        // corpo: o papel de parede (desfocado e clareado) através do algarismo, mais um véu branco leve
+        if let Some(v) = vib {
+            v.SetOpacity(0.55 * a);
+            draw_at(dc, l, cx, base, &v.cast().unwrap());
+        }
+        white.SetOpacity(if vib.is_some() { 0.30 } else { 0.62 } * a);
+        draw_at(dc, l, cx, base, &white.cast().unwrap());
     }
-    white.SetOpacity(if vib.is_some() { 0.30 } else { 0.62 } * a);
-    draw_at(dc, l, cx, base, &white.cast().unwrap());
     dc.SetTransform(&mat::ident());
     if let Some(mk) = &mask {
         // o fio de luz: a máscara menos ela mesma encolhida
@@ -474,7 +486,8 @@ unsafe fn glass_text(dc: &ID2D1DeviceContext, l: &IDWriteTextLayout, cx: f32, ba
                 ring.SetInput(1, &eo, true);
             }
             set_u32(&ring, 0, D2D1_PROPERTY_TYPE_ENUM, D2D1_COMPOSITE_MODE_DESTINATION_OUT.0 as u32);
-            let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(None), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: 0.72 * a, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
+            let ring_op = if outline_only { 0.90 * a } else { 0.72 * a };
+            let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(None), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: ring_op, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
             dc.PushLayer(&lp, None);
             if let Ok(img) = ring.GetOutput() {
                 dc.DrawImage(&img, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
@@ -490,17 +503,72 @@ unsafe fn glass_text(dc: &ID2D1DeviceContext, l: &IDWriteTextLayout, cx: f32, ba
 fn serif_style() -> bool {
     shell::setting("bloqueio_estilo", "serifa") != "classico"
 }
+fn clock_preset() -> String {
+    shell::setting("bloqueio_estilo_relogio", "serif")
+}
+fn clamp_clock_weight(raw: &str) -> i32 {
+    raw.trim().parse::<i32>().unwrap_or(700).clamp(100, 900)
+}
+fn clamp_clock_scale(raw: &str) -> f32 {
+    raw.trim().parse::<f32>().unwrap_or(100.0).clamp(70.0, 140.0) / 100.0
+}
+fn clock_weight() -> DWRITE_FONT_WEIGHT {
+    DWRITE_FONT_WEIGHT(clamp_clock_weight(&shell::setting("bloqueio_peso", "700")))
+}
+fn clock_scale() -> f32 {
+    clamp_clock_scale(&shell::setting("bloqueio_tam", "100"))
+}
+fn show_clock() -> bool {
+    shell::setting("bloqueio_relogio", "1") != "0"
+}
+fn glass_clock() -> bool {
+    shell::setting("bloqueio_vidro", "glass") != "solid"
+}
+fn show_user_name() -> bool {
+    shell::setting("bloqueio_nome", "0") == "1"
+}
+fn resolve_clock_family(preset: &str, own: &str) -> String {
+    if !own.is_empty() && comum::app2d::has_font(own) {
+        return own.to_string();
+    }
+    let pick = |primary: &str, fallback: &str| -> String {
+        if comum::app2d::has_font(primary) { primary.into() } else { fallback.into() }
+    };
+    match preset {
+        "rounded" => pick("SF Pro Rounded", "SF Pro Display"),
+        "sans" => pick("SF Pro Display", "Segoe UI"),
+        "condensed" => pick("Stencil", "Bahnschrift"),
+        "slab" => pick("Rockwell", "Cambria"),
+        "outline" => pick("SF Pro Display", "Segoe UI"),
+        _ => pick("New York", "Georgia"),
+    }
+}
+fn net_icon() -> u16 {
+    use comum::windows::Win32::NetworkManagement::IpHelper::*;
+    unsafe {
+        let mut sz = 16 * 1024u32;
+        let mut buf = vec![0u8; sz as usize];
+        let mut rc = GetAdaptersInfo(Some(buf.as_mut_ptr() as *mut IP_ADAPTER_INFO), &mut sz);
+        if rc == ERROR_BUFFER_OVERFLOW.0 {
+            buf.resize(sz as usize, 0);
+            rc = GetAdaptersInfo(Some(buf.as_mut_ptr() as *mut IP_ADAPTER_INFO), &mut sz);
+        }
+        if rc == 0 {
+            let mut a = buf.as_ptr() as *const IP_ADAPTER_INFO;
+            while !a.is_null() {
+                let ad = &*a;
+                let gw = std::ffi::CStr::from_ptr(ad.GatewayList.IpAddress.String.as_ptr() as *const i8).to_string_lossy();
+                if ad.Type == MIB_IF_TYPE_ETHERNET && !gw.is_empty() && gw != "0.0.0.0" {
+                    return 0xE839;
+                }
+                a = ad.Next;
+            }
+        }
+    }
+    0xE701
+}
 fn serif_family() -> String {
-    // bloqueio_fonte (Ajustes > Tela Bloqueada): uma família escolhida; vazia/ausente = New York, senão Georgia
-    let own = shell::setting("bloqueio_fonte", "");
-    if !own.is_empty() && comum::app2d::has_font(&own) {
-        return own;
-    }
-    if comum::app2d::has_font("New York") {
-        "New York".into()
-    } else {
-        "Georgia".into()
-    }
+    resolve_clock_family(&clock_preset(), &shell::setting("bloqueio_fonte", ""))
 }
 fn field_w() -> f32 {
     if serif_style() {
@@ -526,6 +594,9 @@ fn avatar_d() -> f32 {
 /// geometria do bloco de baixo (DIPs): (cx, centro da foto, linha de base do nome, topo do campo)
 fn geo(w_: f32, h: f32) -> (f32, f32, f32, f32) {
     if serif_style() {
+        if show_user_name() {
+            return (w_ / 2.0, h - 158.0, h - 118.0, h - 99.0);
+        }
         return (w_ / 2.0, h - 139.0, h - 139.0, h - 99.0);
     }
     (w_ / 2.0, h - 164.0, h - 115.0, h - 100.5)
@@ -607,14 +678,16 @@ unsafe fn draw(dc: &ID2D1DeviceContext, m: &Mon, ww: f32, hh: f32, now: f64) {
         None => br.cast().unwrap(),
     };
     if serif_style() {
-        // macOS 26 com o relógio em serifa: cadeado no alto, data e hora em serifa negrito com a tinta do papel de
-        // parede (azul clarinho translúcido), e a bateria embaixo do relógio
+        // macOS 26 com relógio personalizável: cadeado no alto, data e hora com estilo/peso/tamanho e vidro ou sólido
+        let preset = clock_preset();
         let fam = serif_family();
+        let wt = clock_weight();
+        let sc = clock_scale();
         br.SetColor(&col(1.0, 1.0, 1.0, 0.85 * top_a));
         dc.SetTransform(&base);
         glyph(dc, &br, 0xE72E, 12.0, pt(ww / 2.0, 14.0));
         dc.SetTransform(&mat::mul(&mm, &base));
-        let paint = |l: &IDWriteTextLayout, base_y: f32, body: f32, veil: f32| {
+        let paint_solid = |l: &IDWriteTextLayout, base_y: f32, body: f32, veil: f32| {
             if vib.is_some() {
                 ink.SetOpacity(body * top_a);
                 draw_at(dc, l, ww / 2.0, base_y, &ink);
@@ -624,17 +697,35 @@ unsafe fn draw(dc: &ID2D1DeviceContext, m: &Mon, ww: f32, hh: f32, now: f64) {
             }
             draw_at(dc, l, ww / 2.0, base_y, &br.cast().unwrap());
         };
-        if let Some(l) = lay(&date_text(), &fam, 30.0, DWRITE_FONT_WEIGHT_BOLD, ww, false) {
-            paint(&l, 114.0, 0.95, 0.16);
-        }
-        if let Some(l) = lay(&time_text(), &fam, 150.0, DWRITE_FONT_WEIGHT_BOLD, ww, false) {
-            paint(&l, 244.0, 0.95, 0.14);
-        }
-        let bat = if shell::setting("bloqueio_bateria", "1") == "1" { battery_line() } else { String::new() };
-        if !bat.is_empty() {
-            if let Some(l) = lay(&bat, "SF Pro Text", 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, ww, false) {
-                br.SetColor(&col(1.0, 1.0, 1.0, 0.88 * top_a));
-                draw_at(dc, &l, ww / 2.0, 278.0, &br.cast().unwrap());
+        if show_clock() {
+            let base_clock = match preset.as_str() {
+                "condensed" => 130.0,
+                "serif" | "slab" => 122.0,
+                _ => 124.0,
+            };
+            let clock_size = base_clock * sc;
+            let date_base = 116.0;
+            let clock_base = date_base + clock_size * 0.88;
+            let bat_base = clock_base + 30.0;
+            if let Some(l) = lay(&date_text(), "SF Pro Display", 24.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, ww, false) {
+                paint_solid(&l, date_base, 0.95, 0.16);
+            }
+            let stretch = if preset == "condensed" && fam != "Stencil" { DWRITE_FONT_STRETCH_CONDENSED } else { DWRITE_FONT_STRETCH_NORMAL };
+            if let Some(l) = lay_stretch(&time_text(), &fam, clock_size, wt, stretch, ww, false) {
+                if preset == "outline" {
+                    glass_text_ex(dc, &l, ww / 2.0, clock_base, vib.as_ref(), top_a, true);
+                } else if glass_clock() {
+                    glass_text_ex(dc, &l, ww / 2.0, clock_base, vib.as_ref(), top_a, false);
+                } else {
+                    paint_solid(&l, clock_base, 0.95, 0.14);
+                }
+            }
+            let bat = if shell::setting("bloqueio_bateria", "1") == "1" { battery_line() } else { String::new() };
+            if !bat.is_empty() {
+                if let Some(l) = lay(&bat, "SF Pro Text", 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, ww, false) {
+                    br.SetColor(&col(1.0, 1.0, 1.0, 0.88 * top_a));
+                    draw_at(dc, &l, ww / 2.0, bat_base, &br.cast().unwrap());
+                }
             }
         }
     } else if tahoe_lock() {
@@ -664,28 +755,30 @@ unsafe fn draw(dc: &ID2D1DeviceContext, m: &Mon, ww: f32, hh: f32, now: f64) {
     }
     dc.SetTransform(&base);
     br.SetOpacity(1.0);
-    // canto de cima: fonte de entrada, bateria (se houver), energia
+    // canto de cima: fonte de entrada, rede (Ethernet ou Wi-Fi), bateria (se houver), energia
     {
-        let (y, mut x) = (10.0, ww - 25.0);
+        let (y, mut x) = (14.0, ww - 20.0);
         br.SetColor(&col(1.0, 1.0, 1.0, if st.menu_open { 1.0 } else { 0.92 } * top_a));
-        glyph(dc, &br, 0xE7E8, 13.0, pt(x, y + 1.0));
-        st.power_rc = rf(x - 11.0, 0.0, x + 11.0, 22.0);
+        glyph(dc, &br, 0xE7E8, 13.0, pt(x, y));
+        st.power_rc = rf(x - 12.0, 0.0, x + 12.0, 26.0);
         x -= 28.0;
         let mut ps = SYSTEM_POWER_STATUS::default();
         if GetSystemPowerStatus(&mut ps).is_ok() && ps.BatteryFlag != 128 && ps.BatteryFlag != 255 && ps.BatteryLifePercent <= 100 {
-            let b = rf(x - 11.0, y - 5.0, x + 9.0, y + 5.0);
+            let b = rf(x - 10.0, y - 4.5, x + 8.0, y + 4.5);
             br.SetColor(&col(1.0, 1.0, 1.0, 0.55 * top_a));
-            dc.DrawRoundedRectangle(&rr(b, 2.5, 2.5), &br, 1.0, None);
-            dc.FillRectangle(&rf(b.right + 1.2, y - 1.8, b.right + 2.4, y + 1.8), &br);
+            dc.DrawRoundedRectangle(&rr(b, 2.2, 2.2), &br, 1.0, None);
+            dc.FillRectangle(&rf(b.right + 1.0, y - 1.6, b.right + 2.2, y + 1.6), &br);
             br.SetColor(&col(1.0, 1.0, 1.0, 0.95 * top_a));
             let f = ps.BatteryLifePercent as f32 / 100.0;
-            dc.FillRoundedRectangle(&rr(rf(b.left + 1.5, b.top + 1.5, b.left + 1.5 + (b.right - b.left - 3.0) * f, b.bottom - 1.5), 1.2, 1.2), &br);
-            x -= 32.0;
+            dc.FillRoundedRectangle(&rr(rf(b.left + 1.5, b.top + 1.5, b.left + 1.5 + (b.right - b.left - 3.0) * f, b.bottom - 1.5), 1.0, 1.0), &br);
+            x -= 30.0;
         }
         br.SetColor(&col(1.0, 1.0, 1.0, 0.92 * top_a));
-        glyph(dc, &br, 0xE765, 14.0, pt(x, y + 1.0));
+        glyph(dc, &br, net_icon(), 13.0, pt(x, y));
+        x -= 26.0;
+        glyph(dc, &br, 0xE765, 13.5, pt(x, y));
         if let Some(l) = lay(&input_name(), "SF Pro Text", 11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, 200.0, false) {
-            draw_at(dc, &l, x - 14.0 - width_of(&l) / 2.0, 14.0, &br.cast().unwrap());
+            draw_at(dc, &l, x - 14.0 - width_of(&l) / 2.0, y + 3.5, &br.cast().unwrap());
         }
     }
     // bloco de baixo: foto, nome, campo, dica
@@ -722,7 +815,7 @@ unsafe fn draw(dc: &ID2D1DeviceContext, m: &Mon, ww: f32, hh: f32, now: f64) {
         }
     }
     br.SetColor(&col(1.0, 1.0, 1.0, bot_a));
-    if !serif {
+    if !serif || show_user_name() {
         if let Some(l) = lay(&st.display, "SF Pro Text", 13.0, DWRITE_FONT_WEIGHT_BOLD, 400.0, false) {
             draw_at(dc, &l, cx, name_base, &br.cast().unwrap());
         }
@@ -824,7 +917,7 @@ unsafe fn draw(dc: &ID2D1DeviceContext, m: &Mon, ww: f32, hh: f32, now: f64) {
         for (i, it) in items.iter().enumerate() {
             let r = rf(mx + 5.0, my + 5.0 + i as f32 * ih, mx + mw - 5.0, my + 5.0 + (i + 1) as f32 * ih);
             if i as i32 == st.menu_hover {
-                br.SetColor(&crate::ui::destaque_ou(col(0.04, 0.47, 1.0, 1.0)));
+                br.SetColor(&col(0.04, 0.47, 1.0, 1.0));
                 dc.FillRoundedRectangle(&rr(r, 4.0, 4.0), &br);
             }
             br.SetColor(&col(1.0, 1.0, 1.0, 0.95));
@@ -1106,17 +1199,23 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             if phase() == LOCKING && t >= IN_MS + 200.0 {
                 PHASE.store(LOCKED, Ordering::SeqCst);
                 st.phase_at = anim::now();
+                ui::frame_clock(primary_h(), WM_BQ_FRAME, false);
             }
             paint_all();
             LRESULT(0)
         }
         WM_TIMER => {
-            if w_.0 == 1 && (phase() == LOCKED || phase() == LOCKING) {
+            if w_.0 == 1 && !st.preview && (phase() == LOCKED || phase() == LOCKING) {
                 assert_top(true);
             }
-            if w_.0 == 2 && st.wait_until != 0 && GetTickCount64() >= st.wait_until {
-                st.wait_until = 0;
-                st.msg.clear();
+            if w_.0 == 2 {
+                if st.wait_until != 0 && GetTickCount64() >= st.wait_until {
+                    st.wait_until = 0;
+                    st.msg.clear();
+                }
+                if phase() == LOCKED {
+                    paint_all();
+                }
             }
             LRESULT(0)
         }
@@ -1389,6 +1488,7 @@ unsafe extern "system" fn mon_cb(hm: HMONITOR, _: HDC, _: *mut RECT, _: LPARAM) 
 /// bloquear: a tela de bloqueio do WacOS saiu (21/11/2026, a pedido do usuário): sem ela criada (create), o bloqueio do
 /// Windows
 pub fn lock() {
+    shell::load_settings();
     let st = s();
     if st.preview && st.hi.is_invalid() {
         return;
@@ -1594,4 +1694,21 @@ pub fn foto(tela_w: f32, tela_h: f32, modo: &str) {
     }
     wipe(&mut st.pw);
     PHASE.store(HIDDEN, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clock_weight_and_scale_clamp() {
+        assert_eq!(clamp_clock_weight(""), 700);
+        assert_eq!(clamp_clock_weight("50"), 100);
+        assert_eq!(clamp_clock_weight("950"), 900);
+        assert_eq!(clamp_clock_weight("400"), 400);
+        assert!((clamp_clock_scale("") - 1.0).abs() < 1e-4);
+        assert!((clamp_clock_scale("40") - 0.7).abs() < 1e-4);
+        assert!((clamp_clock_scale("180") - 1.4).abs() < 1e-4);
+        assert!((clamp_clock_scale("115") - 1.15).abs() < 1e-4);
+    }
 }
