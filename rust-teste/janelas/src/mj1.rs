@@ -622,6 +622,12 @@ pub fn mode(h: HWND, showing: bool) -> i32 {
     if st & WS_CHILD.0 != 0 {
         return 0;
     }
+    // A faixa destas janelas contém abas e comandos do documento, inclusive
+    // quando anunciam WS_CAPTION. Cada aplicativo mantém seus próprios diálogos.
+    static BARRA_DOCUMENTOS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *BARRA_DOCUMENTOS.get_or_init(|| jogos::barra_de_documentos(&exe_name())) {
+        return 0;
+    }
     // diálogo de progresso (WinRAR, 7-Zip, instaladores: issue #491, a extração congelava): fica o do Windows
     if class_name(h) == "#32770" && unsafe { FindWindowExW(h, None, w!("msctls_progress32"), None) }.is_ok_and(|c| !c.0.is_null()) {
         return 0;
