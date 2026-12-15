@@ -32,6 +32,8 @@ use crate::{ask_text, bitmap_from_file, button_face, open_uri, push, rebuild, re
 pub const C_BLUE: u32 = 0x0A84FF;
 pub const C_GREEN: u32 = 0x34C759;
 pub const C_GRAY: u32 = 0x8E8E93;
+/// o cinza escuro dos ícones da Conta Apple no Sequoia
+pub const C_GRAY_ESCURO: u32 = 0x636366;
 pub const C_DARK: u32 = 0x2C2C2E;
 pub const C_RED: u32 = 0xFF3B30;
 pub const C_PINK: u32 = 0xFF2D55;
@@ -303,39 +305,52 @@ pub fn account_picture() -> Option<ID2D1Bitmap> {
 // ================= Conta
 pub fn conta() -> Page {
     let mut p = Page::default();
-    let head = custom(150.0, |c, rr| unsafe {
+    let head = custom(HEAD_H, |c, rr| unsafe {
         let inf = sys::about();
         let cx = (rr.left + rr.right) / 2.0;
-        let m = pt(cx, rr.top + 52.0);
+        // como no Sequoia (medido numa captura 2x): a foto tem 100 pt, o nome vem 9,5 pt abaixo dela e o e-mail logo depois
+        let ra = 50.0;
+        let m = pt(cx, rr.top + AV_TOP + ra);
         if let Some(pic) = account_picture() {
-            if push_ellipse(c, m, 40.0) {
-                c.rt.DrawBitmap(&pic, Some(&rf(m.x - 40.0, m.y - 40.0, m.x + 40.0, m.y + 40.0)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+            if push_ellipse(c, m, ra) {
+                c.rt.DrawBitmap(&pic, Some(&rf(m.x - ra, m.y - ra, m.x + ra, m.y + ra)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                 c.rt.PopLayer();
             }
         } else if crate::modo_foto() {
-            avatar_exemplo(c, m, 40.0);
+            avatar_exemplo(c, m, ra);
         } else {
             // sem foto da conta: a mesma silhueta do cabeçalho da barra lateral
-            fill_ellipse(c, m, 40.0, col(0.6, 0.6, 0.63, 1.0));
-            if let Some(gf) = cjk::format(app2d::dw(), "Segoe MDL2 Assets", DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, 40.0, "pt-br") {
+            fill_ellipse(c, m, ra, col(0.6, 0.6, 0.63, 1.0));
+            if let Some(gf) = cjk::format(app2d::dw(), "Segoe MDL2 Assets", DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, ra, "pt-br") {
                 let _ = gf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                 let _ = gf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-                text(c, &g1(0xE77B), rf(m.x - 40.0, m.y - 40.0, m.x + 40.0, m.y + 40.0), &gf, col(1.0, 1.0, 1.0, 1.0));
+                text(c, &g1(0xE77B), rf(m.x - ra, m.y - ra, m.x + ra, m.y + ra), &gf, col(1.0, 1.0, 1.0, 1.0));
             }
         }
         if let Some(tf) = display_fmt(20.0, DWRITE_FONT_WEIGHT_BOLD) {
             let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
-            text(c, &inf.full_name, rf(rr.left, rr.top + 100.0, rr.right, rr.top + 126.0), &tf, c.text);
+            text(c, &inf.full_name, rf(rr.left, rr.top + NOME_Y, rr.right, rr.top + NOME_Y + 26.0), &tf, c.text);
         }
         let _ = comum::cjk::alinhar(&c.note, DWRITE_TEXT_ALIGNMENT_CENTER);
-        text(c, &format!("{} · {}", inf.user, inf.computer), rf(rr.left, rr.top + 126.0, rr.right, rr.top + 144.0), &c.note, c.text2);
+        text(c, &format!("{} · {}", inf.user, inf.computer), rf(rr.left, rr.top + SUB_Y, rr.right, rr.top + SUB_Y + 18.0), &c.note, c.text2);
         let _ = comum::cjk::alinhar(&c.note, DWRITE_TEXT_ALIGNMENT_LEADING);
     });
     p.groups.push(plain(head));
-    p.groups.push(g0(vec![uri("Informações Pessoais", "ms-settings:yourinfo", 0xE77B, C_GRAY), uri("Início de Sessão e Segurança", "ms-settings:signinoptions", 0xE72E, C_GRAY), uri("E-mail e Contas", "ms-settings:emailandaccounts", '@' as u16, C_BLUE)]));
-    p.groups.push(g0(vec![uri("Família", "ms-settings:family-group", 0xE716, C_BLUE), uri("Backup do Windows (OneDrive)", "ms-settings:backup", 0xE753, C_CYAN)]));
+    p.groups.push(g0(vec![uri("Informações Pessoais", "ms-settings:yourinfo", 0xE779, C_GRAY_ESCURO), uri("Início de Sessão e Segurança", "ms-settings:signinoptions", 0xE72E, C_GRAY_ESCURO), uri("E-mail e Contas", "ms-settings:emailandaccounts", '@' as u16, C_BLUE)]));
+    // como no Mac (iCloud, Família, Mídia e Compras): OneDrive no lugar do iCloud e a biblioteca da Microsoft Store
+    p.groups.push(g0(vec![uri("Backup do Windows (OneDrive)", "ms-settings:backup", 0xE753, C_CYAN), uri("Família", "ms-settings:family-group", 0xE716, C_BLUE), uri("Mídia e Compras", "ms-windows-store://downloadsandupdates", 0xE719, C_BLUE)]));
+    // Dispositivos, como no Mac: este computador (só informação, sem clique)
+    let inf = sys::about();
+    let notebook = sys::has_battery().is_some();
+    let mut pc = Row { label: inf.computer.clone(), icon: if notebook { 0xE7F8 } else { 0xE977 }, icon_color: C_GRAY, ..Default::default() };
+    pc.detail = tr("Este PC");
+    p.groups.push(g(vec![pc], "Dispositivos", ""));
     p
 }
+const HEAD_H: f32 = 162.5;
+const AV_TOP: f32 = 4.0;
+const NOME_Y: f32 = 107.0;
+const SUB_Y: f32 = 134.5;
 
 // ================= Wi-Fi
 unsafe fn wifi_marks(c: &Ctx, rr: RectF, x: f32, signal: i32, secure: bool, strong: f32, mid: f32) {
