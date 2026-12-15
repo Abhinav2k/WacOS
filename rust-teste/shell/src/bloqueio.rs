@@ -868,9 +868,21 @@ fn assert_top(focus: bool) {
             }
         }
         let p = primary_h();
-        if focus && !p.0.is_null() && GetForegroundWindow() != p {
-            let _ = SetForegroundWindow(p);
-            let _ = SetFocus(p);
+        if focus && !p.0.is_null() {
+            let fg = GetForegroundWindow();
+            if fg != p {
+                // Win+L tira o direito de trazer a janela para a frente e o SetForegroundWindow falha em silêncio: a
+                // tela ficava sem o teclado até um clique (Zeus Live no Discord). Presa à thread da janela da frente,
+                // a troca é aceita
+                let cur = GetCurrentThreadId();
+                let dono = GetWindowThreadProcessId(fg, None);
+                let presa = dono != 0 && dono != cur && AttachThreadInput(cur, dono, true).as_bool();
+                let _ = SetForegroundWindow(p);
+                if presa {
+                    let _ = AttachThreadInput(cur, dono, false);
+                }
+                let _ = SetFocus(p);
+            }
         }
     }
 }
@@ -1241,6 +1253,35 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             }
             if vk == VK_CAPITAL {
                 paint_all();
+            }
+            // PIN com o Num Lock desligado: as teclas do teclado numérico chegam como navegação (Home, Setas…) e não
+            // digitam nada; na tela do Windows o PIN entra do mesmo jeito (Zeus Live no Discord). O scancode sem a
+            // bandeira de estendida distingue o numérico das teclas de navegação de verdade
+            let scan = ((l.0 >> 16) & 0xFF) as u16;
+            let estendida = l.0 & 0x0100_0000 != 0;
+            let num_off = GetKeyState(VK_NUMLOCK.0 as i32) & 1 == 0;
+            let digito = match (vk, scan) {
+                (VK_HOME, 0x47) => Some(b'7' as u16),
+                (VK_UP, 0x48) => Some(b'8' as u16),
+                (VK_PRIOR, 0x49) => Some(b'9' as u16),
+                (VK_LEFT, 0x4B) => Some(b'4' as u16),
+                (VK_CLEAR, 0x4C) => Some(b'5' as u16),
+                (VK_RIGHT, 0x4D) => Some(b'6' as u16),
+                (VK_END, 0x4F) => Some(b'1' as u16),
+                (VK_DOWN, 0x50) => Some(b'2' as u16),
+                (VK_NEXT, 0x51) => Some(b'3' as u16),
+                (VK_INSERT, 0x52) => Some(b'0' as u16),
+                _ => None,
+            };
+            if let Some(d) = digito {
+                if !estendida && num_off && !st.checking && GetTickCount64() >= st.wait_until && st.pw.len() < 256 {
+                    st.pw.push(d);
+                    if st.fails < 2 && st.wait_until == 0 {
+                        st.msg.clear();
+                    }
+                    st.caret_at = anim::now();
+                    paint_all();
+                }
             }
             LRESULT(0)
         }
