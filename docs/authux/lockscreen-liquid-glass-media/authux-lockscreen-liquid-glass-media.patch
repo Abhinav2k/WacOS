@@ -858,7 +858,7 @@ index 6b3be09..48e8962 100644
  		completionRef.Complete(S_OK);
  		completeOnFailure.release();
 diff --git a/shell/auth/authux/consolelogon/lib/maccomp.cpp b/shell/auth/authux/consolelogon/lib/maccomp.cpp
-index 29c1bf4..2fd02a5 100644
+index 29c1bf4..7033c8d 100644
 --- a/shell/auth/authux/consolelogon/lib/maccomp.cpp
 +++ b/shell/auth/authux/consolelogon/lib/maccomp.cpp
 @@ -7,6 +7,8 @@
@@ -1463,7 +1463,7 @@ index 29c1bf4..2fd02a5 100644
  	g.wantIn = true;
  	if (g.black.Opacity() > 0.5f)
  		MacCompOcupado();  // tela entrando: o Windows costuma refazer a lista logo em seguida, espera assentar
-@@ -1819,3 +2133,3311 @@ void MacCompFadeBlack(bool on)
+@@ -1819,3 +2133,3327 @@ void MacCompFadeBlack(bool on)
  	g.inTimer = SetTimer(nullptr, 0, 2000, [](HWND, UINT, UINT_PTR, DWORD) { MacCompTryFadeIn(true); });
  	MacCompTryFadeIn(false);
  }
@@ -3689,8 +3689,22 @@ index 29c1bf4..2fd02a5 100644
 +			g.musicTintRgb = newTint;
 +			if (!g.musicScrubbing && !g.expScrubbing)
 +			{
-+				g.musicPosMs = posMs;
-+				g.musicTickMs = tickMs;
++				bool samePlaying = g.musicHas && g.musicPlaying && nowPlaying
++					&& g.musicTitle == titleBuf && g.musicArtist == artistBuf;
++				bool smallBackJitter = false;
++				if (samePlaying && lenMs > 1000)
++				{
++					UINT32 curShown = CurrentMusicPosMs();
++					ULONGLONG dtIn = (tickMs > 0 && nowTick > tickMs && (nowTick - tickMs) < 300000ULL) ? (nowTick - tickMs) : 0ULL;
++					UINT32 incomingNow = (UINT32)(std::min)((ULONGLONG)lenMs, (ULONGLONG)posMs + dtIn);
++					if (curShown > incomingNow && (curShown - incomingNow) < 2000u)
++						smallBackJitter = true;
++				}
++				if (!smallBackJitter)
++				{
++					g.musicPosMs = posMs;
++					g.musicTickMs = tickMs;
++				}
 +			}
 +			g.musicLenMs = lenMs;
 +			g.musicTitle = titleBuf;
@@ -4483,6 +4497,8 @@ index 29c1bf4..2fd02a5 100644
 +		}
 +		if (pTop == 2 && topHit == 2)
 +		{
++			if (g.expAnimEnabled && !g.expAnimAvail && g.musicAnimPath.empty() && g.expAnimState != 1)
++				return 62;
 +			g.expAnimEnabled = !g.expAnimEnabled;
 +			g.expTopDirty = true;
 +			DrawExpTop(g.expDrawnW);
