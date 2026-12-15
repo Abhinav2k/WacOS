@@ -1529,7 +1529,10 @@ fn secondary_taskbars_restore() {
     tell_explorer_tray();
 }
 fn session_refresh_active() -> bool {
-    unsafe { SESSION_REFRESH_UNTIL.load(Ordering::Relaxed).wrapping_sub(GetTickCount()) < 15_000 }
+    refresh_pending(SESSION_REFRESH_UNTIL.load(Ordering::Relaxed), unsafe { GetTickCount() })
+}
+fn refresh_pending(until: u32, now: u32) -> bool {
+    until != 0 && until.wrapping_sub(now) as i32 > 0
 }
 
 fn remember_work(hm: HMONITOR, r: RECT) {
@@ -1564,26 +1567,11 @@ pub fn refresh_after_session_change() {
     }
 }
 
-/// Primeiro ABM_SETPOS do MyDockFinder depois do arranque: se já havia uma reserva estável
-/// (mi.rcWork do Windows antes de o Shell calcular a sua), não troca por um rc de animação.
-pub fn preserve_stable_mydock_area() {
-    let reserva = unsafe {
-        LAST_WORK.get().iter().any(|(h, r)| {
-            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-            GetMonitorInfoW(HMONITOR(*h as *mut _), &mut mi).as_bool()
-                && (r.bottom < mi.rcMonitor.bottom - 2 || r.left > mi.rcMonitor.left + 2
-                    || r.right < mi.rcMonitor.right - 2)
-        })
-    };
-    if reserva {
-        refresh_after_session_change();
-    }
-}
-
 /// a área de trabalho de um monitor: a barra de menus em cima e o Dock na borda dele
 pub fn work_area_for(hm: HMONITOR) -> RECT {
     unsafe {
-        if session_refresh_active() {
+        let mydock = crate::mydockfinder::running();
+        if session_refresh_active() && !mydock {
             if let Some((_, r)) = LAST_WORK.get().iter().find(|a| a.0 == hm.0 as isize) {
                 return *r;
             }
@@ -1621,6 +1609,12 @@ pub fn work_area_for(hm: HMONITOR) -> RECT {
         }
         // issue #384: a borda que outro programa reservou (AppBar, como o SideDesk) continua dele
         for (hw, edge, pedido) in crate::tray::app_bars() {
+            if shell::class_name(hw) == "MyDockAPP" {
+                // O pacote é o pedido ANTES de o Explorador negociar o AppBar. Durante o reinício
+                // contém faixas vazias ou de animação. Reaplicá-las impede o Dock de concluir a troca.
+                // A reserva efetiva dele já está em mi.rcWork, atualizada pelo próprio Windows.
+                continue;
+            }
             let mut r = RECT::default();
             if !IsWindowVisible(hw).as_bool() || GetWindowRect(hw, &mut r).is_err() || MonitorFromWindow(hw, MONITOR_DEFAULTTONULL) != hm {
                 continue;
@@ -1680,7 +1674,7 @@ pub fn work_area_for(hm: HMONITOR) -> RECT {
         // do Dock; quando a mensagem do Dock chegava, a janela saltava. Enquanto não há nenhum
         // AppBar registrado, manter a borda que o Windows já calculou evita esse salto no arranque.
         // Só se aplica quando a diferença é uma reserva de borda plausível (não uma área inválida).
-        if crate::tray::app_bars().is_empty() {
+        if mydock || crate::tray::app_bars().is_empty() {
             let cur = mi.rcWork;
             let m = mi.rcMonitor;
             if cur.bottom < m.bottom && cur.bottom > m.top + 200 {
@@ -3232,6 +3226,7 @@ pub fn rodar(args: &[String]) -> i32 {
             }
         }
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
+        crate::mydockfinder::start();
         jogo::gancho_posicao(on_win_event, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         crate::configuracoes::iniciar();
         SetTimer(g_msg, 1, 1000, None);
@@ -3268,6 +3263,16 @@ pub fn rodar(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::key_thread_needed;
+
+    #[test]
+    fn refresh_deadline_covers_the_first_tick_and_wraparound() {
+        assert!(super::refresh_pending(25_000, 10_000));
+        assert!(super::refresh_pending(25_000, 24_999));
+        assert!(!super::refresh_pending(25_000, 25_000));
+        assert!(!super::refresh_pending(25_000, 25_001));
+        assert!(super::refresh_pending(10_000, u32::MAX - 4_999));
+        assert!(!super::refresh_pending(0, u32::MAX - 1));
+    }
 
     #[test]
     fn key_thread_stays_needed_for_custom_shortcuts_and_spotlight_hotkey() {

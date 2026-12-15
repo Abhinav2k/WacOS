@@ -337,7 +337,9 @@ unsafe fn anota_appbar(cd: &COPYDATASTRUCT) {
             log!("appbar: saiu {:?}", hw.0);
             // O app pode estar apenas trocando de sessão/janela e já volta com um rc de animação.
             // Preserva a última área estável em vez de adotar o valor temporário.
-            crate::principal::refresh_after_session_change();
+            if shell::class_name(hw) != "MyDockAPP" {
+                crate::principal::refresh_after_session_change();
+            }
         }
     } else if msg == 3 && edge <= 3 {
         // ABM_SETPOS
@@ -352,9 +354,6 @@ unsafe fn anota_appbar(cd: &COPYDATASTRUCT) {
             None => {
                 v.push(atual);
                 log!("appbar: {:?} reserva a borda {} ({},{}-{},{})", hw.0, edge, pedido.left, pedido.top, pedido.right, pedido.bottom);
-                if shell::class_name(hw) == "MyDockAPP" {
-                    crate::principal::preserve_stable_mydock_area();
-                }
             }
         }
     } else {
@@ -364,11 +363,9 @@ unsafe fn anota_appbar(cd: &COPYDATASTRUCT) {
         let _ = KillTimer(h, id);
         crate::principal::apply_work_area();
     }
-    // O MyDockFinder anima a faixa do Dock no arranque e só manda o rc final quando a animação termina.
-    // Aplicar um valor intermédio (ex.: 1422 em vez de 1493) interrompe a própria animação. Esperar
-    // 5 s de silêncio deixa o app terminar e usa o rc estável; depois de bloquear/desbloquear, o
-    // principal::refresh_after_session_change mantém a última área estável durante esse intervalo.
-    SetTimer(s().tray, 384, 5000, Some(depois));
+    // Deixa o encaminhamento ao Explorador terminar antes de ler a área negociada do MyDockFinder.
+    let delay = if shell::class_name(hw) == "MyDockAPP" { 100 } else { 5000 };
+    SetTimer(s().tray, 384, delay, Some(depois));
 }
 /// as barras que reservam uma borda (hwnd, borda: 0 esquerda, 1 topo, 2 direita, 3 embaixo)
 pub fn app_bars() -> Vec<(HWND, u32, RECT)> {
