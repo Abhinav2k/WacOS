@@ -297,11 +297,14 @@ struct Media {
     can_repeat: bool,
     title: String,
     artist: String,
+    album: String,
     aumid: String,
     art: Vec<u8>,
     aw: u32,
     ah: u32,
     art_gen: u32,
+    anim_mp4: String,
+    anim_gen: u32,
     tint: Cor,
     pos: f64,
     len: f64,
@@ -793,6 +796,46 @@ fn media_wake(rebind: bool) {
     });
     MCV.notify_all();
 }
+pub fn media_wake_lock() {
+    media_wake(true);
+}
+fn sync_auth_media() {
+    let snap = with_m(|m| {
+        let d = &m.md;
+        let need_art = d.has && !d.art.is_empty() && crate::bloqueio_midia::needs_art(d.art_gen);
+        let mut flags = 0u32;
+        if d.can_shuffle {
+            flags |= 1 << 0;
+        }
+        if d.shuffle {
+            flags |= 1 << 1;
+        }
+        if d.can_repeat {
+            flags |= 1 << 2;
+        }
+        flags |= ((d.repeat.clamp(0, 2) as u32) & 0x3) << 3;
+        (
+            d.has,
+            d.playing,
+            d.tint,
+            d.pos,
+            d.len,
+            d.title.clone(),
+            d.artist.clone(),
+            d.album.clone(),
+            d.art_gen,
+            d.aw,
+            d.ah,
+            if need_art { d.art.clone() } else { Vec::new() },
+            flags,
+            d.anim_gen,
+            d.anim_mp4.clone(),
+        )
+    });
+    crate::bloqueio_midia::publish(
+        snap.0, snap.1, snap.2, snap.3, snap.4, &snap.5, &snap.6, &snap.7, snap.8, snap.9, snap.10, &snap.11, snap.12, snap.13, &snap.14,
+    );
+}
 /// FNV-1a dos pixels: diz se a capa que o app mandou é a mesma que já está na ilha (PR #223, issue #218)
 fn hash_art(px: &[u8]) -> u64 {
     let mut h = 14695981039346656037u64;
@@ -832,27 +875,31 @@ fn art_tint(px: &[u8]) -> Cor {
     let k = 0.25;
     col((r + (1.0 - r) * k) as f32, (g + (1.0 - g) * k) as f32, (b + (1.0 - b) * k) as f32, 1.0)
 }
-/// a sessão que está tocando; senão a "atual" do Windows; senão uma pausada (o Spotify tocando com uma aba parada)
+/// a sessão que está tocando; senão a "atual" do Windows (pausada/mudando/parada); senão qualquer outra pausada/parada
 fn pick_session(mgr: &GlobalSystemMediaTransportControlsSessionManager) -> Option<GlobalSystemMediaTransportControlsSession> {
     use GlobalSystemMediaTransportControlsSessionPlaybackStatus as PS;
     let cur = mgr.GetCurrentSession().ok();
     let status = |x: &GlobalSystemMediaTransportControlsSession| x.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).ok();
-    if let Some(c) = &cur {
-        if status(c) == Some(PS::Playing) {
-            return cur;
-        }
+    let cur_st = cur.as_ref().and_then(&status);
+    if cur_st == Some(PS::Playing) {
+        return cur;
     }
     let mut paused = None;
+    let mut stopped = None;
     if let Ok(all) = mgr.GetSessions() {
         for x in all {
             match status(&x) {
                 Some(PS::Playing) => return Some(x),
-                Some(PS::Paused) if paused.is_none() => paused = Some(x),
+                Some(PS::Paused | PS::Changing) if paused.is_none() => paused = Some(x),
+                Some(PS::Stopped) if stopped.is_none() => stopped = Some(x),
                 _ => {}
             }
         }
     }
-    cur.or(paused)
+    if matches!(cur_st, Some(PS::Paused | PS::Changing)) {
+        return cur;
+    }
+    paused.or(cur).or(stopped)
 }
 fn ticks_now() -> i64 {
     let ft = unsafe { GetSystemTimeAsFileTime() };
@@ -922,11 +969,61 @@ fn http_get(url: &str) -> Option<Vec<u8>> {
     use std::os::windows::process::CommandExt;
     let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
     let o = std::process::Command::new(format!("{sys}\\System32\\curl.exe"))
-        .args(["-s", "-f", "-L", "--max-time", "8", url])
+        .args(["-s", "-f", "-L", "--max-time", "10", url])
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .output()
         .ok()?;
     (o.status.success() && !o.stdout.is_empty()).then_some(o.stdout)
+}
+fn http_content_length(url: &str) -> u64 {
+    use std::os::windows::process::CommandExt;
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let Ok(o) = std::process::Command::new(format!("{sys}\\System32\\curl.exe"))
+        .args(["-s", "-f", "-I", "-L", "--max-time", "6", url])
+        .creation_flags(0x0800_0000)
+        .output() else { return 0 };
+    if !o.status.success() {
+        return 0;
+    }
+    let txt = String::from_utf8_lossy(&o.stdout);
+    let mut cl = 0u64;
+    for line in txt.lines() {
+        let low = line.trim().to_ascii_lowercase();
+        if let Some(rest) = low.strip_prefix("content-length:") {
+            if let Ok(v) = rest.trim().parse::<u64>() {
+                cl = v;
+            }
+        }
+    }
+    cl
+}
+fn http_get_to_file_progress(url: &str, dest: &std::path::Path, max_secs: u32, total_bytes: u64, on_pct: impl Fn(u8)) -> bool {
+    use std::os::windows::process::CommandExt;
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let secs = max_secs.to_string();
+    let Some(dest_str) = dest.to_str() else { return false };
+    let Ok(mut child) = std::process::Command::new(format!("{sys}\\System32\\curl.exe"))
+        .args(["-s", "-f", "-L", "--max-time", &secs, "-o", dest_str, url])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn() else { return false };
+    let mut step = 0u64;
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => return st.success(),
+            Ok(None) => {
+                step += 1;
+                let cur = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+                let pct = if total_bytes > 0 {
+                    ((cur.saturating_mul(100)) / total_bytes).clamp(2, 99) as u8
+                } else {
+                    ((step * 5).clamp(5, 92)) as u8
+                };
+                on_pct(pct);
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            Err(_) => return false,
+        }
+    }
 }
 fn decode_bytes(b: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     use comum::windows::Win32::Graphics::Imaging::*;
@@ -948,14 +1045,8 @@ fn decode_bytes(b: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
         Some((w, h, px))
     }
 }
-fn capa_da_internet(titulo: &str, artista: &str) -> Option<(u32, u32, Vec<u8>)> {
-    let mut t = titulo.to_string();
-    for corte in [" (feat", " (Feat", " [", " - "] {
-        if let Some(i) = t.find(corte).filter(|&i| i > 0) {
-            t.truncate(i);
-        }
-    }
-    let termo: String = format!("{artista} {t}")
+fn query_itunes_json(term: &str) -> Option<String> {
+    let encoded: String = term
         .bytes()
         .map(|c| match c {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' => (c as char).to_string(),
@@ -963,12 +1054,153 @@ fn capa_da_internet(titulo: &str, artista: &str) -> Option<(u32, u32, Vec<u8>)> 
             _ => format!("%{c:02X}"),
         })
         .collect();
-    let j = String::from_utf8_lossy(&http_get(&format!("https://itunes.apple.com/search?entity=song&limit=1&term={termo}"))?).to_string();
+    let j = String::from_utf8_lossy(&http_get(&format!("https://itunes.apple.com/search?entity=song&limit=1&term={encoded}"))?).to_string();
+    Some(j)
+}
+fn query_itunes_art(term: &str) -> Option<(u32, u32, Vec<u8>)> {
+    let j = query_itunes_json(term)?;
     let k = j.find("\"artworkUrl100\"")?;
     let a = k + j[k..].find("https://")?;
     let z = a + j[a..].find('"')?;
     let url = j[a..z].replace("100x100bb", "600x600bb");
     decode_bytes(&http_get(&url)?)
+}
+fn fetch_apple_motion_mp4(titulo: &str, artista: &str) -> Option<String> {
+    let mut t = titulo.to_string();
+    for corte in [" (feat", " (Feat", " [", " - "] {
+        if let Some(i) = t.find(corte).filter(|&i| i > 0) {
+            t.truncate(i);
+        }
+    }
+    let primary = artista.split(&[',', ';', '&'][..]).next().unwrap_or("").trim();
+    let mut j = None;
+    if !primary.is_empty() {
+        j = query_itunes_json(&format!("{primary} {t}")).filter(|s| s.contains("\"collectionViewUrl\""));
+    }
+    if j.is_none() && artista.trim() != primary && !artista.trim().is_empty() {
+        j = query_itunes_json(&format!("{artista} {t}")).filter(|s| s.contains("\"collectionViewUrl\""));
+    }
+    if j.is_none() {
+        j = query_itunes_json(t.trim()).filter(|s| s.contains("\"collectionViewUrl\""));
+    }
+    let j = j?;
+    let ck = j.find("\"collectionViewUrl\"")?;
+    let ca = ck + j[ck..].find("https://")?;
+    let cz = ca + j[ca..].find('"')?;
+    let album_url = &j[ca..cz];
+
+    let html_bytes = http_get(album_url)?;
+    let html = String::from_utf8_lossy(&html_bytes);
+    let mk = html.find("https://mvod.itunes.apple.com/")?;
+    let me = mk + html[mk..].find(".m3u8")? + 5;
+    let master_url = &html[mk..me];
+
+    let master_bytes = http_get(master_url)?;
+    let master = String::from_utf8_lossy(&master_bytes);
+    let sub_url = ["960x960.m3u8", "1080x1080.m3u8", "486x486.m3u8", ".m3u8"]
+        .iter()
+        .find_map(|pat| {
+            master
+                .lines()
+                .map(|l| l.trim())
+                .find(|l| !l.starts_with('#') && l.contains(pat) && !l.contains("iframes"))
+                .map(|l| {
+                    if l.starts_with("http") {
+                        l.to_string()
+                    } else if let Some(slash) = master_url.rfind('/') {
+                        format!("{}{}", &master_url[..=slash], l)
+                    } else {
+                        l.to_string()
+                    }
+                })
+        })?;
+
+    let sub_bytes = http_get(&sub_url)?;
+    let sub = String::from_utf8_lossy(&sub_bytes);
+    let mp4_rel = sub
+        .lines()
+        .map(|l| l.trim())
+        .find(|l| !l.starts_with('#') && l.contains(".mp4"))?;
+    let mp4_url = if mp4_rel.starts_with("http") {
+        mp4_rel.to_string()
+    } else if let Some(slash) = sub_url.rfind('/') {
+        format!("{}{}", &sub_url[..=slash], mp4_rel)
+    } else {
+        mp4_rel.to_string()
+    };
+
+    let cache_dir = std::env::var_os("LOCALAPPDATA")
+        .map(|p| std::path::PathBuf::from(p).join("WacOS").join("cache"))?;
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let h = hash_art(format!("{}|{}", titulo.trim().to_lowercase(), primary.to_lowercase()).as_bytes());
+    let dest = cache_dir.join(format!("anim_{h:016x}.mp4"));
+    if let Ok(md) = std::fs::metadata(&dest) {
+        if md.len() > 50_000 {
+            crate::bloqueio_midia::set_anim_progress(2, 100);
+            return Some(dest.to_string_lossy().into_owned());
+        }
+    }
+
+    crate::bloqueio_midia::set_anim_progress(1, 2);
+    let total_bytes = http_content_length(&mp4_url);
+    let tmp = cache_dir.join(format!("anim_{h:016x}.tmp"));
+    if !http_get_to_file_progress(&mp4_url, &tmp, 45, total_bytes, |pct| {
+        crate::bloqueio_midia::set_anim_progress(1, pct);
+    }) {
+        let _ = std::fs::remove_file(&tmp);
+        crate::bloqueio_midia::set_anim_progress(3, 0);
+        return None;
+    }
+    if std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0) < 50_000 {
+        let _ = std::fs::remove_file(&tmp);
+        crate::bloqueio_midia::set_anim_progress(3, 0);
+        return None;
+    }
+    let _ = std::fs::rename(&tmp, &dest);
+    crate::bloqueio_midia::set_anim_progress(2, 100);
+
+    if let Ok(rd) = std::fs::read_dir(&cache_dir) {
+        let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = rd
+            .filter_map(|e| e.ok())
+            .filter_map(|e| {
+                let p = e.path();
+                let name = p.file_name()?.to_string_lossy();
+                if name.starts_with("anim_") && name.ends_with(".mp4") {
+                    let mt = e.metadata().ok()?.modified().ok()?;
+                    Some((mt, p))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if files.len() > 6 {
+            files.sort_by_key(|(mt, _)| *mt);
+            for (_, old) in &files[..files.len() - 6] {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+    }
+    Some(dest.to_string_lossy().into_owned())
+}
+fn capa_da_internet(titulo: &str, artista: &str) -> Option<(u32, u32, Vec<u8>)> {
+    let mut t = titulo.to_string();
+    for corte in [" (feat", " (Feat", " [", " - "] {
+        if let Some(i) = t.find(corte).filter(|&i| i > 0) {
+            t.truncate(i);
+        }
+    }
+    let primary = artista.split(&[',', ';', '&'][..]).next().unwrap_or("").trim();
+    if !primary.is_empty() {
+        if let Some(res) = query_itunes_art(&format!("{primary} {t}")) {
+            return Some(res);
+        }
+    }
+    if artista.trim() != primary && !artista.trim().is_empty() {
+        if let Some(res) = query_itunes_art(&format!("{artista} {t}")) {
+            return Some(res);
+        }
+    }
+    query_itunes_art(t.trim())
 }
 /// GitHub #197: espera um pedido WinRT da mídia no máximo `ms`. O .get() esperava para sempre por um app que não
 /// responde (a thread da mídia parava e a ilha ficava presa no estado antigo); passado o prazo, o pedido é cancelado
@@ -1003,7 +1235,11 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
     use GlobalSystemMediaTransportControlsSessionPlaybackStatus as PS;
     let pi = ses.GetPlaybackInfo()?;
     let st = pi.PlaybackStatus()?;
-    let mut out = Media { has: st == PS::Playing || st == PS::Paused, playing: st == PS::Playing, ..Default::default() };
+    let mut out = Media {
+        has: matches!(st, PS::Playing | PS::Paused | PS::Changing | PS::Stopped),
+        playing: st == PS::Playing,
+        ..Default::default()
+    };
     if let Ok(c) = pi.Controls() {
         out.can_shuffle = c.IsShuffleEnabled().unwrap_or(false);
         out.can_repeat = c.IsRepeatEnabled().unwrap_or(false);
@@ -1018,6 +1254,7 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
     let p = espera(ses.TryGetMediaPropertiesAsync(), 3000)?;
     out.title = p.Title()?.to_string();
     out.artist = p.Artist()?.to_string();
+    out.album = p.AlbumTitle().map(|s| s.to_string()).unwrap_or_default();
     if out.title.is_empty() {
         out.has = false; // aba do navegador parada
     }
@@ -1060,12 +1297,13 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
     let need_art = new_track || art_empty;
     let mut settled = !need_art; // a capa desta faixa já está valendo
     let mut new_hash = 0u64;
+    let mut hi_upgrade: Option<(String, String, u64, u32, u32)> = None;
     if out.has && need_art {
         let dec = p.Thumbnail().ok().and_then(|t| espera(t.OpenReadAsync(), 3000).ok()).and_then(|st| central::decode_thumb(&st));
         match dec {
             Some((w, h, px)) => {
                 let mut img = ui::Img { w, h, px };
-                ui::downscale(&mut img, 256); // capa no máximo 256 px
+                ui::downscale(&mut img, 600); // capa em alta resolução (até 600px) para expandir nítida na tela de bloqueio
                 new_hash = hash_art(&img.px);
                 if new_track && !art_empty && new_hash == cur_hash && ret.vezes < 8 {
                     // a faixa mudou mas o app ainda manda a capa da anterior (Apple Music, issue #218): não grava essa
@@ -1073,6 +1311,9 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
                     ret.vezes += 1;
                     ret.logo = true;
                 } else {
+                    if (img.w < 360 || img.h < 360) && CAPA_BUSCA.load(Ordering::Relaxed) && !out.title.trim().is_empty() {
+                        hi_upgrade = Some((out.title.clone(), out.artist.clone(), new_hash, img.w, img.h));
+                    }
                     out.tint = art_tint(&img.px);
                     (out.aw, out.ah, out.art) = (img.w, img.h, img.px);
                     settled = true;
@@ -1089,7 +1330,7 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
                 match net {
                     Some((w, h, px)) => {
                         let mut img = ui::Img { w, h, px };
-                        ui::downscale(&mut img, 256);
+                        ui::downscale(&mut img, 600);
                         new_hash = hash_art(&img.px);
                         out.tint = art_tint(&img.px);
                         (out.aw, out.ah, out.art) = (img.w, img.h, img.px);
@@ -1103,6 +1344,7 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
             }
         }
     }
+    let mut anim_track_changed = false;
     with_m(|m| {
         if out.has && settled && need_art {
             // faixa nova (ou a capa chegou depois)
@@ -1111,11 +1353,97 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
             m.md.art_gen = m.md.art_gen.wrapping_add(1);
             m.art_hash = new_hash; // 0 quando a faixa nova não tem capa: a da anterior não vale mais
         }
-        let (art, aw, ah, tint, gen) = (std::mem::take(&mut m.md.art), m.md.aw, m.md.ah, m.md.tint, m.md.art_gen);
-        m.md = Media { art, aw, ah, tint, art_gen: gen, ..out.clone() };
+        if m.md.title != out.title || m.md.artist != out.artist || (!out.has && !m.md.anim_mp4.is_empty()) {
+            anim_track_changed = out.has && !out.title.trim().is_empty();
+            if !m.md.anim_mp4.is_empty() {
+                m.md.anim_mp4.clear();
+                m.md.anim_gen = m.md.anim_gen.wrapping_add(1);
+            }
+        }
+        let (art, aw, ah, tint, gen, anim_mp4, anim_gen) = (
+            std::mem::take(&mut m.md.art),
+            m.md.aw,
+            m.md.ah,
+            m.md.tint,
+            m.md.art_gen,
+            std::mem::take(&mut m.md.anim_mp4),
+            m.md.anim_gen,
+        );
+        m.md = Media { art, aw, ah, tint, art_gen: gen, anim_mp4, anim_gen, ..out.clone() };
     });
+    if anim_track_changed {
+        if !CAPA_BUSCA.load(Ordering::Relaxed) || !crate::bloqueio_midia::anim_enabled() {
+            crate::bloqueio_midia::set_anim_progress(0, 0);
+        } else {
+            let at = out.title.clone();
+            let aa = out.artist.clone();
+            std::thread::spawn(move || {
+                static ANIM_CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Option<String>>>> = std::sync::OnceLock::new();
+                let ck = format!("{}|{}", at.trim().to_lowercase(), aa.trim().to_lowercase());
+                let cached = ANIM_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new())).lock().unwrap().get(&ck).cloned();
+                let res = match cached {
+                    Some(v) => {
+                        match &v {
+                            Some(_) => crate::bloqueio_midia::set_anim_progress(2, 100),
+                            None => crate::bloqueio_midia::set_anim_progress(3, 0),
+                        }
+                        v
+                    }
+                    None => {
+                        crate::bloqueio_midia::set_anim_progress(0, 0);
+                        let fetched = fetch_apple_motion_mp4(&at, &aa);
+                        if fetched.is_none() {
+                            crate::bloqueio_midia::set_anim_progress(3, 0);
+                        }
+                        ANIM_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new())).lock().unwrap().insert(ck, fetched.clone());
+                        fetched
+                    }
+                };
+                if let Some(mp4) = res {
+                    let mut ok = false;
+                    with_m(|m| {
+                        if m.md.has && m.md.title == at && m.md.artist == aa {
+                            m.md.anim_mp4 = mp4;
+                            m.md.anim_gen = m.md.anim_gen.wrapping_add(1);
+                            ok = true;
+                        }
+                    });
+                    if ok {
+                        sync_auth_media();
+                    }
+                }
+            });
+        }
+    }
     if out.has && settled {
         *last_key = key; // só trava a faixa com a capa resolvida
+        if let Some((ht, ha, orig_hash, orig_w, orig_h)) = hi_upgrade {
+            std::thread::spawn(move || {
+                if let Some((nw, nh, npx)) = capa_da_internet(&ht, &ha) {
+                    if nw > orig_w || nh > orig_h {
+                        let mut hi = ui::Img { w: nw, h: nh, px: npx };
+                        ui::downscale(&mut hi, 600);
+                        let hi_hash = hash_art(&hi.px);
+                        let hi_tint = art_tint(&hi.px);
+                        let mut upgraded = false;
+                        with_m(|m| {
+                            if m.md.has && m.md.title == ht && m.md.artist == ha && m.art_hash == orig_hash {
+                                m.md.tint = hi_tint;
+                                m.md.aw = hi.w;
+                                m.md.ah = hi.h;
+                                m.md.art = hi.px;
+                                m.md.art_gen = m.md.art_gen.wrapping_add(1);
+                                m.art_hash = hi_hash;
+                                upgraded = true;
+                            }
+                        });
+                        if upgraded {
+                            sync_auth_media();
+                        }
+                    }
+                }
+            });
+        }
     }
     Ok(())
 }
@@ -1135,6 +1463,7 @@ fn media_thread() {
     loop {
         let poll_timeline = LETRA_ATIVA.load(Ordering::Relaxed) && crate::letra::tem();
         let (rebind, cmds, timeline_only) = {
+            sync_auth_media();
             let mut g = MMX.lock().unwrap();
             let playing = g.as_ref().is_some_and(|m| m.md.playing);
             let mut timeline_only = false;
@@ -1150,7 +1479,9 @@ fn media_thread() {
                 g = g2;
                 timeline_only = to.timed_out();
             } else if playing {
-                g = MCV.wait_while(g, |m| !m.as_ref().is_some_and(|m| m.wake)).unwrap();
+                let (g2, to) = MCV.wait_timeout_while(g, std::time::Duration::from_secs(10), |m| !m.as_ref().is_some_and(|m| m.wake)).unwrap();
+                g = g2;
+                timeline_only = to.timed_out();
             } else {
                 // nada tocando: olha de novo a cada 2 s (outro app pode ter começado sem virar a sessão "atual")
                 let (g2, to) = MCV.wait_timeout_while(g, std::time::Duration::from_secs(2), |m| !m.as_ref().is_some_and(|m| m.wake)).unwrap();

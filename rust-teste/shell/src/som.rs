@@ -460,6 +460,52 @@ fn set_default(id: &str) {
     read(true);
     menubar::sound_changed(true);
 }
+pub(crate) fn lock_audio_state() -> (u8, bool) {
+    unsafe {
+        let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let res = if let Some(e) = endpoint() {
+            let v = e.GetMasterVolumeLevelScalar().unwrap_or(1.0).clamp(0.0, 1.0);
+            let m = e.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+            ((v * 100.0).round().clamp(0.0, 100.0) as u8, m)
+        } else {
+            (100, false)
+        };
+        if ci.is_ok() {
+            CoUninitialize();
+        }
+        res
+    }
+}
+pub(crate) fn lock_toggle_mute() -> (u8, bool) {
+    unsafe {
+        let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let res = if let Some(e) = endpoint() {
+            let cur_m = e.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+            let next_m = !cur_m;
+            let _ = e.SetMute(next_m, &CTX_SHELL);
+            let v = e.GetMasterVolumeLevelScalar().unwrap_or(1.0).clamp(0.0, 1.0);
+            menubar::volume_agora(v, next_m);
+            menubar::sound_changed(false);
+            ((v * 100.0).round().clamp(0.0, 100.0) as u8, next_m)
+        } else {
+            (100, false)
+        };
+        if ci.is_ok() {
+            CoUninitialize();
+        }
+        res
+    }
+}
+pub(crate) fn lock_set_default_output(id: &str) {
+    unsafe {
+        let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
+        central::set_default_output(id);
+        menubar::sound_changed(true);
+        if ci.is_ok() {
+            CoUninitialize();
+        }
+    }
+}
 fn out_symbol(o: &Out) -> &'static str {
     let n = o.name.to_lowercase();
     if n.contains("airpods") {
