@@ -2998,8 +2998,9 @@ fn show_at(hit: i32, items: &[Item]) -> i32 {
 /// esconde a dona dos menus e devolve o foco à janela da frente
 fn devolve_frente() {
     unsafe {
+        let devolver_foco = GetForegroundWindow() == s().owner;
         let _ = ShowWindow(s().owner, SW_HIDE);
-        if !s().fg.0.is_null() && IsWindow(s().fg).as_bool() {
+        if devolver_foco && !s().fg.0.is_null() && IsWindow(s().fg).as_bool() {
             let _ = SetForegroundWindow(s().fg);
         }
     }

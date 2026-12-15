@@ -2079,80 +2079,99 @@ fn heal(a: &mut App) -> bool {
     true
 }
 /// abrir mexe com o disco e com o ativador: tudo numa thread com uma cópia do app (issue #32)
-// espera_abrir (issues #268 e #254): o app aberto pelo Spotlight/atalho aparecia na frente por um instante e voltava
-// para trás (o Windows devolvia a frente ao app de antes quando o Spotlight sumia, ou o app nem ganhava a frente quando
-// abria por outro processo). Ao abrir: a primeira janela de app que aparecer nos próximos 8 s fica na frente por 1,5 s.
+// A recuperação do Spotlight só devolve a frente a uma janela que já a recebeu
+// durante a abertura. Uma janela apenas mostrada em segundo plano não é candidata.
 static ABRINDO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static ABRIU: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
-static ABRIU_EM: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static ABRINDO_EV: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 static FOCUS_SWITCHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-unsafe extern "system" fn vigia_abriu(_: HWND, _: u32, id: usize, _: u32) {
-    use comum::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-    let h = HWND(ABRIU.load(Ordering::Relaxed) as *mut c_void);
-    let clicou = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0;
-    if h.0.is_null() || !IsWindow(h).as_bool() || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || clicou
-        || GetTickCount64() - ABRIU_EM.load(Ordering::Relaxed) > 3000
-    {
-        let _ = KillTimer(None, id);
-        let _ = ABRIU.compare_exchange(h.0 as isize, 0, Ordering::Relaxed, Ordering::Relaxed);
-        return;
-    }
-    let fg = GetForegroundWindow();
-    let (mut pa, mut pf) = (0u32, 0u32);
-    GetWindowThreadProcessId(h, Some(&mut pa));
-    if !fg.0.is_null() {
-        GetWindowThreadProcessId(fg, Some(&mut pf));
-    }
-    if fg == h || pf == pa {
-        return; // na frente (ou outra janela dele, como a principal depois da de abertura)
-    }
-    let mut c = [0u16; 64];
-    let n = if fg.0.is_null() { 0 } else { GetClassNameW(fg, &mut c) };
-    let cls = String::from_utf16_lossy(&c[..n.max(0) as usize]);
-    if !fg.0.is_null() && shell::nossa(fg) && GetAncestor(fg, GA_ROOT) == fg && IsWindowVisible(fg).as_bool() && !cls.starts_with("ShellSpotlight") {
-        return; // um painel nosso aberto depois (menu, Launchpad): fica
-    }
-    if ABRIU.compare_exchange(h.0 as isize, 0, Ordering::Relaxed, Ordering::Relaxed).is_err() {
-        return; // The user already selected a different window.
-    }
-    log!("apps: o app aberto foi para trás (frente: {cls}); trazendo de volta");
-    let _ = KillTimer(None, id);
-    shell::traz_pra_frente(h);
+static ENTRADA_ABRIR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[derive(Clone, Copy)]
+struct VigiaAbertura {
+    timer: usize,
+    h: HWND,
+    entrada: u32,
+    inicio: u64,
+    switches: u64,
 }
-unsafe extern "system" fn abriu_janela(_: comum::windows::Win32::UI::Accessibility::HWINEVENTHOOK, _: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
+impl VigiaAbertura {
+    fn vigente(self, agora: u64, entrada: Option<u32>, switches: u64) -> bool {
+        self.switches == switches && agora - self.inicio <= 3000 && entrada == Some(self.entrada)
+    }
+}
+thread_local! {
+    static VIGIA: std::cell::Cell<Option<VigiaAbertura>> = const { std::cell::Cell::new(None) };
+}
+
+#[test]
+fn launch_retry_stops_after_input_switch_or_timeout() {
+    let v = VigiaAbertura { timer: 1, h: HWND::default(), entrada: 99, inicio: 100, switches: 2 };
+    assert!(v.vigente(3100, Some(99), 2));
+    assert!(!v.vigente(200, Some(100), 2));
+    assert!(!v.vigente(200, None, 2));
+    assert!(!v.vigente(200, Some(99), 3));
+    assert!(!v.vigente(3101, Some(99), 2));
+}
+
+fn ultima_entrada() -> Option<u32> {
+    use comum::windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, ..Default::default() };
+    unsafe { GetLastInputInfo(&mut info) }.as_bool().then_some(info.dwTime)
+}
+
+unsafe extern "system" fn vigia_abriu(_: HWND, _: u32, id: usize, _: u32) {
+    let Some(vigia) = VIGIA.get() else { return };
+    if id != vigia.timer {
+        return;
+    }
+    let h = vigia.h;
+    let fg = GetForegroundWindow();
+    let vigente = vigia.vigente(GetTickCount64(), ultima_entrada(), FOCUS_SWITCHES.load(Ordering::SeqCst))
+        && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool();
+    if vigente && fg == h {
+        return;
+    }
+    let _ = KillTimer(None, id);
+    VIGIA.set(None);
+    if vigente && shell::nossa(fg) && shell::class_name(fg).starts_with("ShellSpotlight") {
+        let _ = SetForegroundWindow(h);
+    }
+}
+unsafe extern "system" fn abriu_janela(_: comum::windows::Win32::UI::Accessibility::HWINEVENTHOOK, _: u32, h: HWND, _: i32, _: i32, _: u32, evento: u32) {
     let switches = FOCUS_SWITCHES.load(Ordering::SeqCst);
-    let launch_started_at = ABRINDO.load(Ordering::SeqCst);
-    if obj != OBJID_WINDOW.0 || h.0.is_null() || launch_started_at == 0 {
+    let inicio = ABRINDO.load(Ordering::SeqCst);
+    if inicio == 0 || h.0.is_null() || (evento.wrapping_sub(inicio as u32) as i32) < 0 {
         return;
     }
-    if GetTickCount64() - launch_started_at > 8000 {
-        ABRINDO.store(0, Ordering::Relaxed);
+    let entrada = ENTRADA_ABRIR.load(Ordering::Relaxed);
+    if GetTickCount64() - inicio > 8000 || ultima_entrada() != Some(entrada) {
+        let _ = ABRINDO.compare_exchange(inicio, 0, Ordering::Relaxed, Ordering::Relaxed);
         return;
     }
-    if GetAncestor(h, GA_ROOT) != h || shell::nossa(h) || !is_taskbar_window(h) {
+    if GetForegroundWindow() != h || GetAncestor(h, GA_ROOT) != h || !is_taskbar_window(h) {
         return;
     }
-    if ABRINDO.compare_exchange(launch_started_at, 0, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+    if ABRINDO.compare_exchange(inicio, 0, Ordering::Relaxed, Ordering::Relaxed).is_err() {
         return;
     }
-    ABRIU.store(h.0 as isize, Ordering::Relaxed);
-    if FOCUS_SWITCHES.load(Ordering::SeqCst) != switches {
-        let _ = ABRIU.compare_exchange(h.0 as isize, 0, Ordering::Relaxed, Ordering::Relaxed);
-        return;
+    let timer = SetTimer(None, 0, 100, Some(vigia_abriu));
+    if timer != 0 {
+        VIGIA.set(Some(VigiaAbertura { timer, h, entrada, inicio: GetTickCount64(), switches }));
     }
-    ABRIU_EM.store(GetTickCount64(), Ordering::Relaxed);
-    SetTimer(None, 0, 100, Some(vigia_abriu));
 }
 pub fn espera_abrir() {
     use comum::windows::Win32::UI::Accessibility::SetWinEventHook;
-    ABRINDO.store(unsafe { GetTickCount64() }, Ordering::Relaxed);
+    if let Some(vigia) = VIGIA.take() {
+        unsafe { let _ = KillTimer(None, vigia.timer); }
+    }
+    cancel_launch_focus();
+    let Some(entrada) = ultima_entrada() else { return };
+    ENTRADA_ABRIR.store(entrada, Ordering::Relaxed);
+    ABRINDO.store(unsafe { GetTickCount64() }, Ordering::SeqCst);
     if ABRINDO_EV.load(Ordering::Relaxed) == 0 {
-        let ev = unsafe { SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(abriu_janela), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio()) };
+        let ev = unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(abriu_janela), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio()) };
         ABRINDO_EV.store(ev.0 as isize, Ordering::Relaxed);
-        // os apps com a animação de abrir (Terminal, Calculadora, Monitor...) aparecem escondidos (DWMWA_CLOAK) e só
-        // depois descobrem: no EVENT_OBJECT_SHOW a janela ainda está escondida e o is_taskbar_window recusa. Sem ouvir o
-        // EVENT_OBJECT_UNCLOAKED, o app aberto pelo Dock ou pelo Spotlight ficava atrás da janela da frente
+        // A janela em primeiro plano ainda pode estar oculta durante a animação de abertura.
         unsafe { SetWinEventHook(EVENT_OBJECT_UNCLOAKED, EVENT_OBJECT_UNCLOAKED, None, Some(abriu_janela), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio()) };
     }
 }
@@ -2160,7 +2179,6 @@ pub fn espera_abrir() {
 pub fn cancel_launch_focus() {
     ABRINDO.store(0, Ordering::SeqCst);
     FOCUS_SWITCHES.fetch_add(1, Ordering::SeqCst);
-    ABRIU.store(0, Ordering::Relaxed);
 }
 
 pub fn launch(a: &mut App, args: &str) {

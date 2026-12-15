@@ -32,6 +32,10 @@ pub fn caminho_de_jogo(c: &str) -> bool {
     ];
     P.iter().any(|p| c.contains(p))
 }
+/// Apps que usam a faixa do título para abas e comandos do documento.
+pub fn barra_de_documentos(exe: &str) -> bool {
+    matches!(exe, "wps.exe" | "et.exe" | "wpp.exe" | "wpspdf.exe" | "tencentdocs.exe")
+}
 /// motores de jogo (classe da janela principal)
 /// janelas com a barra desenhada pelo próprio app que não são Chromium e recebem os botões do Mac experimentais
 /// (barra_mac_propria): WinUI 3 (WhatsApp, Fotos, Paint),
@@ -120,4 +124,14 @@ pub fn programa_chromium(orig: &str) -> bool {
     }
     let pasta = pasta_de(orig);
     ["resources.pak", "chrome_100_percent.pak", "icudtl.dat", "v8_context_snapshot.bin", "snapshot_blob.bin"].iter().filter(|f| existe(&format!("{pasta}\\{f}"))).count() >= 2
+}
+
+#[test]
+fn document_title_bars_match_only_the_intended_executables() {
+    for exe in ["wps.exe", "et.exe", "wpp.exe", "wpspdf.exe", "tencentdocs.exe"] {
+        assert!(barra_de_documentos(exe), "{exe}");
+    }
+    for exe in ["notepad.exe", "chrome.exe", "mywps.exe", "wpshelper.exe", "tencentdocs-helper.exe"] {
+        assert!(!barra_de_documentos(exe), "{exe}");
+    }
 }
