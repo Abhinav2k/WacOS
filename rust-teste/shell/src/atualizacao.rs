@@ -91,7 +91,7 @@ fn checar() {
         log!("atualização: não deu para conferir ({erro})");
         return;
     }
-    if novo.is_empty() || novo == atual {
+    if !comum::versao::newer(&novo, &atual) {
         return;
     }
     *ACHADO.lock().unwrap() = (atual, novo, n);
