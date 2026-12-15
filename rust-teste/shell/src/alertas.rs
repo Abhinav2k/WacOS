@@ -139,11 +139,18 @@ fn empilha2() -> bool {
     let f = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     [0usize, 1].iter().any(|&i| ui::text_width(&f, &label(i)) + 16.0 > bw)
 }
+/// largura dos três botões do alerta largo: 85,5 de piso, e os rótulos compridos (vietnamita, polonês...) alargam todos
+/// por igual em vez de passar por cima do vizinho
+fn wide_bw() -> f32 {
+    let f = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
+    let n = if g().id_third != 0 { 3 } else { 2 };
+    (0..n).map(|i| ui::text_width(&f, &label(i)) + 20.0).fold(85.5f32, f32::max)
+}
 fn aw() -> f32 {
     if leo() {
         L_W
     } else if golden_wide() {
-        404.0
+        404.0f32.max(12.5 + 3.0 * wide_bw() + 2.0 * 8.5 + 12.5)
     } else {
         AW0
     }
@@ -439,7 +446,7 @@ unsafe fn paint_golden_wide(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
     }
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     let order = [2usize, 0, 1]; // da esquerda: o terceiro, Cancelar, o de confirmar
-    let (bw, gap, by) = (85.5, 8.5, h - 13.0 - 19.5);
+    let (bw, gap, by) = (wide_bw(), 8.5, h - 13.0 - 19.5);
     let mut x = w_ - 12.5 - 3.0 * bw - 2.0 * gap;
     for &i in &order {
         let r = rf(x, by, x + bw, by + 19.5);
