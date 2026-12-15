@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
 use comum::windows::Win32::Graphics::Dwm::*;
-use comum::windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, GetWindowRgnBox, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use comum::windows::Win32::Graphics::Gdi::{ClientToScreen, CreateRectRgn, GetMonitorInfoW, GetWindowRgnBox, MonitorFromRect, MonitorFromWindow, SetWindowRgn, HRGN, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use comum::windows::Win32::System::SystemInformation::GetTickCount;
 use comum::windows::Win32::UI::Accessibility::*;
 use comum::windows::Win32::UI::HiDpi::*;
@@ -20,6 +20,17 @@ use crate::palco;
 use crate::{anim, apps, dock, log, principal, shell};
 
 static SLIDING: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+/// maximizadas de moldura própria recortadas na área de trabalho (janela, recorte relativo à janela)
+static RECORTADAS: Mutex<Vec<(isize, RECT)>> = Mutex::new(Vec::new());
+/// tira o recorte posto por nós (a janela saiu de maximizada ou voltou a caber)
+unsafe fn tira_recorte(h: HWND) {
+    let k = h.0 as isize;
+    let mut l = RECORTADAS.lock().unwrap();
+    if l.iter().any(|(x, _)| *x == k) {
+        l.retain(|(x, _)| *x != k);
+        let _ = SetWindowRgn(h, HRGN::default(), true);
+    }
+}
 struct S {
     hook_move: HWINEVENTHOOK,
     hook_show: HWINEVENTHOOK,
@@ -366,6 +377,7 @@ pub fn maximizada(h: HWND) {
             }
         }
         if !IsZoomed(h).as_bool() || IsIconic(h).as_bool() {
+            tira_recorte(h);
             st.feitas.retain(|x| *x != k);
             st.antes.remove(&k);
             return;
@@ -373,9 +385,12 @@ pub fn maximizada(h: HWND) {
         if !IsWindowVisible(h).as_bool() || apps::is_shell_window(h) || st.feitas.contains(&k) {
             return;
         }
-        if GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0 || !GetPropW(h, w!("MacJanela")).is_invalid() {
+        if !GetPropW(h, w!("MacJanela")).is_invalid() {
             return; // a da DLL usa o ampliar
         }
+        // moldura própria (Electron sem moldura e afins): maximizada, ela pinta também a borda de 8 px que o Windows deixa
+        // para fora da área de trabalho, e essa faixa escura aparecia através da barra de menus (a barra parecia cortada)
+        let sem_titulo = GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0;
         let hm = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
         let wa = principal::work_area_for(hm);
         let mut wr = RECT::default();
@@ -389,7 +404,39 @@ pub fn maximizada(h: HWND) {
         // a borda invisível de redimensionar fica para fora numa maximizada comum: só corrige quem passa dela
         let dpi = GetDpiForWindow(h);
         let borda = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) + 2;
-        if fb.top >= wa.top - borda && fb.bottom <= wa.bottom + borda {
+        if sem_titulo {
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if !GetMonitorInfoW(hm, &mut mi).as_bool() {
+                return;
+            }
+            let m = mi.rcMonitor;
+            // tela cheia de verdade (jogo sem borda) cobre o monitor: nunca mexe
+            if (fb.top <= m.top && fb.bottom >= m.bottom) || (fb.top >= wa.top && fb.bottom <= wa.bottom && fb.left >= wa.left && fb.right <= wa.right) {
+                tira_recorte(h);
+                return;
+            }
+            // o Chromium ignora o SetWindowPos numa maximizada: em vez de mover, recorta a janela na área de trabalho (a faixa
+            // de fora deixa de ser desenhada; o conteúdo continua igual)
+            let rel = RECT { left: (wa.left - wr.left).max(0), top: (wa.top - wr.top).max(0), right: (wa.right - wr.left).min(wr.right - wr.left), bottom: (wa.bottom - wr.top).min(wr.bottom - wr.top) };
+            let mut l = RECORTADAS.lock().unwrap();
+            if l.iter().any(|(x, r)| *x == k && *r == rel) {
+                return;
+            }
+            let nossa = l.iter().any(|(x, _)| *x == k);
+            let mut bx = RECT::default();
+            if !nossa && GetWindowRgnBox(h, &mut bx).0 != 0 {
+                return; // a janela já tem uma região do próprio app
+            }
+            if l.len() > 64 {
+                l.clear();
+            }
+            l.retain(|(x, _)| *x != k);
+            l.push((k, rel));
+            drop(l);
+            let _ = SetWindowRgn(h, CreateRectRgn(rel.left, rel.top, rel.right, rel.bottom), true);
+            log!("limites: maximizada sem moldura '{}' passava da área de trabalho: recortada nela", shell::class_name(h));
+            return;
+        } else if fb.top >= wa.top - borda && fb.bottom <= wa.bottom + borda {
             return;
         }
         if st.feitas.len() > 64 {
