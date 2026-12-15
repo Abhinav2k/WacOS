@@ -123,6 +123,21 @@ pub fn programa_chromium(orig: &str) -> bool {
         return true;
     }
     let pasta = pasta_de(orig);
+    if pacotes_chromium(pasta) {
+        return true;
+    }
+    // o VS Code novo guarda os pacotes numa subpasta com o começo do commit no nome (fd90a6deb0\), e ao lado do .exe não
+    // sobra nenhum. As pastas do Windows ficam fora: não têm Electron e listar o System32 custa caro (PR #20)
+    !c.contains("\\windows\\")
+        && std::fs::read_dir(pasta).is_ok_and(|d| {
+            d.flatten().any(|e| {
+                let nome = e.file_name();
+                let nome = nome.to_string_lossy();
+                nome.len() >= 8 && nome.bytes().all(|b| b.is_ascii_hexdigit()) && pacotes_chromium(&format!("{pasta}\\{nome}"))
+            })
+        })
+}
+fn pacotes_chromium(pasta: &str) -> bool {
     ["resources.pak", "chrome_100_percent.pak", "icudtl.dat", "v8_context_snapshot.bin", "snapshot_blob.bin"].iter().filter(|f| existe(&format!("{pasta}\\{f}"))).count() >= 2
 }
 
@@ -134,4 +149,24 @@ fn document_title_bars_match_only_the_intended_executables() {
     for exe in ["notepad.exe", "chrome.exe", "mywps.exe", "wpshelper.exe", "tencentdocs-helper.exe"] {
         assert!(!barra_de_documentos(exe), "{exe}");
     }
+}
+
+#[test]
+fn electron_ao_lado_ou_na_subpasta_do_commit() {
+    let raiz = std::env::temp_dir().join(format!("wacos-jogos-{}", std::process::id()));
+    // (programa, pasta dos pacotes, quantos pacotes, é Chromium?)
+    let casos = [("lado", "", 2, true), ("commit", "fd90a6deb0", 2, true), ("um_so", "fd90a6deb0", 1, false), ("outra", "resources", 2, false), ("curta", "fd90", 2, false)];
+    let achados: Vec<bool> = casos
+        .iter()
+        .map(|(app, sub, n, _)| {
+            let pasta = raiz.join(app).join(sub);
+            std::fs::create_dir_all(&pasta).unwrap();
+            for f in ["resources.pak", "icudtl.dat"].iter().take(*n) {
+                std::fs::write(pasta.join(f), "").unwrap();
+            }
+            programa_chromium(&raiz.join(app).join("App.exe").to_string_lossy())
+        })
+        .collect();
+    let _ = std::fs::remove_dir_all(&raiz);
+    assert_eq!(achados, casos.map(|c| c.3));
 }
