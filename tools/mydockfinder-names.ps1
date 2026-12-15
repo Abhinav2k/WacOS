@@ -22,8 +22,17 @@ function Save-Names([string]$Path, [string]$Before, [string]$After) {
     # File.Replace mantém uma cópia exata e troca o arquivo inteiro numa operação.
     $temporary = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
     $backup = "$Path.wacos-$([guid]::NewGuid().ToString('N')).bak"
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $encoding = [Text.UTF8Encoding]::new($false)
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xff -and $bytes[1] -eq 0xfe) {
+        $encoding = [Text.UnicodeEncoding]::new($false, $true)
+    } elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 0xfe -and $bytes[1] -eq 0xff) {
+        $encoding = [Text.UnicodeEncoding]::new($true, $true)
+    } elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xef -and $bytes[1] -eq 0xbb -and $bytes[2] -eq 0xbf) {
+        $encoding = [Text.UTF8Encoding]::new($true)
+    }
     try {
-        [IO.File]::WriteAllText($temporary, $After, [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($temporary, $After, $encoding)
         [IO.File]::Replace($temporary, $Path, $backup)
         Write-Host "Nomes atualizados em $Path"
     } finally {
@@ -49,16 +58,14 @@ if (Test-Path -LiteralPath $ini) {
 
 Get-ChildItem -LiteralPath $DockDirectory -Filter 'padconfig*.xml' | ForEach-Object {
     $before = [IO.File]::ReadAllText($_.FullName)
-    $document = [xml]::new()
-    $document.PreserveWhitespace = $true
-    $document.LoadXml($before)
-    $changed = $false
-    foreach ($entry in $document.SelectNodes('//*[@path]')) {
-        $stem = [IO.Path]::GetFileNameWithoutExtension($entry.GetAttribute('path'))
-        if ($names.ContainsKey($stem) -and ($entry.InnerText -ieq $stem -or $entry.InnerText -ieq "$stem.exe")) {
-            $entry.InnerText = $names[$stem]
-            $changed = $true
-        }
-    }
-    if ($changed) { Save-Names $_.FullName $before $document.OuterXml }
+    # Preserva integralmente a estrutura e a formatação usadas pelo leitor do MyDockFinder.
+    $after = [regex]::Replace($before, '(<ico\d+\b[^>]*\bpath="([^"]+)"[^>]*>)([^<]*)(</ico\d+>)', {
+        param($entry)
+        $path = [Net.WebUtility]::HtmlDecode($entry.Groups[2].Value)
+        $stem = [IO.Path]::GetFileNameWithoutExtension($path)
+        $label = [Net.WebUtility]::HtmlDecode($entry.Groups[3].Value)
+        if (!$names.ContainsKey($stem) -or ($label -ine $stem -and $label -ine "$stem.exe")) { return $entry.Value }
+        return $entry.Groups[1].Value + [Security.SecurityElement]::Escape($names[$stem]) + $entry.Groups[4].Value
+    })
+    Save-Names $_.FullName $before $after
 }
