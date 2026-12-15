@@ -980,6 +980,7 @@ pub fn theme_is_light() -> bool {
 }
 pub fn set_wallpaper(p: &str) -> bool {
     crate::set_setting("fundo_dinamico", ""); // escolha comum desliga o par claro/escuro (o quadro dinâmico liga de novo depois)
+    crate::set_setting("fundo_slideshow", ""); // escolha comum desliga a apresentação de slides (o quadro de pasta liga de novo depois)
     let alvo = WALL_ALVO.load(Ordering::Relaxed);
     if alvo > 0 && wall_monitors().len() > 1 {
         return set_wallpaper_monitor(p, alvo as usize - 1);

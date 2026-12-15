@@ -579,6 +579,9 @@ pub fn text_raw(c: &Ctx, s: &str, r: RectF, tf: &IDWriteTextFormat, cor: Cor) {
 }
 static TEXT_W_CACHE: Global<Option<HashMap<(usize, usize, String), f32>>> = Global::new(None);
 static TEXT_H_CACHE: Global<Option<HashMap<(usize, usize, u32, String), f32>>> = Global::new(None);
+pub fn body_font() -> IDWriteTextFormat {
+    a().f.body.clone()
+}
 pub fn text_width(s: &str, tf: &IDWriteTextFormat) -> f32 {
     text_width_literal(&tr(s), tf)
 }
@@ -970,6 +973,21 @@ fn bitmap_cached(
 /// menu do Mac embaixo de anchor (DIP); índice ou -1
 pub fn menu(anchor: RectF, opts: &[String], cur: i32) -> i32 {
     let items: Vec<Item> = opts.iter().enumerate().map(|(i, o)| Item::new(tr(o), i as i32 + 1).checked(i as i32 == cur)).collect();
+    let p = app2d::to_screen(a().hwnd, (anchor.left * a().scale) as i32, (anchor.bottom * a().scale) as i32);
+    let id = ctxmenu::show_items(a().hwnd, p, &items);
+    invalidate();
+    if id > 0 {
+        id - 1
+    } else {
+        -1
+    }
+}
+pub fn menu_icons(anchor: RectF, opts: &[(&str, u16)], cur: i32) -> i32 {
+    let items: Vec<Item> = opts
+        .iter()
+        .enumerate()
+        .map(|(i, &(o, ic))| Item::new(tr(o), i as i32 + 1).icon(ic).checked(i as i32 == cur))
+        .collect();
     let p = app2d::to_screen(a().hwnd, (anchor.left * a().scale) as i32, (anchor.bottom * a().scale) as i32);
     let id = ctxmenu::show_items(a().hwnd, p, &items);
     invalidate();
