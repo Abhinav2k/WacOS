@@ -799,7 +799,21 @@ fn media_wake(rebind: bool) {
 pub fn media_wake_lock() {
     media_wake(true);
 }
+fn live_playback_pos(pos: f64, at_ms: f64, len: f64, playing: bool, has: bool, now_ms: f64) -> f64 {
+    let mut live = if pos.is_finite() && pos > 0.0 { pos } else { 0.0 };
+    if playing && has && now_ms.is_finite() && at_ms.is_finite() {
+        let dt = (now_ms - at_ms) / 1000.0;
+        if dt > 0.0 && dt < 6.0 * 3600.0 {
+            live += dt;
+        }
+    }
+    if len.is_finite() && len > 1.0 {
+        live = live.min(len);
+    }
+    live
+}
 fn sync_auth_media() {
+    let now_ms = anim::now();
     let snap = with_m(|m| {
         let d = &m.md;
         let need_art = d.has && !d.art.is_empty() && crate::bloqueio_midia::needs_art(d.art_gen);
@@ -814,11 +828,12 @@ fn sync_auth_media() {
             flags |= 1 << 2;
         }
         flags |= ((d.repeat.clamp(0, 2) as u32) & 0x3) << 3;
+        let live_pos = live_playback_pos(d.pos, d.at, d.len, d.playing, d.has, now_ms);
         (
             d.has,
             d.playing,
             d.tint,
-            d.pos,
+            live_pos,
             d.len,
             d.title.clone(),
             d.artist.clone(),
@@ -936,8 +951,10 @@ fn refresh_timeline(ses: &GlobalSystemMediaTransportControlsSession) -> Result<b
         if !m.md.has || len <= 1.0 {
             return;
         }
-        let expected = m.md.pos + if m.md.playing { (now - m.md.at).max(0.0) / 1000.0 } else { 0.0 };
-        if is_seek(expected, pos) {
+        let expected = live_playback_pos(m.md.pos, m.md.at, m.md.len, m.md.playing, m.md.has, now);
+        // Pequeno atraso de GSMTC (<1,8 s atrás do relógio local enquanto toca) não deve puxar a barra para trás.
+        let backward_jitter = m.md.playing && pos < expected && (expected - pos) < 1.8;
+        if !backward_jitter && is_seek(expected, pos) {
             m.md.pos = pos;
             m.md.len = len;
             m.md.start = start;
@@ -1045,57 +1062,375 @@ fn decode_bytes(b: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
         Some((w, h, px))
     }
 }
-fn query_itunes_json(term: &str) -> Option<String> {
-    let encoded: String = term
-        .bytes()
+struct ItunesSong {
+    artist: String,
+    track: String,
+    collection: String,
+    collection_url: String,
+    artwork_100: String,
+}
+fn url_encode_term(term: &str) -> String {
+    term.bytes()
         .map(|c| match c {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' => (c as char).to_string(),
             b' ' => "+".to_string(),
             _ => format!("%{c:02X}"),
         })
-        .collect();
-    let j = String::from_utf8_lossy(&http_get(&format!("https://itunes.apple.com/search?entity=song&limit=1&term={encoded}"))?).to_string();
-    Some(j)
+        .collect()
 }
-fn query_itunes_art(term: &str) -> Option<(u32, u32, Vec<u8>)> {
-    let j = query_itunes_json(term)?;
-    let k = j.find("\"artworkUrl100\"")?;
-    let a = k + j[k..].find("https://")?;
-    let z = a + j[a..].find('"')?;
-    let url = j[a..z].replace("100x100bb", "600x600bb");
-    decode_bytes(&http_get(&url)?)
+fn norm_words(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut last_space = true;
+    for ch in s.chars() {
+        for lc in ch.to_lowercase() {
+            if lc.is_alphanumeric() {
+                out.push(lc);
+                last_space = false;
+            } else if !last_space {
+                out.push(' ');
+                last_space = true;
+            }
+        }
+    }
+    out.trim().to_string()
 }
-fn fetch_apple_motion_mp4(titulo: &str, artista: &str) -> Option<String> {
-    let mut t = titulo.to_string();
-    for corte in [" (feat", " (Feat", " [", " - "] {
-        if let Some(i) = t.find(corte).filter(|&i| i > 0) {
+fn strip_enclosed_tags(input: &str, only_version_or_noise: bool) -> String {
+    let mut s = input.to_string();
+    loop {
+        let trimmed = s.trim_end();
+        let mut cut = None;
+        for (open, close) in [('(', ')'), ('[', ']')] {
+            if trimmed.ends_with(close) {
+                if let Some(idx) = trimmed.rfind(open) {
+                    let inner = trimmed[idx + 1..trimmed.len() - 1].to_lowercase();
+                    let is_noise = open == '['
+                        || inner.contains("official")
+                        || inner.contains("lyric")
+                        || inner.contains("audio")
+                        || inner.contains("video")
+                        || inner.contains("visualizer")
+                        || inner.starts_with("feat")
+                        || inner.starts_with("ft.")
+                        || inner.starts_with("ft ")
+                        || inner.starts_with("with ")
+                        || matches!(inner.trim(), "hd" | "hq" | "4k" | "mv" | "m/v" | "explicit");
+                    let is_ver = inner.contains("acoustic")
+                        || inner.contains("remix")
+                        || inner.contains("live")
+                        || inner.contains("remaster")
+                        || inner.contains("version")
+                        || inner.contains("edit")
+                        || inner.contains("slowed")
+                        || inner.contains("sped up")
+                        || inner.contains("deluxe")
+                        || inner.contains("instrumental");
+                    if is_noise || (!only_version_or_noise && is_ver) {
+                        cut = Some(idx);
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(idx) = cut {
+            let candidate = trimmed[..idx].trim();
+            if !candidate.is_empty() {
+                s = candidate.to_string();
+                continue;
+            }
+        }
+        break;
+    }
+    s.trim().to_string()
+}
+fn strip_trailing_dash_tag(s: &str, include_versions: bool) -> String {
+    let mut out = s.trim().to_string();
+    for sep in [" - ", " – ", " — "] {
+        if let Some(idx) = out.rfind(sep) {
+            let rhs = out[idx + sep.len()..].to_lowercase();
+            let is_noise = rhs.contains("official")
+                || rhs.contains("lyric")
+                || rhs.contains("audio")
+                || rhs.contains("video")
+                || rhs.contains("topic")
+                || (include_versions
+                    && (rhs.contains("remaster")
+                        || rhs.contains("acoustic")
+                        || rhs.contains("remix")
+                        || rhs.contains("live")
+                        || rhs.contains("radio edit")
+                        || rhs.contains("version")
+                        || rhs.contains("single")
+                        || rhs == "ep"));
+            if is_noise && !out[..idx].trim().is_empty() {
+                out = out[..idx].trim().to_string();
+            }
+        }
+    }
+    out
+}
+fn clean_artist_str(raw: &str) -> String {
+    let mut a = raw.trim().to_string();
+    for sep in [" • ", " · ", " | "] {
+        if let Some(i) = a.find(sep) {
+            if !a[..i].trim().is_empty() {
+                a.truncate(i);
+            }
+        }
+    }
+    a = strip_trailing_dash_tag(&a, true);
+    let low = a.to_lowercase();
+    if low.ends_with("vevo") && a.len() > 7 {
+        a.truncate(a.len() - 4);
+    }
+    a.trim().to_string()
+}
+fn primary_artist_str(clean_artist: &str) -> String {
+    let mut best = clean_artist.trim();
+    for sep in [",", ";", "&", " x ", " X ", " ft.", " Ft.", " feat.", " Feat."] {
+        if let Some(i) = best.find(sep) {
+            let cand = best[..i].trim();
+            if !cand.is_empty() {
+                best = cand;
+            }
+        }
+    }
+    best.trim().to_string()
+}
+fn split_artist_tokens(s: &str) -> Vec<String> {
+    let replaced = s
+        .replace('&', ",")
+        .replace(';', ",")
+        .replace(" feat. ", ",")
+        .replace(" Feat. ", ",")
+        .replace(" ft. ", ",")
+        .replace(" Ft. ", ",")
+        .replace(" featuring ", ",")
+        .replace(" x ", ",")
+        .replace(" X ", ",");
+    replaced
+        .split(',')
+        .map(norm_words)
+        .filter(|t| t.len() >= 2)
+        .collect()
+}
+fn artists_match(playing_artist: &str, primary_artist: &str, itunes_artist: &str) -> bool {
+    let pa_norm = norm_words(primary_artist);
+    if pa_norm.is_empty() {
+        return true;
+    }
+    let ia_norm = norm_words(itunes_artist);
+    if ia_norm.is_empty() {
+        return false;
+    }
+    if ia_norm == pa_norm || ia_norm.contains(&pa_norm) || pa_norm.contains(&ia_norm) {
+        return true;
+    }
+    let mut p_toks = split_artist_tokens(playing_artist);
+    if !p_toks.contains(&pa_norm) {
+        p_toks.push(pa_norm);
+    }
+    let i_toks = split_artist_tokens(itunes_artist);
+    for pt in &p_toks {
+        for it in &i_toks {
+            if pt == it || (pt.len() >= 4 && it.contains(pt.as_str())) || (it.len() >= 4 && pt.contains(it.as_str())) {
+                return true;
+            }
+        }
+    }
+    false
+}
+fn titles_match(base_title: &str, itunes_track: &str) -> bool {
+    let bt = norm_words(base_title);
+    let it = norm_words(&strip_enclosed_tags(itunes_track, false));
+    if bt.is_empty() || it.is_empty() {
+        return false;
+    }
+    if bt == it || it.contains(&bt) || bt.contains(&it) {
+        return true;
+    }
+    let b_words: Vec<&str> = bt.split_whitespace().filter(|w| w.len() >= 2).collect();
+    let i_words: Vec<&str> = it.split_whitespace().collect();
+    if b_words.is_empty() {
+        return false;
+    }
+    let hits = b_words.iter().filter(|w| i_words.contains(w)).count();
+    hits * 2 >= b_words.len()
+}
+fn clean_track_artist_for_lookup(titulo: &str, artista: &str, album: &str) -> (String, String, String, String, String) {
+    let mut full_artist = clean_artist_str(artista);
+    let mut t = titulo.trim().to_string();
+    if let Some(i) = t.find(" | ") {
+        if !t[..i].trim().is_empty() {
             t.truncate(i);
         }
     }
-    let primary = artista.split(&[',', ';', '&'][..]).next().unwrap_or("").trim();
-    let mut j = None;
-    if !primary.is_empty() {
-        j = query_itunes_json(&format!("{primary} {t}")).filter(|s| s.contains("\"collectionViewUrl\""));
+    let mut primary = primary_artist_str(&full_artist);
+    for sep in [" - ", " – ", " — "] {
+        if let Some(idx) = t.find(sep) {
+            let lhs = t[..idx].trim();
+            let rhs = t[idx + sep.len()..].trim();
+            if !lhs.is_empty() && !rhs.is_empty() {
+                let lhs_is_artist = primary.is_empty()
+                    || artists_match(&full_artist, &primary, &clean_artist_str(lhs));
+                if lhs_is_artist {
+                    if primary.is_empty() {
+                        full_artist = clean_artist_str(lhs);
+                        primary = primary_artist_str(&full_artist);
+                    }
+                    t = rhs.to_string();
+                    break;
+                }
+            }
+        }
     }
-    if j.is_none() && artista.trim() != primary && !artista.trim().is_empty() {
-        j = query_itunes_json(&format!("{artista} {t}")).filter(|s| s.contains("\"collectionViewUrl\""));
+    let clean_t = strip_trailing_dash_tag(&strip_enclosed_tags(&t, true), false);
+    let base_t = strip_trailing_dash_tag(&strip_enclosed_tags(&clean_t, false), true);
+    let clean_al = strip_trailing_dash_tag(&strip_enclosed_tags(album.trim(), true), true);
+    (clean_t, base_t, full_artist, primary, clean_al)
+}
+fn query_itunes_songs(term: &str, limit: usize) -> Vec<ItunesSong> {
+    if term.trim().is_empty() {
+        return Vec::new();
     }
-    if j.is_none() {
-        j = query_itunes_json(t.trim()).filter(|s| s.contains("\"collectionViewUrl\""));
-    }
-    let j = j?;
-    let ck = j.find("\"collectionViewUrl\"")?;
-    let ca = ck + j[ck..].find("https://")?;
-    let cz = ca + j[ca..].find('"')?;
-    let album_url = &j[ca..cz];
-
-    let html_bytes = http_get(album_url)?;
-    let html = String::from_utf8_lossy(&html_bytes);
+    let encoded = url_encode_term(term);
+    let Some(bytes) = http_get(&format!("https://itunes.apple.com/search?entity=song&limit={limit}&term={encoded}")) else {
+        return Vec::new();
+    };
+    let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.get("results").and_then(|r| r.as_array()) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|item| {
+            let collection_url = item.get("collectionViewUrl").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let artwork_100 = item.get("artworkUrl100").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if collection_url.is_empty() && artwork_100.is_empty() {
+                return None;
+            }
+            Some(ItunesSong {
+                artist: item.get("artistName").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                track: item.get("trackName").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                collection: item.get("collectionName").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                collection_url,
+                artwork_100,
+            })
+        })
+        .collect()
+}
+fn canonical_album_url(url: &str) -> &str {
+    url.split('?').next().unwrap_or(url)
+}
+fn extract_mvod_m3u8(html: &str) -> Option<String> {
     let mk = html.find("https://mvod.itunes.apple.com/")?;
     let me = mk + html[mk..].find(".m3u8")? + 5;
-    let master_url = &html[mk..me];
+    Some(html[mk..me].to_string())
+}
+fn query_itunes_art(term: &str, primary_artist: &str) -> Option<(u32, u32, Vec<u8>)> {
+    let songs = query_itunes_songs(term, 4);
+    let pick = songs
+        .iter()
+        .find(|s| !s.artwork_100.is_empty() && artists_match(primary_artist, primary_artist, &s.artist))
+        .or_else(|| songs.iter().find(|s| !s.artwork_100.is_empty()))?;
+    let url = pick.artwork_100.replace("100x100bb", "600x600bb");
+    decode_bytes(&http_get(&url)?)
+}
+fn fetch_apple_motion_mp4(titulo: &str, artista: &str, album: &str) -> Option<String> {
+    let (clean_t, base_t, clean_a, primary, clean_al) = clean_track_artist_for_lookup(titulo, artista, album);
+    if clean_t.is_empty() && base_t.is_empty() {
+        return None;
+    }
 
-    let master_bytes = http_get(master_url)?;
+    let mut terms: Vec<String> = Vec::new();
+    let mut push_term = |s: String| {
+        let s = s.trim().to_string();
+        if !s.is_empty() && !terms.iter().any(|e| e.eq_ignore_ascii_case(&s)) {
+            terms.push(s);
+        }
+    };
+    if !primary.is_empty() {
+        push_term(format!("{primary} {clean_t}"));
+        if !clean_al.is_empty() && norm_words(&clean_al) != norm_words(&clean_t) {
+            push_term(format!("{primary} {clean_al} {base_t}"));
+        }
+        if !base_t.is_empty() && norm_words(&base_t) != norm_words(&clean_t) {
+            push_term(format!("{primary} {base_t}"));
+        }
+        if norm_words(&clean_a) != norm_words(&primary) {
+            push_term(format!("{clean_a} {clean_t}"));
+        }
+    } else {
+        push_term(clean_t.clone());
+        if !base_t.is_empty() {
+            push_term(base_t.clone());
+        }
+    }
+
+    let mut candidates: Vec<(i32, ItunesSong)> = Vec::new();
+    let mut seen_canon = std::collections::HashSet::new();
+    let al_norm = norm_words(&clean_al);
+    let ct_norm = norm_words(&clean_t);
+    for term in terms {
+        for r in query_itunes_songs(&term, 8) {
+            if r.collection_url.is_empty() {
+                continue;
+            }
+            if !primary.is_empty() && !artists_match(&clean_a, &primary, &r.artist) {
+                continue;
+            }
+            let r_al = norm_words(&r.collection);
+            let same_album = !al_norm.is_empty() && (r_al == al_norm || r_al.contains(&al_norm) || al_norm.contains(&r_al));
+            if !titles_match(&base_t, &r.track) && !same_album {
+                continue;
+            }
+            let canon = canonical_album_url(&r.collection_url).to_string();
+            if !seen_canon.insert(canon) {
+                continue;
+            }
+            let col_low = r.collection.to_lowercase();
+            let trk_low = r.track.to_lowercase();
+            let mut score = 0i32;
+            if same_album {
+                score += 100;
+            }
+            if norm_words(&r.track) == ct_norm {
+                score += 40;
+            }
+            if !col_low.contains(" - single") && !col_low.contains(" - ep") {
+                score += 25;
+            }
+            if !col_low.contains("soundtrack") && !col_low.contains("greatest hits") && !col_low.contains("karaoke") {
+                score += 15;
+            }
+            if !trk_low.contains("live") && !col_low.contains("live") {
+                score += 10;
+            }
+            if !trk_low.contains("remix") && !col_low.contains("remix") {
+                score += 10;
+            }
+            candidates.push((score, r));
+        }
+        if candidates.len() >= 8 {
+            break;
+        }
+    }
+    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+
+    let mut master_url = None;
+    for (_, cand) in candidates.into_iter().take(6) {
+        let Some(html_bytes) = http_get(&cand.collection_url) else {
+            continue;
+        };
+        let html = String::from_utf8_lossy(&html_bytes);
+        if let Some(m) = extract_mvod_m3u8(&html) {
+            master_url = Some(m);
+            break;
+        }
+    }
+    let master_url = master_url?;
+
+    let master_bytes = http_get(&master_url)?;
     let master = String::from_utf8_lossy(&master_bytes);
     let sub_url = ["960x960.m3u8", "1080x1080.m3u8", "486x486.m3u8", ".m3u8"]
         .iter()
@@ -1132,7 +1467,7 @@ fn fetch_apple_motion_mp4(titulo: &str, artista: &str) -> Option<String> {
     let cache_dir = std::env::var_os("LOCALAPPDATA")
         .map(|p| std::path::PathBuf::from(p).join("WacOS").join("cache"))?;
     let _ = std::fs::create_dir_all(&cache_dir);
-    let h = hash_art(format!("{}|{}", titulo.trim().to_lowercase(), primary.to_lowercase()).as_bytes());
+    let h = hash_art(format!("{}|{}|{}", clean_t.to_lowercase(), primary.to_lowercase(), clean_al.to_lowercase()).as_bytes());
     let dest = cache_dir.join(format!("anim_{h:016x}.mp4"));
     if let Ok(md) = std::fs::metadata(&dest) {
         if md.len() > 50_000 {
@@ -1183,24 +1518,23 @@ fn fetch_apple_motion_mp4(titulo: &str, artista: &str) -> Option<String> {
     Some(dest.to_string_lossy().into_owned())
 }
 fn capa_da_internet(titulo: &str, artista: &str) -> Option<(u32, u32, Vec<u8>)> {
-    let mut t = titulo.to_string();
-    for corte in [" (feat", " (Feat", " [", " - "] {
-        if let Some(i) = t.find(corte).filter(|&i| i > 0) {
-            t.truncate(i);
-        }
-    }
-    let primary = artista.split(&[',', ';', '&'][..]).next().unwrap_or("").trim();
+    let (clean_t, base_t, clean_a, primary, _) = clean_track_artist_for_lookup(titulo, artista, "");
     if !primary.is_empty() {
-        if let Some(res) = query_itunes_art(&format!("{primary} {t}")) {
+        if let Some(res) = query_itunes_art(&format!("{primary} {clean_t}"), &primary) {
+            return Some(res);
+        }
+        if base_t != clean_t && !base_t.is_empty() {
+            if let Some(res) = query_itunes_art(&format!("{primary} {base_t}"), &primary) {
+                return Some(res);
+            }
+        }
+    }
+    if norm_words(&clean_a) != norm_words(&primary) && !clean_a.is_empty() {
+        if let Some(res) = query_itunes_art(&format!("{clean_a} {clean_t}"), &primary) {
             return Some(res);
         }
     }
-    if artista.trim() != primary && !artista.trim().is_empty() {
-        if let Some(res) = query_itunes_art(&format!("{artista} {t}")) {
-            return Some(res);
-        }
-    }
-    query_itunes_art(t.trim())
+    query_itunes_art(clean_t.trim(), &primary)
 }
 /// GitHub #197: espera um pedido WinRT da mídia no máximo `ms`. O .get() esperava para sempre por um app que não
 /// responde (a thread da mídia parava e a ilha ficava presa no estado antigo); passado o prazo, o pedido é cancelado
@@ -1353,11 +1687,29 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
             m.md.art_gen = m.md.art_gen.wrapping_add(1);
             m.art_hash = new_hash; // 0 quando a faixa nova não tem capa: a da anterior não vale mais
         }
-        if m.md.title != out.title || m.md.artist != out.artist || (!out.has && !m.md.anim_mp4.is_empty()) {
+        if m.md.title != out.title
+            || m.md.artist != out.artist
+            || m.md.album != out.album
+            || (!out.has && !m.md.anim_mp4.is_empty())
+        {
             anim_track_changed = out.has && !out.title.trim().is_empty();
             if !m.md.anim_mp4.is_empty() {
                 m.md.anim_mp4.clear();
                 m.md.anim_gen = m.md.anim_gen.wrapping_add(1);
+            }
+        } else if out.has
+            && !out.title.trim().is_empty()
+            && m.md.anim_mp4.is_empty()
+            && CAPA_BUSCA.load(Ordering::Relaxed)
+            && crate::bloqueio_midia::anim_enabled()
+            && crate::bloqueio_midia::anim_is_idle()
+        {
+            anim_track_changed = true;
+        }
+        if !new_track && out.playing && out.has && m.md.has && m.md.playing {
+            let expected = live_playback_pos(m.md.pos, m.md.at, m.md.len, true, true, agora);
+            if out.pos < expected && (expected - out.pos) < 1.8 {
+                out.pos = expected;
             }
         }
         let (art, aw, ah, tint, gen, anim_mp4, anim_gen) = (
@@ -1377,9 +1729,10 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
         } else {
             let at = out.title.clone();
             let aa = out.artist.clone();
+            let aal = out.album.clone();
             std::thread::spawn(move || {
                 static ANIM_CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Option<String>>>> = std::sync::OnceLock::new();
-                let ck = format!("{}|{}", at.trim().to_lowercase(), aa.trim().to_lowercase());
+                let ck = format!("{}|{}|{}", at.trim().to_lowercase(), aa.trim().to_lowercase(), aal.trim().to_lowercase());
                 let cached = ANIM_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new())).lock().unwrap().get(&ck).cloned();
                 let res = match cached {
                     Some(v) => {
@@ -1391,7 +1744,7 @@ fn read_session(ses: &GlobalSystemMediaTransportControlsSession, cmds: Vec<(i32,
                     }
                     None => {
                         crate::bloqueio_midia::set_anim_progress(0, 0);
-                        let fetched = fetch_apple_motion_mp4(&at, &aa);
+                        let fetched = fetch_apple_motion_mp4(&at, &aa, &aal);
                         if fetched.is_none() {
                             crate::bloqueio_midia::set_anim_progress(3, 0);
                         }
@@ -10339,7 +10692,10 @@ include!("ilha_claude_ui.rs");
 
 #[cfg(test)]
 mod lyrics_seek_tests {
-    use super::is_seek;
+    use super::{
+        artists_match, canonical_album_url, clean_track_artist_for_lookup, extract_mvod_m3u8,
+        is_seek, live_playback_pos, titles_match,
+    };
 
     #[test]
     fn recognizes_forward_and_backward_seeks_but_ignores_small_clock_drift() {
@@ -10347,5 +10703,47 @@ mod lyrics_seek_tests {
         assert!(is_seek(97.0, 12.0));
         assert!(!is_seek(12.0, 12.2));
         assert!(!is_seek(f64::NAN, 10.0));
+    }
+
+    #[test]
+    fn live_playback_pos_advances_from_snapshot_timestamp() {
+        assert!((live_playback_pos(10.0, 1000.0, 200.0, true, true, 11000.0) - 20.0).abs() < 1e-6);
+        assert!((live_playback_pos(195.0, 1000.0, 200.0, true, true, 11000.0) - 200.0).abs() < 1e-6);
+        assert!((live_playback_pos(10.0, 1000.0, 200.0, false, true, 11000.0) - 10.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn youtube_music_metadata_cleanup_and_artist_matching() {
+        let (ct, bt, _, prim, cal) = clean_track_artist_for_lookup(
+            "The Weeknd - Blinding Lights (Official Audio) [4K]",
+            "The Weeknd - Topic",
+            "After Hours (Deluxe) - Single",
+        );
+        assert_eq!(ct, "Blinding Lights");
+        assert_eq!(bt, "Blinding Lights");
+        assert_eq!(prim, "The Weeknd");
+        assert_eq!(cal, "After Hours (Deluxe)");
+
+        let (ct2, bt2, _, prim2, _) = clean_track_artist_for_lookup(
+            "There's Nothing Holdin' Me Back (Acoustic) (Lyrics)",
+            "Shawn Mendes • Illuminate",
+            "",
+        );
+        assert_eq!(ct2, "There's Nothing Holdin' Me Back (Acoustic)");
+        assert_eq!(bt2, "There's Nothing Holdin' Me Back");
+        assert_eq!(prim2, "Shawn Mendes");
+
+        assert!(artists_match("The Weeknd - Topic", "The Weeknd", "The Weeknd & Ariana Grande"));
+        assert!(!artists_match("Billie Eilish", "Billie Eilish", "KIDZ BOP Kids"));
+        assert!(!artists_match("Shawn Mendes", "Shawn Mendes", "Taron Egerton & Tori Kelly"));
+        assert!(titles_match("BIRDS OF A FEATHER", "BIRDS OF A FEATHER (Live)"));
+        assert_eq!(
+            canonical_album_url("https://music.apple.com/us/album/after-hours/1499378108?i=1499378607&uo=4"),
+            "https://music.apple.com/us/album/after-hours/1499378108"
+        );
+        assert_eq!(
+            extract_mvod_m3u8(r#"x:"https://mvod.itunes.apple.com/itunes-assets/HLSVideo221/v4/test/P1_default.m3u8",y:1"#).as_deref(),
+            Some("https://mvod.itunes.apple.com/itunes-assets/HLSVideo221/v4/test/P1_default.m3u8")
+        );
     }
 }

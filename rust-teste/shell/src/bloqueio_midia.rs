@@ -691,6 +691,10 @@ pub fn anim_enabled() -> bool {
     ANIM_ENABLED.load(Ordering::Relaxed)
 }
 
+pub fn anim_is_idle() -> bool {
+    ANIM_STATE.load(Ordering::Relaxed) == 0
+}
+
 pub fn set_anim_progress(state: u8, pct: u8) {
     let st = state.min(3);
     let p_pct = pct.min(100);
@@ -964,8 +968,12 @@ pub fn start() {
                                     }
                                     12 => {
                                         let on = arg != 0;
-                                        ANIM_ENABLED.store(on, Ordering::Release);
+                                        let was_on = ANIM_ENABLED.swap(on, Ordering::AcqRel);
                                         crate::shell::set_setting("bloqueio_capa_animada", if on { "1" } else { "0" });
+                                        if on && !was_on && ANIM_STATE.load(Ordering::Relaxed) != 2 {
+                                            ANIM_STATE.store(0, Ordering::Release);
+                                            ANIM_PCT.store(0, Ordering::Release);
+                                        }
                                         let mut guard = state_mx().lock().unwrap();
                                         if let Some(g) = guard.as_mut() {
                                             let base_flags = (g.last_flags & 0x0001_005F) | (if on { 1 << 7 } else { 0 });
@@ -975,6 +983,10 @@ pub fn start() {
                                             std::sync::atomic::fence(Ordering::SeqCst);
                                             g.last_flags = write_audio_into_mapping(g, base_flags);
                                             sp.seq.store(next_odd.wrapping_add(1), Ordering::Release);
+                                        }
+                                        drop(guard);
+                                        if on && !was_on {
+                                            crate::ilha::media_wake_lock();
                                         }
                                     }
                                     _ => {}
