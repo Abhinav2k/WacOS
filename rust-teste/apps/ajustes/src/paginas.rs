@@ -1108,6 +1108,9 @@ fn general_page(personal: bool) -> Page {
         toggle("Abrir ao entrar no Windows", shell_auto_start_cached, set_shell_auto_start_async, ""),
         // pedido no Discord (04/12): cada pasta abre na visão em que foi deixada (o Finder lê na hora)
         toggle("Lembrar a visão de cada pasta no Finder", || setting("finder_vista_por_pasta", "0") == "1", |on| set_setting("finder_vista_por_pasta", if on { "1" } else { "0" }), "Ícones, lista, colunas ou galeria, por pasta. As pastas sem escolha abrem na visão padrão."),
+        toggle("Pular confirmação ao abrir atalhos de apps", || setting(nomes::PULAR_CONFIRMACAO_ATALHOS, "0") == "1", |on| {
+            set_setting(nomes::PULAR_CONFIRMACAO_ATALHOS, if on { "1" } else { "0" });
+        }, "Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos."),
         // Só o Dock e a barra de menus (modo=dock): o resto fica com o Windows. Reinicia o Shell.
         popup("Modo do WacOS", &["Completo", "Só o Dock e a barra de menus"], || (setting("modo", "completo") == "dock") as i32, |i| {
             let dock = i == 1;

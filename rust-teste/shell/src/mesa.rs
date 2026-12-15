@@ -2244,7 +2244,7 @@ fn open_item(it: &Item) {
     if !dir {
         let alvo = if ext_of(&target) == ".lnk" { lnk_target(&it.path).unwrap_or_default() } else { String::new() };
         let ext_exe = if alvo.is_empty() { ext_of(&target) } else { ext_of(&alvo) };
-        if [".exe", ".msi", ".bat", ".cmd", ".com", ".ps1"].contains(&ext_exe.as_str()) {
+        if nomes::confirmar_programa(&ext_exe, &alvo) {
             let icone = if alvo.is_empty() { target.clone() } else { alvo };
             let (p, d) = (it.path.clone(), parent(&it.path));
             crate::alertas::escolher(

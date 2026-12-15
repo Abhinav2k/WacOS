@@ -1463,3 +1463,5 @@
 { L"Por 1 hora", L"لمدة ساعة واحدة" },
 { L"Até esta noite", L"حتى هذا المساء" },
 { L"Até amanhã de manhã", L"حتى صباح الغد" },
+{ L"Pular confirmação ao abrir atalhos de apps", L"تخطي التأكيد عند فتح اختصارات التطبيقات" },
+{ L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"ينطبق فقط على اختصارات ملفات ‎.exe على سطح المكتب وفي Finder. تظل تحذيرات Windows مفعّلة." },

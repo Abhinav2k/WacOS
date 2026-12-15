@@ -1267,3 +1267,5 @@
 { L"Por 1 hora", L"Per 1 ora" },
 { L"Até esta noite", L"Fino a stasera" },
 { L"Até amanhã de manhã", L"Fino a domani mattina" },
+{ L"Pular confirmação ao abrir atalhos de apps", L"Apri i collegamenti alle app senza conferma" },
+{ L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Solo per i collegamenti a file .exe sulla Scrivania e nel Finder. Gli avvisi di Windows restano attivi." },

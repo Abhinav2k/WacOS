@@ -335,7 +335,7 @@ pub fn open(i: i32) {
     // programas e instaladores: pergunta antes (Abrir / Abrir como Administrador / Cancelar)
     let alvo = if x == "lnk" { thumbs::link_target(&e.path) } else { String::new() };
     let ext_exe = if alvo.is_empty() { x.clone() } else { thumbs::ext(&alvo) };
-    if ["exe", "msi", "bat", "cmd", "com", "ps1"].contains(&ext_exe.as_str()) {
+    if nomes::confirmar_programa(&ext_exe, &alvo) {
         match crate::conflito::pergunta_executavel(s().hwnd, &e.label) {
             crate::conflito::Exec::Abrir => {}
             crate::conflito::Exec::Admin => {

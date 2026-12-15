@@ -3268,3 +3268,5 @@
 { L"Por 1 hora", L"1 小時" },
 { L"Até esta noite", L"直到今晚" },
 { L"Até amanhã de manhã", L"直到明天早上" },
+{ L"Pular confirmação ao abrir atalhos de apps", L"打開 App 捷徑時略過確認" },
+{ L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"僅適用於桌面和 Finder 中指向 .exe 檔案的捷徑。Windows 仍會顯示安全性提示。" },
