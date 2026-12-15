@@ -274,7 +274,7 @@ struct C {
     detail: Option<Det>,
     detail_at: f64,
     detail_from: RectF,
-    nets: Vec<String>,
+    nets: Vec<crate::wifi_barra::WifiNet>,
     bts: Vec<BtDevice>,
     det_outs: Vec<Out>,
     luz: vidro::LuzSegue,
@@ -2161,7 +2161,7 @@ fn detail_h() -> f32 {
     h + DET_SEP + DET_LINK + 10.0
 }
 static DET_LOADING: AtomicBool = AtomicBool::new(false);
-static DET_LIST: Mutex<(Vec<String>, Vec<BtDevice>)> = Mutex::new((Vec::new(), Vec::new()));
+static DET_LIST: Mutex<(Vec<crate::wifi_barra::WifiNet>, Vec<BtDevice>)> = Mutex::new((Vec::new(), Vec::new()));
 /// PR #178: Bluetooth com a bateria (a Central mostra, a barra de menus pode mostrar a dos escolhidos)
 #[derive(Clone, Default)]
 pub struct BtDevice {
@@ -2516,36 +2516,8 @@ fn add_bluetooth_devices(devices: &mut Vec<BtDevice>) {
 fn load_detail_agora(kind: Det) {
     unsafe {
         if kind == Det::Wifi {
-            let mut v: Vec<(String, u32)> = Vec::new();
-            let (mut ver, mut h) = (0u32, HANDLE::default());
-            if WlanOpenHandle(2, None, &mut ver, &mut h) == 0 {
-                let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
-                if WlanEnumInterfaces(h, None, &mut list) == 0 && !list.is_null() {
-                    for info in std::slice::from_raw_parts((*list).InterfaceInfo.as_ptr(), (*list).dwNumberOfItems as usize) {
-                        let mut nl: *mut WLAN_AVAILABLE_NETWORK_LIST = std::ptr::null_mut();
-                        if WlanGetAvailableNetworkList(h, &info.InterfaceGuid, 0, None, &mut nl) != 0 || nl.is_null() {
-                            continue;
-                        }
-                        for n in std::slice::from_raw_parts((*nl).Network.as_ptr(), (*nl).dwNumberOfItems as usize) {
-                            if n.dot11Ssid.uSSIDLength == 0 {
-                                continue;
-                            }
-                            let name = String::from_utf8_lossy(&n.dot11Ssid.ucSSID[..n.dot11Ssid.uSSIDLength as usize]).into_owned();
-                            if let Some(e) = v.iter_mut().find(|e| e.0 == name) {
-                                e.1 = e.1.max(n.wlanSignalQuality);
-                            } else {
-                                v.push((name, n.wlanSignalQuality));
-                            }
-                        }
-                        WlanFreeMemory(nl as *const c_void);
-                    }
-                    WlanFreeMemory(list as *const c_void);
-                }
-                WlanCloseHandle(h, None);
-            }
-            v.sort_by(|a, b| b.1.cmp(&a.1));
-            let ss = with_st(|s| s.ssid.clone());
-            DET_LIST.lock().unwrap().0 = v.into_iter().map(|e| e.0).filter(|n| *n != ss).collect();
+            let nets = crate::wifi_barra::other_networks();
+            DET_LIST.lock().unwrap().0 = nets;
         } else if kind == Det::Bt {
             let mut r: Vec<BtDevice> = Vec::new();
             let sp = BLUETOOTH_DEVICE_SEARCH_PARAMS { dwSize: std::mem::size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32, fReturnAuthenticated: TRUE, fReturnRemembered: TRUE, fReturnConnected: TRUE, ..Default::default() };
@@ -3004,7 +2976,7 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                     y += DET_ROW;
                 }
                 for (i, n) in nets.iter().take(6).enumerate() {
-                    row(n, "wifi", 0xE701, false, blue, i as i32, true, &mut y);
+                    row(&n.ssid, "wifi", 0xE701, false, blue, i as i32, true, &mut y);
                 }
                 tail(&tr("Ajustes de Wi‑Fi…"), &mut y);
             }
@@ -3879,9 +3851,13 @@ fn click(p: Ponto) {
             HitId::DetRow => {
                 match det {
                     Det::Wifi => {
-                        if hit.arg >= 0 {
+                        if let Some(net) = cs.nets.get(hit.arg as usize).cloned() {
+                            let mut anchor = RECT::default();
+                            unsafe { let _ = GetWindowRect(cs.wnd, &mut anchor); }
+                            anchor.bottom = if menubar::embaixo() { anchor.bottom } else { anchor.top };
+                            anchor.top = anchor.bottom;
                             fechar_ja();
-                            shell::abrir(Some("open"), "ms-availablenetworks:", "", "", SW_SHOWNORMAL);
+                            crate::wifi_barra::join_from_control_center(anchor, net);
                         } else {
                             open_settings("wifi");
                         }

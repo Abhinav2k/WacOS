@@ -1406,3 +1406,6 @@
 { L"Por 1 hora", L"1 小时" },
 { L"Até esta noite", L"直到今晚" },
 { L"Até amanhã de manhã", L"直到明天早上" },
+{ L"Abrir página de login da rede", L"打开网络登录页面" },
+{ L"Esta rede exige um perfil de Wi-Fi.", L"此网络需要 Wi-Fi 配置文件。" },
+{ L"Não foi possível conectar.", L"无法连接。" },
