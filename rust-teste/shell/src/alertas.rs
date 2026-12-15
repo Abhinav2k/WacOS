@@ -1420,6 +1420,20 @@ unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, _
 unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
     let st = g();
     match m {
+        // Alt+F4 com o alerta na frente: era o fechar do Windows, que destruía a janela do alerta e deixava a sombra e o
+        // fundo vazios na tela, sem como sair (issue #576). Vale como Cancelar; a janela fica para o próximo alerta
+        WM_SYSCOMMAND if (w_.0 & 0xFFF0) as u32 == SC_CLOSE => {
+            if aberto() {
+                answer(false, false);
+            }
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            if aberto() {
+                answer(false, false);
+            }
+            LRESULT(0)
+        }
         WM_AL_CHECK => {
             let t = HWND(l.0 as *mut _);
             if IsWindow(t).as_bool() {
