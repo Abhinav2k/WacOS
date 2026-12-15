@@ -590,15 +590,35 @@ pub fn dark() -> bool {
 pub fn scale(h: HWND) -> f32 {
     unsafe { GetDpiForWindow(h) as f32 / 96.0 }.max(0.5)
 }
-/// faixa da barra de título na tela: do topo visível da janela até o começo da área do programa
+/// O menu que fica na janela (owner-draw, como no Sublime Text) também é área não cliente.
+/// A faixa e a pintura da moldura precisam parar na mesma borda, mesmo com várias linhas de menu.
+fn fim_titulo(h: HWND, topo: i32, cliente: i32) -> i32 {
+    unsafe {
+        let menu = GetMenu(h);
+        if menu.0.is_null() || cliente <= topo {
+            return cliente;
+        }
+        let mut barra = MENUBARINFO { cbSize: std::mem::size_of::<MENUBARINFO>() as u32, ..Default::default() };
+        if GetMenuBarInfo(h, OBJID_MENU, 0, &mut barra).is_ok() && barra.rcBar.top > topo && barra.rcBar.top < cliente {
+            return barra.rcBar.top;
+        }
+        let mut item = RECT::default();
+        if GetMenuItemRect(h, menu, 0, &mut item).is_ok() && item.top > topo && item.top < cliente {
+            return item.top;
+        }
+        cliente
+    }
+}
+/// faixa da barra de título na tela, acima do menu ou da área do programa
 pub fn caption_rect(h: HWND) -> RECT {
     let wr = win_rect(h);
     let c = client_origin(h);
     let cr = client_rect(h);
     let side = c.x - wr.left; // borda (com a parte invisível de redimensionar)
     let top = if zoomed(h) { wr.top + side } else { wr.top + 1 };
-    RECT { left: c.x, top, right: c.x + cr.right, bottom: c.y }
+    RECT { left: c.x, top, right: c.x + cr.right, bottom: fim_titulo(h, top, c.y) }
 }
+
 /// barra unificada (macOS 27, apps do WacOS): o app desenha a barra de ferramentas nos primeiros N pt da área dele
 pub fn unified_bar(h: HWND) -> i32 {
     unsafe { GetPropW(h, w!("WacOSBarraUnificada")) }.0 as isize as i32
@@ -1956,7 +1976,8 @@ pub fn paint_nc(i: &Info) {
         let wr = win_rect(h);
         let c = client_origin(h);
         let cr = client_rect(h);
-        let _ = ExcludeClipRect(dc, c.x - wr.left, c.y - wr.top, c.x - wr.left + cr.right, c.y - wr.top + cr.bottom);
+        let topo = fim_titulo(h, wr.top, c.y);
+        let _ = ExcludeClipRect(dc, c.x - wr.left, topo - wr.top, c.x - wr.left + cr.right, c.y - wr.top + cr.bottom);
         let b = CreateSolidBrush(COLORREF(cap_color(i)));
         let all = RECT { left: 0, top: 0, right: wr.right - wr.left, bottom: wr.bottom - wr.top };
         FillRect(dc, &all, b);
@@ -2486,5 +2507,72 @@ pub fn zen_compact_check(i: &mut Info) {
     if oculto != i.oculto_compact {
         i.oculto_compact = oculto;
         place_overlay(i);
+    }
+}
+
+#[cfg(test)]
+mod testes_menu_local {
+    use super::*;
+
+    unsafe extern "system" fn janela(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if m == WM_MEASUREITEM && wp.0 == 0 {
+            let item = &mut *(lp.0 as *mut MEASUREITEMSTRUCT);
+            item.itemWidth = 80;
+            item.itemHeight = 24;
+            return LRESULT(1);
+        }
+        if m == WM_NCPAINT {
+            return LRESULT(42); // identifica a pintura que chegou ao programa
+        }
+        DefWindowProcW(h, m, wp, lp)
+    }
+
+    // Exercita a mesma mensagem da moldura na janela de teste oculta.
+    unsafe fn pintura_chega_ao_programa(h: HWND) -> bool {
+        let mut info = Info::new(h);
+        info.rgn.cx = 1;
+        info.cap = 0;
+        let p = &mut info as *mut Info;
+        SetPropW(h, prop_info(), HANDLE(p.cast())).unwrap();
+        assert!(SetWindowSubclass(h, Some(owner_proc), SUBCLASS_ID, p as usize).as_bool());
+        let r = SendMessageW(h, WM_NCPAINT, WPARAM(1), LPARAM(0));
+        assert!(RemoveWindowSubclass(h, Some(owner_proc), SUBCLASS_ID).as_bool());
+        RemovePropW(h, prop_info()).unwrap();
+        r == LRESULT(42)
+    }
+
+    #[test]
+    fn titulo_respeita_menu_owner_draw_e_volta_ao_normal_sem_menu() {
+        unsafe {
+            let classe = w!("WacOSTesteMenuLocal");
+            let inst = HINSTANCE(GetModuleHandleW(None).unwrap().0);
+            assert_ne!(RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(janela), hInstance: inst, lpszClassName: classe, ..Default::default() }), 0);
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), classe, w!(""), WS_OVERLAPPEDWINDOW, 20, 30, 1200, 500, None, None, inst, None).unwrap();
+            let sem_menu = caption_rect(h).bottom;
+            assert_eq!(sem_menu, client_origin(h).y);
+            let menu = CreateMenu().unwrap();
+            for id in 1..=10 {
+                AppendMenuW(menu, MF_OWNERDRAW, id, None).unwrap();
+            }
+            assert!(!menu_com_texto(menu));
+            SetMenu(h, menu).unwrap();
+            for largura in [1200, 400, 1200] {
+                SetWindowPos(h, None, 0, 0, largura, 500, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED).unwrap();
+                let mut primeiro = RECT::default();
+                let mut ultimo = RECT::default();
+                GetMenuItemRect(h, menu, 0, &mut primeiro).unwrap();
+                GetMenuItemRect(h, menu, 9, &mut ultimo).unwrap();
+                assert_eq!(ultimo.top > primeiro.top, largura == 400);
+                assert_eq!(caption_rect(h).bottom, primeiro.top);
+                assert!(primeiro.top < client_origin(h).y);
+                assert!(pintura_chega_ao_programa(h));
+            }
+            SetMenu(h, None).unwrap();
+            assert_eq!(caption_rect(h).bottom, sem_menu);
+            assert!(!pintura_chega_ao_programa(h));
+            DestroyMenu(menu).unwrap();
+            DestroyWindow(h).unwrap();
+            UnregisterClassW(classe, inst).unwrap();
+        }
     }
 }
