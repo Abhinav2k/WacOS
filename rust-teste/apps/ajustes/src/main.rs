@@ -1874,10 +1874,8 @@ fn draw_lights(c: &Ctx) {
         unsafe {
             fill_ellipse(c, p, 7.0, if lit {
                 on[k]
-            } else if dark {
-                col(1.0, 1.0, 1.0, 0.18)
             } else {
-                col(0.0, 0.0, 0.0, 0.16)
+                semaforo::apagado(dark)
             });
             semaforo::gloss(&c.rt, p, 7.0, &c.br);
             c.br.SetColor(&col(0.0, 0.0, 0.0, 0.14));
