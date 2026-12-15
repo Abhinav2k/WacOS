@@ -2323,33 +2323,21 @@ fn hit(r: RectF, id: i32) {
 }
 fn button(r: RectF, s: &str, id: i32, primary: bool, enabled: bool) {
     let (hov, pr) = (a().hover == id && enabled, a().press == id && enabled);
-    let dark = a().dark;
-    if primary {
-        let c = if !enabled {
-            hx(0x8E8E93, 0.5)
-        } else if pr {
-            c1(0x0060DF)
-        } else if hov {
-            c1(0x2B95FF)
-        } else {
-            accent()
-        };
-        fill(r, 6.0, c);
-        text(s, r, 13.0, c1(0xFFFFFF), DWRITE_FONT_WEIGHT_MEDIUM, false, CENTER, true);
-    } else {
-        fill(
-            r,
-            6.0,
-            if dark {
-                hx(0xFFFFFF, if pr { 0.22 } else if hov { 0.17 } else { 0.12 })
-            } else {
-                c1(if pr { 0xD4D4D8 } else if hov { 0xE6E6EA } else { 0xFFFFFF })
-            },
-        );
-        if !dark {
-            stroke(r, 6.0, hx(0, 0.12), 0.8);
+    // o Setup tem o seu próprio alvo de desenho e fonte (CJK); o kit desenha neles
+    let rt_ = rt();
+    if let (Some(b), Some(f)) = (unsafe { brush(&rt_, c1(0x000000)) }, fmt(13.0, DWRITE_FONT_WEIGHT_MEDIUM, false, CENTER)) {
+        unsafe {
+            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
-        text(s, r, 13.0, if enabled { fg() } else { fg2() }, REG, false, CENTER, true);
+        comum::kit::Botao::novo(r, s, if primary { comum::kit::Papel::Principal } else { comum::kit::Papel::Normal })
+            .ativo(enabled)
+            .hover(hov || pr)
+            .destaque(accent())
+            .tema(a().dark, false)
+            .raio(6.0)
+            .em(&rt_, &b)
+            .formato(&f)
+            .desenhar();
     }
     if enabled {
         hit(r, id);
