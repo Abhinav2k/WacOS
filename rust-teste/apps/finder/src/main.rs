@@ -17,7 +17,7 @@
 #![windows_subsystem = "windows"]
 #![allow(dead_code)]
 
-mod abrircom; // Sempre Abrir Com (issue #478)
+use comum::abrircom; // Escolha compartilhada com as pilhas do Dock (issue #478)
 mod acoes;
 mod base;
 mod busca;
@@ -225,8 +225,10 @@ fn take_thumb(rt: &ID2D1RenderTarget, r: thumbs::Resultado) {
         return;
     }
     if r.kind != thumbs::Kind::Image {
-        s().kinds.insert(r.key, r.kind); // sem miniatura: desenhamos folha ou pasta
-    } else if let Some(b) = unsafe { bitmap_bgra(rt, r.w, r.h, &r.bgra) } {
+        s().kinds.insert(r.key.clone(), r.kind);
+        if r.kind != thumbs::Kind::Associated { return; }
+    }
+    if let Some(b) = unsafe { bitmap_bgra(rt, r.w, r.h, &r.bgra) } {
         if !modo_foto() && !s().images.contains_key(&r.key) {
             s().img_born.insert(r.key.clone(), now_ms()); // primeira vez: entra com fade
         }

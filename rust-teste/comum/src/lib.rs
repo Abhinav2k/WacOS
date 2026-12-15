@@ -8,6 +8,7 @@
 
 pub use windows;
 
+pub mod abrircom;
 pub mod ado;
 pub mod edicao;
 pub mod versao;

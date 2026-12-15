@@ -2078,23 +2078,40 @@ pub fn doc_ext(name: &str) -> String {
 pub fn doc_is_app(path: &str) -> bool {
     ["exe", "msi", "lnk", "url", "appref-ms", "scr", "com", "cpl"].contains(&doc_ext(path).as_str())
 }
-/// arquivo como no Finder do Mac: miniatura de verdade; sem ela, a folha do Mac com o tipo; pastas e programas: o ícone
+/// Miniatura real ou ícone da associação. O documento desenhado é o último recurso.
 pub fn file_image(path: &str, px: i32) -> Option<Img> {
-    let p = std::path::Path::new(path);
-    let plain = p.is_file() && !doc_is_app(path);
-    if plain {
-        let tem_mini = unsafe {
-            let wp = wz(path);
-            SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(pc(&wp), None).and_then(|f| f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY)).map(|hb| DeleteObject(hb)).is_ok()
-        };
-        if tem_mini {
-            return shell_image(path, px, false);
-        }
-        if let Some(i) = doc_pixels(path, px) {
-            return Some(i);
+    file_image_info(path, px).map(|(img, _)| img)
+}
+
+pub fn file_image_info(path: &str, px: i32) -> Option<(Img, String)> {
+    if !std::path::Path::new(path).is_file() || doc_is_app(path) {
+        return shell_image(path, px, false).or_else(|| shell_image(path, px, true)).map(|img| (img, String::new()));
+    }
+    let ext = doc_ext(path);
+    let mut assoc = comum::abrircom::consultar(&format!(".{ext}"));
+    if assoc.icone.is_none() && crate::shell::setting("midia_padrao", "1") != "0" {
+        if let Some(exe) = comum::nomes::app_mac_para(path) {
+            assoc.nome = crate::apps::our_name(&exe);
+            assoc.icone = Some(exe);
         }
     }
-    shell_image(path, px, false).or_else(|| shell_image(path, px, true))
+    let icon = || {
+        assoc.icone.as_deref().and_then(|p| shell_image(p, px, true)).or_else(|| {
+            (!assoc.nome.is_empty()).then(|| shell_image(path, px, true)).flatten()
+        })
+    };
+    let preview = || unsafe {
+        let wp = wz(path);
+        let f: IShellItemImageFactory = SHCreateItemFromParsingName(pc(&wp), None).ok()?;
+        let hb = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY).ok()?;
+        bitmap_em_img(hb)
+    };
+    let img = if comum::abrircom::icone_primeiro(&ext) {
+        icon().or_else(preview)
+    } else {
+        preview().or_else(icon)
+    }.or_else(|| doc_pixels(path, px)).or_else(|| shell_image(path, px, true))?;
+    Some((img, assoc.nome))
 }
 /// ícone de documento do Mac para arquivo sem miniatura (comum\docicone.h): folha com o canto dobrado e o tipo
 pub fn doc_pixels(name: &str, px: i32) -> Option<Img> {
