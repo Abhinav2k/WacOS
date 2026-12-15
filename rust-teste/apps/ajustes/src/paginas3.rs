@@ -1239,10 +1239,7 @@ pub fn foco() -> Page {
     p
 }
 pub fn tempo_uso() -> Page {
-    let mut p = Page::default();
-    p.groups.push(plain(hero(0xE916, C_INDIGO, "Tempo de Uso", "O tempo de uso e os limites ficam no Microsoft Family Safety.")));
-    p.groups.push(g0(vec![uri("Família e Limites", "ms-settings:family-group", 0xE716, C_INDIGO), uri("Histórico de Atividades", "ms-settings:privacy-activityhistory", 0xE81C, C_GRAY)]));
-    p
+    crate::w_tempo::pagina()
 }
 pub fn tela_bloqueada() -> Page {
     crate::w_mac::tela_bloqueada() // o layout da Tela Bloqueada do macOS 27
