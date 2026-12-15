@@ -11,6 +11,7 @@
 mod acessibilidade;
 mod accessibility_keyboard;
 mod excluidas;
+mod impressoras;
 mod modelo;
 mod paginas;
 mod paginas2;
