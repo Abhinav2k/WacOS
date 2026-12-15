@@ -406,7 +406,17 @@ pub fn mesa_dock() -> Page {
     // como no macOS 15/26 (Mesa e Dock > Área de Trabalho e Organizador Visual)
     let icons = toggle("Mostrar ícones na mesa", || setting("mesa_icones", "1") != "0", |v| set_setting("mesa_icones", if v { "1" } else { "0" }), "");
     let pers_mesa = link("Personalizar a Mesa…", || push_page("Personalizar a Mesa", personalizar_mesa), 0, 0);
-    p.groups.push(g(vec![icons, pers_mesa, popup("Clicar no papel de parede para mostrar a mesa", &["Sempre", "Só no Organizador Visual", "Nunca"], || match setting("clique_mostra_mesa", "palco").as_str() {
+    let mut anim_espacos = toggle(
+        &tr_pick("Animar transições entre áreas de trabalho", "Animate workspace transitions"),
+        || setting("animar_espacos", "1") != "0",
+        |v| set_setting("animar_espacos", if v { "1" } else { "0" }),
+        &tr_pick(
+            "Desliza janelas ao alternar áreas de trabalho, revela o novo papel de parede em círculo e anima a entrada dos widgets.",
+            "Slides windows when switching workspaces, reveals the new wallpaper in a circle, and animates widgets entering.",
+        ),
+    );
+    anim_espacos.enabled = setting("reduzir_movimento", "0") != "1";
+    p.groups.push(g(vec![icons, pers_mesa, anim_espacos, popup("Clicar no papel de parede para mostrar a mesa", &["Sempre", "Só no Organizador Visual", "Nunca"], || match setting("clique_mostra_mesa", "palco").as_str() {
         "1" => 0,
         "0" => 2,
         _ => 1,
@@ -1840,7 +1850,7 @@ pub fn sidebar_items() -> &'static mut Vec<SideItem> {
         it("Geral", 0xE713, C_GRAY, geral, 1, "sobre atualização armazenamento data hora idioma início aplicativos apps instalados desinstalar windows update fuso horário região formato", "geral"),
         it("Acessibilidade", 0xE776, C_BLUE, acessibilidade, 1, "narrador lupa legendas teclado de toque touch keyboard", "acessibilidade"),
         it("Aparência", 1, 0x1C1C1E, aparencia, 1, "tema escuro claro destaque cor", "aparencia"),
-        it("Mesa e Dock", 0xE7F4, 0x1C1C1E, mesa_dock, 1, "dock tamanho ampliação ocultar janelas", "dock"),
+        it("Mesa e Dock", 0xE7F4, 0x1C1C1E, mesa_dock, 1, "dock tamanho ampliação ocultar janelas área de trabalho espaços workspaces animações", "dock"),
         it("Telas", 0xE706, C_BLUE, telas, 1, "monitor brilho resolução escala night shift luz noturna hdr rotação orientação display", "telas"),
         it("Central de Controle", 0xE9E9, C_GRAY, central_controle, 1, "barra de menus relógio ícones microfone câmera teclado de toque touch keyboard", "central"),
         it("Ilha Dinâmica", 0xE7F4, 0x1C1C1E, ilha_dinamica, 1, "notch ilha dinâmica música timer copiado estante", "ilha"),

@@ -1843,6 +1843,53 @@ fn paint_frame(i: usize, update_backdrop: bool) {
         }
     }
 }
+const MAX_ENTER_CURVE_LEN: usize = 36;
+
+fn workspace_enter_curves(stagger_idx: usize) -> ([f32; MAX_ENTER_CURVE_LEN], [f32; MAX_ENTER_CURVE_LEN], usize) {
+    const SCALES: [f32; 21] = [
+        0.850, 0.870, 0.894, 0.919, 0.944,
+        0.967, 0.986, 1.001, 1.011, 1.017,
+        1.018, 1.017, 1.014, 1.010, 1.007,
+        1.004, 1.002, 1.001, 1.000, 1.000,
+        1.000,
+    ];
+    const ALPHAS: [f32; 21] = [
+        0.00, 0.05, 0.12, 0.21, 0.32,
+        0.44, 0.56, 0.67, 0.77, 0.85,
+        0.91, 0.96, 0.99, 1.00, 1.00,
+        1.00, 1.00, 1.00, 1.00, 1.00,
+        1.00,
+    ];
+    let delay = stagger_idx.min(5) * 3;
+    let total = delay + SCALES.len();
+    let mut sizes = [0.85f32; MAX_ENTER_CURVE_LEN];
+    let mut alpha = [0.0f32; MAX_ENTER_CURVE_LEN];
+    sizes[delay..total].copy_from_slice(&SCALES);
+    alpha[delay..total].copy_from_slice(&ALPHAS);
+    (sizes, alpha, total)
+}
+
+pub fn workspace_enter() {
+    let reduce = !anim::workspace_anims() || s().windows_reduce_motion || weather_sky::windows_reduces_motion();
+    let step_ms = 16.0 * anim::velocidade().max(0.5);
+    for (i, widget) in s().w.iter().filter(|w| w.on && !w.wnd.0.is_null() && unsafe { IsWindowVisible(w.wnd) }.as_bool()).enumerate() {
+        let scale = ui::scale(widget.wnd);
+        let (cx, cy) = (widget.w * scale * 0.5, widget.h * scale * 0.5);
+        if reduce {
+            ui::gpu_motion(&widget.s, 1.0, cx, cy, 1.0);
+            if widget.glass {
+                backdrop::fade(widget.back, 1.0, 1.0, cx, cy);
+            }
+            continue;
+        }
+        let (sizes, alpha, len) = workspace_enter_curves(i);
+        ui::gpu_motion_anim(&widget.s, cx, cy, &sizes[..len], &alpha[..len], step_ms);
+        if widget.glass {
+            backdrop::fade_anim(widget.back, cx, cy, &sizes[..len], &alpha[..len], step_ms);
+        }
+    }
+}
+
 fn paint_all() {
     for i in 0..s().w.len() {
         paint(i);
@@ -3148,5 +3195,27 @@ mod testes {
             }
             assert_eq!(botao_musica_em(w_, h, 30.0, 30.0), None); // na capa
         }
+    }
+    #[test]
+    fn workspace_enter_curves_are_staggered_smooth_and_bounded() {
+        let (s0_buf, a0_buf, l0) = workspace_enter_curves(0);
+        let (s2_buf, a2_buf, l2) = workspace_enter_curves(2);
+        let (s5_buf, a5_buf, l5) = workspace_enter_curves(5);
+        let (s9_buf, a9_buf, l9) = workspace_enter_curves(9);
+        let (s0, a0) = (&s0_buf[..l0], &a0_buf[..l0]);
+        let (s2, a2) = (&s2_buf[..l2], &a2_buf[..l2]);
+        let (s5, a5) = (&s5_buf[..l5], &a5_buf[..l5]);
+        let (s9, a9) = (&s9_buf[..l9], &a9_buf[..l9]);
+        assert_eq!(s0.len(), a0.len());
+        assert_eq!(s0.first().copied(), Some(0.85));
+        assert_eq!(a0.first().copied(), Some(0.0));
+        assert_eq!(s0.last().copied(), Some(1.0));
+        assert_eq!(a0.last().copied(), Some(1.0));
+        assert!(s0.iter().copied().fold(0.0f32, f32::max) <= 1.025);
+        assert!(a0.windows(2).all(|w| w[1] >= w[0]));
+        assert_eq!(s2.len(), s0.len() + 6);
+        assert_eq!(a2[..6], [0.0; 6]);
+        assert_eq!(s5, s9);
+        assert_eq!(a5, a9);
     }
 }

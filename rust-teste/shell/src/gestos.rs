@@ -49,6 +49,7 @@ static CFG_SCRUB: AtomicBool = AtomicBool::new(false);
 static CFG_TARGET_FINGERS: AtomicUsize = AtomicUsize::new(3);
 static CFG_REDUCE_MOTION: AtomicBool = AtomicBool::new(false);
 static CFG_SLIDE: AtomicBool = AtomicBool::new(false);
+static CFG_SPACE_ANIMS: AtomicBool = AtomicBool::new(true);
 static SCRUB_DY: Mutex<f32> = Mutex::new(0.0);
 static SCRUB_QUEUED: AtomicBool = AtomicBool::new(false);
 static SLIDE_DX: Mutex<f32> = Mutex::new(0.0);
@@ -538,6 +539,7 @@ struct InputState {
     tracker: CentroidTracker,
     horiz_3: HorizTracker,
     horiz_4: HorizTracker,
+    mc_swipe_fired: bool,
 }
 
 thread_local! {
@@ -728,13 +730,15 @@ pub fn sync() {
     let target = dedos_alvo();
     let reduce_motion = anim::reduce_motion();
     let quer_slide = shell::setting("espaco_slide", "0") == "1";
+    let ws_anims = anim::workspace_anims();
     CFG_3_HORIZ.store(quer_3_horiz, Ordering::Release);
     CFG_SCRUB.store(quer_scrub, Ordering::Release);
     CFG_TARGET_FINGERS.store(target, Ordering::Release);
     CFG_REDUCE_MOTION.store(reduce_motion, Ordering::Release);
     CFG_SLIDE.store(quer_slide, Ordering::Release);
+    CFG_SPACE_ANIMS.store(ws_anims, Ordering::Release);
     let (need_3_ptp_suppress, need_4_ptp_suppress, want_input) =
-        sync_config(quer_3_horiz, quer_scrub, quer_slide, reduce_motion, target);
+        sync_config(quer_3_horiz, quer_scrub, quer_slide && ws_anims, reduce_motion, target);
     let quer = want_input && tem_touchpad();
     if quer {
         if need_3_ptp_suppress {
@@ -858,6 +862,7 @@ unsafe fn relatorio(st: &mut InputState, dev_key: isize, rep: &[u8]) {
             st.tracker.reset();
             st.horiz_3.reset();
             st.horiz_4.reset();
+            st.mc_swipe_fired = false;
         }
     }
     st.ultimo = agora;
@@ -893,6 +898,7 @@ unsafe fn relatorio(st: &mut InputState, dev_key: isize, rep: &[u8]) {
                 st.tracker.reset();
                 st.horiz_3.reset();
                 st.horiz_4.reset();
+                st.mc_swipe_fired = false;
             }
             if !st.wnd.0.is_null() {
                 let _ = KillTimer(st.wnd, T_SCRUB_END);
@@ -975,11 +981,15 @@ unsafe fn relatorio(st: &mut InputState, dev_key: isize, rep: &[u8]) {
     }
 
     let n = st.contatos.len();
+    if n < 4 {
+        st.mc_swipe_fired = false;
+    }
     let quer_3_horiz = CFG_3_HORIZ.load(Ordering::Acquire);
     let quer_scrub = CFG_SCRUB.load(Ordering::Acquire);
     let reduce_motion = CFG_REDUCE_MOTION.load(Ordering::Acquire);
     // Opt-in (espaco_slide): 1:1 Space/App slide. Off keeps the old instant swipe.
     let slide_on = !reduce_motion && CFG_SLIDE.load(Ordering::Acquire);
+    let space_slide_on = slide_on && CFG_SPACE_ANIMS.load(Ordering::Acquire);
     let now_ms = anim::now();
     let (sx, sy) = st.contatos.values().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
     let c = if n > 0 { (sx / n as f32, sy / n as f32) } else { (0.0, 0.0) };
@@ -1056,22 +1066,43 @@ unsafe fn relatorio(st: &mut InputState, dev_key: isize, rep: &[u8]) {
         return;
     }
 
-    // Idle arbitration: 4-finger Spaces 1:1 horizontal slide
-    if !mc_open && slide_on {
-        let (start4, dx4, ended4) = st.horiz_4.update(n, c.0, c.1, 4, now_ms);
-        if start4 {
-            st.horiz_3.reset();
-            st.tracker.reset();
-            st.swipe.reset();
-            st.down_swipe.reset();
-            if !st.wnd.0.is_null() {
+    // Idle arbitration: 4-finger Spaces 1:1 horizontal slide (or live Mission Control switch when open)
+    if space_slide_on {
+        if !mc_open {
+            let (start4, dx4, ended4) = st.horiz_4.update(n, c.0, c.1, 4, now_ms);
+            if start4 {
+                st.horiz_3.reset();
+                st.tracker.reset();
+                st.swipe.reset();
+                st.down_swipe.reset();
+                if !st.wnd.0.is_null() {
+                    let _ = SetTimer(st.wnd, T_SCRUB_END, 220, None);
+                }
+                flush_slide_begin_and_dx(espaco_slide::SlideMode::Spaces, dx4);
+                return;
+            }
+            if ended4 {
+                st.horiz_4.reset();
+            }
+        } else if !st.mc_swipe_fired {
+            let (start4, dx4, ended4) = st.horiz_4.update(n, c.0, c.1, 4, now_ms);
+            if n == 4 && !st.wnd.0.is_null() {
                 let _ = SetTimer(st.wnd, T_SCRUB_END, 220, None);
             }
-            flush_slide_begin_and_dx(espaco_slide::SlideMode::Spaces, dx4);
-            return;
-        }
-        if ended4 {
-            st.horiz_4.reset();
+            if start4 && dx4.abs() > 1e-4 {
+                let dir = if dx4 < 0.0 { 1 } else { -1 };
+                st.mc_swipe_fired = true;
+                st.horiz_4.reset();
+                st.horiz_3.reset();
+                st.tracker.reset();
+                st.swipe.reset();
+                st.down_swipe.reset();
+                shell::na_interface(Box::new(move || missioncontrol::switch_desk_delta(dir)));
+                return;
+            }
+            if ended4 {
+                st.horiz_4.reset();
+            }
         }
     }
 
@@ -1109,7 +1140,7 @@ unsafe fn relatorio(st: &mut InputState, dev_key: isize, rep: &[u8]) {
     let horiz_dom = if !slide_on {
         quer_3_horiz && n == 3 && !st.tracker.scrubbing && !mc_open && st.swipe.horiz_dominant(c)
     } else {
-        !mc_open && ((n == 3 && quer_3_horiz && (st.horiz_3.is_horiz_leaning(c.0, c.1) || st.swipe.horiz_dominant(c))) || (n == 4 && st.horiz_4.is_horiz_leaning(c.0, c.1)))
+        !mc_open && ((n == 3 && quer_3_horiz && (st.horiz_3.is_horiz_leaning(c.0, c.1) || st.swipe.horiz_dominant(c))) || (n == 4 && space_slide_on && st.horiz_4.is_horiz_leaning(c.0, c.1)))
     };
 
     if quer_scrub {
@@ -1336,6 +1367,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                 st.tracker.reset();
                 st.horiz_3.reset();
                 st.horiz_4.reset();
+                st.mc_swipe_fired = false;
             }
         });
         return LRESULT(0);
