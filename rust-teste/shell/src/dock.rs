@@ -1516,7 +1516,7 @@ fn menus_por_cima() {
             GetWindowThreadProcessId(w, Some(&mut pid));
             if pid == comum::windows::Win32::System::Threading::GetCurrentProcessId() && IsWindowVisible(w).as_bool() {
                 let c = shell::class_name(w);
-                if c == "MenuTahoePopup" || c == "MenuTestePopup" || c == "ShellMenuMac" {
+                if c == "MenuTahoePopup" || c == "MenuTestePopup" || c == "ShellMenuMac" || c == "WacOSDockPrevia" {
                     menus.push(w);
                 }
             }
@@ -3884,6 +3884,8 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             if hv != st.hover {
                 atualiza_previa(hv);
                 prepara_menus(hv);
+            } else if hv >= 0 && st.items.get(hv as usize).is_some_and(|it| it.kind == Kind::App) && crate::previa::fechando() {
+                atualiza_previa(hv);
             }
             if hv != st.hover || st.magnify {
                 // no próximo quadro da tela, não a cada movimento: um mouse de 1000 Hz pintava o Dock várias vezes por
@@ -4182,6 +4184,17 @@ unsafe extern "system" fn def_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
 // ---- interface pública
 pub fn hwnd() -> HWND {
     d().icons
+}
+/// a janela pertence a algum Dock (principal ou dos outros monitores)
+pub fn eh_dock(h: HWND) -> bool {
+    if h.0.is_null() {
+        return false;
+    }
+    let p = primary();
+    if p.icons == h || p.back == h || p.thumb_wnd == h {
+        return true;
+    }
+    EXTRA.get().iter().any(|b| b.icons == h || b.back == h || b.thumb_wnd == h)
 }
 pub fn fundo() -> HWND {
     d().back
@@ -5045,5 +5058,30 @@ mod dock_physics_tests {
         assert!(!st.bmps.contains_key("proprio:app:changed"));
         assert!(st.custom_icon.contains_key("app:keep"));
         assert!(!st.custom_icon.contains_key("app:changed"));
+    }
+
+    #[test]
+    fn eh_dock_recognizes_primary_and_secondary_dock_windows() {
+        let _trava = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let prev_primary = primary().icons;
+        let prev_extra = EXTRA.get().len();
+        let h_prim = HWND(0x1111 as *mut c_void);
+        let h_sec = HWND(0x2222 as *mut c_void);
+        let h_sec_back = HWND(0x2223 as *mut c_void);
+        let h_other = HWND(0x3333 as *mut c_void);
+        primary().icons = h_prim;
+        let mut sec = new_d();
+        sec.icons = h_sec;
+        sec.back = h_sec_back;
+        EXTRA.get().push(Box::new(sec));
+
+        assert!(eh_dock(h_prim));
+        assert!(eh_dock(h_sec));
+        assert!(eh_dock(h_sec_back));
+        assert!(!eh_dock(h_other));
+        assert!(!eh_dock(HWND::default()));
+
+        EXTRA.get().truncate(prev_extra);
+        primary().icons = prev_primary;
     }
 }
