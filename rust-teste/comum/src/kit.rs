@@ -261,26 +261,92 @@ pub fn progresso(r: RectF, frac: f32) {
     }
 }
 
-/// os segmentos: uma tira com um rótulo por parte, o selecionado destacado. Devolve a área de cada segmento
-/// para o app guardar nos cliques.
-pub fn segmentos(r: RectF, rotulos: &[&str], sel: usize) -> Vec<RectF> {
+// ---- animação do destaque dos segmentos e das abas
+struct Anim {
+    de: RectF,
+    para: RectF,
+    t0: std::time::Instant,
+}
+thread_local! {
+    static ANIMS: std::cell::RefCell<std::collections::HashMap<u64, Anim>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    static ANIMANDO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+const DURACAO_MS: f32 = 320.0;
+const TIMER_ANIM: usize = 0x4B17;
+
+fn suave(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(4)
+}
+/// o retângulo do destaque agora: a borda que vai na frente chega primeiro e a de trás vem atrás, então a pílula
+/// se estica no caminho e se recolhe no fim (o "líquido" do Liquid Glass)
+fn entre(de: RectF, para: RectF, t: f32) -> RectF {
+    let (frente, atras) = (suave(t * 1.35), suave(t * 0.85));
+    let direita = para.left >= de.left;
+    let (el, er) = if direita { (atras, frente) } else { (frente, atras) };
+    let l = |a: f32, b: f32, k: f32| a + (b - a) * k;
+    RectF { left: l(de.left, para.left, el), right: l(de.right, para.right, er), top: l(de.top, para.top, t), bottom: l(de.bottom, para.bottom, t) }
+}
+unsafe extern "system" fn tick_anim(_: windows::Win32::Foundation::HWND, _: u32, _: usize, _: u32) {
+    use windows::Win32::UI::WindowsAndMessaging::KillTimer;
+    if !ANIMANDO.with(|a| a.get()) {
+        let _ = KillTimer(app2d::wnd(), TIMER_ANIM);
+    }
+    app2d::invalidate();
+}
+
+/// o destaque que desliza até o item selecionado. `id` separa uma tira da outra (qualquer número fixo por tira);
+/// `alvo` é o retângulo do item selecionado agora. A primeira vez aparece parado; depois, cada troca anima sozinha
+/// (o kit agenda os redesenhos). Chame antes de desenhar o texto dos itens.
+pub fn destaque_animado(id: u64, alvo: RectF, cor: Cor, raio: f32) {
+    let agora = std::time::Instant::now();
+    let r = ANIMS.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.entry(id).or_insert(Anim { de: alvo, para: alvo, t0: agora - std::time::Duration::from_millis(DURACAO_MS as u64 + 1) });
+        let t = (agora - e.t0).as_secs_f32() * 1000.0 / DURACAO_MS;
+        let atual = if t >= 1.0 { e.para } else { entre(e.de, e.para, t) };
+        let mudou = (alvo.left - e.para.left).abs() > 0.5 || (alvo.right - e.para.right).abs() > 0.5 || (alvo.top - e.para.top).abs() > 0.5 || (alvo.bottom - e.para.bottom).abs() > 0.5;
+        if mudou {
+            e.de = atual;
+            e.para = alvo;
+            e.t0 = agora;
+            return entre(e.de, e.para, 0.0);
+        }
+        atual
+    });
+    let ainda = ANIMS.with(|m| m.borrow().get(&id).map(|e| (agora - e.t0).as_secs_f32() * 1000.0 < DURACAO_MS).unwrap_or(false));
+    fill(r, cor, raio);
+    if ainda {
+        ANIMANDO.with(|a| a.set(true));
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::SetTimer;
+            if !app2d::wnd().0.is_null() {
+                SetTimer(app2d::wnd(), TIMER_ANIM, 16, Some(tick_anim));
+            }
+        }
+    } else {
+        ANIMANDO.with(|a| a.set(false));
+    }
+}
+
+/// os segmentos: uma tira com um rótulo por parte, o selecionado destacado (o destaque desliza ao trocar).
+/// Devolve a área de cada segmento para o app guardar nos cliques.
+pub fn segmentos(id: u64, r: RectF, rotulos: &[&str], sel: usize) -> Vec<RectF> {
     let escuro = dark();
     let rad = (r.bottom - r.top) / 2.0;
     let radius = if crate::tema::vidro() { rad } else { 6.0 };
     fill(r, if escuro { col(1.0, 1.0, 1.0, 0.10) } else { col(0.0, 0.0, 0.0, 0.06) }, radius);
     let n = rotulos.len().max(1) as f32;
     let w = (r.right - r.left - 4.0) / n;
-    let mut v = Vec::with_capacity(rotulos.len());
-    for (i, t) in rotulos.iter().enumerate() {
-        let s = rf(r.left + 2.0 + w * i as f32, r.top + 2.0, r.left + 2.0 + w * (i as f32 + 1.0), r.bottom - 2.0);
-        if i == sel {
-            fill(s, if escuro { col(1.0, 1.0, 1.0, 0.20) } else { col(1.0, 1.0, 1.0, 1.0) }, (radius - 2.0).max(4.0));
-        }
-        let f = fmt_wa(12.0, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER);
-        text(t, &f, s, if escuro { rgb(255, 255, 255, 1.0) } else { rgb(0, 0, 0, 0.85) });
-        v.push(s);
+    let areas: Vec<RectF> = (0..rotulos.len()).map(|i| rf(r.left + 2.0 + w * i as f32, r.top + 2.0, r.left + 2.0 + w * (i as f32 + 1.0), r.bottom - 2.0)).collect();
+    if let Some(a) = areas.get(sel) {
+        destaque_animado(id, *a, if escuro { col(1.0, 1.0, 1.0, 0.20) } else { col(1.0, 1.0, 1.0, 1.0) }, (radius - 2.0).max(4.0));
     }
-    v
+    let f = fmt_wa(12.0, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER);
+    for (t, s) in rotulos.iter().zip(&areas) {
+        text(t, &f, *s, if escuro { rgb(255, 255, 255, 1.0) } else { rgb(0, 0, 0, 0.85) });
+    }
+    areas
 }
 
 /// o campo de busca (lupa + texto ou o aviso em cinza). `foco` desenha o anel de destaque. O texto digitado

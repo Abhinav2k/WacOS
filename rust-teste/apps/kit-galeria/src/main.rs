@@ -58,7 +58,7 @@ fn paint() {
     kit::interruptor(r_interruptor(), a().ligado, true);
     kit::caixa(r_caixa(), a().caixa, true);
     text(&tr("Caixa de seleção"), &n, rf(246.0, 100.0, 404.0, 124.0), tinta);
-    a().segs = kit::segmentos(r_seg(), &["Dia", "Semana", "Mês"], a().seg);
+    a().segs = kit::segmentos(1, r_seg(), &["Dia", "Semana", "Mês"], a().seg);
     text(&tr("Progresso (clique)"), &t, rf(204.0, 176.0, 404.0, 198.0), tinta);
     kit::progresso(r_prog(), a().prog);
     kit::campo_busca(rf(204.0, 216.0, 404.0, 242.0), "", &tr("Buscar"), false);
