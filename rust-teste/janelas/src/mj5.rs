@@ -318,6 +318,13 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                     if wp.flags.0 & SWP_NOZORDER.0 == 0 {
                         update_shadow(i);
                         keep_above(i);
+                        if !i.cromo && botoes_winui(h, !i.recusa) {
+                            i.n_regiao += 1;
+                        }
+                        if !faixa_no_topo(i) {
+                            i.n_topo += 1;
+                            let _ = SetWindowPos(i.overlay, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                        }
                     }
                     return r;
                 }
@@ -853,6 +860,16 @@ pub unsafe fn detach(h: HWND, ip: *mut Info) {
     let i = &mut *ip;
     conta(h, "soltou");
     let _ = botoes_winui(h, false);
+    unsafe extern "system" fn limpa_entrada(c: HWND, _: LPARAM) -> BOOL {
+        crate::guarda(FALSE, || {
+            if class_name(c) == "InputNonClientPointerSource" {
+                let _ = RemoveWindowSubclass(c, Some(entrada_proc), ENTRADA_ID);
+                let _ = SetWindowRgn(c, None, true);
+            }
+            TRUE
+        })
+    }
+    let _ = EnumChildWindows(h, Some(limpa_entrada), LPARAM(0));
     controles::unstyle(h);
     for th in [&mut i.th_grupo, &mut i.th_seta] {
         if *th != 0 {
@@ -1445,6 +1462,54 @@ unsafe extern "system" fn topo_atrasado(ov: HWND, _: u32, id: usize, _: u32) {
         let _ = SetWindowPos(ov, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     })
 }
+const ENTRADA_ID: usize = SUBCLASS_ID + 1;
+
+fn entrada_faixas(i: &Info, ov: &RECT) -> (i32, i32) {
+    let sc = scale(i.owner);
+    let w_ = (ov.right - ov.left).max(0);
+    let l = if patch_left(i) > 0.0 { (patch_left(i) * sc).ceil() as i32 } else { 0 };
+    let r = if lights_right(i) && patch_r(i) > 0.0 { (patch_r(i) * sc).ceil() as i32 } else { 0 };
+    (l.clamp(0, w_), r.clamp(0, w_))
+}
+
+unsafe extern "system" fn entrada_proc(e: HWND, m: u32, w_: WPARAM, l: LPARAM, _id: usize, owner_raw: usize) -> LRESULT {
+    crate::guarda(LRESULT(0), || {
+        let owner = HWND(owner_raw as *mut _);
+        match m {
+            WM_NCHITTEST => {
+                if let Some(i) = info_subclass(owner) {
+                    if i.custom && !i.recusa && !i.overlay.0.is_null() && visible(i.overlay) {
+                        let pt = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
+                        let ov = win_rect(i.overlay);
+                        if pt.y >= ov.top && pt.y < ov.bottom && pt.x >= ov.left && pt.x < ov.right {
+                            let (pl, pr) = entrada_faixas(i, &ov);
+                            if (pl > 0 && pt.x < ov.left + pl) || (pr > 0 && pt.x >= ov.right - pr) {
+                                regiao_da_entrada(i, e);
+                                return LRESULT(HTTRANSPARENT as isize);
+                            }
+                        }
+                    }
+                }
+                DefSubclassProc(e, m, w_, l)
+            }
+            WM_WINDOWPOSCHANGED => {
+                let r = DefSubclassProc(e, m, w_, l);
+                if let Some(i) = info_subclass(owner) {
+                    if i.custom && i.filho && !i.recusa && !i.overlay.0.is_null() && visible(i.overlay) {
+                        regiao_da_entrada(i, e);
+                    }
+                }
+                r
+            }
+            WM_NCDESTROY => {
+                let _ = RemoveWindowSubclass(e, Some(entrada_proc), ENTRADA_ID);
+                DefSubclassProc(e, m, w_, l)
+            }
+            _ => DefSubclassProc(e, m, w_, l),
+        }
+    })
+}
+
 /// a faixa filha está acima das filhas do app que desenham. A "InputNonClientPointerSource" do WinUI (WhatsApp) só
 /// recebe o mouse da barra e não desenha nada: fica por cima sem brigar (o WinUI a põe no topo de novo a cada troca), e
 /// a região dela deixa de fora o canto dos botões do Mac, para o clique neles chegar à faixa
@@ -1464,6 +1529,12 @@ pub fn faixa_no_topo(i: &mut Info) -> bool {
         if c != i.overlay {
             return false;
         }
+        if !i.cromo {
+            let next = GetWindow(i.overlay, GW_HWNDNEXT).unwrap_or_default();
+            if !next.0.is_null() && class_name(next) == "InputNonClientPointerSource" {
+                entradas.push(next);
+            }
+        }
         for e in entradas {
             regiao_da_entrada(i, e);
         }
@@ -1471,17 +1542,28 @@ pub fn faixa_no_topo(i: &mut Info) -> bool {
     }
 }
 unsafe fn regiao_da_entrada(i: &mut Info, e: HWND) {
+    if !GetWindowSubclass(e, Some(entrada_proc), ENTRADA_ID, None).as_bool() {
+        let _ = SetWindowSubclass(e, Some(entrada_proc), ENTRADA_ID, i.owner.0 as usize);
+    }
     let (er, ov) = (win_rect(e), win_rect(i.overlay));
-    let sc = scale(i.owner);
-    // o canto dos botões do Mac (e do grupo levado para depois deles), em coordenadas da janela de entrada
-    let fora = RECT { left: ov.left - er.left, top: ov.top - er.top, right: ov.left - er.left + (patch_left(i) * sc).ceil() as i32, bottom: ov.bottom - er.top };
-    // o WinUI repõe a região da janela dele a qualquer momento sem mudar a chave, e o recorte sumia até a janela mudar
-    // de tamanho (botões do Mac visíveis mas mortos; IggY, Discord). Compara com a região que a janela tem agora: igual,
-    // não mexe (nada de SetWindowRgn a cada pintura da faixa); diferente ou sem região, põe de novo
+    if er.right <= er.left || er.bottom <= er.top {
+        return;
+    }
+    let (pl, pr) = entrada_faixas(i, &ov);
     let rg = CreateRectRgn(0, 0, er.right - er.left, er.bottom - er.top);
-    let tira = CreateRectRgn(fora.left, fora.top, fora.right, fora.bottom);
-    let _ = CombineRgn(rg, rg, tira, RGN_DIFF);
-    let _ = DeleteObject(tira);
+    let sub = |l: i32, t: i32, r: i32, b: i32| {
+        if r > l && b > t {
+            let tira = CreateRectRgn(l, t, r, b);
+            let _ = CombineRgn(rg, rg, tira, RGN_DIFF);
+            let _ = DeleteObject(tira);
+        }
+    };
+    if pl > 0 {
+        sub(ov.left - er.left, ov.top - er.top, ov.left - er.left + pl, ov.bottom - er.top);
+    }
+    if pr > 0 {
+        sub(ov.right - er.left - pr, ov.top - er.top, ov.right - er.left, ov.bottom - er.top);
+    }
     let atual = CreateRectRgn(0, 0, 0, 0);
     let igual = GetWindowRgn(e, atual) != GDI_REGION_TYPE(0) && EqualRgn(atual, rg).as_bool();
     let _ = DeleteObject(atual);
