@@ -64,6 +64,7 @@ const ROWS: usize = 5;
 const PER_PAGE: usize = COLS * ROWS;
 const ANIM_MS: f64 = 220.0;
 const SPRING_MS: f64 = 650.0;
+const PAGE_ANIM_MS: f64 = 450.0;
 const T_LP_CLOSE: usize = 9;
 // ---- compositor
 struct Cp {
@@ -284,14 +285,14 @@ fn page_now() -> f32 {
         return st.page as f32;
     }
     let t = ((anim::now() - st.page_at) / 1000.0) as f32;
-    if t > 0.7 {
+    if t > (PAGE_ANIM_MS / 1000.0) as f32 {
         st.page_at = 0.0;
         return st.page as f32;
     }
     st.page_from + (st.page as f32 - st.page_from) * anim::spring(t, 0.32, 0.9)
 }
 fn sliding() -> bool {
-    s().page_at > 0.0 && anim::now() - s().page_at < 700.0
+    s().page_at > 0.0 && anim::now() - s().page_at < PAGE_ANIM_MS
 }
 /// troca sem animação (busca, categoria, abrir)
 fn settle() {
@@ -1433,6 +1434,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
     make_formats(g.k);
     let (tf_label, tf_search, tf_icon) = st.tf.clone().unwrap();
     let now = anim::now();
+    let pagina_deslizando = st.page_at > 0.0 && now - st.page_at < PAGE_ANIM_MS;
     // abrir: aparece com a curva do Mac e os ícones assentam numa mola leve; fechar: some suave
     let (mut ease, mut zoom_k);
     if st.closing {
@@ -1656,7 +1658,9 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
                     // qualidade em ~35 ícones girados engasgava em notebook com duas GPUs; girando, o linear não se vê.
                     // O app sendo arrastado para o Dock fica apagado no lugar dele.
                     let op = if st.arr.as_ref().is_some_and(|a| a.vi == first + k) { 0.3 } else { 1.0 };
-                    dc.DrawBitmap(&b, Some(&dr), op, if st.jiggle || novo_balanco || usar_anim { D2D1_INTERPOLATION_MODE_LINEAR } else { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC }, None, None);
+                    // Durante a troca de página os ícones se movem a cada quadro. O cúbico de alta
+                    // qualidade custa mais na GPU e não melhora visualmente um bitmap em movimento.
+                    dc.DrawBitmap(&b, Some(&dr), op, if st.jiggle || novo_balanco || usar_anim || pagina_deslizando { D2D1_INTERPOLATION_MODE_LINEAR } else { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC }, None, None);
                 }
                 if st.jiggle {
                     let r = 12.0 * g.k;
@@ -1899,6 +1903,27 @@ struct Roda {
     usado: bool,
 }
 static RODA: Global<Roda> = Global::new(Roda { x: 0, y: 0, at: 0, usado: false });
+fn wheel_page_steps(delta: i32, horizontal: bool) -> i32 {
+    let passos = delta / WHEEL_DELTA as i32;
+    if horizontal { passos } else { -passos }
+}
+#[cfg(test)]
+mod wheel_tests {
+    use super::wheel_page_steps;
+
+    #[test]
+    fn discrete_wheel_notches_each_advance_one_page() {
+        assert_eq!(wheel_page_steps(120, false), -1);
+        assert_eq!(wheel_page_steps(-120, false), 1);
+        assert_eq!(wheel_page_steps(240, false), -2);
+    }
+
+    #[test]
+    fn horizontal_wheel_keeps_its_direction() {
+        assert_eq!(wheel_page_steps(120, true), 1);
+        assert_eq!(wheel_page_steps(-120, true), -1);
+    }
+}
 /// onde o botão (ou o dedo) desceu e se já virou arrasto de página (issue #505; a mesma ideia do PR #501 de Cstan0824)
 static ARRASTE: Global<Option<(Ponto, bool)>> = Global::new(None);
 fn go_page(p: i32) {
@@ -2616,9 +2641,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
         }
         WM_CONTEXTMENU => return LRESULT(0),
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
-            // PR #500 (Cstan0824): o touchpad manda muitos passos pequenos (e de lado, com dois dedos): soma até um
-            // passo inteiro e troca uma página por gesto. A roda não avisa quando o gesto acaba: uma pausa de 250 ms
-            // separa os gestos e a inércia fica na mesma página
+            // Rodas com entalhes mandam passos inteiros: cada entalhe troca uma página. O touchpad manda frações
+            // contínuas: soma os passos e limita a inércia a uma página até uma pausa de 250 ms.
             let d = ((wp.0 >> 16) as u16 as i16) as i32;
             if d == 0 || pn().aberta.is_some() {
                 return LRESULT(0);
@@ -2629,10 +2653,17 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
                 (r.x, r.y, r.usado) = (0, 0, false);
             }
             r.at = agora;
+            let lado = m == WM_MOUSEHWHEEL;
+            let passos = wheel_page_steps(d, lado);
+            if passos != 0 {
+                (r.x, r.y, r.usado) = (0, 0, true);
+                go_page(st.page as i32 + passos);
+                paint();
+                return LRESULT(0);
+            }
             if r.usado {
                 return LRESULT(0);
             }
-            let lado = m == WM_MOUSEHWHEEL;
             let delta = if lado {
                 r.x += d;
                 r.x
