@@ -818,7 +818,7 @@ pub fn atualizacao() -> Page {
         }
         rebuild();
     }, ""));
-    p.groups.push(g(rows, "WacOS", ""));
+    p.groups.push(g(rows, "Atualização do WacOS", ""));
     let (a, b) = set_toggle("avisar_atualizacao", "1");
     let (a2, b2) = set_toggle("atualizacao_automatica", "0");
     p.groups.push(g0(vec![
@@ -832,8 +832,7 @@ pub fn atualizacao() -> Page {
         }
         p.groups.push(g(ch, "O que falta", ""));
     }
-    p.groups.push(g(vec![button("O Windows Update cuida das atualizações deste computador.", "Abrir o Windows Update…", || open_uri("ms-settings:windowsupdate"), "")], "Windows", ""));
-    p.groups.push(g0(vec![value_s("Instalado", &format!("{} ({})", i.windows, i.build)), link("Atualizações Automáticas", || open_uri("ms-settings:windowsupdate-options"), 0, 0)]));
+    crate::w_update::adicionar(&mut p, &format!("{} ({})", i.windows, i.build));
     p
 }
 pub fn inicio() -> Page {
@@ -1052,17 +1051,16 @@ fn general_page(personal: bool) -> Page {
     let news = link("Novidades desta versão", abrir_novidades, 0xE734, C_ORANGE);
     let storage = link("Armazenamento", crate::storage::open, 0xEDA2, C_GRAY);
     let apps = link("Aplicativos", || push_page("Aplicativos", crate::w_apps::pagina), 0xE71D, C_BLUE);
-    let windows_update = link("Windows Update", || push_page("Windows Update", crate::w_update::pagina), 0xE895, C_GRAY);
     let login = link("Itens de Início", || push_page("Itens de Início", inicio), 0xE8FD, C_GRAY);
     let mais = crate::w_mac::linhas_geral();
     let extra = if personal {
         p.groups.push(g0(vec![about, update]));
         p.groups.push(g0(vec![storage]));
         p.groups.push(g0(vec![mais[0].clone(), login]));
-        Some(g0(vec![news, apps, windows_update, mais[1].clone()]))
+        Some(g0(vec![news, apps, mais[1].clone()]))
     } else {
         p.groups.push(g0(vec![about, update, news]));
-        p.groups.push(g0(vec![storage, apps, windows_update]));
+        p.groups.push(g0(vec![storage, apps]));
         p.groups.push(g0(vec![mais[0].clone()]));
         p.groups.push(g0(vec![mais[1].clone(), login]));
         None
@@ -1149,7 +1147,9 @@ fn personal_general_restores_the_first_three_groups_without_losing_actions() {
         labels.sort();
         labels
     };
-    assert_eq!(actions(personal), actions(general_page(false)));
+    let labels = actions(personal);
+    assert_eq!(labels, actions(general_page(false)));
+    assert!(!labels.iter().any(|label| label == "Windows Update"));
 }
 
 // ================= Acessibilidade
