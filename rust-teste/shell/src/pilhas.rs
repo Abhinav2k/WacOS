@@ -1058,6 +1058,11 @@ fn load_files(files: &[String], px: i32, manter: bool) {
                 }
             }
             let mut app = String::new();
+            if img.is_none() && !leo {
+                // issue #189: pastas da pilha com a pasta do tema, como na mesa (a do Windows tinha borda escura); a
+                // pasta com ícone próprio (desktop.ini) fica com ele. O Leopard tem a pasta azul logo abaixo
+                img = ui::mac_folder_image(p, px);
+            }
             if img.is_none() {
                 if let Some((icon, name)) = ui::file_image_info(p, px) {
                     app = name;
