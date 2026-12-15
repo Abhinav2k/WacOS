@@ -49,10 +49,10 @@ if (Test-Path -LiteralPath $pinned) {
         $stem = [IO.Path]::GetFileNameWithoutExtension($shortcut.TargetPath)
         if (!$names.ContainsKey($stem) -or $_.BaseName -ine $stem) { return }
         $localized = Join-Path $pinned ($names[$stem] + '.lnk')
-        if (Test-Path -LiteralPath $localized) { return }
+        if ((Test-Path -LiteralPath $localized) -and (Get-FileHash -LiteralPath $localized).Hash -ne (Get-FileHash -LiteralPath $_.FullName).Hash) { return }
         # Primeiro cria o novo caminho. As referências antigas continuam válidas até todos os
         # caches terem sido atualizados. O original fica guardado fora da pasta que o Dock enumera.
-        Copy-Item -LiteralPath $_.FullName -Destination $localized
+        if (!(Test-Path -LiteralPath $localized)) { Copy-Item -LiteralPath $_.FullName -Destination $localized }
         $renames += [pscustomobject]@{ Before = $_.FullName; After = $localized }
     }
 }
