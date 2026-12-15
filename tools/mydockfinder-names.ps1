@@ -40,6 +40,42 @@ function Save-Names([string]$Path, [string]$Before, [string]$After) {
     }
 }
 
+$renames = @()
+$pinned = Join-Path $DockDirectory 'launchpad\Pinned'
+if (Test-Path -LiteralPath $pinned) {
+    $links = New-Object -ComObject WScript.Shell
+    Get-ChildItem -LiteralPath $pinned -Filter 'WacOS*.lnk' | ForEach-Object {
+        $shortcut = $links.CreateShortcut($_.FullName)
+        $stem = [IO.Path]::GetFileNameWithoutExtension($shortcut.TargetPath)
+        if (!$names.ContainsKey($stem) -or $_.BaseName -ine $stem) { return }
+        $localized = Join-Path $pinned ($names[$stem] + '.lnk')
+        if (Test-Path -LiteralPath $localized) { return }
+        # Primeiro cria o novo caminho. As referências antigas continuam válidas até todos os
+        # caches terem sido atualizados. O original fica guardado fora da pasta que o Dock enumera.
+        Copy-Item -LiteralPath $_.FullName -Destination $localized
+        $renames += [pscustomobject]@{ Before = $_.FullName; After = $localized }
+    }
+}
+foreach ($cache in @(Get-ChildItem -LiteralPath $DockDirectory -Filter 'padconfig*.xml') + @(Get-Item -LiteralPath (Join-Path $DockDirectory 'ico.ini') -ErrorAction SilentlyContinue)) {
+    $before = [IO.File]::ReadAllText($cache.FullName)
+    $after = $before
+    foreach ($rename in $renames) {
+        $after = [regex]::Replace($after, [regex]::Escape($rename.Before), [Text.RegularExpressions.MatchEvaluator]{ param($m) $rename.After }, [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        $oldLabel = [IO.Path]::GetFileNameWithoutExtension($rename.Before)
+        $newLabel = [Security.SecurityElement]::Escape([IO.Path]::GetFileNameWithoutExtension($rename.After))
+        $after = $after.Replace(">$oldLabel<", ">$newLabel<")
+    }
+    Save-Names $cache.FullName $before $after
+}
+if ($renames.Count -gt 0) {
+    $originals = Join-Path $DockDirectory ('wacos-shortcuts-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $originals | Out-Null
+    foreach ($rename in $renames) {
+        Move-Item -LiteralPath $rename.Before -Destination $originals
+        Write-Host "Atalho localizado $($rename.After)"
+    }
+}
+
 $ini = Join-Path $DockDirectory 'ico.ini'
 if (Test-Path -LiteralPath $ini) {
     $before = [IO.File]::ReadAllText($ini)
