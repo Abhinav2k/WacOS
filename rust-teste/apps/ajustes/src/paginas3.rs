@@ -1578,6 +1578,10 @@ pub fn trackpad() -> Page {
     p.groups.push(g(vec![
         tres,
         slide,
+        flag(
+            "Pinça com quatro dedos (experimental)", "gestos_pinca", "0",
+            "Junte o polegar e mais três dedos para abrir o Launchpad. Afaste-os para mostrar a mesa. Faça o gesto inverso para voltar.",
+        ),
         toggle(
             &tr_pick("Gestos 1:1 no trackpad para o Mission Control", "1:1 touchpad gestures for Mission Control"),
             || setting("gestos_trackpad", "0") == "1",

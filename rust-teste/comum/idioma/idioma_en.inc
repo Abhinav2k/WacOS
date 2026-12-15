@@ -529,6 +529,8 @@
 { L"Lembrar a visão de cada pasta no Finder", L"Remember the view of each folder in Finder" },
 { L"Ícones, lista, colunas ou galeria, por pasta. As pastas sem escolha abrem na visão padrão.", L"Icons, list, columns or gallery, per folder. Folders without a choice open in the default view." },
 { L"Gestos", L"Gestures" },
+{ L"Pinça com quatro dedos (experimental)", L"Four-finger pinch and spread (experimental)" },
+{ L"Junte o polegar e mais três dedos para abrir o Launchpad. Afaste-os para mostrar a mesa. Faça o gesto inverso para voltar.", L"Pinch with your thumb and three fingers to open Launchpad. Spread them to show the desktop. Reverse either gesture to go back." },
 { L"Três dedos como no Mac", L"Three fingers like on a Mac" },
 { L"Deslizar três dedos para os lados troca de app sem abrir a tela do Windows; para cima abre o Mission Control e para baixo o Exposé do app. Enquanto estiver ligado, o gesto de três dedos do Windows fica desligado (volta ao desligar).", L"Swiping three fingers sideways switches apps without opening the Windows screen; up opens Mission Control and down opens App Exposé. While this is on, the Windows three-finger gesture is turned off (it comes back when you turn this off)." },
 { L"Relógio Digital", L"Digital Clock" },

@@ -330,6 +330,8 @@
 { L"Lembrar a visão de cada pasta no Finder", L"Запоминать вид каждой папки в Finder" },
 { L"Ícones, lista, colunas ou galeria, por pasta. As pastas sem escolha abrem na visão padrão.", L"Значки, список, колонки или галерея — для каждой папки. Папки без выбора открываются в виде по умолчанию." },
 { L"Gestos", L"Жесты" },
+{ L"Pinça com quatro dedos (experimental)", L"Сведение и разведение четырёх пальцев (экспериментально)" },
+{ L"Junte o polegar e mais três dedos para abrir o Launchpad. Afaste-os para mostrar a mesa. Faça o gesto inverso para voltar.", L"Сведите большой и ещё три пальца, чтобы открыть Launchpad. Разведите их, чтобы показать рабочий стол. Чтобы вернуться, выполните обратный жест." },
 { L"Três dedos como no Mac", L"Три пальца, как на Mac" },
 { L"Deslizar três dedos para os lados troca de app sem abrir a tela do Windows; para cima abre o Mission Control e para baixo o Exposé do app. Enquanto estiver ligado, o gesto de três dedos do Windows fica desligado (volta ao desligar).", L"Смахивание тремя пальцами в сторону переключает приложения без экрана Windows; вверх открывает Mission Control, вниз — Exposé приложения. Пока это включено, жест тремя пальцами Windows отключён (вернётся при выключении)." },
 { L"Relógio Digital", L"Цифровые часы" },
