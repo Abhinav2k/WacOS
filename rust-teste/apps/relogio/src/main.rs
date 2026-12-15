@@ -493,8 +493,7 @@ fn hit(kind: H, arg: i32, r: RectF) {
     a().hits.push(Hit { kind, arg, r });
 }
 fn button(r: RectF, t: &str, bg: Cor, fg: Cor, kind: H, arg: i32) {
-    fill(r, bg, (r.bottom - r.top) / 2.0);
-    text(t, tf(BTN), r, fg);
+    comum::kit::Botao::novo(r, t, comum::kit::Papel::Cores { fundo: bg, texto: fg }).raio((r.bottom - r.top) / 2.0).tamanho(15.0).desenhar();
     hit(kind, arg, r);
 }
 

@@ -26,6 +26,7 @@ pub mod cursor;
 pub mod modernos; // comandos do menu moderno do Windows 11 (issue #559)
 pub mod gpu;
 pub mod icones_online;
+pub mod kit; // botão, interruptor, caixa, progresso e segmentos que todos os apps usam
 pub mod idioma;
 pub mod leopard;
 pub mod nomes;
