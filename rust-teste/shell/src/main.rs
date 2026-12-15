@@ -61,6 +61,7 @@ mod mesas;
 mod memoria;
 mod migrar;
 mod missioncontrol;
+mod mydockfinder;
 mod mouse_atalhos;
 mod notarapida;
 mod notificacoes;

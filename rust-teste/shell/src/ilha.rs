@@ -1713,6 +1713,9 @@ impl IDropTarget_Impl for Alvo_Impl {
 }
 /// a faixa do arrasto fica no lugar do notch, no topo do monitor principal
 fn poe_faixa() {
+    if crate::mydockfinder::launchpad_on(mon_ilha()).is_some() {
+        return;
+    }
     let st = s();
     unsafe {
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -2240,6 +2243,11 @@ fn fora_vigia() {
 fn update() {
     let st = s();
     if st.wnd.0.is_null() && st.foto.is_none() {
+        return;
+    }
+    if st.foto.is_none() && crate::mydockfinder::launchpad_on(mon_ilha()).is_some() {
+        st.full = true;
+        hide_now();
         return;
     }
     fora_vigia();
@@ -9572,6 +9580,9 @@ pub fn reload() {
 /// a tela cheia que esconde o Dock e a barra: um app da Loja continua "maximizado com título" em tela cheia, e uma janela
 /// média por cima do vídeo fazia a Ilha ficar. Janela nula: Direct3D exclusivo ou apresentação
 fn janela_cheia() -> Option<HWND> {
+    if let Some(h) = crate::mydockfinder::launchpad_on(mon_ilha()) {
+        return Some(h);
+    }
     unsafe {
         if let Ok(q) = SHQueryUserNotificationState() {
             if q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE {
@@ -9682,6 +9693,7 @@ fn hide_now() {
             ui::frame_clock(st.wnd, WM_IL_FRAME, false);
         }
         let _ = ShowWindow(st.wnd, SW_HIDE);
+        let _ = ShowWindow(st.faixa, SW_HIDE);
     }
     st.shown = false;
     st.rgn = RECT::default();
@@ -9725,6 +9737,10 @@ pub fn set_fullscreen(locked: bool) {
     if st.wnd.0.is_null() || !st.on {
         return;
     }
+    if let Some(h) = crate::mydockfinder::launchpad_on(mon_ilha()) {
+        apply_full(Some(h));
+        return;
+    }
     let agora = unsafe { GetTickCount64() };
     if agora - st.full_checado < 250 {
         if !st.full_pendente {
@@ -9741,6 +9757,11 @@ pub fn set_fullscreen(locked: bool) {
 pub fn raise() {
     let st = s();
     if st.wnd.0.is_null() || !st.on || !st.shown || st.foto.is_some() {
+        return;
+    }
+    if crate::mydockfinder::launchpad_on(mon_ilha()).is_some() {
+        st.full = true;
+        hide_now();
         return;
     }
     unsafe {
