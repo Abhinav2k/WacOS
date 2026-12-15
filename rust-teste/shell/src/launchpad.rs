@@ -17,7 +17,7 @@ use comum::windows::Win32::Foundation::*;
 use comum::windows::Win32::Graphics::Direct2D::Common::*;
 use comum::windows::Win32::Graphics::Direct2D::*;
 use comum::windows::Win32::Graphics::DirectWrite::*;
-use comum::windows::Win32::Graphics::Gdi::{BeginPaint, ClientToScreen, EndPaint, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
+use comum::windows::Win32::Graphics::Gdi::{BeginPaint, ClientToScreen, EndPaint, GetMonitorInfoW, MonitorFromPoint, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
 use comum::windows::Win32::Graphics::DirectComposition::*;
 use comum::windows::Win32::System::Com::*;
 use comum::windows::Win32::System::SystemInformation::GetTickCount64;
@@ -1014,7 +1014,6 @@ static ARR: Global<Option<Arr>> = Global::new(None);
 static ANIM_POS: Global<Option<std::collections::HashMap<usize, (Ponto, usize)>>> = Global::new(None);
 static ANIM_LAST: Global<f64> = Global::new(0.0);
 static ANIM_ATIVO: AtomicBool = AtomicBool::new(false);
-static LAST_DRAG_PAINT: Global<f64> = Global::new(0.0);
 
 fn arrastando() -> bool {
     ARR.get().as_ref().is_some_and(|a| a.ativo)
@@ -1427,7 +1426,6 @@ pub fn paint() {
     let Some(dc) = ui::gpu_begin(&mut st.s, (g.w * k).round() as i32, (g.h * k).round() as i32, k) else { return };
     unsafe { paint_on(&dc, &g) };
     ui::gpu_end(&mut st.s);
-    *LAST_DRAG_PAINT.get() = anim::now();
 }
 unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
     let st = s();
@@ -2255,15 +2253,29 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
             if (GetQueueStatus(QS_MOUSEBUTTON | QS_KEY) >> 16) != 0 {
                 return LRESULT(0);
             }
+            if GetCapture() == h && (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 {
+                if let Some(a) = ARR.get().as_mut() {
+                    let mut cp = POINT::default();
+                    let _ = GetCursorPos(&mut cp);
+                    let _ = ScreenToClient(h, &mut cp);
+                    let k = ui::scale(h);
+                    let p = pt(cp.x as f32 / k, cp.y as f32 / k);
+                    a.p = p;
+                    if !a.ativo && (p.x - a.p0.x).hypot(p.y - a.p0.y) > 10.0 {
+                        a.ativo = true;
+                        let _ = KillTimer(h, T_LP_HOLD);
+                        st.press = -1;
+                        pn().press = -1;
+                        JIGGLE_SOLTAR.store(false, Ordering::Relaxed);
+                    }
+                }
+            }
             let drag = arrastando();
             // tremendo (sem arrastar): um quadro sim, um não (o balanço é lento; metade do trabalho da GPU)
             if st.jiggle && !drag && !animando_grade() && !st.closing && PULA.fetch_add(1, Ordering::Relaxed) & 1 == 1 {
                 return LRESULT(0);
             }
             let now = anim::now();
-            if (drag || animando_grade()) && now - *LAST_DRAG_PAINT.get() < 14.0 {
-                return LRESULT(0);
-            }
             if drag {
                 let g = layout();
                 atualizar_arraste(&g, now);
@@ -2360,16 +2372,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
                         st.press = -1;
                         pn().press = -1;
                         JIGGLE_SOLTAR.store(false, Ordering::Relaxed);
-                        ui::frame_clock(h, WM_LP_FRAME, true);
                     }
                     if a.ativo {
-                        let agora = anim::now();
-                        // limita o cálculo e o redesenho no WM_MOUSEMOVE a ~60 Hz (mouses 1000 Hz não afogam a GPU)
-                        if ativou || agora - *LAST_DRAG_PAINT.get() >= 14.0 {
-                            let g = layout();
-                            atualizar_arraste(&g, agora);
-                            paint();
-                        }
+                        ui::frame_clock(h, WM_LP_FRAME, true);
                     }
                     return LRESULT(0);
                 }
