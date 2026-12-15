@@ -1267,3 +1267,5 @@
 { L"Por 1 hora", L"Pendant 1 heure" },
 { L"Até esta noite", L"Jusqu’à ce soir" },
 { L"Até amanhã de manhã", L"Jusqu’à demain matin" },
+{ L"Pular confirmação ao abrir atalhos de apps", L"Ouvrir les raccourcis d’apps sans confirmation" },
+{ L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Uniquement pour les raccourcis vers des fichiers .exe sur le Bureau et dans le Finder. Les alertes Windows restent actives." },

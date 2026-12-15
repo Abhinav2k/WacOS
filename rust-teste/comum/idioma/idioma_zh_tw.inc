@@ -3271,3 +3271,5 @@
 { L"Abrir página de login da rede", L"開啟網路登入頁面" },
 { L"Esta rede exige um perfil de Wi-Fi.", L"此網路需要 Wi-Fi 設定檔。" },
 { L"Não foi possível conectar.", L"無法連線。" },
+{ L"Pular confirmação ao abrir atalhos de apps", L"打開 App 捷徑時略過確認" },
+{ L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"僅適用於桌面和 Finder 中指向 .exe 檔案的捷徑。Windows 仍會顯示安全性提示。" },

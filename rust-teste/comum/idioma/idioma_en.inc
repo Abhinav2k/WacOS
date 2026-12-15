@@ -1310,3 +1310,5 @@
 { L"Abrir página de login da rede", L"Open network sign-in page" },
 { L"Esta rede exige um perfil de Wi-Fi.", L"This network needs a Wi-Fi profile." },
 { L"Não foi possível conectar.", L"Couldn’t connect." },
+{ L"Pular confirmação ao abrir atalhos de apps", L"Skip confirmation when opening app shortcuts" },
+{ L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Applies only to shortcuts to .exe files on the Desktop and in Finder. Windows warnings still appear." },
