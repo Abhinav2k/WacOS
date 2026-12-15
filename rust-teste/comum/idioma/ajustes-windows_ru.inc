@@ -342,3 +342,5 @@
 { L"Sugestões da web", L"Веб-предложения" },
 { L"O que você digita vai para o Google para sugerir pesquisas", L"Вводимый текст отправляется в Google для подсказок поиска" },
 { L"Sacudir o ponteiro do mouse para localizá-lo", L"Встряхнуть указатель мыши, чтобы найти его" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L зарезервировано для блокировки Windows. Выберите другое сочетание." },
+{ L"Atalho reservado", L"Зарезервированное сочетание" },

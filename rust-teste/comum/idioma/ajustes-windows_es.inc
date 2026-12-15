@@ -342,3 +342,5 @@
 { L"Sugestões da web", L"Sugerencias web" },
 { L"O que você digita vai para o Google para sugerir pesquisas", L"Lo que escribes se envía a Google para sugerir búsquedas" },
 { L"Sacudir o ponteiro do mouse para localizá-lo", L"Agitar el puntero del ratón para localizarlo" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L está reservado para bloquear Windows. Elige otro atajo." },
+{ L"Atalho reservado", L"Atajo reservado" },

@@ -313,10 +313,10 @@ index c842b82..0e6b390 100644
 +			br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f));
 +			if (auto* l = MacLayout(dw, MacNetIcon(), iconFam, 14.f * d, DWRITE_FONT_WEIGHT_NORMAL, 40 * d))
 +			{
-+				MacDrawInkCentered(dc, l, W - 54 * d, cy, br);
++				MacDrawInkCentered(dc, l, W - 108 * d, cy, br);
 +				l->Release();
 +			}
-+			float gx = W - 82 * d;
++			float gx = W - 136 * d;
 +			if (auto* l = MacLayout(dw, L"\xE765", iconFam, 14.5f * d, DWRITE_FONT_WEIGHT_NORMAL, 40 * d))
  			{
  				MacDrawInkCentered(dc, l, gx, cy, br);
@@ -389,42 +389,3 @@ index a108e84..7f20a58 100644
  	});
  	g.barHit[0] = { (LONG)(cx - 14 * d), (LONG)(cy - 14 * d), (LONG)(cx + 14 * d), (LONG)(cy + 14 * d) };
  	g.bar.Opacity(1.f);
-diff --git a/resources/authui.xml b/resources/authui.xml
-index c99db40..21b0d30 100644
---- a/resources/authui.xml
-+++ b/resources/authui.xml
-@@ -233,7 +233,7 @@
- 				</if>
- 			</if>
- 			<if id="atom(ShutdownOptions)">
--				<button width="54rp" height="30rp" padding="rect(0,0,0,0)" margin="rect(2rp,0rp,2rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
-+				<button width="0rp" height="0rp" padding="rect(0,0,0,0)" margin="rect(0rp,0rp,0rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
- 			</if>
- 			<if id="atom(CancelPLAP)">
- 				<button visible="false"/>
-diff --git a/resources/authui2.xml b/resources/authui2.xml
-index c99db40..21b0d30 100644
---- a/resources/authui2.xml
-+++ b/resources/authui2.xml
-@@ -233,7 +233,7 @@
- 				</if>
- 			</if>
- 			<if id="atom(ShutdownOptions)">
--				<button width="54rp" height="30rp" padding="rect(0,0,0,0)" margin="rect(2rp,0rp,2rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
-+				<button width="0rp" height="0rp" padding="rect(0,0,0,0)" margin="rect(0rp,0rp,0rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
- 			</if>
- 			<if id="atom(CancelPLAP)">
- 				<button visible="false"/>
-diff --git a/resources/authui3.xml b/resources/authui3.xml
-index c99db40..21b0d30 100644
---- a/resources/authui3.xml
-+++ b/resources/authui3.xml
-@@ -233,7 +233,7 @@
- 				</if>
- 			</if>
- 			<if id="atom(ShutdownOptions)">
--				<button width="54rp" height="30rp" padding="rect(0,0,0,0)" margin="rect(2rp,0rp,2rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
-+				<button width="0rp" height="0rp" padding="rect(0,0,0,0)" margin="rect(0rp,0rp,0rp,0rp)" borderthickness="rect(0,0,0,0)" background="argb(0,0,0,0)"/>
- 			</if>
- 			<if id="atom(CancelPLAP)">
- 				<button visible="false"/>

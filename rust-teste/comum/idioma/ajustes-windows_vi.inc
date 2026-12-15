@@ -342,3 +342,5 @@
 { L"Sugestões da web", L"Gợi ý web" },
 { L"O que você digita vai para o Google para sugerir pesquisas", L"Nội dung bạn nhập được gửi đến Google để gợi ý tìm kiếm" },
 { L"Sacudir o ponteiro do mouse para localizá-lo", L"Lắc con trỏ chuột để định vị" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L được dành để khóa Windows. Hãy chọn phím tắt khác." },
+{ L"Atalho reservado", L"Phím tắt đã dành riêng" },

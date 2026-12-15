@@ -376,10 +376,8 @@ fn visual_wacos() -> Vec<Row> {
         let fundo_cfg = setting("bloqueio_fundo", "").replace('\'', "''");
         let b = crate::paginas::bin_dir();
         let raiz = b.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or(b);
-        let dll_pkg = format!("{raiz}\\tools\\authux\\AuthUX.dll").replace('\'', "''");
-        let inst_ps = format!("{raiz}\\tools\\authux\\instalar.ps1").replace('\'', "''");
         let user_fonts = format!("{}\\Microsoft\\Windows\\Fonts", std::env::var("LOCALAPPDATA").unwrap_or_default()).replace('\'', "''");
-        let pkg_fonts = format!("{raiz}\\fonts").replace('\'', "''");
+        let pkg_fonts = format!("{raiz}\\fontes").replace('\'', "''");
         let cmd = format!(
             "New-Item -Force -Path 'HKLM:\\SOFTWARE\\AuthUX' -ErrorAction SilentlyContinue | Out-Null; \
              Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\AuthUX' -Name 'EstiloRelogio' -Type String -Value '{estilo}'; \
@@ -392,11 +390,7 @@ fn visual_wacos() -> Vec<Row> {
              $wp = '{fundo_cfg}'; if (-not $wp -or -not (Test-Path $wp)) {{ $wp = (Get-ItemProperty 'HKCU:\\Control Panel\\Desktop' -ErrorAction SilentlyContinue).WallPaper }}; \
              if ($wp -and (Test-Path $wp)) {{ New-Item -ItemType Directory -Force 'C:\\Windows\\Web\\Screen\\macOS' | Out-Null; Copy-Item -LiteralPath $wp 'C:\\Windows\\Web\\Screen\\macOS\\personalizado.jpg' -Force -ErrorAction SilentlyContinue }}; \
              foreach ($fd in @('{user_fonts}', '{pkg_fonts}')) {{ if (Test-Path $fd) {{ Get-ChildItem $fd -Include 'SF-Pro-*.otf','NewYork*.otf','NewYork*.ttf' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {{ $dst = Join-Path 'C:\\Windows\\Fonts' $_.Name; if (-not (Test-Path $dst)) {{ Copy-Item $_.FullName $dst -Force -ErrorAction SilentlyContinue; Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts' -Name ($_.BaseName + ' (OpenType)') -Value $_.Name -ErrorAction SilentlyContinue }} }} }} }}; \
-             Restart-Service FontCache -Force -ErrorAction SilentlyContinue; \
-             $sys = 'C:\\Windows\\System32\\AuthUX.dll'; $pkg = '{dll_pkg}'; $inst = '{inst_ps}'; \
-             if ((Test-Path $sys) -and (Test-Path $pkg) -and (Test-Path $inst) -and ((Get-FileHash $sys -Algorithm SHA256).Hash -ne (Get-FileHash $pkg -Algorithm SHA256).Hash)) {{ \
-                 & $inst -Quiet -SemPontoDeRestauracao \
-             }}"
+             Restart-Service FontCache -Force -ErrorAction SilentlyContinue; "
         );
         wc::admin_ps(&cmd);
     }, "Grava o estilo, espessura e tamanho do relógio em HKLM\\SOFTWARE\\AuthUX para a tela de login/Win+L (pede administrador)"));

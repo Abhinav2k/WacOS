@@ -342,3 +342,5 @@
 { L"Sugestões da web", L"اقتراحات الويب" },
 { L"O que você digita vai para o Google para sugerir pesquisas", L"يُرسَل ما تكتبه إلى Google لاقتراح عمليات بحث" },
 { L"Sacudir o ponteiro do mouse para localizá-lo", L"هز مؤشر الماوس لتحديد موقعه" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L محجوز لقفل Windows. اختر اختصارًا آخر." },
+{ L"Atalho reservado", L"اختصار محجوز" },

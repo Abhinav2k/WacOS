@@ -342,3 +342,5 @@
 { L"Sugestões da web", L"Suggerimenti web" },
 { L"O que você digita vai para o Google para sugerir pesquisas", L"Ciò che digiti viene inviato a Google per suggerire ricerche" },
 { L"Sacudir o ponteiro do mouse para localizá-lo", L"Scuoti il puntatore del mouse per localizzarlo" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L è riservato al blocco di Windows. Scegli un’altra scorciatoia." },
+{ L"Atalho reservado", L"Scorciatoia riservata" },

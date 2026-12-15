@@ -343,3 +343,5 @@
 { L"Sugestões da web", L"網頁建議" },
 { L"O que você digita vai para o Google para sugerir pesquisas", L"你輸入的內容會傳送給 Google 以提供搜尋建議" },
 { L"Sacudir o ponteiro do mouse para localizá-lo", L"晃動滑鼠指標以定位" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L 保留用於鎖定 Windows。請選擇其他快捷鍵。" },
+{ L"Atalho reservado", L"保留的快捷鍵" },

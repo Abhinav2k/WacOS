@@ -377,3 +377,5 @@
 { L"Aplicar na tela de login (AuthUX)", L"Apply to sign-in screen (AuthUX)" },
 { L"Aplicar…", L"Apply…" },
 { L"Grava o estilo, espessura e tamanho do relógio em HKLM\\SOFTWARE\\AuthUX para a tela de login/Win+L (pede administrador)", L"Saves clock style, weight, and size to HKLM\\SOFTWARE\\AuthUX for the sign-in/Win+L screen (requires administrator)" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L is reserved for locking Windows. Choose another shortcut." },
+{ L"Atalho reservado", L"Reserved shortcut" },
