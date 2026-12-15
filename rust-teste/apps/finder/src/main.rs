@@ -1498,6 +1498,16 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             acoes::show_context_menu(sp, kb, false);
             return LRESULT(0);
         }
+        WM_MOUSEHWHEEL => {
+            let mp = app2d::screen_to_client(h, l);
+            let p = pt(mp.x as f32 / s().scale, mp.y as f32 / s().scale);
+            if s().view == View::Columns && !s().ql && inr(&content_rect(), p) {
+                let delta = hiword(w.0) as u16 as i16 as f32;
+                col_scroll_to(col_scroll_x() + delta / WHEEL_DELTA as f32 * 80.0);
+                invalidate();
+            }
+            return LRESULT(0);
+        }
         WM_MOUSEWHEEL => {
             on_wheel(h, w, l);
             return LRESULT(0);
@@ -1654,6 +1664,7 @@ fn apply_tags(r: &[(String, u32)]) {
     invalidate();
 }
 /// arrastando a divisória das colunas (issue #60): (arrastando, x de onde começou, largura de quando começou)
+static COL_SCROLL_DRAG: Global<Option<f32>> = Global::new(None);
 static COL_DRAG: Global<(bool, f32, f32)> = Global::new((false, 0.0, 0.0));
 /// lista: o botão desceu no espaço vazio de uma linha (fora do ícone e do nome); arrastando, vira retângulo de seleção
 static PRESS_BAND: Global<bool> = Global::new(false);
@@ -1669,6 +1680,14 @@ fn no_icone_ou_nome(i: usize, p: Ponto) -> bool {
 }
 unsafe fn on_mouse_move(h: HWND, w: WPARAM, l: LPARAM) {
     let p = to_dip(l);
+    if let Some(offset) = *COL_SCROLL_DRAG.get() {
+        if let Some((track, thumb)) = col_scrollbar() {
+            let travel = (track.right - track.left) - (thumb.right - thumb.left);
+            if travel > 0.0 { col_scroll_to((p.x - offset - track.left) / travel * col_max_x()); }
+            invalidate();
+        }
+        return;
+    }
     if s().scroll_drag {
         rodape::scroll_to_thumb_y(p.y - s().scroll_drag_off);
         return;
@@ -1824,6 +1843,19 @@ unsafe fn on_lbutton_down(h: HWND, w: WPARAM, l: LPARAM) {
     let p = to_dip(l);
     if painel::go_click(p) || quicklook::ql_click(p) || cover::cover_flow_click(p) || opcoes::view_opts_click(p) || escolher::picker_click(p) {
         return;
+    }
+    if !s().ql && s().view == View::Columns {
+        if let Some((track, thumb)) = col_scrollbar() {
+            if inr(&track, p) {
+                let offset = if p.x >= thumb.left && p.x <= thumb.right { p.x - thumb.left } else { (thumb.right - thumb.left) / 2.0 };
+                *COL_SCROLL_DRAG.get() = Some(offset);
+                let travel = (track.right - track.left) - (thumb.right - thumb.left);
+                if travel > 0.0 { col_scroll_to((p.x - offset - track.left) / travel * col_max_x()); }
+                SetCapture(h);
+                invalidate();
+                return;
+            }
+        }
     }
     if !s().ql && na_divisoria_coluna(p) {
         // largura das colunas
@@ -2025,6 +2057,11 @@ unsafe fn on_lbutton_up(h: HWND, w: WPARAM, l: LPARAM) {
         }
         return;
     }
+    if COL_SCROLL_DRAG.get().take().is_some() {
+        let _ = ReleaseCapture();
+        invalidate();
+        return;
+    }
     if COL_DRAG.get().0 {
         COL_DRAG.get().0 = false;
         let _ = ReleaseCapture();
@@ -2123,6 +2160,11 @@ unsafe fn on_wheel(h: HWND, w: WPARAM, l: LPARAM) {
         return; // foto do Quick Look: zoom
     }
     let notches = delta as f32 / WHEEL_DELTA as f32;
+    if s().view == View::Columns && !s().ql && inr(&content_rect(), p) && key(VK_SHIFT) {
+        col_scroll_to(col_scroll_x() - notches * 80.0);
+        invalidate();
+        return;
+    }
     if s().ql && !s().ql_closing && s().ql_text_shown {
         s().ql_text_scroll = (s().ql_text_scroll - notches * 51.0).clamp(0.0, s().ql_text_max); // texto do Quick Look
         invalidate();

@@ -691,6 +691,7 @@ pub fn navigate(path: &str, push: bool, select_name: &str, keep_columns: bool) {
             s().fwd.clear();
         }
     }
+    s().col_offset = None;
     if !keep_columns {
         s().col_trail.clear();
     }

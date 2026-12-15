@@ -773,7 +773,7 @@ pub fn col_right_pane() -> RightPane {
     }
 }
 /// Rolagem horizontal automática para a coluna mais à direita ficar visível.
-pub fn col_scroll_x() -> f32 {
+pub fn col_max_x() -> f32 {
     let c = content_rect();
     let rp = col_right_pane();
     let total = (s().col_trail.len() + 1) as f32 * col_lay::col_w() + match rp {
@@ -782,6 +782,24 @@ pub fn col_scroll_x() -> f32 {
         RightPane::None => 0.0,
     };
     (total - (c.right - c.left)).max(0.0)
+}
+/// Posicao escolhida pelo usuario, ou a ultima coluna por padrao.
+pub fn col_scroll_x() -> f32 {
+    s().col_offset.unwrap_or_else(col_max_x).clamp(0.0, col_max_x())
+}
+pub fn col_scroll_to(x: f32) {
+    s().col_offset = Some(x.clamp(0.0, col_max_x()));
+}
+/// Faixa e indicador da barra horizontal, em coordenadas da janela.
+pub fn col_scrollbar() -> Option<(RectF, RectF)> {
+    let c = content_rect();
+    let max = col_max_x();
+    let width = c.right - c.left - 12.0;
+    if max <= 0.0 || width <= 0.0 || c.bottom - c.top < 16.0 { return None; }
+    let track = rf(c.left + 6.0, c.bottom - 14.0, c.right - 6.0, c.bottom);
+    let thumb_w = (width * (c.right - c.left) / (c.right - c.left + max)).clamp(24.0_f32.min(width), width);
+    let x = track.left + (width - thumb_w) * col_scroll_x() / max;
+    Some((track, rf(x, c.bottom - 8.0, x + thumb_w, c.bottom - 3.0)))
 }
 /// borda esquerda da coluna k
 pub fn col_x(k: usize) -> f32 {
