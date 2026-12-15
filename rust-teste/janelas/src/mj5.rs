@@ -154,7 +154,7 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
             }
         }
         // Leopard: a barra de título do 10.5 tem 22 pt (a do Windows, 31): a área do programa sobe
-        if m == WM_NCCALCSIZE && w_.0 != 0 && leopard::on() && !i.custom && !i.tool && !zoomed(h) && !controles::is_alert(h) && get_style(h) as u32 & WS_CAPTION.0 == WS_CAPTION.0 {
+        if m == WM_NCCALCSIZE && w_.0 != 0 && leopard::on() && !i.custom && !i.tool && !zoomed(h) && !controles::is_alert(h) && get_style(h) as u32 & WS_CAPTION.0 == WS_CAPTION.0 && GetMenu(h).0.is_null() {
             let p = &mut *(l.0 as *mut NCCALCSIZE_PARAMS);
             let wtop = p.rgrc[0].top; // o topo da janela proposto
             let r = DefSubclassProc(h, m, w_, l);
@@ -488,6 +488,14 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 r
             }
             WM_NCPAINT if !i.custom && i.rgn.cx != 0 => {
+                // O programa precisa desenhar o menu inteiro antes de receber o destaque do mouse.
+                if !GetMenu(h).0.is_null() {
+                    let r = DefSubclassProc(h, m, w_, l);
+                    if let Some(atual) = info_of(h) {
+                        paint_nc(atual);
+                    }
+                    return r;
+                }
                 paint_nc(i);
                 LRESULT(0)
             }
@@ -497,9 +505,10 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 let piscando = i.pisca_ate != 0 && (tick().wrapping_sub(i.pisca_ate) as i32) < 0;
                 let ativo = if piscando && GetForegroundWindow() != h { false } else { w_.0 != 0 };
                 if !i.custom && i.rgn.cx != 0 {
-                    // sem o desenho clássico da barra (lParam -1); pintamos nós
+                    // Com menu local, o app também pinta a ativação dos itens.
                     i.active = ativo;
-                    DefSubclassProc(h, m, w_, LPARAM(-1));
+                    DefSubclassProc(h, m, w_, if GetMenu(h).0.is_null() { LPARAM(-1) } else { l });
+                    let Some(i) = info_of(h) else { return LRESULT(1) };
                     paint_nc(i);
                     paint(i);
                     update_shadow(i);
