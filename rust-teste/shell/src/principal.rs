@@ -1552,9 +1552,10 @@ pub fn refresh_after_session_change() {
         if session_refresh_active() {
             SetTimer(h, id, 500, Some(fim));
         } else {
-            // Não aplica o rc provisório ao terminar a espera: sem uma nova mensagem estável do Dock,
-            // a área já corrigida continua valendo. Mudanças posteriores passam pelo fluxo normal.
-            log!("área de trabalho: fim da espera do Dock; última área estável mantida");
+            // O Dock já teve tempo para terminar o registro e a animação. Recalcular agora aplica
+            // a última faixa recebida e evita deixar a posição anterior presa indefinidamente.
+            log!("área de trabalho: fim da espera do Dock; aplicando a faixa atual");
+            apply_work_area();
         }
     }
     let h = msg();
