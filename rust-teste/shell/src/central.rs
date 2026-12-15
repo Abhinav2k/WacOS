@@ -230,10 +230,10 @@ enum Det {
     Som = 4,
 }
 #[derive(Clone)]
-struct Out {
-    id: String,
-    name: String,
-    def: bool,
+pub(crate) struct Out {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) def: bool,
 }
 #[derive(Clone, Copy)]
 struct Slot {
@@ -929,7 +929,7 @@ pub unsafe trait IPolicyConfig: IUnknown {
 }
 pub(crate) use policy::set_default_output;
 const CLSID_POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
-fn outputs() -> Vec<Out> {
+pub(crate) fn outputs() -> Vec<Out> {
     let mut r = Vec::new();
     unsafe {
         let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return r };

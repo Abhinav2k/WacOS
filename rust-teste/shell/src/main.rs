@@ -22,6 +22,7 @@ mod executar; // a Executar (Win+R) do Windows no visual do Mac (executar_mac=1)
 mod apps;
 mod atalhos;
 mod bloqueio;
+mod bloqueio_midia;
 mod atualizacao;
 mod configuracoes; // o nosso Ajustes no lugar das Configurações do Windows (ajustes_no_lugar_windows)
 mod copiados; // histórico da área de transferência no Win+V (pedido do Discord), historico_copiar

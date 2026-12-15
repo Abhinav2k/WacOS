@@ -1785,6 +1785,7 @@ fn restore() {
     crate::paineis::stop();
     progresso::stop();
     bloqueio::stop();
+    crate::bloqueio_midia::stop();
     mesa::stop(!CRASHED.load(Ordering::Relaxed) && !SESSION_ENDING.load(Ordering::Relaxed)); // sem Explorador: ele volta
     revelar::stop();
     ponteiro::stop();
@@ -2310,6 +2311,7 @@ fn ajustes_mudaram() {
     anim::REDUCE_MOTION.store(shell::setting("reduzir_movimento", "0") == "1", Ordering::Relaxed);
     anim::WORKSPACE_ANIMS.store(shell::setting("animar_espacos", "1").trim() != "0", Ordering::Relaxed);
     ilha::reload();
+    crate::bloqueio_midia::reload();
     {
         // efeito gênio ligado/desligado no Ajustes: vale na hora (antes só depois de reiniciar o Shell, #404 #448)
         static ULT_GENIO: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -2430,15 +2432,18 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         return r; // menu de contexto de um app nosso pedindo o vidro
     }
     if m == WM_WTSSESSION_CHANGE && matches!(w_.0 as u32, WTS_SESSION_LOCK | WTS_SESSION_UNLOCK) {
-        refresh_after_session_change();
+        if w_.0 as u32 == WTS_SESSION_LOCK {
+            ilha::media_wake_lock(); // a tela de bloqueio recebe a música tocando (#570)
+        }
+        refresh_after_session_change(); // #509
+        if w_.0 as u32 == WTS_SESSION_UNLOCK {
+            // as janelas voltam para dentro da área da barra de menus na hora (#569)
+            hide_taskbars();
+            crate::limites::reconferir_todas();
+        }
         return LRESULT(0);
     }
     // PBT_APMRESUMEAUTOMATIC (0x12) e PBT_APMRESUMESUSPEND (7)
-    if m == WM_WTSSESSION_CHANGE && w_.0 as u32 == WTS_SESSION_UNLOCK {
-        hide_taskbars();
-        apply_work_area();
-        crate::limites::reconferir_todas();
-    }
     if m == WM_POWERBROADCAST && (w_.0 == 0x12 || w_.0 == 0x7) {
         // acordou: o Windows reposiciona as janelas contra a tela inteira antes da barra de menus voltar a reservar o
         // espaço dela; elas sobem para debaixo da barra (Huli_Reece). A área volta e as janelas são conferidas
@@ -3162,6 +3167,7 @@ pub fn rodar(args: &[String]) -> i32 {
         let _ = WTSRegisterSessionNotification(g_msg, NOTIFY_FOR_THIS_SESSION);
         let _ = ChangeWindowMessageFilterEx(g_msg, RegisterWindowMessageW(w!("WacOSMenuVidro")), MSGFLT_ALLOW, None);
         let _ = comum::windows::Win32::System::RemoteDesktop::WTSRegisterSessionNotification(g_msg, comum::windows::Win32::System::RemoteDesktop::NOTIFY_FOR_THIS_SESSION);
+        crate::bloqueio_midia::start();
         atualizacao::start(g_msg);
         // cantos do Mac pelo DWM (cantos_dwm=1): o ajudante elevado desta versão ainda não instalado pede o UAC uma vez,
         // depois que o Shell subiu; recusado, o ajuste volta a desligado
