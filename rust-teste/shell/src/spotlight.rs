@@ -345,6 +345,7 @@ struct S {
     open_at: f64,
     close_at: f64,
     last_frame: f64,
+    frame_active: bool,
     s: ui::GpuSurface,
     tf: Option<[IDWriteTextFormat; 7]>,
     query: String,
@@ -443,6 +444,7 @@ fn s() -> &'static mut S {
         open_at: 0.0,
         close_at: 0.0,
         last_frame: 0.0,
+        frame_active: false,
         s: ui::GpuSurface::default(),
         tf: None,
         query: String::new(),
@@ -3650,8 +3652,42 @@ fn step() -> bool {
 }
 fn animate() {
     let st = s();
+    if st.frame_active {
+        return;
+    }
+    st.frame_active = true;
     st.last_frame = anim::now();
     ui::frame_clock(st.wnd, WM_SP_FRAME, true);
+}
+
+fn wheel_target(current: f32, pending: Option<f32>, delta: f32, max: f32) -> f32 {
+    // Ao inverter a roda, descarta a inércia na direção anterior.
+    let base = pending.filter(|target| (*target - current) * delta >= 0.0).unwrap_or(current);
+    (base + delta).clamp(0.0, max.max(0.0))
+}
+
+#[cfg(test)]
+mod scroll_tests {
+    use super::wheel_target;
+
+    #[test]
+    fn wheel_accumulates_without_losing_fractional_input() {
+        assert_eq!(wheel_target(40.0, Some(100.0), 72.0, 500.0), 172.0);
+        assert_eq!(wheel_target(40.0, None, 0.6, 500.0), 40.6);
+    }
+
+    #[test]
+    fn reversing_wheel_moves_back_from_visible_position() {
+        assert_eq!(wheel_target(40.0, Some(300.0), -36.0, 500.0), 4.0);
+        assert_eq!(wheel_target(200.0, Some(0.0), 36.0, 500.0), 236.0);
+    }
+
+    #[test]
+    fn wheel_stays_within_content_bounds() {
+        assert_eq!(wheel_target(20.0, None, -72.0, 500.0), 0.0);
+        assert_eq!(wheel_target(480.0, Some(500.0), 72.0, 500.0), 500.0);
+        assert_eq!(wheel_target(20.0, None, 72.0, 0.0), 0.0);
+    }
 }
 fn refresh() {
     rebuild();
@@ -4194,6 +4230,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
             ui::frame_ack(h, WM_SP_FRAME);
             let mexia = st.mexeu;
             if !step() {
+                st.frame_active = false;
                 ui::frame_clock(h, WM_SP_FRAME, false);
             }
             // abrindo ou fechando com o conteúdo parado: o compositor só muda a escala e a opacidade (o quadro logo
@@ -4777,11 +4814,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
             let dz = ((w.0 >> 16) as u16 as i16) as f32 / 120.0;
             let max = (layout() - list_h).max(0.0);
             // a roda acumula no alvo (vários cliques seguidos somam) e o passo anda até ele a cada quadro
-            let base = match st.rola {
-                Some((alvo, ult)) if ult == st.scroll => alvo,
-                _ => st.scroll,
-            };
-            let alvo = (base - dz * ROW_H * 2.0).clamp(0.0, max);
+            let pending = st.rola.filter(|(_, ult)| *ult == st.scroll).map(|(alvo, _)| alvo);
+            let alvo = wheel_target(st.scroll_now, pending, -dz * ROW_H * 2.0, max);
             if st.rola.is_none() {
                 st.scroll = st.scroll_now; // sai de onde a lista está na tela
             }
