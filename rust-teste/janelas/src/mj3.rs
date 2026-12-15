@@ -477,7 +477,11 @@ pub fn apply_colors(i: &mut Info) {
         i.dark = dk != 0;
         return;
     }
-    let mut cap = i.cap;
+    let mut cap = if let Some(bg) = controles::styled_bg(i.owner) {
+        bg
+    } else {
+        i.cap
+    };
     if cap == CLR_INVALID {
         i.dark = dark();
         cap = if i.dark { rgb(0x2D, 0x2D, 0x2F) } else { rgb(0xE9, 0xE9, 0xEA) };
