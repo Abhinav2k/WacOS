@@ -187,7 +187,13 @@ pub fn ql_image(e: &Entry) -> Option<ID2D1Bitmap> {
     if e.dir || !s().show_thumbs || s().kinds.contains_key(&e.key()) {
         return None;
     }
-    for key in [format!("{}|G", e.key()), e.key()] {
+    // versão grande só para o Quick Look (~1600 px), pedida na primeira vez; a de 512 px aparece enquanto ela carrega
+    let ql = format!("{}|Q", e.key());
+    if !s().requested.contains(&ql) {
+        s().requested.insert(ql.clone());
+        crate::request_thumb(&e.path, &ql, (1600.0 * s().scale).round() as i32);
+    }
+    for key in [ql, format!("{}|G", e.key()), e.key()] {
         if let Some(Some(b)) = crate::image_for(&key) {
             return Some(b);
         }
@@ -314,7 +320,7 @@ pub fn ql_panel() -> RectF {
             h = 430.0;
         } else if let Some(bmp) = ql_image(&e) {
             let sz = unsafe { bmp.GetPixelSize() };
-            let k = (max_w / sz.width as f32).min((max_h - th) / sz.height as f32).min(1.4); // a miniatura tem no máximo ~512 px
+            let k = (max_w / sz.width as f32).min((max_h - th) / sz.height as f32).min(1.4); // a imagem do Quick Look tem até ~1600 px (a miniatura, 512)
             w_ = 420f32.max(sz.width as f32 * k);
             h = sz.height as f32 * k + th;
         }
