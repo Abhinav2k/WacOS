@@ -170,6 +170,15 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                         }
                         diag_barra(i);
                     } else {
+                        // idem no relógio: a filha dos botões do WinUI pode aparecer depois do attach
+                        if class_name(i.owner) == "WinUIDesktopWin32WindowClass" && botoes_winui(i.owner, true) {
+                            i.n_regiao += 1;
+                        }
+                        // o WinUI repõe região e preferência de canto a qualquer momento: sem recorte e com o
+                        // arredondamento do DWM de volta (apply_region só mexe se a região tiver voltado)
+                        if winui_caption_child(i.owner) {
+                            apply_region(i);
+                        }
                         sample_caption(i);
                     }
                     update_shadow(i);
