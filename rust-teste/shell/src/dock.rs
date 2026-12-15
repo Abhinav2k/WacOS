@@ -1235,6 +1235,21 @@ fn layout() {
         total
     };
     st.bg = rf((w - largura) / 2.0, bottom - (st.tile + pad_top() + pad_bottom()), (w + largura) / 2.0, bottom);
+    // Dock na lateral (issue #567): ampliado, o Dock passava do topo da janela (logo abaixo da barra de menus) e os ícones
+    // de cima saíam cortados. Como no Mac, ícones e fundo deslizam para dentro (até onde cabem)
+    if vert() {
+        // o começo (x = 0) é o topo, colado na barra de menus: ele tem prioridade; o fim é o pé da tela
+        let desl = if st.bg.left < 0.0 { -st.bg.left } else if st.bg.right > w { (w - st.bg.right).max(-st.bg.left) } else { 0.0 };
+        if desl != 0.0 {
+            st.bg.left += desl;
+            st.bg.right += desl;
+            for it in st.items.iter_mut() {
+                if it.cx > -999.0 {
+                    it.cx += desl;
+                }
+            }
+        }
+    }
 }
 fn reset_bmps(rt: &ID2D1RenderTarget) {
     let k = ui::chave_alvo(rt);
