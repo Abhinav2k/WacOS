@@ -1202,6 +1202,14 @@ fn draw_shadow(l: &Level) {
                 }
             }
         }
+        // A sombra fica só fora do cartão. O retângulo borrado cobria o cartão inteiro; com o desfoque próprio do menu
+        // (opaco) ninguém via, mas com o vidro do Shell atrás ("Menus de vidro") o cartão é quase transparente e o preto
+        // da sombra aparecia por dentro: o menu ficava cinza e o submenu (sem o vidro do Shell) ficava claro
+        if let Ok(b) = dc.CreateSolidColorBrush(&col(0.0, 0.0, 0.0, 0.0), None) {
+            dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+            dc.FillRoundedRectangle(&rr(rf(m, m, m + l.mw, m + l.mh), r, r), &b);
+            dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+        }
         dc.PopAxisAlignedClip();
         let _ = si.EndDraw();
     }
