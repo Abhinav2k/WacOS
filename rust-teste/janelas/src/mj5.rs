@@ -815,9 +815,7 @@ pub fn attach(h: HWND, mode: i32) {
         let mut ctl = 1u32;
         let mut cb = 4u32;
         let _ = RegGetValueW(HKEY_CURRENT_USER, w!("Software\\ShellProprio\\MacJanela"), w!("Controles"), RRF_RT_REG_DWORD, None, Some(&mut ctl as *mut _ as *mut _), Some(&mut cb));
-        // REAPER: os diálogos têm o tema escuro dele: fica só a barra do Mac
-        let own_theme = exe_name() == "reaper.exe";
-        if !i.custom && ctl != 0 && !own_theme && controles::is_dialog(h) {
+        if !i.custom && ctl != 0 && controles::is_dialog(h) && !dialogo_com_controles_nativos() {
             controles::style(h);
         }
         i.rgn = SIZE::default(); // refaz o recorte com tudo já decidido
@@ -831,6 +829,33 @@ pub fn attach(h: HWND, mode: i32) {
         conta(h, &format!("pegou (modo {mode}{})", if i.custom && !i.cromo { ", barra própria fora do Chromium" } else { "" }));
     }
 }
+// REAPER tem tema próprio. No PrintUI, as páginas do driver e as abas (às vezes
+// em várias linhas) precisam das mesmas métricas e pintura. Manter só a barra do Mac.
+fn dialogo_com_controles_nativos() -> bool {
+    match exe_name().as_str() {
+        "reaper.exe" | "printui.exe" => true,
+        "rundll32.exe" => std::env::args_os().nth(1).is_some_and(|arg| entrada_printui(&arg)),
+        _ => false,
+    }
+}
+
+fn entrada_printui(arg: &std::ffi::OsStr) -> bool {
+    let Some(nome) = std::path::Path::new(arg).file_name().and_then(|n| n.to_str()) else { return false };
+    matches!(nome.to_ascii_lowercase().as_str(),
+        "printui.dll,printuientry" | "printui.dll,printuientryw" |
+        "printui.dll,printuientrydpiaware" | "printui.dll,printuientrydpiawarew")
+}
+
+#[test]
+fn somente_entradas_da_folha_de_impressao() {
+    for arg in ["printui.dll,PrintUIEntryDPIAware", "printui.dll,PrintUIEntry", r"C:\Windows\System32\PRINTUI.DLL,PrintUIEntryW"] {
+        assert!(entrada_printui(arg.as_ref()));
+    }
+    for arg in ["shell32.dll,Control_RunDLL", "otherprintui.dll,PrintUIEntry", "printui.dll,Outra", "WacOSWindow32.dll,WacOSHost"] {
+        assert!(!entrada_printui(arg.as_ref()));
+    }
+}
+
 /// todos os itens de cima do menu têm texto (o "ícone" do documento das janelas MDI maximizadas, só imagem, conta)
 unsafe fn menu_com_texto(m: HMENU) -> bool {
     let n = GetMenuItemCount(m);

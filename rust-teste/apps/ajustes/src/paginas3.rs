@@ -1603,30 +1603,6 @@ pub fn trackpad() -> Page {
     ], "Gestos", ""));
     p
 }
-pub fn impressoras() -> Page {
-    let mut p = Page::default();
-    let list = sys::printers();
-    if !list.is_empty() {
-        let (l1, l2) = (list.clone(), list.clone());
-        p.groups.push(g0(vec![popup_v("Impressora padrão", list.clone(), move || {
-            let d = sys::default_printer();
-            l1.iter().position(|x| *x == d).map(|x| x as i32).unwrap_or(-1)
-        }, move |i| sys::set_printer_default(&l2[i as usize]))]));
-        let mut gr = g(vec![], "Impressoras", "");
-        for n in &list {
-            let mut r = value_s(n, "");
-            r.icon = 0xE749;
-            r.icon_color = C_GRAY;
-            gr.rows.push(r);
-        }
-        p.groups.push(gr);
-    } else {
-        p.groups.push(g0(vec![note("Nenhuma impressora.")]));
-    }
-    p.groups.push(plain(buttons(vec![("Adicionar Impressora, Scanner ou Fax…", f0(|| open_uri("ms-settings:printers")))])));
-    p
-}
-
 // ================= Experimental: o que ainda está em teste, num lugar só (pedido do usuário, 23/11/2026)
 pub fn experimental() -> Page {
     let mut p = Page::default();
@@ -1860,7 +1836,7 @@ pub fn sidebar_items() -> &'static mut Vec<SideItem> {
         it("Teclado", 0xE765, C_GRAY, teclado, 5, "repetição teclas digitação fontes de entrada idioma do teclado layout correção ortográfica sugestões teclado de toque touch keyboard", "teclado"),
         it("Mouse", 0xE962, C_GRAY, crate::mouse::page, 5, "rastreamento clique rolagem", "mouse"),
         it("Trackpad", 0xEFA5, C_GRAY, trackpad, 5, "touchpad gestos", "trackpad"),
-        it("Impressoras e Scanners", 0xE749, C_GRAY, impressoras, 5, "imprimir scanner", "impressoras"),
+        it("Impressoras e Scanners", 0xE749, C_GRAY, crate::impressoras::page, 5, "imprimir scanner", "impressoras"),
         it("Experimental", 0xE945, C_ORANGE, experimental, 6, "experimental teste beta barra de título botões shell login", "experimental"),
         it("Conta", 0xE77B, C_GRAY, conta, 9, "conta usuário perfil", "conta"),
     ];
