@@ -38,6 +38,7 @@ const KEY_MARK: usize = 0x5348_4C4C; // teclas que nós mesmos injetamos
 const WM_APP_LAUNCHPAD: u32 = WM_APP + 30;
 const WM_APP_SETTINGS: u32 = WM_APP + 31;
 const WM_APP_MISSION: u32 = WM_APP + 32;
+const WM_WORKSPACE_ARROW: u32 = WM_APP + 0x478;
 const WM_APP_SNAP: u32 = WM_APP + 33;
 const WM_APP_SPOTLIGHT: u32 = WM_APP + 34;
 const WM_APP_MONITOR: u32 = WM_APP + 35;
@@ -327,6 +328,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     // e o Windows nunca recebe um Win de verdade (sem Iniciar); combinações do Windows ganham um Win injetado
     let vk = if k.vkCode == 0x7C && TECLA_F13.load(Ordering::Relaxed) { VK_LWIN.0 as u32 } else { k.vkCode };
     let down = w.0 == WM_KEYDOWN as usize || w.0 == WM_SYSKEYDOWN as usize;
+    if k.dwExtraInfo == crate::espaco_slide::KEY_MARK { return next(); }
     let ours = k.dwExtraInfo == KEY_MARK;
     if down && !ours && vk == VK_TAB.0 as u32 {
         let alt = k.flags.0 & LLKHF_ALTDOWN.0 != 0 || down_now(VK_MENU);
@@ -670,6 +672,14 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let open_panel = RegisterWindowMessageW(w!("ShellAbrirPainel"));
             post(open_panel, if vk == 'A' as u32 { 9 } else { 10 }, 0);
         }
+        eat(st);
+        return LRESULT(1);
+    }
+    if (anim::workspace_anims() || missioncontrol::is_open()) && st.win_down && ctrl && !shift && !alt && (is(VK_LEFT) || is(VK_RIGHT)) {
+        if down && st.mac_key_vk != vk {
+            post(WM_WORKSPACE_ARROW, usize::from(is(VK_RIGHT)), 0);
+        }
+        st.mac_key_vk = if down { vk } else { 0 };
         eat(st);
         return LRESULT(1);
     }
@@ -2131,6 +2141,7 @@ fn ajustes_mudaram() {
     janelas::sincronizar_zen();
     backdrop::reload();
     anim::REDUCE_MOTION.store(shell::setting("reduzir_movimento", "0") == "1", Ordering::Relaxed);
+    anim::WORKSPACE_ANIMS.store(shell::setting("animar_espacos", "1").trim() != "0", Ordering::Relaxed);
     ilha::reload();
     {
         // efeito gênio ligado/desligado no Ajustes: vale na hora (antes só depois de reiniciar o Shell, #404 #448)
@@ -2647,6 +2658,15 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             shell::open_settings("");
             return LRESULT(0);
         }
+        WM_WORKSPACE_ARROW => {
+            let dir = if w_.0 == 0 { -1 } else { 1 };
+            if missioncontrol::is_open() {
+                missioncontrol::switch_desk_delta(dir);
+            } else {
+                crate::espaco_slide::keyboard_switch(dir);
+            }
+            return LRESULT(0);
+        }
         WM_APP_SNAP => {
             let fg = GetForegroundWindow();
             if fg.0.is_null() {
@@ -2939,6 +2959,7 @@ pub fn rodar(args: &[String]) -> i32 {
         shell::load_settings();
         backdrop::reload();
         anim::REDUCE_MOTION.store(shell::setting("reduzir_movimento", "0") == "1", Ordering::Relaxed);
+        anim::WORKSPACE_ANIMS.store(shell::setting("animar_espacos", "1").trim() != "0", Ordering::Relaxed);
         migrar::registro();
         if shell::setting("finder_volta", "") == "1" {
             // voltando depois de "Desligar o WacOS": as pastas e o Win+E voltam ao Finder (issue #1)
