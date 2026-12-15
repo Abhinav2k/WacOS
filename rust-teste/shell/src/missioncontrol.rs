@@ -1751,6 +1751,46 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             if w_.0 as u16 == VK_RETURN.0 && st.hover >= 0 {
                 close(st.wins[st.hover as usize].h);
             }
+                        // setas e Tab movem a seleção entre as janelas (o hover do mouse é o mesmo estado)
+            let k = w_.0 as u16;
+            let dir: Option<(f32, f32)> = if k == VK_LEFT.0 { Some((-1.0, 0.0)) } else if k == VK_RIGHT.0 { Some((1.0, 0.0)) } else if k == VK_UP.0 { Some((0.0, -1.0)) } else if k == VK_DOWN.0 { Some((0.0, 1.0)) } else { None };
+            if st.closing || st.comp_anim || st.wins.is_empty() {
+                return LRESULT(0);
+            }
+            let n = st.wins.len() as i32;
+            let mut novo = st.hover;
+            if k == VK_TAB.0 {
+                let back = GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000 != 0;
+                novo = if st.hover < 0 { if back { n - 1 } else { 0 } } else { (st.hover + if back { n - 1 } else { 1 }) % n };
+            } else if let Some((dx, dy)) = dir {
+                if st.hover < 0 {
+                    novo = 0;
+                } else {
+                    let c = current(&st.wins[st.hover as usize]);
+                    let (cx, cy) = ((c.left + c.right) / 2.0, (c.top + c.bottom) / 2.0);
+                    let mut melhor = f32::MAX;
+                    for (i, w) in st.wins.iter().enumerate() {
+                        if i as i32 == st.hover {
+                            continue;
+                        }
+                        let r = current(w);
+                        let (ox, oy) = ((r.left + r.right) / 2.0 - cx, (r.top + r.bottom) / 2.0 - cy);
+                        let (along, across) = if dx != 0.0 { (ox * dx, oy.abs()) } else { (oy * dy, ox.abs()) };
+                        if along <= 1.0 {
+                            continue;
+                        }
+                        let d = along + across * 2.0;
+                        if d < melhor {
+                            melhor = d;
+                            novo = i as i32;
+                        }
+                    }
+                }
+            }
+            if novo != st.hover {
+                st.hover = novo;
+                paint();
+            }
             LRESULT(0)
         }
         WM_ACTIVATE => {
