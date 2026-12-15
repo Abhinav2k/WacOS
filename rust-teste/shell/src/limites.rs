@@ -256,7 +256,7 @@ unsafe extern "system" fn recheck_tick(_: HWND, _: u32, _: usize, _: u32) {
         if h != 0 {
             clamp(HWND(h as *mut _), false);
         } else {
-            let _ = EnumWindows(Some(enum_clamp), LPARAM(0)); // todas
+            clamp_agora();
         }
     }
 }
@@ -288,17 +288,37 @@ unsafe extern "system" fn enum_inicio(h: HWND, _: LPARAM) -> BOOL {
     }
     TRUE
 }
+pub fn clamp_agora() {
+    if shell::foto() || shell::setting("limitar_janelas", "1") != "1" {
+        return;
+    }
+    let st = s();
+    st.feitas.clear();
+    st.antes.clear();
+    unsafe extern "system" fn enum_snap(h: HWND, _: LPARAM) -> BOOL {
+        if IsZoomed(h).as_bool() {
+            maximizada(h);
+        } else if candidate(h) {
+            clamp(h, true);
+        }
+        TRUE
+    }
+    unsafe {
+        let _ = EnumWindows(Some(enum_snap), LPARAM(0));
+    }
+}
 /// confere todas as janelas de novo daqui a pouco (ao acordar e quando a área de trabalho volta a ter a barra de menus):
 /// o Windows reposiciona as janelas contra a tela inteira nessa hora e elas ficavam debaixo da barra (Huli_Reece, #Discord)
 pub fn reconferir_todas() {
     if shell::foto() || shell::setting("limitar_janelas", "1") != "1" {
         return;
     }
+    clamp_agora();
     let st = s();
     if st.rechecks.iter().filter(|(h, _)| *h == 0).count() >= 6 {
         return; // já há conferências marcadas
     }
-    later(0, &[700, 2500, 6000]);
+    later(0, &[80, 300, 1200]);
 }
 pub fn start() {
     if shell::foto() || shell::setting("limitar_janelas", "1") != "1" {
