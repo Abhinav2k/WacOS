@@ -1071,11 +1071,25 @@ unsafe fn face_mac(dc: &Dc, br: &Br, st: Option<&ID2D1StrokeStyle>, area: RectF,
 }
 unsafe fn paint_clock(dc: &Dc, br: &Br, st: Option<&ID2D1StrokeStyle>, w_: f32, h: f32, dark: bool) {
     let (t, cidade) = hora_do_widget("relogio");
-    if h > SMALL + 1.0 || w_ < SMALL + 1.0 {
-        face_mac(dc, br, st, rf(0.0, 0.0, w_, h), &t, &cidade);
-        return;
+    // Sequoia: o mostrador redondo de antes (números, marcas e ponteiro de segundos); o novo, índigo, fica nos outros temas
+    if !liquid::on() && !liquid::leopard() {
+        let (fc, ink) = if dark { (c(0.07, 0.07, 0.08, 0.92), WHITE) } else { (WHITE, c(0.0, 0.0, 0.0, 1.0)) };
+        if h > SMALL + 1.0 {
+            face(dc, br, st, w_ / 2.0, h / 2.0, 160.0, fc, ink, 40.0, true, &t, &cidade);
+            return;
+        }
+        if w_ < SMALL + 1.0 {
+            face(dc, br, st, w_ / 2.0, h / 2.0, 75.0, fc, ink, 20.0, true, &t, &cidade);
+            return;
+        }
+        face(dc, br, st, h / 2.0, h / 2.0, 75.0, fc, ink, 20.0, true, &t, &cidade);
+    } else {
+        if h > SMALL + 1.0 || w_ < SMALL + 1.0 {
+            face_mac(dc, br, st, rf(0.0, 0.0, w_, h), &t, &cidade);
+            return;
+        }
+        face_mac(dc, br, st, rf(0.0, 0.0, h, h), &t, &cidade);
     }
-    face_mac(dc, br, st, rf(0.0, 0.0, h, h), &t, &cidade);
     let (tx, sub) = if dark { (WHITE, c(1.0, 1.0, 1.0, 0.6)) } else { (c(0.0, 0.0, 0.0, 0.85), c(0.0, 0.0, 0.0, 0.5)) };
     txt(dc, br, &shell::hora(&t, false, false), 44.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, rf(h + 4.0, 42.0, w_ - 12.0, 96.0), tx, true);
     txt(dc, br, &idioma::cap(&idioma::day_name(t.wDayOfWeek as i32, 0)), 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, rf(h + 6.0, 98.0, w_ - 12.0, 116.0), sub, false);
@@ -1745,11 +1759,13 @@ unsafe fn draw_widget(dc: &Dc, kind: Kind, w_: f32, h: f32, glass: bool) -> (boo
         br.SetColor(&c(0.0, 0.0, 0.0, 0.16));
         dc.FillRoundedRectangle(&rr(rf(0.0, 0.0, w_, h), widget_radius(), widget_radius()), &br);
     }
+    let mut ceu = false;
     match kind {
         Kind::World => paint_world(dc, &br, caps, w_, h, dark),
         Kind::Weather => {
             let wx = wx();
-            if wx.ok || !dark {
+            ceu = wx.ok || !dark;
+            if ceu {
                 let seconds = st.weather_animation.map_or(0.0, |(_, start)| start.elapsed().as_secs_f32());
                 let opacity = if st.vidro_widgets { 0.62 } else { 1.0 };
                 weather_background(dc, &mut st.weather_photos, rf(0.0, 0.0, w_, h), &wx, seconds, opacity);
@@ -1779,6 +1795,10 @@ unsafe fn draw_widget(dc: &Dc, kind: Kind, w_: f32, h: f32, glass: bool) -> (boo
     } else {
         c(1.0, 1.0, 1.0, 0.0)
     };
+    if ceu && !st.vidro_widgets {
+        // o céu do Tempo é opaco: sem a tinta escura atrás, que vazava nos cantos arredondados
+        tint = c(0.0, 0.0, 0.0, 0.0);
+    }
     if st.vidro_widgets {
         // vidro claro (Transparente) ou na cor de destaque (Tingido), o papel de parede aparece
         if est == "tingido" {
@@ -1802,11 +1822,17 @@ fn paint_frame(i: usize, update_backdrop: bool) {
     let sc = ui::scale(wd.wnd);
     let (wpx, hpx) = ((wd.w * sc).round() as i32, (wd.h * sc).round() as i32);
     let Some(dc) = ui::gpu_begin(&mut wd.s, wpx, hpx, sc) else { return };
-    let (kind, ww_, hh_, glass, back) = (wd.kind, wd.w, wd.h, wd.glass, wd.back);
+    // o desenho cobre os pixels inteiros da janela: com 366,5 de largura a última coluna ficava pela metade e o vidro
+    // escuro de trás aparecia como uma risca preta na borda (no céu do Tempo, que é opaco, dava para ver)
+    let (kind, ww_, hh_, glass, back) = (wd.kind, wpx as f32 / sc, hpx as f32 / sc, wd.glass, wd.back);
     let (_, tint) = unsafe { draw_widget(&dc, kind, ww_, hh_, glass) };
     ui::gpu_end(&mut s().w[i].s);
     if glass && update_backdrop {
         backdrop::set(back, wpx as f32, hpx as f32, widget_radius() * sc, tint);
+        if kind == Kind::Weather {
+            // o céu opaco do Tempo não precisa do vidro: a borda serrilhada dele, somada à do céu, escurecia os quatro cantos
+            backdrop::fade(back, if tint.a == 0.0 && !s().vidro_widgets { 0.0 } else { 1.0 }, 1.0, 0.0, 0.0);
+        }
     }
 }
 fn paint_all() {
