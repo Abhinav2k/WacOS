@@ -858,7 +858,7 @@ index 6b3be09..48e8962 100644
  		completionRef.Complete(S_OK);
  		completeOnFailure.release();
 diff --git a/shell/auth/authux/consolelogon/lib/maccomp.cpp b/shell/auth/authux/consolelogon/lib/maccomp.cpp
-index 29c1bf4..1b83869 100644
+index 29c1bf4..2fd02a5 100644
 --- a/shell/auth/authux/consolelogon/lib/maccomp.cpp
 +++ b/shell/auth/authux/consolelogon/lib/maccomp.cpp
 @@ -7,6 +7,8 @@
@@ -1198,7 +1198,7 @@ index 29c1bf4..1b83869 100644
  		}
  	}
  
-@@ -714,13 +930,26 @@ namespace
+@@ -714,13 +930,33 @@ namespace
  		}
  	}
  
@@ -1209,6 +1209,13 @@ index 29c1bf4..1b83869 100644
 +			if (t.on && t.prop == p)
 +				return true;
 +		return false;
++	}
++
++	void StopTween(Prop p)
++	{
++		for (auto& t : g_tw)
++			if (t.on && t.prop == p)
++				t.on = false;
 +	}
 +
 +	void StopRevealTweens()
@@ -1227,7 +1234,7 @@ index 29c1bf4..1b83869 100644
  // abrir (como no Mac): o bloco sobe desacelerando (~0,55 s), a foto cresce um pouco, a dica some e a pílula
  // surge esticando de leve; fechar: volta sem animação
  void MacCompReveal(bool reveal)
-@@ -732,12 +961,14 @@ void MacCompReveal(bool reveal)
+@@ -732,12 +968,14 @@ void MacCompReveal(bool reveal)
  	g.pill.CenterPoint({ pw / 2, ph / 2, 0 });
  	float aw = 60 * g.d;
  	g.avatar.CenterPoint({ aw / 2, aw / 2, 0 });
@@ -1244,7 +1251,7 @@ index 29c1bf4..1b83869 100644
  		g.pill.Opacity(0.f);
  		g.pill.Scale({ 1, 1, 1 });
  		g.pill.Offset({ 0, 0, 0 });
-@@ -748,11 +979,13 @@ void MacCompReveal(bool reveal)
+@@ -748,11 +986,13 @@ void MacCompReveal(bool reveal)
  		MacCompCaret(false);
  		return;
  	}
@@ -1263,7 +1270,7 @@ index 29c1bf4..1b83869 100644
  	void MacCompCaret(bool restart);
  	MacCompCaret(true);
  }
-@@ -760,11 +993,14 @@ void MacCompReveal(bool reveal)
+@@ -760,11 +1000,14 @@ void MacCompReveal(bool reveal)
  // PIN errado: só a pílula balança (jiggle) — ~0,75 s, 3 idas e voltas perdendo força
  void MacCompShake()
  {
@@ -1281,7 +1288,7 @@ index 29c1bf4..1b83869 100644
  	Animate(PillX, 0, 14 * g.d, 0, 750, 9);
  }
  
-@@ -947,11 +1183,18 @@ void MacCompBar(int mask, RECT options)
+@@ -947,11 +1190,18 @@ void MacCompBar(int mask, RECT options)
  	g.bar.Size({ box, box });
  	g.bar.Offset({ cx - box / 2, cy - box / 2, 0 });
  	Draw(g.barS, [&](ID2D1DeviceContext* dc) {
@@ -1303,7 +1310,7 @@ index 29c1bf4..1b83869 100644
  	Log(L"trocar usuário no canto: %d,%d (ícones do Windows em %d..%d)", (int)cx, (int)cy, (int)options.left, (int)options.right);
  }
  
-@@ -1209,7 +1452,7 @@ namespace
+@@ -1209,7 +1459,7 @@ namespace
  			{
  				br->SetColor(D2D1::ColorF(0.62f, 0.62f, 0.66f, 1));
  				dc->FillEllipse(D2D1::Ellipse({ k.cx, k.avY }, k.avR, k.avR), br.get());
@@ -1312,7 +1319,7 @@ index 29c1bf4..1b83869 100644
  			}
  			if (!sec.name.empty())
  				Text(dc, sec.name.c_str(), L"SF Pro Text", 15 * d, DWRITE_FONT_WEIGHT_BOLD, k.cx, k.nameY, 1.f, 600 * d);
-@@ -1227,7 +1470,7 @@ namespace
+@@ -1227,7 +1477,7 @@ namespace
  				dc->FillEllipse(D2D1::Ellipse({ x, k.rowY }, k.r, k.r), br.get());
  				br->SetColor(D2D1::ColorF(1, 1, 1, hot ? 0.45f : 0.20f));
  				dc->DrawEllipse(D2D1::Ellipse({ x, k.rowY }, k.r - 0.5f, k.r - 0.5f), br.get(), 1.f);
@@ -1321,7 +1328,7 @@ index 29c1bf4..1b83869 100644
  				if (auto l = SecLabel(g.menuItems[i].c_str(), 12 * d, k.step - 10 * d))
  				{
  					br->SetColor(D2D1::ColorF(0, 0, 0, 0.25f));
-@@ -1323,6 +1566,9 @@ void MacCompSecurity(const wchar_t* const* items, const wchar_t* const* glyphs,
+@@ -1323,6 +1573,9 @@ void MacCompSecurity(const wchar_t* const* items, const wchar_t* const* glyphs,
  	sec.hit[g.menuCount - 1] = { (LONG)(k.cx - k.canW / 2), (LONG)k.canY, (LONG)(k.cx + k.canW / 2), (LONG)(k.canY + k.canH) };
  	g.menuRc = { 0, 0, (LONG)k.W, (LONG)k.H };
  	sec.on = true;
@@ -1331,7 +1338,7 @@ index 29c1bf4..1b83869 100644
  	g.menuS = NewSurface(k.W, k.H);
  	if (!g.menu)
  	{
-@@ -1345,7 +1591,7 @@ namespace
+@@ -1345,7 +1598,7 @@ namespace
  	com_ptr<IDWriteTextLayout> WrapLayout(const wchar_t* s, float size, DWRITE_FONT_WEIGHT wt, float boxW)
  	{
  		com_ptr<IDWriteTextFormat> tf;
@@ -1340,7 +1347,7 @@ index 29c1bf4..1b83869 100644
  			return nullptr;
  		tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
  		tf->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-@@ -1389,7 +1635,7 @@ void MacCompAlert(const wchar_t* title, const wchar_t* msg, const wchar_t* cance
+@@ -1389,7 +1642,7 @@ void MacCompAlert(const wchar_t* title, const wchar_t* msg, const wchar_t* cance
  		br->SetColor(D2D1::ColorF(1, 1, 1, 0.16f));
  		dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(sh + 0.5f, sh + 0.5f, sh + W - 0.5f, sh + H - 0.5f), r - 0.5f, r - 0.5f), br.get(), 1.f);
  		// exclamationmark.triangle.fill em amarelo do Mac
@@ -1349,7 +1356,7 @@ index 29c1bf4..1b83869 100644
  		{
  			DWRITE_TEXT_METRICS m{};
  			li->GetMetrics(&m);
-@@ -1544,7 +1790,7 @@ namespace
+@@ -1544,7 +1797,7 @@ namespace
  		}
  		if (!g.reader)
  			return;
@@ -1358,7 +1365,7 @@ index 29c1bf4..1b83869 100644
  		{
  			++g_vHidden;
  			return;
-@@ -1569,8 +1815,16 @@ namespace
+@@ -1569,8 +1822,16 @@ namespace
  				break;
  			}
  			if (smp)
@@ -1376,7 +1383,7 @@ index 29c1bf4..1b83869 100644
  				break;
  		}
  		if (last)
-@@ -1663,8 +1917,32 @@ void MacCompSaida()
+@@ -1663,8 +1924,32 @@ void MacCompSaida()
  	if (!g.ok)
  		return;
  	Log(L"saída: bloco some, relógio e data se dissolvem");
@@ -1411,7 +1418,7 @@ index 29c1bf4..1b83869 100644
  }
  
  // camada com relógio, data e ícones (fundo transparente, pré-multiplicado) por cima do vídeo
-@@ -1681,7 +1959,7 @@ void MacCompTop(const BYTE* pbgra, int w, int h, bool show)
+@@ -1681,7 +1966,7 @@ void MacCompTop(const BYTE* pbgra, int w, int h, bool show)
  			if (bmp)
  				dc->DrawBitmap(bmp.get());
  		});
@@ -1420,10 +1427,14 @@ index 29c1bf4..1b83869 100644
  }
  
  // ---- cursor de texto piscando (como no Mac: 530 ms aceso, 530 ms apagado; reinicia aceso a cada tecla)
-@@ -1811,6 +2089,23 @@ void MacCompFadeBlack(bool on)
+@@ -1811,6 +2096,35 @@ void MacCompFadeBlack(bool on)
  		Animate(BlackOpacity, g.black.Opacity(), 1.f, 0, 700, 2);
  		return;
  	}
++	// Windows refaz a lista de credenciais a cada ~31 s com a tela já visível; não reiniciar mídia/capa expandida nesses ciclos.
++	bool fromBlack = (g.black.Opacity() > 0.15f) || HasTween(BlackOpacity) || g.wantIn || g.musicExiting || g.expExiting;
++	if (!fromBlack)
++		return;
 +	g.musicExiting = false;
 +	g.musicAllowHoldPaused = false;
 +	g.expExiting = false;
@@ -1432,6 +1443,10 @@ index 29c1bf4..1b83869 100644
 +	g.expPopMode = 0;
 +	g.expProg = 0.f;
 +	g.expPinProg = 0.f;
++	StopTween(ExpT);
++	StopTween(ExpPinT);
++	StopTween(ExpPauseScale);
++	StopTween(ExpExit);
 +	ExpArtVideoStop();
 +	if (g.limpo) { g.limpo.Scale({ 1.f, 1.f, 1.f }); g.limpo.Opacity(0.f); }
 +	if (g.expBg) { g.expBg.CenterPoint({ 0.f, 0.f, 0.f }); g.expBg.Scale({ 1.f, 1.f, 1.f }); g.expBg.Opacity(0.f); }
@@ -1441,10 +1456,14 @@ index 29c1bf4..1b83869 100644
 +	if (g.expBot) { g.expBot.Scale({ 1.f, 1.f, 1.f }); g.expBot.Opacity(0.f); }
 +	if (g.expPop) { g.expPop.Scale({ 1.f, 1.f, 1.f }); g.expPop.Opacity(0.f); }
 +	if (g.expPin) { g.expPin.Scale({ 1.f, 1.f, 1.f }); g.expPin.Opacity(0.f); }
++	if (g.top) g.top.Opacity(1.f);
++	if (g.bar && (g.barMask & 1)) g.bar.Opacity(1.f);
++	if (g.music && g.musicVisible) g.music.Opacity(1.f);
++	if (g.block && g.visible) g.block.Opacity(1.f);
  	g.wantIn = true;
  	if (g.black.Opacity() > 0.5f)
  		MacCompOcupado();  // tela entrando: o Windows costuma refazer a lista logo em seguida, espera assentar
-@@ -1819,3 +2114,3246 @@ void MacCompFadeBlack(bool on)
+@@ -1819,3 +2133,3311 @@ void MacCompFadeBlack(bool on)
  	g.inTimer = SetTimer(nullptr, 0, 2000, [](HWND, UINT, UINT_PTR, DWORD) { MacCompTryFadeIn(true); });
  	MacCompTryFadeIn(false);
  }
@@ -1676,7 +1695,8 @@ index 29c1bf4..1b83869 100644
 +		UINT32 cur = g.musicPosMs;
 +		if (g.musicPlaying && g.musicLenMs > 0 && g.musicTickMs > 0)
 +		{
-+			ULONGLONG dt = GetTickCount64() - g.musicTickMs;
++			ULONGLONG now = GetTickCount64();
++			ULONGLONG dt = (now > g.musicTickMs) ? (now - g.musicTickMs) : 0;
 +			if (dt < 300000ULL)
 +				cur = (UINT32)(std::min)((ULONGLONG)g.musicLenMs, (ULONGLONG)g.musicPosMs + dt);
 +		}
@@ -2332,7 +2352,6 @@ index 29c1bf4..1b83869 100644
 +			KillTimer(g.host, g.musicEqTimer);
 +			g.musicEqTimer = 0;
 +			g.musicEqActive = false;
-+	ExpArtVideoStop();
 +			SendMediaCmd(11, 0);
 +		}
 +	}
@@ -2356,8 +2375,12 @@ index 29c1bf4..1b83869 100644
 +		}
 +		else if (!want && g.musicEqActive)
 +		{
++			if (g.musicEqTimer && g.host)
++			{
++				KillTimer(g.host, g.musicEqTimer);
++				g.musicEqTimer = 0;
++			}
 +			g.musicEqActive = false;
-+	ExpArtVideoStop();
 +			g.musicLastEqHb = 0;
 +			SendMediaCmd(11, 0);
 +		}
@@ -3446,6 +3469,42 @@ index 29c1bf4..1b83869 100644
 +		static HANDLE s_map = nullptr;
 +		static const WacOSAuthMediaState* s_view = nullptr;
 +		static ULONGLONG s_lastOpen = 0;
++		static ULONGLONG s_lastReprobe = 0;
++
++		if (s_view)
++		{
++			ULONGLONG now = GetTickCount64();
++			ULONGLONG viewTick = s_view->updated_tick_ms;
++			bool viewStale = (s_view->magic != WACOS_MEDIA_MAGIC)
++				|| (s_view->playing && viewTick > 0 && now > viewTick && (now - viewTick) > 15000ULL)
++				|| (!s_view->has && viewTick > 0 && now > viewTick && (now - viewTick) > 20000ULL);
++			if (viewStale && (now - s_lastReprobe) >= 5000ULL)
++			{
++				s_lastReprobe = now;
++				if (HANDLE nm = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\WacOSAuthMediaState"))
++				{
++					if (const auto* nv = (const WacOSAuthMediaState*)MapViewOfFile(nm, FILE_MAP_READ, 0, 0, sizeof(WacOSAuthMediaState)))
++					{
++						if (nv->updated_tick_ms != viewTick || nv->magic == WACOS_MEDIA_MAGIC)
++						{
++							UnmapViewOfFile(s_view);
++							CloseHandle(s_map);
++							s_map = nm;
++							s_view = nv;
++						}
++						else
++						{
++							UnmapViewOfFile(nv);
++							CloseHandle(nm);
++						}
++					}
++					else
++					{
++						CloseHandle(nm);
++					}
++				}
++			}
++		}
 +
 +		if (!s_view)
 +		{
@@ -3577,7 +3636,8 @@ index 29c1bf4..1b83869 100644
 +					SetMusicExpanded(false);
 +				return true;
 +			}
-+			bool stalePlaying = playing && tickMs > 0 && (GetTickCount64() - tickMs) > 300000ULL;
++			ULONGLONG nowTick = GetTickCount64();
++			bool stalePlaying = playing && tickMs > 0 && nowTick > tickMs && (nowTick - tickMs) > 300000ULL;
 +			bool nowPlaying = (playing != 0) && !stalePlaying;
 +			UINT32 newTint = tint ? tint : 0xFFFFFF;
 +			bool canShuffle = (flags & (1u << 0)) != 0;
@@ -3874,7 +3934,8 @@ index 29c1bf4..1b83869 100644
 +	bool want = allowShow && g.musicHas && !sec.on && !g.musicExiting;
 +	if (!want)
 +	{
-+		if (g.musicVisible)
++		bool dropExpanded = !g.musicHas || sec.on || g.musicExiting;
++		if (g.musicVisible || (dropExpanded && (g.musicExpanded || g.expProg > 0.004f)))
 +		{
 +			g.musicVisible = false;
 +			g.musicHot = -1;
@@ -3887,19 +3948,21 @@ index 29c1bf4..1b83869 100644
 +			g.musicProgHot = false;
 +			g.musicScrubbing = false;
 +			g.musicVolDragging = false;
-+			g.musicExpanded = false;
-+			g.expPinOpen = false;
 +			g.expPopMode = 0;
 +			g.expScrubbing = false;
 +			g.expVolDragging = false;
-+			g.expProg = 0.f;
-+			g.expPinProg = 0.f;
++			StopTween(MusicOpacity);
 +			EnsureMusicEqTimer(false);
 +			ExpArtVideoStop();
-+			if (g.musicEqTimer && g.host)
++			if (dropExpanded)
 +			{
-+				KillTimer(g.host, g.musicEqTimer);
-+				g.musicEqTimer = 0;
++				g.musicExpanded = false;
++				g.expPinOpen = false;
++				g.expProg = 0.f;
++				g.expPinProg = 0.f;
++				StopTween(ExpT);
++				StopTween(ExpPinT);
++				StopTween(ExpPauseScale);
 +			}
 +			if (g.music)
 +				g.music.Opacity(0.f);
@@ -3914,6 +3977,12 @@ index 29c1bf4..1b83869 100644
 +				if (g.expBot) g.expBot.Opacity(0.f);
 +				if (g.expPop) g.expPop.Opacity(0.f);
 +				if (g.expPin) g.expPin.Opacity(0.f);
++				if (dropExpanded && !sec.on)
++				{
++					if (g.top) g.top.Opacity(1.f);
++					if (g.bar && (g.barMask & 1)) g.bar.Opacity(1.f);
++					if (g.block && g.visible) g.block.Opacity(1.f);
++				}
 +			}
 +		}
 +		return false;
@@ -4073,6 +4142,19 @@ index 29c1bf4..1b83869 100644
 +	{
 +		g.musicVisible = true;
 +		Animate(MusicOpacity, g.music.Opacity(), (g.musicExpanded || g.expProg > 0.01f) ? (1.f - g.expProg) : 1.f, 0, 220, 2);
++		if (g.musicExpanded)
++		{
++			EnsureExpandedLayers();
++			ApplyExpandedLayout(g.expProg > 0.01f ? g.expProg : 1.f);
++		}
++	}
++	else if (!HasTween(MusicOpacity) && !HasTween(ExpT) && !g.expExiting && !g.musicExiting)
++	{
++		float targetA = (g.musicExpanded || g.expProg > 0.01f) ? (1.f - g.expProg) : 1.f;
++		if (g.music && fabsf(g.music.Opacity() - targetA) > 0.01f)
++			g.music.Opacity(targetA);
++		if (!g.musicExpanded && g.expProg <= 0.004f && g.top && g.top.Opacity() < 0.99f)
++			g.top.Opacity(1.f);
 +	}
 +	if (g.musicExpanded || g.expProg > 0.004f)
 +	{
@@ -4089,6 +4171,8 @@ index 29c1bf4..1b83869 100644
 +			g.expPop.Opacity(0.f);
 +		if (g.expPinOpen || g.expPinProg > 0.004f)
 +			DrawExpPin();
++		if (g.musicExpanded && !HasTween(ExpT) && !g.expExiting && g.expProg < 0.99f)
++			ApplyExpandedLayout(1.f);
 +	}
 +	EnsureMusicEqTimer(g.musicVisible && g.musicPlaying && !g.musicExpanded);
 +	return true;
@@ -5860,7 +5944,7 @@ index 0000000..d08e6ae
 +	return out;
 +}
 diff --git a/shell/auth/authux/consolelogon/lib/macoverlay.inl b/shell/auth/authux/consolelogon/lib/macoverlay.inl
-index 06eaa75..21cfb07 100644
+index 06eaa75..2cf62fd 100644
 --- a/shell/auth/authux/consolelogon/lib/macoverlay.inl
 +++ b/shell/auth/authux/consolelogon/lib/macoverlay.inl
 @@ -204,20 +204,22 @@ static void MacText(ID2D1DeviceContext* dc, IDWriteFactory* dw, const wchar_t* s
@@ -5901,7 +5985,7 @@ index 06eaa75..21cfb07 100644
  	}
  	for (int sy = 0; sy < sh; ++sy)
  		for (int sx = 0; sx < sw; ++sx)
-@@ -281,9 +283,79 @@ static void MacCompGlassFor(RECT pill)
+@@ -281,9 +283,85 @@ static void MacCompGlassFor(RECT pill)
  			}
  			o[3] = 255;
  		}
@@ -5946,10 +6030,16 @@ index 06eaa75..21cfb07 100644
 +	if (!g_macCompOk)
 +		return;
 +	auto frame = CLogonFrame::GetSingleton();
-+	bool list = MacListaAberta();
-+	if (!list && frame)
++	static ULONGLONG s_listSince = 0;
++	bool rawList = MacListaAberta();
++	if (!rawList && frame)
 +		if (UserList* ul = frame->m_activeUserList ? frame->m_activeUserList : frame->m_LogonUserList)
-+			list = !ul->GetVisible() || !ul->GetZoomedTile() || ul->MacVisibleTiles() > 1;
++			rawList = !ul->GetVisible() || !ul->GetZoomedTile() || ul->MacVisibleTiles() > 1;
++	if (!rawList)
++		s_listSince = 0;
++	else if (!s_listSince)
++		s_listSince = GetTickCount64();
++	bool list = rawList && (g_macPedidoLista || (GetTickCount64() - s_listSince >= 450ULL));
 +	bool allow = frame && IsWindowVisible(frame->GetHWND()) && !g_macStatus && !g_macSeguranca && !list && !MacCompMenuOpen();
 +	RECT cardRc = {}, popRc = {};
 +	if (MacCompMusicSync(allow, &cardRc, &popRc))
@@ -5983,7 +6073,7 @@ index 06eaa75..21cfb07 100644
  }
  
  void MacOverlayDraw()
-@@ -367,6 +439,7 @@ void MacOverlayDraw()
+@@ -367,6 +445,7 @@ void MacOverlayDraw()
  	}
  	MacCompLayout(pill, true);
  	MacCompDots(GetWindowTextLengthW(edit));
@@ -5991,7 +6081,7 @@ index 06eaa75..21cfb07 100644
  }
  
  static void MacOverlayDrawLayered()
-@@ -517,6 +590,7 @@ static VOID CALLBACK MacOverlayTick(HWND, UINT, UINT_PTR, DWORD)
+@@ -517,6 +596,7 @@ static VOID CALLBACK MacOverlayTick(HWND, UINT, UINT_PTR, DWORD)
  			mask = 0;  // sem os ícones do canto, não há onde pôr o Trocar Usuário
  		MacCompBar(mask, opts);
  	}
@@ -5999,7 +6089,7 @@ index 06eaa75..21cfb07 100644
  	static int lastLen = -1;
  	static HWND lastEdit = nullptr;
  	static HBITMAP lastBg = nullptr;
-@@ -526,7 +600,7 @@ static VOID CALLBACK MacOverlayTick(HWND, UINT, UINT_PTR, DWORD)
+@@ -526,7 +606,7 @@ static VOID CALLBACK MacOverlayTick(HWND, UINT, UINT_PTR, DWORD)
  	if (edit)
  		GetWindowRect(edit, &er);
  	// a pílula fica sempre aberta: se alguma coisa fechou (tela refeita, troca de usuário), abre de novo
