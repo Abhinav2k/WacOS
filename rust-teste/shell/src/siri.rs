@@ -466,10 +466,9 @@ struct S {
     hpx: i32,
     hh: f32,
     pecas: (i32, i32, bool, f64),
-    /// as ondas da Siri (siri_ondas.rs): ligadas agora, quando começaram e a última vez em que estiveram ativas
+    /// o corpo de vidro da Siri (siri_ondas.rs): aberto agora e desde quando
     onda_on: bool,
     onda_ini: f64,
-    onda_fim: f64,
     tf: Option<(IDWriteTextFormat, IDWriteTextFormat)>,
     round: Option<ID2D1StrokeStyle>,
 }
@@ -653,35 +652,24 @@ fn forca_brilho(now: f64) -> f32 {
         (1.0 - k) * (1.0 - k)
     }
 }
-/// quanto das ondas da Siri aparece agora: inteiras enquanto pensa e enquanto escuta o microfone, e apagando em 0,9 s
-/// depois (como o brilho antigo). Marca quando elas começam, para a entrada em sequência (siri_ondas.rs)
-fn forca_ondas(now: f64) -> f32 {
+/// o corpo de vidro da Siri (siri_ondas.rs) deve estar aberto? Quando ela pensa, quando escuta o microfone e quando há uma
+/// pergunta sendo digitada. Marca quando abriu, para a entrada em sequência das ondas
+fn corpo_aberto(now: f64) -> bool {
     let st = s();
-    if st.busy || (st.entrada && voz::ouvindo()) {
-        if !st.onda_on {
-            st.onda_on = true;
-            st.onda_ini = now;
-        }
-        st.onda_fim = now;
-        return 1.0;
+    let a = st.busy || (st.entrada && (voz::ouvindo() || !st.texto.is_empty()));
+    if a && !st.onda_on {
+        st.onda_ini = now;
     }
-    if !st.onda_on {
-        return 0.0;
-    }
-    let k = ((now - st.onda_fim) / 900.0) as f32;
-    if k >= 1.0 {
-        st.onda_on = false;
-        0.0
-    } else {
-        (1.0 - k) * (1.0 - k)
-    }
+    st.onda_on = a;
+    a
 }
-/// o efeito da Siri neste quadro: as ondas (siri_ondas.rs) ou, com siri_efeito=classico, o brilho colorido da borda
+/// o efeito da Siri neste quadro: o corpo de vidro com as ondas (siri_ondas.rs) ou, com siri_efeito=classico, o brilho
+/// colorido da borda
 unsafe fn efeito(dc: &ID2D1DeviceContext, bx: RectF, rad: f32, now: f64) {
     let st = s();
     if siri_ondas::ativo() {
-        let forca = forca_ondas(now); // antes do tempo: é ela que marca quando as ondas começaram (onda_ini)
-        siri_ondas::desenha(dc, bx, now - st.onda_ini, forca, sc(), ui::dark());
+        let aberto = corpo_aberto(now); // antes do tempo: é ela que marca quando abriu (onda_ini)
+        siri_ondas::desenha(dc, bx, now - st.onda_ini, aberto, sc(), ui::dark());
     } else {
         brilho(dc, bx, rad, now - st.open_at, forca_brilho(now));
     }
@@ -699,7 +687,7 @@ fn animando(now: f64) -> bool {
         || st.busy
         || !anim::panel_in(now - st.open_at).done
         || now - st.answer_at < 950.0f64.max(digitar_ms() + 50.0)
-        || (st.onda_on && siri_ondas::ativo()) // as ondas apagando depois de parar de escutar
+        || (siri_ondas::ativo() && siri_ondas::mexendo(st.onda_on)) // o corpo de vidro abrindo, fechando ou com as ondas
 }
 fn tfs() -> (IDWriteTextFormat, IDWriteTextFormat) {
     s().tf
@@ -1143,6 +1131,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                 if st.entrada && st.texto.pop().is_some() {
                     st.cursor_on = true;
                     paint();
+                    ui::frame_clock(h, WM_SIRI_FRAME, true); // apagou tudo: o corpo de vidro fecha
                 }
                 return LRESULT(0);
             }
@@ -1159,6 +1148,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                 st.cursor_on = true;
                 SetTimer(h, T_CURSOR, 530, None);
                 paint();
+                ui::frame_clock(h, WM_SIRI_FRAME, true); // o corpo de vidro abre enquanto digita
             }
             LRESULT(0)
         }
@@ -1176,6 +1166,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                     st.texto.extend(t.chars().take(livre));
                 }
                 paint();
+                ui::frame_clock(h, WM_SIRI_FRAME, true);
                 return LRESULT(0);
             }
             if vk == VK_ESCAPE {
@@ -1288,7 +1279,7 @@ fn mostra_painel(teste: bool) {
     st.closing = false;
     st.open_at = anim::now();
     st.answer_at = 0.0;
-    st.onda_on = false; // as ondas recomeçam do início (a entrada em sequência)
+    st.onda_on = false; // o corpo recomeça fechado (pílula)
     st.pecas.0 = -1;
     if st.glass {
         backdrop::fade(st.back, 0.0, 0.94, wpx as f32 / 2.0, hpx as f32 / 2.0); // nasce invisível e um pouco menor
@@ -1454,7 +1445,7 @@ fn foto_conteudo(h: f32) {
             liquid::rim0(&rt, rf(0.0, 0.0, st.w, h), R, dark);
         }
         if ondas {
-            siri_ondas::desenha(&dc, rf(-1.0, -1.0, st.w + 1.0, h + 1.0), 2600.0, 0.9, k, dark); // a foto: as ondas já abertas
+            siri_ondas::desenha_aberto(&dc, rf(-1.0, -1.0, st.w + 1.0, h + 1.0), 2600.0, k, dark); // a foto: as ondas já abertas
         }
         orbe(&dc, pt(PAD + ORB / 2.0, PAD + ORB / 2.0), ORB / 2.0, 1800.0);
         if let Ok(br) = dc.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 1.0), None) {
