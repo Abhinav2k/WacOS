@@ -1269,3 +1269,4 @@
 { L"Até amanhã de manhã", L"내일 아침까지" },
 { L"Pular confirmação ao abrir atalhos de apps", L"앱 바로 가기를 열 때 확인 생략" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"데스크탑과 Finder에서 .exe 파일로 연결되는 바로 가기에만 적용됩니다. Windows 경고는 계속 표시됩니다." },
+{ L"Executar como administrador", L"관리자 권한으로 실행" },

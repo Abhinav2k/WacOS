@@ -1269,3 +1269,4 @@
 { L"Até amanhã de manhã", L"Hasta mañana por la mañana" },
 { L"Pular confirmação ao abrir atalhos de apps", L"Omitir la confirmación al abrir accesos directos a apps" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Solo para accesos directos a archivos .exe en el escritorio y en Finder. Windows seguirá mostrando sus avisos." },
+{ L"Executar como administrador", L"Ejecutar como administrador" },

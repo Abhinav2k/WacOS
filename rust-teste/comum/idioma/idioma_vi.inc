@@ -1312,3 +1312,4 @@
 { L"Até amanhã de manhã", L"Đến sáng mai" },
 { L"Pular confirmação ao abrir atalhos de apps", L"Bỏ qua xác nhận khi mở lối tắt ứng dụng" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Chỉ áp dụng cho lối tắt đến tệp .exe trên màn hình nền và trong Finder. Windows vẫn hiển thị cảnh báo." },
+{ L"Executar como administrador", L"Chạy với quyền quản trị viên" },

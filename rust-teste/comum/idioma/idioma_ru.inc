@@ -1269,3 +1269,4 @@
 { L"Até amanhã de manhã", L"До завтрашнего утра" },
 { L"Pular confirmação ao abrir atalhos de apps", L"Открывать ярлыки приложений без подтверждения" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Только для ярлыков файлов .exe на рабочем столе и в Finder. Предупреждения Windows остаются включёнными." },
+{ L"Executar como administrador", L"Запуск от имени администратора" },

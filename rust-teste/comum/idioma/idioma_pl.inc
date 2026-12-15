@@ -1269,3 +1269,4 @@
 { L"Até amanhã de manhã", L"Do jutra rano" },
 { L"Pular confirmação ao abrir atalhos de apps", L"Otwieraj skróty do aplikacji bez potwierdzenia" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Dotyczy tylko skrótów do plików .exe na biurku i w Finderze. Ostrzeżenia systemu Windows pozostają włączone." },
+{ L"Executar como administrador", L"Uruchom jako administrator" },

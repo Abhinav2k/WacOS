@@ -1411,3 +1411,4 @@
 { L"Não foi possível conectar.", L"无法连接。" },
 { L"Pular confirmação ao abrir atalhos de apps", L"打开应用快捷方式时跳过确认" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"仅适用于桌面和访达中指向 .exe 文件的快捷方式。Windows 安全提示仍会显示。" },
+{ L"Executar como administrador", L"以管理员身份运行" },

@@ -1313,3 +1313,4 @@
 { L"Não foi possível conectar.", L"Couldn’t connect." },
 { L"Pular confirmação ao abrir atalhos de apps", L"Skip confirmation when opening app shortcuts" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Applies only to shortcuts to .exe files on the Desktop and in Finder. Windows warnings still appear." },
+{ L"Executar como administrador", L"Run as administrator" },

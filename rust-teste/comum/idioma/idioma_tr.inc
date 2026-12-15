@@ -1427,3 +1427,4 @@
 { L"Até amanhã de manhã", L"Yarın sabaha kadar" },
 { L"Pular confirmação ao abrir atalhos de apps", L"Uygulama kısayollarını onay istemeden aç" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Yalnızca masaüstünde ve Finder’da .exe dosyalarına yönlendiren kısayollar için geçerlidir. Windows uyarıları gösterilmeye devam eder." },
+{ L"Executar como administrador", L"Yönetici olarak çalıştır" },

@@ -1269,3 +1269,4 @@
 { L"Até amanhã de manhã", L"Bis morgen früh" },
 { L"Pular confirmação ao abrir atalhos de apps", L"App-Verknüpfungen ohne Bestätigung öffnen" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Gilt nur für Verknüpfungen zu .exe-Dateien auf dem Schreibtisch und im Finder. Windows-Warnungen bleiben aktiv." },
+{ L"Executar como administrador", L"Als Administrator ausführen" },

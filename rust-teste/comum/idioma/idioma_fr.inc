@@ -1269,3 +1269,4 @@
 { L"Até amanhã de manhã", L"Jusqu’à demain matin" },
 { L"Pular confirmação ao abrir atalhos de apps", L"Ouvrir les raccourcis d’apps sans confirmation" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Uniquement pour les raccourcis vers des fichiers .exe sur le Bureau et dans le Finder. Les alertes Windows restent actives." },
+{ L"Executar como administrador", L"Exécuter en tant qu’administrateur" },
