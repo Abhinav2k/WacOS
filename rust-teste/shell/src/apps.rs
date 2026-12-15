@@ -407,6 +407,21 @@ const CHROME_STABLE: &str = r"\google\chrome\application\chrome.exe";
 fn chrome_install(exe: &str) -> &str {
     if exe.ends_with(CHROME_STABLE) { CHROME_STABLE } else { exe }
 }
+/// a web app (PWA) installed by the browser: the window belongs to chrome.exe/msedge.exe, but it is another app, with its
+/// own icon and name. Chrome and the like use "Chrome._crx_<id>"; Edge installs a package ("...!App")
+fn app_da_web(id: &str, exe: &str) -> bool {
+    let exe = lower(exe);
+    if !id.starts_with("aumid:") || !is_shared_browser_exe(&exe) {
+        return false;
+    }
+    let id = lower(id);
+    id.contains("._crx_") || id.contains("._app_") || (base_name(&exe) == "msedge.exe" && id.contains('!') && !id.contains("microsoftedge"))
+}
+/// the name is still the .exe's ("chrome"): the real one comes later, from a thread
+fn nome_provisorio(a: &App) -> bool {
+    let e = lower(base_name(&a.exe));
+    a.name.is_empty() || lower(&a.name) == e.strip_suffix(".exe").unwrap_or(&e)
+}
 /// uma propriedade de texto da janela (AppUserModel)
 fn window_property(h: HWND, key: &PROPERTYKEY) -> String {
     unsafe {
@@ -1005,6 +1020,12 @@ pub fn refresh() -> bool {
                         if a.pinned {
                             save();
                         }
+                        if app_da_web(&a.id, &a.exe) {
+                            // with the right name, the icon chosen by the user or the theme's one can be found
+                            a.icon.clear();
+                            a.mac = false;
+                            crate::dock::apps_changed(&[id2.clone()]);
+                        }
                         crate::dock::update();
                     }
                 }));
@@ -1450,6 +1471,11 @@ pub fn reload_icons() {
     notificacoes::icons_changed();
 }
 fn pack_icon_for(a: &App) -> String {
+    // PWA: the theme icon (or the user's) only by its own name; by the .exe they all became Google Chrome
+    let web = app_da_web(&a.id, &a.exe);
+    if web && nome_provisorio(a) {
+        return String::new();
+    }
     // ícone escolhido pelo usuário vem antes de tudo
     let own = custom_icon(if a.finder { "Finder" } else { &a.name }, if a.finder { "" } else if a.exe.is_empty() { &a.id } else { &a.exe });
     if !own.is_empty() {
@@ -1520,7 +1546,7 @@ fn pack_icon_for(a: &App) -> String {
     }
     // issue #84: navegadores feitos sobre o Chromium (Helium, Chromium, Ungoogled...) também se chamam chrome.exe e
     // ganhavam o ícone do Google Chrome. O chrome.exe só vale como Chrome dentro de uma pasta do Google.
-    if norm(&exe_base) == "chrome" && !lower(&a.exe).contains("\\google\\") {
+    if web || (norm(&exe_base) == "chrome" && !lower(&a.exe).contains("\\google\\")) {
         exe_base.clear();
     }
     // PR #277: os nossos apps (WacOS<App>.exe) têm o nome na língua do WacOS ("Danh bạ", "Lembretes"), que não é o nome
@@ -1597,7 +1623,7 @@ pub fn ensure_icon(a: &mut App, px: i32) {
         (a.iw, a.ih, a.icon, a.mac) = (i.w, i.h, i.px, false);
         return;
     }
-    let img = ui::shell_image(&a.launch, px, true).or_else(|| ui::shell_image(&a.launch, px, false)).or_else(|| if a.exe.is_empty() { None } else { ui::shell_image(&a.exe, px, true) });
+    let img = ui::shell_image(&a.launch, px, true).or_else(|| ui::shell_image(&a.launch, px, false)).or_else(|| if app_da_web(&a.id, &a.exe) { a.wins.iter().find_map(|w| crate::espacos::icon_px(w.hwnd)) } else { None }).or_else(|| if a.exe.is_empty() { None } else { ui::shell_image(&a.exe, px, true) });
     if let Some(mut i) = img {
         ui::trim_to_square(&mut i);
         (a.iw, a.ih, a.icon) = (i.w, i.h, i.px);
@@ -2795,6 +2821,23 @@ mod dock_match_tests {
         assert!(icon_exe_from_metadata("Browser.WebMail", r"C:\Browser\msedge_proxy.exe").is_empty());
         assert!(icon_exe_from_metadata("Broken.Shortcut", "not-a-path.exe").is_empty());
         assert_eq!(custom_keys("Word", &icon_exe_from_metadata("Unknown", "")), vec!["Word"]);
+    }
+
+    #[test]
+    fn pwas_are_not_the_browser() {
+        let chrome = r"c:\program files\google\chrome\application\chrome.exe";
+        let edge = r"c:\program files (x86)\microsoft\edge\application\msedge.exe";
+        assert!(app_da_web("aumid:chrome._crx_webapp", chrome));
+        assert!(app_da_web("aumid:www.example.com-12345678_abcdefghjkmnp!app", edge));
+        assert!(!app_da_web("aumid:chrome", chrome));
+        assert!(!app_da_web("aumid:chrome.userdata.profile1", chrome));
+        assert!(!app_da_web("aumid:msedge", edge));
+        assert!(!app_da_web("aumid:microsoft.microsoftedge.stable_8wekyb3d8bbwe!app", edge));
+        assert!(!app_da_web("aumid:mozilla.firefox_n80bbvh6b1yt2!app", r"c:\program files\windowsapps\firefox\firefox.exe"));
+        let mut a = App { id: "aumid:chrome._crx_x".into(), exe: chrome.into(), name: "chrome".into(), ..Default::default() };
+        assert!(nome_provisorio(&a));
+        a.name = "Outlook (PWA)".into();
+        assert!(!nome_provisorio(&a));
     }
 
     #[test]
