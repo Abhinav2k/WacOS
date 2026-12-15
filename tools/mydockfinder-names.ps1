@@ -15,6 +15,7 @@ if ($running) { throw 'Feche o MyDockFinder antes de atualizar os nomes guardado
 # Auxiliares e executáveis antigos na pasta bin não viram atalhos do Launchpad.
 $names = @{}
 $automaticLabels = @{}
+$exeAliases = @{}
 $appSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\rust-teste\shell\src\apps.rs'))
 foreach ($app in [regex]::Matches($appSource, '\("(wacos[^"\r\n]+\.exe)", "([^"\r\n]+)", "([^"\r\n]+)"\)')) {
     $exe = Join-Path $BinDirectory $app.Groups[1].Value
@@ -23,7 +24,16 @@ foreach ($app in [regex]::Matches($appSource, '\("(wacos[^"\r\n]+\.exe)", "([^"\
     $description = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileDescription
     if (!$description -or $description -ieq $stem) { throw "Instale os recursos localizados antes de migrar $exe" }
     $names[$stem] = $description
+    $exeAliases[($description + '.exe')] = $exe
     $automaticLabels[$stem] = @($stem, "$stem.exe", $app.Groups[2].Value, $app.Groups[3].Value, $description)
+}
+
+function Resolve-AppTarget([string]$Path) {
+    if (Test-Path -LiteralPath $Path) { return $Path }
+    $parent = [IO.Path]::GetDirectoryName($Path)
+    $alias = [IO.Path]::GetFileName($Path)
+    if ($parent -ieq $BinDirectory -and $exeAliases.ContainsKey($alias)) { return $exeAliases[$alias] }
+    return $Path
 }
 
 function Save-Names([string]$Path, [string]$Before, [string]$After) {
@@ -58,15 +68,23 @@ foreach ($stem in $names.Keys) {
     $target = Join-Path $BinDirectory ($stem + '.exe')
     $localized = Join-Path $pinned ($names[$stem] + '.lnk')
     if (Test-Path -LiteralPath $localized) {
-        if ($links.CreateShortcut($localized).TargetPath -ine $target) {
+        $existing = $links.CreateShortcut($localized)
+        $existingTarget = Resolve-AppTarget $existing.TargetPath
+        if ($existingTarget -ine $target) {
             throw "O atalho $localized já pertence a outro programa."
+        }
+        if ($existing.TargetPath -ine $target) {
+            $existing.TargetPath = $target
+            $existing.WorkingDirectory = $BinDirectory
+            $existing.Save()
         }
     }
 }
 Get-ChildItem -LiteralPath $pinned -Filter '*.lnk' | ForEach-Object {
     $shortcut = $links.CreateShortcut($_.FullName)
-    $stem = [IO.Path]::GetFileNameWithoutExtension($shortcut.TargetPath)
-    if (!$names.ContainsKey($stem) -or $shortcut.TargetPath -ine (Join-Path $BinDirectory ($stem + '.exe'))) { return }
+    $target = Resolve-AppTarget $shortcut.TargetPath
+    $stem = [IO.Path]::GetFileNameWithoutExtension($target)
+    if (!$names.ContainsKey($stem) -or $target -ine (Join-Path $BinDirectory ($stem + '.exe'))) { return }
     if ($automaticLabels[$stem] -inotcontains $_.BaseName) { return }
     $localized = Join-Path $pinned ($names[$stem] + '.lnk')
     if ($_.FullName -ieq $localized) { return }
@@ -115,7 +133,7 @@ if (Test-Path -LiteralPath $ini) {
         $tag = [regex]::Match($section.Value, '(?mi)^tag=([^\r\n]*)')
         $realPath = [regex]::Match($section.Value, '(?mi)^realpath=([^\r\n]+)')
         if (!$realPath.Success) { $realPath = [regex]::Match($section.Value, '(?mi)^filepath=([^\r\n]+)') }
-        if (!$realPath.Success -or $realPath.Groups[1].Value -ine (Join-Path $BinDirectory ($stem + '.exe'))) { return $section.Value }
+        if (!$realPath.Success -or (Resolve-AppTarget $realPath.Groups[1].Value) -ine (Join-Path $BinDirectory ($stem + '.exe'))) { return $section.Value }
         if (!$tag.Success -or $automaticLabels[$stem] -inotcontains $tag.Groups[1].Value) { return $section.Value }
         return $section.Value.Remove($tag.Groups[1].Index, $tag.Groups[1].Length).Insert($tag.Groups[1].Index, $names[$stem])
     })
@@ -132,9 +150,10 @@ Get-ChildItem -LiteralPath $DockDirectory -Filter 'padconfig*.xml' | ForEach-Obj
         if ([IO.Path]::GetExtension($path) -ieq '.lnk' -and (Test-Path -LiteralPath $path)) {
             $target = $links.CreateShortcut($path).TargetPath
         }
+        $target = Resolve-AppTarget $target
         $stem = [IO.Path]::GetFileNameWithoutExtension($target)
         $label = [Net.WebUtility]::HtmlDecode($entry.Groups[3].Value)
-        if (!$names.ContainsKey($stem) -or $target -ine (Join-Path $BinDirectory ($stem + '.exe'))) { return $entry.Value }
+        if (!$names.ContainsKey($stem) -or (Resolve-AppTarget $target) -ine (Join-Path $BinDirectory ($stem + '.exe'))) { return $entry.Value }
         if ($automaticLabels[$stem] -inotcontains $label) { return $entry.Value }
         $opening = $entry.Groups[1].Value.Replace($entry.Groups[2].Value, [Security.SecurityElement]::Escape($shortcuts[$stem]))
         return $opening + [Security.SecurityElement]::Escape($names[$stem]) + $entry.Groups[4].Value
