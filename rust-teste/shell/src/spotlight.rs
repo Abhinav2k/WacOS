@@ -1328,7 +1328,9 @@ fn icon_key(r: &Res) -> String {
 }
 /// moldura do Windows em volta de um ícone pequeno ampliado (borda opaca, faixa transparente por dentro)
 fn framed(sz: u32, px: &[u8]) -> bool {
-    if sz < 40 {
+    // ícone que não é quadrado (largura sz, altura maior ou menor): o índice passava do fim do buffer e o Shell caía
+    // no meio da indexação (issues #575, #551, #541; "len 263168, index 263179" num ícone 256x257)
+    if sz < 40 || px.len() < (sz as usize) * (sz as usize) * 4 {
         return false;
     }
     let a = |x: u32, y: u32| px[((y * sz + x) * 4 + 3) as usize];
