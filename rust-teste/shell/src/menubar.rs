@@ -159,6 +159,8 @@ struct St {
     vidro_ult: HashMap<isize, (RECT, bool, bool)>,
     fs_on: bool,
     fs_mon: HMONITOR,
+    /// os outros monitores com um app em tela cheia (fs_mon é o da ativa); true: o ponteiro no topo mostra a barra
+    fs_outras: Vec<(HMONITOR, bool)>,
     overview_mon: HMONITOR,
     fs_revela: bool,
     /// barra_ocultar_maximizada: monitor da janela maximizada na frente (nulo: nenhuma)
@@ -200,6 +202,7 @@ fn s() -> &'static mut St {
         vidro_ult: HashMap::new(),
         fs_on: false,
         fs_mon: HMONITOR::default(),
+        fs_outras: Vec::new(),
         overview_mon: HMONITOR::default(),
         fs_revela: false,
         max_mon: HMONITOR::default(),
@@ -4070,6 +4073,9 @@ fn escondida(_b: HWND, hm: HMONITOR) -> bool {
     if desligada() || (!s().overview_mon.0.is_null() && s().overview_mon == hm) {
         return true;
     }
+    if let Some(&(_, revela)) = s().fs_outras.iter().find(|o| o.0 == hm) {
+        return !(revela && s().revelada);
+    }
     if s().fs_on && (s().fs_mon.0.is_null() || s().fs_mon == hm) {
         return !(s().fs_revela && s().revelada);
     }
@@ -4129,7 +4135,7 @@ fn tique_ocultar() {
     if desligada() {
         return;
     }
-    if !ocultar() && !(s().fs_on && s().fs_revela) && (s().max_mon.0.is_null() || !imersivo()) {
+    if !ocultar() && !(s().fs_on && s().fs_revela) && !s().fs_outras.iter().any(|o| o.1) && (s().max_mon.0.is_null() || !imersivo()) {
         revela(true);
         unsafe {
             let _ = KillTimer(s().bar, 2);
@@ -4155,7 +4161,8 @@ fn tique_ocultar() {
                 && p.y <= mi.rcMonitor.top + 1
                 && !botao
                 && !crate::ilha::ponto_no_topo(p)
-                && !(s().fs_on && !s().fs_revela && (s().fs_mon.0.is_null() || s().fs_mon == hm));
+                && !(s().fs_on && !s().fs_revela && (s().fs_mon.0.is_null() || s().fs_mon == hm))
+                && !s().fs_outras.iter().any(|o| o.0 == hm && !o.1);
             if !topo {
                 *no_topo = 0;
                 return;
@@ -4186,6 +4193,11 @@ fn tique_ocultar() {
 }
 /// app em tela cheia na frente: some (só no monitor dele; None = todos). issue #53: fora de jogos, aparece com o
 /// ponteiro encostado no topo (barra_tela_cheia=1)
+/// antes do set_fullscreen, que mostra e esconde as barras
+pub fn set_outras_cheias(cheias: Vec<(HMONITOR, HWND)>) {
+    let pode = shell::setting("barra_tela_cheia", "1") == "1";
+    s().fs_outras = cheias.into_iter().map(|(m, h)| (m, pode && !janela_de_jogo(h))).collect();
+}
 pub fn set_fullscreen(on: bool, mon: HMONITOR, janela: HWND) {
     if s().bar.0.is_null() {
         return;
@@ -4205,7 +4217,7 @@ pub fn set_fullscreen(on: bool, mon: HMONITOR, janela: HWND) {
         s().fs_on = on;
         s().fs_mon = mon;
         s().fs_revela = rev;
-        if rev || !s().max_mon.0.is_null() {
+        if rev || s().fs_outras.iter().any(|o| o.1) || !s().max_mon.0.is_null() {
             SetTimer(s().bar, 2, 50, None);
         }
         let alheias = shell::alheias_no_topo(); // as "sempre por cima" de outros apps (issue #33) voltam por cima no fim
@@ -4305,6 +4317,16 @@ pub fn top_inset() -> i32 {
         0
     } else {
         height()
+    }
+}
+/// como o top_inset, com a altura da barra daquele monitor
+pub fn top_inset_on(mon: HMONITOR) -> i32 {
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let prim = unsafe { GetMonitorInfoW(mon, &mut mi).as_bool() } && mi.dwFlags & MONITORINFOF_PRIMARY != 0;
+    if embaixo() || (!prim && (!all_monitors() || desligada())) {
+        0
+    } else {
+        height_on(mon)
     }
 }
 /// quantas barras dos outros monitores faltam ou sobram (só a contagem: a posição é do WM_DISPLAYCHANGE; comparar a

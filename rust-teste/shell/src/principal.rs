@@ -78,6 +78,8 @@ static HIDDEN_BARS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 static WM_SHELLHOOK: AtomicU32 = AtomicU32::new(0);
 // estado do gancho do teclado (só a thread do gancho mexe)
 static ALT_TAB: AtomicBool = AtomicBool::new(false);
+/// o Alt+Tab deste aperto do Alt ficou com o seletor do Windows
+static ALT_TAB_WIN: AtomicBool = AtomicBool::new(false);
 static KB_HOOK: AtomicIsize = AtomicIsize::new(0);
 static MAC_KEYS: AtomicBool = AtomicBool::new(true);
 static WIN_H_VOZ: AtomicBool = AtomicBool::new(false);
@@ -558,7 +560,6 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     // issue #360: com um jogo na frente (modo jogo), o Alt+Tab fica com o Windows, que sabe tirar o jogo da tela cheia.
     // issue #474: e fica com ele até soltar o Alt. O seletor do Windows vira a janela da frente, o jogo "sai da frente" e,
     // no Tab seguinte, o nosso abria também (os dois juntos)
-    static ALT_TAB_WIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     // o Alt solto, ou um Alt novo apertado (o soltar pode ter ido para outra área de trabalho, como a do UAC): de novo nosso
     static ALT_SEGURO: AtomicBool = AtomicBool::new(false);
     if is(VK_LMENU) || is(VK_RMENU) || is(VK_MENU) {
@@ -566,6 +567,10 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             ALT_TAB_WIN.store(false, Ordering::Relaxed);
         }
         ALT_SEGURO.store(down, Ordering::Relaxed);
+    }
+    // seletor do Mac desligado: todo Alt+Tab é do Windows, e a janela dele não é a Visão de Tarefas
+    if !SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && alt {
+        ALT_TAB_WIN.store(true, Ordering::Relaxed);
     }
     if SELETOR_MAC.load(Ordering::Relaxed) && is(VK_TAB) && down && !st.win_down && alt && !ctrl && !ALT_TAB.load(Ordering::Relaxed) && (ALT_TAB_WIN.load(Ordering::Relaxed) || alt_tab_do_windows_no_jogo()) {
         if !ALT_TAB_WIN.swap(true, Ordering::Relaxed) {
@@ -998,7 +1003,8 @@ unsafe extern "system" fn iniciar_evento(_: HWINEVENTHOOK, _ev: u32, h: HWND, ob
     }
     // Visão de Tarefas do Windows (Win+Tab / gesto de 3 dedos para cima): XamlExplorerHostIslandWindow em tela inteira.
     // Fecha ela imediatamente e abre o Mission Control do WacOS (evita sobreposição e engasgo do fundo)
-    if shell::class_name(h) == "XamlExplorerHostIslandWindow" && !crate::jogo::na_frente() {
+    // O Alt+Tab do Windows usa a mesma janela: com ele em uso (voltando para um jogo) não é a Visão de Tarefas
+    if shell::class_name(h) == "XamlExplorerHostIslandWindow" && !crate::jogo::na_frente() && !ALT_TAB_WIN.load(Ordering::Relaxed) {
         let mut wr = RECT::default();
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         if GetWindowRect(h, &mut wr).is_ok()
@@ -1996,10 +2002,12 @@ pub(crate) fn is_fullscreen(mut fg: HWND) -> bool {
             let moldura = GetWindowLongW(fg, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0;
             let quase = !com_titulo
                 && GetWindowRect(fg, &mut w).is_ok()
-                && w.left <= m.left
-                && w.top <= m.top
-                && w.right >= m.right
-                && w.bottom >= m.bottom
+                // 2 px de folga: com a escala em 150% o jogo sem borda sem noção de DPI (Terraria) fica com 2559x1599 numa tela
+                // 2560x1600, e a barra de menus, o Dock e a Ilha ficavam por cima dele
+                && w.left <= m.left + 2
+                && w.top <= m.top + 2
+                && w.right >= m.right - 2
+                && w.bottom >= m.bottom - 2
                 && (moldura || (folga(r.left, m.left) && folga(r.top, m.top) && folga(r.right, m.right) && folga(r.bottom, m.bottom)));
             if !quase {
                 return false;
@@ -2031,43 +2039,73 @@ pub fn nao_incomodar(mon: HMONITOR) -> bool {
 /// issue #126 (PR #177): a janela em tela cheia continua em tela cheia quando o usuário clica num app de outro
 /// monitor; o monitor dela fica sem a barra (e sem o Dock, se ele estiver lá) até algo nele vir para a frente
 static FS_JANELA: AtomicIsize = AtomicIsize::new(0);
+/// uma tela cheia lembrada por monitor, a mais recente no fim: entrar em tela cheia num monitor não devolve a barra
+/// ao app que continua em tela cheia no outro
+static FS_JANELAS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+fn telas_cheias_lembradas() -> Vec<isize> {
+    FS_JANELAS.lock().map(|l| l.clone()).unwrap_or_default()
+}
+/// atualiza a lista com a janela da frente (`fg`, 0 = nenhuma). Sai quem deixou a tela cheia e quem tinha a tela cheia
+/// no monitor onde outra janela veio para a frente
+fn telas_cheias(lista: &mut Vec<isize>, fg: isize, cheia: impl Fn(isize) -> bool, mon: impl Fn(isize) -> isize) {
+    let mut ocupados: Vec<isize> = if fg != 0 { vec![mon(fg)] } else { Vec::new() };
+    let mut fica = Vec::new();
+    for &h in lista.iter().rev() {
+        if h != fg && cheia(h) && !ocupados.contains(&mon(h)) {
+            ocupados.push(mon(h));
+            fica.push(h);
+        }
+    }
+    fica.reverse();
+    if fg != 0 && cheia(fg) {
+        fica.push(fg);
+    }
+    *lista = fica;
+}
+fn janela(h: isize) -> HWND {
+    HWND(h as *mut _)
+}
+fn monitor_de(h: isize) -> isize {
+    unsafe { MonitorFromWindow(janela(h), MONITOR_DEFAULTTONEAREST).0 as isize }
+}
+fn ainda_cheia(h: isize) -> bool {
+    unsafe { IsWindow(janela(h)).as_bool() && is_fullscreen(janela(h)) }
+}
 /// um app em tela cheia na frente (em algum monitor)
 pub fn tela_cheia() -> bool {
     FS_JANELA.load(Ordering::Relaxed) != 0
 }
 /// a janela em tela cheia no monitor `mon`, conferida de novo (a Ilha pergunta também fora dos eventos de janela)
 pub fn janela_cheia(mon: HMONITOR) -> Option<HWND> {
-    let h = HWND(FS_JANELA.load(Ordering::Relaxed) as *mut _);
-    (!h.0.is_null() && unsafe { IsWindow(h).as_bool() && MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == mon } && is_fullscreen(h)).then_some(h)
+    telas_cheias_lembradas().into_iter().rev().find(|&h| monitor_de(h) == mon.0 as isize && ainda_cheia(h)).map(janela)
 }
 pub(crate) fn check_fullscreen() {
     static VISTO: AtomicIsize = AtomicIsize::new(0);
     unsafe {
-        let mut fg = GetForegroundWindow();
+        let fg = GetForegroundWindow();
         let locked = bloqueio::active();
-        let mut fs = !locked && is_fullscreen(fg);
-        let fsj = HWND(FS_JANELA.load(Ordering::Relaxed) as *mut _);
-        if fs {
-            FS_JANELA.store(fg.0 as isize, Ordering::Relaxed);
-        } else if !locked
-            && !fsj.0.is_null()
-            && fg != fsj
-            && IsWindow(fsj).as_bool()
-            && is_fullscreen(fsj)
-            && (fg.0.is_null() || MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != MonitorFromWindow(fsj, MONITOR_DEFAULTTONEAREST))
-        {
-            fg = fsj; // a janela da frente está em outro monitor: o app em tela cheia continua lá
-            fs = true;
+        let mut lista = telas_cheias_lembradas();
+        if locked {
+            lista.clear(); // a lista guardada fica: a do outro monitor continua lembrada depois de destravar
         } else {
-            FS_JANELA.store(0, Ordering::Relaxed);
+            telas_cheias(&mut lista, fg.0 as isize, ainda_cheia, monitor_de);
+            if let Ok(mut l) = FS_JANELAS.lock() {
+                l.clone_from(&lista);
+            }
         }
-        let fm = if fs { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) } else { HMONITOR::default() };
-        if fs && VISTO.load(Ordering::Relaxed) != fg.0 as isize {
-            log!("tela cheia: janela {:?} classe '{}' título '{}'", fg.0, shell::class_name(fg), shell::window_text(fg));
+        // a ativa é a última da lista: a da frente, ou a que continua em outro monitor
+        let ativa = janela(lista.last().copied().unwrap_or(0));
+        let fs = !ativa.0.is_null();
+        FS_JANELA.store(ativa.0 as isize, Ordering::Relaxed);
+        let fm = if fs { MonitorFromWindow(ativa, MONITOR_DEFAULTTONEAREST) } else { HMONITOR::default() };
+        if fs && VISTO.load(Ordering::Relaxed) != ativa.0 as isize {
+            log!("tela cheia: janela {:?} classe '{}' título '{}'", ativa.0, shell::class_name(ativa), shell::window_text(ativa));
         }
-        VISTO.store(if fs { fg.0 as isize } else { 0 }, Ordering::Relaxed);
-        dock::set_fullscreen_mon(locked, fs, fm); // PR #355: some só o Dock do monitor da tela cheia
-        menubar::set_fullscreen(locked || fs, fm, if fs { fg } else { HWND::default() });
+        VISTO.store(ativa.0 as isize, Ordering::Relaxed);
+        let cheios: Vec<HMONITOR> = lista.iter().map(|&h| HMONITOR(monitor_de(h) as *mut _)).collect();
+        dock::set_fullscreen_mon(locked, &cheios); // PR #355: some só o Dock dos monitores com tela cheia
+        menubar::set_outras_cheias(lista.iter().zip(&cheios).filter(|(_, &m)| m != fm).map(|(&h, &m)| (m, janela(h))).collect());
+        menubar::set_fullscreen(locked || fs, fm, ativa);
         menubar::set_maximizada(if locked { HWND::default() } else { GetForegroundWindow() }); // modo imersivo (Discord)
         ilha::set_fullscreen(locked);
     }
@@ -2077,7 +2115,7 @@ unsafe extern "system" fn on_win_event(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: 
     if ev == EVENT_OBJECT_LOCATIONCHANGE && obj == OBJID_WINDOW.0 && !h.0.is_null() && GetAncestor(h, GA_ROOT) == h {
         limites::maximizada(h);
     }
-    if ev == EVENT_OBJECT_LOCATIONCHANGE && (obj != OBJID_WINDOW.0 || (h != GetForegroundWindow() && h.0 as isize != FS_JANELA.load(Ordering::Relaxed))) {
+    if ev == EVENT_OBJECT_LOCATIONCHANGE && (obj != OBJID_WINDOW.0 || (h != GetForegroundWindow() && !telas_cheias_lembradas().contains(&(h.0 as isize)))) {
         return;
     }
     if ev == EVENT_SYSTEM_FOREGROUND {
@@ -3330,5 +3368,59 @@ mod tests {
         assert!(!super::vigia_teclado(&a(&["--mesa-vigia", "1234"])));
         // argumentos ruins: o modo é reconhecido e sai na hora, sem virar um Shell
         assert!(super::vigia_teclado(&a(&["--teclado-vigia", "x"])));
+    }
+}
+
+#[cfg(test)]
+mod testes_tela_cheia {
+    use super::*;
+    use comum::windows::core::w;
+
+    #[test]
+    fn sem_borda_um_pixel_menor_que_a_tela_e_tela_cheia() {
+        unsafe {
+            let (cx, cy) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+            let cheia = |largura: i32, altura: i32| {
+                let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!("fullscreen test"), WS_POPUP | WS_VISIBLE, 0, 0, largura, altura, None, None, None, None).unwrap();
+                let r = is_fullscreen(h);
+                let _ = DestroyWindow(h);
+                r
+            };
+            assert!(cheia(cx, cy));
+            assert!(cheia(cx - 1, cy - 1)); // 150% de escala: 2559x1599 numa tela 2560x1600
+            assert!(!cheia(cx - 3, cy));
+            assert!(!cheia(cx, cy - 3));
+        }
+    }
+
+    // janelas 1 e 2 no monitor 10, janela 3 no monitor 20
+    fn rodar(lista: &mut Vec<isize>, fg: isize, cheias: &[isize]) {
+        telas_cheias(lista, fg, |h| cheias.contains(&h), |h| if h == 3 { 20 } else { 10 });
+    }
+
+    #[test]
+    fn segunda_tela_cheia_nao_esquece_a_do_outro_monitor() {
+        let mut l = Vec::new();
+        rodar(&mut l, 3, &[3]);
+        rodar(&mut l, 1, &[1, 3]);
+        assert_eq!(l, [3, 1]);
+        rodar(&mut l, 0, &[3]); // a do monitor 10 fechou
+        assert_eq!(l, [3]);
+    }
+
+    #[test]
+    fn outra_janela_no_mesmo_monitor_tira_so_a_dele() {
+        let mut l = vec![3, 1];
+        rodar(&mut l, 2, &[1, 3]); // janela comum na frente, no monitor 10
+        assert_eq!(l, [3]);
+    }
+
+    #[test]
+    fn foco_em_outro_monitor_mantem_a_tela_cheia() {
+        let mut l = vec![3];
+        rodar(&mut l, 2, &[3]);
+        assert_eq!(l, [3]);
+        rodar(&mut l, 3, &[]); // saiu da tela cheia
+        assert!(l.is_empty());
     }
 }

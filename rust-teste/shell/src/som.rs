@@ -16,7 +16,7 @@ use comum::windows::Win32::Foundation::*;
 use comum::windows::Win32::Graphics::Direct2D::*;
 use comum::windows::Win32::Graphics::DirectWrite::*;
 use comum::windows::Win32::Graphics::Dwm::*;
-use comum::windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
+use comum::windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
 use comum::windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use comum::windows::Win32::Media::Audio::*;
 use comum::windows::Win32::System::Com::*;
@@ -1316,13 +1316,13 @@ fn place_hud() {
     let icon = menubar::sound_icon();
     let rp = icon.map(|i| POINT { x: (i.left + i.right) / 2, y: i.bottom }).unwrap_or_default();
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let hm = unsafe { MonitorFromPoint(rp, MONITOR_DEFAULTTOPRIMARY) };
     unsafe {
-        let _ = GetMonitorInfoW(MonitorFromPoint(rp, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        let _ = GetMonitorInfoW(hm, &mut mi);
     }
-    // a escala segue o monitor da barra (o aviso pode estar em outro)
-    let dpi = unsafe { GetDpiForWindow(menubar::hwnd()) };
-    let k = if dpi != 0 { dpi as f32 / 96.0 } else { ui::scale(st.h.wnd) };
-    let (x, y) = hud_pos(mi.rcMonitor, icon, k, menubar::top_inset());
+    // a escala e a altura da barra são as do monitor onde o aviso aparece
+    let k = ui::scale_mon(hm);
+    let (x, y) = hud_pos(mi.rcMonitor, icon, k, menubar::top_inset_on(hm));
     glass_place(&st.h, x, y, (hud_w() * k).round() as i32, (hud_h() * k).round() as i32, false);
 }
 fn show_hud() {
@@ -1492,9 +1492,9 @@ pub fn toggle(icon: RECT) {
     st.stretch = 0.0;
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
-        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: icon.left, y: icon.bottom }, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: icon.left, y: icon.bottom }, MONITOR_DEFAULTTONEAREST), &mut mi);
     }
-    let k = ui::scale(menubar::hwnd());
+    let k = ui::scale_mon(unsafe { MonitorFromPoint(POINT { x: icon.left, y: icon.bottom }, MONITOR_DEFAULTTONEAREST) });
     let (w_, h) = ((mw() * k).round() as i32, (menu_h() * k).round() as i32);
     let x = icon.left.min(mi.rcMonitor.right - w_ - (5.0 * k) as i32).max(mi.rcMonitor.left + (5.0 * k) as i32);
     let mut y = icon.bottom + ((if liquid::on() { 3.0 } else { 1.0 }) * k).round() as i32;

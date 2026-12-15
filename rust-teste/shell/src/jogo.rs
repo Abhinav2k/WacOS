@@ -388,10 +388,23 @@ pub fn minimizar_para(alvo: HWND) {
     }
     let monitor = unsafe { MonitorFromWindow(alvo, MONITOR_DEFAULTTONEAREST) };
     let Some(game) = fullscreen_window_on_monitor(pid, monitor) else { return };
+    // Tela cheia exclusiva (ou "sempre em cima") não larga a tela só com outro app ativado: minimiza, como sempre. O sem
+    // borda comum fica: a outra janela o cobre, como no Alt+Tab do Windows. Minimizar fazia o jogo refazer a tela na volta
+    // (às vezes do tamanho errado, ou sem voltar)
+    let em_cima = unsafe { GetWindowLongW(game, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 != 0;
+    if !em_cima && EXCLUSIVE_WINDOW.load(Ordering::Relaxed) != game.0 as isize {
+        return;
+    }
     if unsafe { ShowWindowAsync(game, SW_SHOWMINNOACTIVE).as_bool() } {
         FULLSCREEN_WINDOW.store(game.0 as isize, Ordering::Relaxed);
         log!("game mode: requested minimizing {} to switch apps", s().name);
     }
+}
+
+/// a janela é do jogo do modo jogo
+pub fn e_do_jogo(h: HWND) -> bool {
+    let pid = GAME_PID.load(Ordering::Relaxed);
+    pid != 0 && window_pid(h) == pid
 }
 
 pub fn na_frente() -> bool {
