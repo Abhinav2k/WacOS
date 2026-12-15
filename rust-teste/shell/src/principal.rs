@@ -1614,7 +1614,7 @@ pub fn apply_work_area() {
             return TRUE;
         }
         if IsZoomed(h).as_bool() && !palco::estacionada(h) {
-            let _ = SendMessageTimeoutW(h, WM_SETTINGCHANGE, WPARAM(SPI_SETWORKAREA.0 as usize), LPARAM(0), SMTO_ABORTIFHUNG, 200, None);
+            let _ = PostMessageW(h, WM_SETTINGCHANGE, WPARAM(SPI_SETWORKAREA.0 as usize), LPARAM(0));
         }
         TRUE
     }
@@ -2252,6 +2252,11 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         return r; // menu de contexto de um app nosso pedindo o vidro
     }
     // PBT_APMRESUMEAUTOMATIC (0x12) e PBT_APMRESUMESUSPEND (7)
+    if m == WM_WTSSESSION_CHANGE && w_.0 as u32 == WTS_SESSION_UNLOCK {
+        hide_taskbars();
+        apply_work_area();
+        crate::limites::reconferir_todas();
+    }
     if m == WM_POWERBROADCAST && (w_.0 == 0x12 || w_.0 == 0x7) {
         // acordou: o Windows reposiciona as janelas contra a tela inteira antes da barra de menus voltar a reservar o
         // espaço dela; elas sobem para debaixo da barra (Huli_Reece). A área volta e as janelas são conferidas
@@ -2963,6 +2968,7 @@ pub fn rodar(args: &[String]) -> i32 {
         shell::set_msg_wnd(g_msg);
         apps::ours().push(g_msg);
         let _ = ChangeWindowMessageFilterEx(g_msg, RegisterWindowMessageW(w!("WacOSMenuVidro")), MSGFLT_ALLOW, None);
+        let _ = comum::windows::Win32::System::RemoteDesktop::WTSRegisterSessionNotification(g_msg, comum::windows::Win32::System::RemoteDesktop::NOTIFY_FOR_THIS_SESSION);
         atualizacao::start(g_msg);
         // cantos do Mac pelo DWM (cantos_dwm=1): o ajudante elevado desta versão ainda não instalado pede o UAC uma vez,
         // depois que o Shell subiu; recusado, o ajuste volta a desligado
