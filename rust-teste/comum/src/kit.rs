@@ -194,3 +194,35 @@ pub fn segmentos(r: RectF, rotulos: &[&str], sel: usize) -> Vec<RectF> {
     }
     v
 }
+
+/// o campo de busca (lupa + texto ou o aviso em cinza). `foco` desenha o anel de destaque. O texto digitado
+/// continua com o app (ou com `app2d::field_open`).
+pub fn campo_busca(r: RectF, texto: &str, aviso: &str, foco: bool) {
+    let escuro = dark();
+    app2d::glass_field(r, escuro);
+    let rad = if crate::tema::vidro() { (r.bottom - r.top) / 2.0 } else { 6.0 };
+    if foco {
+        stroke_rect(inflate(r, -0.5), Cor { a: 0.8, ..destaque() }, rad, 2.0);
+    }
+    let cy = (r.top + r.bottom) / 2.0;
+    app2d::icon_search(pt(r.left + 14.0, cy), if escuro { col(1.0, 1.0, 1.0, 0.55) } else { col(0.0, 0.0, 0.0, 0.5) }, 1.0);
+    let f = fmt_wa(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING);
+    let (t, c) = if texto.is_empty() {
+        (aviso, if escuro { col(1.0, 1.0, 1.0, 0.45) } else { col(0.0, 0.0, 0.0, 0.40) })
+    } else {
+        (texto, if escuro { rgb(255, 255, 255, 0.9) } else { rgb(0, 0, 0, 0.85) })
+    };
+    text(t, &f, rf(r.left + 28.0, r.top, r.right - 10.0, r.bottom), c);
+}
+
+/// o cartão: um painel de cantos redondos (vidro claro no Tahoe, chapado nos outros temas)
+pub fn cartao(r: RectF, raio: f32) {
+    let escuro = dark();
+    if crate::tema::vidro() {
+        app2d::glass_field(r, escuro);
+        fill(r, if escuro { col(1.0, 1.0, 1.0, 0.04) } else { col(1.0, 1.0, 1.0, 0.5) }, raio);
+    } else {
+        fill(r, if escuro { col(1.0, 1.0, 1.0, 0.06) } else { col(1.0, 1.0, 1.0, 0.8) }, raio);
+    }
+    stroke_rect(inflate(r, -0.5), if escuro { col(1.0, 1.0, 1.0, 0.08) } else { col(0.0, 0.0, 0.0, 0.08) }, raio, 1.0);
+}

@@ -61,6 +61,8 @@ fn paint() {
     a().segs = kit::segmentos(r_seg(), &["Dia", "Semana", "Mês"], a().seg);
     text(&tr("Progresso (clique)"), &t, rf(204.0, 176.0, 404.0, 198.0), tinta);
     kit::progresso(r_prog(), a().prog);
+    kit::campo_busca(rf(204.0, 216.0, 404.0, 242.0), "", &tr("Buscar"), false);
+    kit::cartao(rf(24.0, 250.0, 404.0, 282.0), 10.0);
     end_paint();
 }
 
@@ -126,7 +128,7 @@ fn main() {
         std::process::exit(1);
     }
     *A.get() = Some(St { ligado: true, prog: 0.6, hover: -1, ..Default::default() });
-    let Some(h) = create_main("KitGaleriaJanela", &tr("Galeria do kit"), proc_, 430, 290) else { std::process::exit(1) };
+    let Some(h) = create_main("KitGaleriaJanela", &tr("Galeria do kit"), proc_, 430, 330) else { std::process::exit(1) };
     show(h, SW_SHOWNORMAL);
     std::process::exit(app2d::run());
 }
