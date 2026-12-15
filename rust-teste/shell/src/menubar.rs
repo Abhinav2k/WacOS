@@ -61,6 +61,11 @@ static ULTIMA_LETRA: Global<String> = Global::new(String::new());
 const BAR_PT_SEQUOIA: f32 = 24.0;
 /// Sequoia: quanto o fundo de um título de menu aberto passa do item, de cada lado (print do Mac: 16 do texto, 11 de folga)
 const MENU_FUNDO_EXTRA: f32 = 5.0;
+/// Sequoia: altura da caixa dos símbolos da direita, medida num print do macOS Sequoia a 2x (Wi-Fi 17,1 x 12,35 pt,
+/// lupa 12,6 x 12,9 pt, Central de Controle 13,2 x 13,3 pt). O contorno de 1 px do desenho soma ~0,25 pt, já descontado
+const WIFI_PT_SEQUOIA: f32 = 12.1;
+const LUPA_PT_SEQUOIA: f32 = 12.7;
+const CC_PT_SEQUOIA: f32 = 13.0;
 /// issue #68: Ajustes > Central de Controle > "Altura da barra de menus" (barra_altura = menor | padrao | maior): -3 ou
 /// +6 pt sobre a do tema. Lida na hora (o ajuste está na memória): com cache, o aviso dos Ajustes chegava antes de ele
 /// vencer e o apply_theme não via a mudança, a janela ficava com a altura velha até reiniciar o Shell
@@ -1949,7 +1954,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     }
     {
         let bx = slot(18.0, Kind::Cc, 0, &mut r);
-        if !sym("switch.2", bx, 14.0) {
+        if !sym("switch.2", bx, if tema_seq() { CC_PT_SEQUOIA } else { 14.0 }) {
             draw_cc(rt, &br, (bx.left + bx.right) / 2.0, hh / 2.0);
         }
     }
@@ -2163,7 +2168,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 let bx = slot(18.0, Kind::Net, 0, &mut r);
                 if st.wired && !st.wifi_on {
                     glyph(0xE839, bx); // Ethernet (Segoe Fluent Icons e MDL2 Assets)
-                } else if !sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, bx, if tema_seq() { 13.0 } else { 14.0 }) {
+                } else if !sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, bx, if tema_seq() { WIFI_PT_SEQUOIA } else { 14.0 }) {
                     glyph(0xE701, bx);
                 }
             }
@@ -2218,7 +2223,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             }
             "barra_spotlight" => {
                 let bx = slot(15.0, Kind::Spot, 0, &mut r);
-                if !sym("magnifyingglass", bx, if tema_seq() { 13.0 } else { 15.0 }) {
+                if !sym("magnifyingglass", bx, if tema_seq() { LUPA_PT_SEQUOIA } else { 15.0 }) {
                     glyph(0xE721, bx);
                 }
             }
