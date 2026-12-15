@@ -97,6 +97,7 @@ mod shell;
 mod sobre;
 mod novidades; // "Novidades do WacOS" depois de atualizar
 mod siri;
+mod siri_ondas; // o efeito visual da Siri: as ondas do Siri do iOS 27 (siri_efeito=classico volta ao brilho da borda)
 mod som;
 mod sombras;
 mod spot_cursor;
