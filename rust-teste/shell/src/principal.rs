@@ -3098,6 +3098,7 @@ pub fn rodar(args: &[String]) -> i32 {
             }
         }
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
+        crate::mydockfinder::start();
         jogo::gancho_posicao(on_win_event, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         crate::configuracoes::iniciar();
         SetTimer(g_msg, 1, 1000, None);
