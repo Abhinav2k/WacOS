@@ -1711,8 +1711,22 @@ fn wanted(h: HWND) -> bool {
         let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
         // janelas de moldura própria (Chromium maximizado, ChatGPT, Spotify...) vêm sem WS_CAPTION: o gênio as recusava e
         // elas sumiam sem animação. Quem tem o botão de minimizar também vale (como no #494 da edição C++)
-        !ex.contains(WS_EX_TOOLWINDOW) && st.0 & (WS_CAPTION.0 | WS_MINIMIZEBOX.0) != 0
+        !ex.contains(WS_EX_TOOLWINDOW) && st.0 & (WS_CAPTION.0 | WS_MINIMIZEBOX.0) != 0 && !jogo_sem_animacao(h)
     }
+}
+/// jogo (pela classe da janela ou pelo programa): com "Animar jogos ao minimizar" desligado (o padrão), o jogo
+/// minimiza e volta na hora, sem o gênio/escala; no Alt+Tab de um jogo em tela cheia não se espera a animação acabar
+fn jogo_sem_animacao(h: HWND) -> bool {
+    if shell::setting("genio_jogos", "0") == "1" {
+        return false;
+    }
+    if crate::jogos::classe_de_jogo(&shell::class_name(h)) {
+        return true;
+    }
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    let path = apps::exe_of_pid(pid);
+    !path.is_empty() && crate::jogos::programa_de_jogo(&path)
 }
 fn paused() -> bool {
     (s().pause_until.wrapping_sub(unsafe { GetTickCount() }) as i32) > 0
@@ -1919,7 +1933,7 @@ pub fn phase(h: HWND) -> i32 {
 }
 /// clique na miniatura do Dock: a janela sai do lugar dela (tela) e volta pelo funil
 pub fn restore(h: HWND, from_slot: RECT) -> bool {
-    if s().ov.0.is_null() || !ligado() {
+    if s().ov.0.is_null() || !ligado() || jogo_sem_animacao(h) {
         return false;
     }
     start(h, from_slot, true);
