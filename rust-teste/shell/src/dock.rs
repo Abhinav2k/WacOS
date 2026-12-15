@@ -1225,7 +1225,15 @@ fn layout() {
     let h = win_h();
     let hide = (1.0 - anim::ease_in_out(st.reveal)) * (st.tile + pad_top() + pad_bottom() + margin() + 2.0);
     let bottom = h - margin() + hide;
-    let largura = if st.magnify && st.mouse_x >= 0.0 && st.mag_amt < 0.999 && !st.dragging { total.max(total_cheio) } else { total };
+    // entrando na ampliação: o fundo (outra janela, um quadro atrás) vai um quadro À FRENTE dos ícones, não direto ao
+    // tamanho final. Com o tamanho final as bordas corriam na frente e o Dock parecia fora de sincronia com os ícones
+    // (Discord, 15/12/2026). ~30% do que falta = um quadro de 60 Hz da curva de 50 ms da ampliação (issue #532 continua
+    // resolvida: nenhum ícone passa da borda)
+    let largura = if st.magnify && st.mouse_x >= 0.0 && st.mag_amt < 0.999 && !st.dragging && total_cheio > total {
+        total + (total_cheio - total) * 0.3
+    } else {
+        total
+    };
     st.bg = rf((w - largura) / 2.0, bottom - (st.tile + pad_top() + pad_bottom()), (w + largura) / 2.0, bottom);
 }
 fn reset_bmps(rt: &ID2D1RenderTarget) {
