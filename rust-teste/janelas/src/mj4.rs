@@ -620,10 +620,15 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             recusa = true;
             porque = 2 | px1.min(4095) << 4 | py1.min(4095) << 16 | if i.chunk_w != 0 { 1 << 30 } else { 0 }; // e onde
         }
-        // o resto pequeno fica atrás da faixa da esquerda, que já pinta a cor da barra ali
-        if cobre && !recusa && !i.sobra_avisada {
-            conta(h, "o que está à esquerda não anda: coberto pelos botões");
-            i.sobra_avisada = true;
+        if cobre && !recusa {
+            // No Word, o resto pode ser um comando do Acesso Rápido (como Salvar Automaticamente).
+            if class_name(h) == "OpusApp" && exe_name() == "winword.exe" {
+                recusa = true;
+                porque = 2 | px1.min(4095) << 4 | py1.min(4095) << 16;
+            } else if !i.sobra_avisada {
+                conta(h, "o que está à esquerda não anda: coberto pelos botões");
+                i.sobra_avisada = true;
+            }
         }
     }
     // Edge: o vazio da linha das abas (entre o "+" e a faixa da direita) ele não desenha: na foto é preto puro de
