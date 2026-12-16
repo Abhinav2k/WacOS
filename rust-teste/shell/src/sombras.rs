@@ -374,18 +374,48 @@ fn update_all() {
     }
     let active_guid = crate::espacos::active_id().map(guid_from_bytes);
     ensure_vdm(st);
-    let vdm = st.vdm.as_ref();
-    st.sombras.retain(|&k, x| {
+    // crash 16/12 (0xC0000005 em sombras::update_all): eligible/update chamam o Windows (COM do VDM,
+    // SetWindowPos), que pode despachar um evento de janela no meio; o evento inseria/tirava sombras
+    // enquanto o retain andava na tabela e lia memória já liberada. Agora anda numa cópia das chaves
+    // e busca cada sombra de novo (os eventos que chegam no meio ficam na fila de on_event).
+    let keys: Vec<isize> = st.sombras.keys().copied().collect();
+    for k in keys {
         let h = HWND(k as *mut _);
-        if !eligible_on_desktop(h, vdm, active_guid) {
-            x.destroy();
-            return false;
+        if !eligible_on_desktop(h, s().vdm.as_ref(), active_guid) {
+            if let Some(mut x) = s().sombras.remove(&k) {
+                x.destroy();
+            }
+            continue;
         }
-        x.tahoe = liquid::on();
-        x.dark = ui::dark();
-        unsafe { x.update(active(h)) };
-        true
-    });
+        if let Some(x) = s().sombras.get_mut(&k) {
+            x.tahoe = liquid::on();
+            x.dark = ui::dark();
+            unsafe { x.update(active(h)) };
+        }
+    }
+}
+
+thread_local! {
+    static EM_CURSO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static FILA: std::cell::RefCell<Vec<(u32, isize)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// roda f sem reentrar: um evento que chega enquanto as sombras estão sendo mexidas vai para a fila
+/// e roda logo depois, em vez de mexer na tabela no meio
+fn exclusivo(f: impl FnOnce()) {
+    if EM_CURSO.with(|c| c.replace(true)) {
+        return;
+    }
+    f();
+    for _ in 0..256 {
+        let Some((ev, h)) = FILA.with(|q| {
+            let mut q = q.borrow_mut();
+            if q.is_empty() { None } else { Some(q.remove(0)) }
+        }) else { break };
+        unsafe { on_event_dentro(ev, HWND(h as *mut _)) };
+    }
+    FILA.with(|q| q.borrow_mut().clear());
+    EM_CURSO.with(|c| c.set(false));
 }
 
 struct ExtShadowScan {
@@ -578,6 +608,18 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32,
     if obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || h.0.is_null() {
         return;
     }
+    if EM_CURSO.with(|c| c.get()) {
+        FILA.with(|q| {
+            let mut q = q.borrow_mut();
+            if q.len() < 256 {
+                q.push((ev, h.0 as isize));
+            }
+        });
+        return;
+    }
+    exclusivo(|| unsafe { on_event_dentro(ev, h) });
+}
+unsafe fn on_event_dentro(ev: u32, h: HWND) {
     if ev == EVENT_SYSTEM_FOREGROUND {
         if s().switching_until.is_some_and(|u| Instant::now() < u) {
             return;
@@ -670,6 +712,9 @@ fn schedule_resync(st: &mut S) {
 
 /// Esconde sombras antes da troca de área virtual para evitar rastro visual entre mesas.
 pub fn prepare_workspace_switch() {
+    exclusivo(prepare_workspace_dentro);
+}
+fn prepare_workspace_dentro() {
     let st = s();
     if st.hooks[0].is_invalid() {
         return;
@@ -691,25 +736,17 @@ pub fn prepare_workspace_switch() {
 }
 
 fn sync_workspace_now(arm_followup: bool) {
+    exclusivo(|| sync_workspace_dentro(arm_followup));
+}
+fn sync_workspace_dentro(arm_followup: bool) {
     let st = s();
     if st.hooks[0].is_invalid() {
         return;
     }
     st.switching_until = None;
     let active_guid = crate::espacos::active_id().map(guid_from_bytes);
-    ensure_vdm(st);
-    let vdm = st.vdm.as_ref();
-    st.sombras.retain(|&k, x| {
-        let h = HWND(k as *mut _);
-        if !eligible_on_desktop(h, vdm, active_guid) {
-            x.destroy();
-            return false;
-        }
-        x.tahoe = liquid::on();
-        x.dark = ui::dark();
-        unsafe { x.update(active(h)) };
-        true
-    });
+    update_all(); // mesma passada, sem retain (ver o crash de 16/12 em update_all)
+    let st = s();
     st.enum_active_guid = active_guid;
     unsafe {
         let _ = EnumWindows(Some(enum_cb), LPARAM(0));
@@ -731,7 +768,7 @@ pub fn refresca() {
     if s().hooks[0].is_invalid() {
         return; // sombras desligadas
     }
-    update_all();
+    exclusivo(update_all);
 }
 pub fn stop() {
     let st = s();
