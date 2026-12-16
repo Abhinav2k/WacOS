@@ -3202,14 +3202,7 @@ fn context_menu(i: usize) {
                 open_finder("shell:RecycleBinFolder");
             }
             if id == 2 {
-                alertas::confirm(&tr("Tem certeza de que deseja apagar permanentemente os itens da Lixeira?"), &tr("Você não pode desfazer esta ação."), &tr("Esvaziar Lixeira"), Box::new(|| {
-                    unsafe {
-                        let _ = SHEmptyRecycleBinW(None, PCWSTR::null(), SHERB_NOCONFIRMATION | SHERB_NOSOUND);
-                    }
-                    shell::sound("empty_trash");
-                    build_items();
-                    paint();
-                }), "");
+                esvaziar_lixeira();
             }
             return;
         }
@@ -4716,6 +4709,18 @@ pub fn set_fullscreen_mon(locked: bool, cheios: &[HMONITOR]) {
 }
 pub fn set_fullscreen(on: bool) {
     each(|| set_fullscreen_v(on));
+}
+/// Esvaziar Lixeira (menu da Lixeira no Dock e o do Finder): o alerta do Mac, e só depois a Lixeira é esvaziada, sem a
+/// confirmação do Windows
+pub fn esvaziar_lixeira() {
+    alertas::confirm(&tr("Tem certeza de que deseja apagar permanentemente os itens da Lixeira?"), &tr("Você não pode desfazer esta ação."), &tr("Esvaziar Lixeira"), Box::new(|| {
+        unsafe {
+            let _ = SHEmptyRecycleBinW(None, PCWSTR::null(), SHERB_NOCONFIRMATION | SHERB_NOSOUND);
+        }
+        shell::sound("empty_trash");
+        build_items();
+        paint();
+    }), "");
 }
 fn set_fullscreen_v(on: bool) {
     let st = d();

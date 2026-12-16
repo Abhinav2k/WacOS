@@ -2745,6 +2745,11 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 }
                 return LRESULT(1);
             }
+            0x4F58_494C => {
+                // 'LIXO': o Finder pede Esvaziar Lixeira; o alerta abre fora do SendMessage dele
+                post(WM_APP + 176, 0, 0);
+                return LRESULT(1);
+            }
             0x4149_4C49 => {
                 // 'ILIA': uma frase para a IA da Ilha como se tivesse sido falada (scripts e testes sem microfone)
                 let Some(t) = copydata_text(cd, 16384) else { return LRESULT(0) };
@@ -2796,6 +2801,10 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     if m == WM_APP + 78 && l.0 != 0 {
         let q = Box::from_raw(l.0 as *mut String);
         siri::perguntar_com(&q, w_.0 != 0);
+        return LRESULT(0);
+    }
+    if m == WM_APP + 176 {
+        dock::esvaziar_lixeira();
         return LRESULT(0);
     }
     if m == WM_APP + 77 && l.0 != 0 {
