@@ -1351,3 +1351,8 @@
 { L"Não foi possível abrir o site. O WebView2 do Windows precisa estar instalado.", L"사이트를 열 수 없습니다. Windows에 WebView2 런타임이 필요합니다." },
 { L"O Steam abriu o papel de parede: clique em Assinar lá. Ele vira o seu papel de parede dinâmico sozinho quando o download terminar.", L"Steam에서 배경화면이 열렸습니다. 거기서 '구독'을 클릭하십시오. 다운로드가 끝나면 자동으로 다이내믹 배경화면이 됩니다." },
 { L"Clique em Subscribe in the Steam app no papel que quiser. Vídeo, Web e Application funcionam no WacOS; Scene mostra só a prévia. É preciso ter o Wallpaper Engine na Steam.", L"원하는 배경화면에서 'Subscribe in the Steam app'을 클릭하십시오. 비디오, 웹, Application은 WacOS에서 작동하며 Scene은 미리보기만 표시됩니다. Steam의 Wallpaper Engine이 필요합니다." },
+{ L"Mesa pontilhada", L"점무늬 데스크탑" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"배경화면 대신 1984년 Macintosh의 점무늬 회색을 표시합니다. 끄면 배경화면이 돌아오며, 배경화면은 절대 바뀌지 않습니다." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: 흑백, 유리 효과 없음, 애니메이션 없음." },
+{ L"Mostrar o Dock", L"Dock 표시" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"1984년 Mac에는 Dock이 없었습니다. 디스크는 데스크탑에 있고 Finder는 디스크에서 열립니다. 켜면 흑백 Dock이 돌아옵니다." },

@@ -3097,3 +3097,8 @@
 { L"Não foi possível abrir o site. O WebView2 do Windows precisa estar instalado.", L"Stránku sa nepodarilo otvoriť. Windows potrebuje nainštalovaný WebView2 Runtime." },
 { L"O Steam abriu o papel de parede: clique em Assinar lá. Ele vira o seu papel de parede dinâmico sozinho quando o download terminar.", L"Steam otvoril tapetu: kliknite tam na Odoberať. Keď sa sťahovanie skončí, sama sa stane vašou dynamickou tapetou." },
 { L"Clique em Subscribe in the Steam app no papel que quiser. Vídeo, Web e Application funcionam no WacOS; Scene mostra só a prévia. É preciso ter o Wallpaper Engine na Steam.", L"Pri tapete, ktorú chcete, kliknite na Subscribe in the Steam app. Video, Web a Application fungujú vo WacOS; Scene zobrazí iba náhľad. Potrebujete Wallpaper Engine na Steame." },
+{ L"Mesa pontilhada", L"Bodkovaná plocha" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"Bodkovaná sivá z Macintoshu z roku 1984 namiesto tapety. Po vypnutí sa vaša tapeta vráti; nikdy sa nemení." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: čiernobiely, bez skla a bez animácií." },
+{ L"Mostrar o Dock", L"Zobraziť Dock" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"Mac z roku 1984 nemal Dock: disky sú na ploche a Finder sa otvára cez ne. Po zapnutí sa Dock vráti v čiernobielom." },

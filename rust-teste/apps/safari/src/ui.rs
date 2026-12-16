@@ -312,7 +312,7 @@ pub fn carregar_icones() {
 
 pub fn vidro_dos_menus() {
     ctxmenu::init();
-    ctxmenu::set_glass(ctxmenu::Glass { liquid: liquid(), golden: a().tema == Tema::Golden, leopard: false, alpha: None });
+    ctxmenu::set_glass(ctxmenu::Glass { liquid: liquid(), golden: a().tema == Tema::Golden, leopard: false, system1: false, alpha: None });
 }
 
 /// PNG -> bitmap do Direct2D no rt atual (cache por chave e pelo rt: no modo --foto o rt é outro)

@@ -115,6 +115,9 @@ pub fn family() -> String {
 }
 
 pub fn has_font(nome: &str) -> bool {
+    if nome == crate::tema::FONTE_SYSTEM1 {
+        return true; // a coleção própria do System 1 (o cjk::format cai na reserva se o arquivo faltar)
+    }
     unsafe {
         let mut c: Option<IDWriteFontCollection> = None;
         if dw().GetSystemFontCollection(&mut c, false).is_err() {
@@ -137,10 +140,10 @@ pub fn init() -> bool {
         if s().d2d.is_none() || s().dw.is_none() {
             return false;
         }
-        // teste: --estilo=sequoia|tahoe|golden|leopard fixa o tema do WacOS sem mexer no ajustes.txt (com --foto)
+        // teste: --estilo=sequoia|tahoe|golden|leopard|system1 fixa o tema do WacOS sem mexer no ajustes.txt (com --foto)
         if let Some(e) = arg_valor("--estilo") {
             let (liquid, aqua) = (e == "tahoe" || e == "golden", e == "golden");
-            crate::semaforo::forcar(crate::semaforo::Estado { liquid, aqua, leopard: e == "leopard", ..Default::default() });
+            crate::semaforo::forcar(crate::semaforo::Estado { liquid, aqua, leopard: e == "leopard", system1: e == "system1", ..Default::default() });
         }
         update_family();
         true
@@ -555,6 +558,16 @@ pub fn salvar_png(bmp: &IWICBitmap, caminho: &str) -> windows::core::Result<()> 
         let w_ = wic().ok_or_else(|| Error::from(E_FAIL))?;
         let (mut wd, mut ht) = (0u32, 0u32);
         bmp.GetSize(&mut wd, &mut ht)?;
+        if crate::semaforo::system1() {
+            // System 1: a foto em 1 bit, como a tela
+            let r = WICRect { X: 0, Y: 0, Width: wd as i32, Height: ht as i32 };
+            if let Ok(lk) = bmp.Lock(&r, WICBitmapLockWrite.0 as u32) {
+                let (mut n, mut ptr) = (0u32, std::ptr::null_mut());
+                if lk.GetDataPointer(&mut n, &mut ptr).is_ok() && !ptr.is_null() {
+                    crate::tema::limiar_1bit(std::slice::from_raw_parts_mut(ptr, n as usize), wd as usize);
+                }
+            }
+        }
         let st = w_.CreateStream()?;
         let p = wz(caminho);
         st.InitializeFromFilename(pc(&p), GENERIC_WRITE.0)?;

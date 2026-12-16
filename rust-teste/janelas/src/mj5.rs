@@ -694,7 +694,11 @@ fn cria_fabricas() {
         if let Some(t) = &tf_tool {
             centro(t);
         }
-        *FAB.get() = Some(Fab { d2d, dw, tf, tf_leo, tf_tool });
+        let tf_s1 = cjk::format(&dw, comum::tema::FONTE_SYSTEM1, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_NORMAL, 12.0, "pt-br");
+        if let Some(t) = &tf_s1 {
+            centro(t);
+        }
+        *FAB.get() = Some(Fab { d2d, dw, tf, tf_leo, tf_tool, tf_s1 });
     }
 }
 pub fn attach(h: HWND, mode: i32) {

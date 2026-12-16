@@ -1493,3 +1493,8 @@
 { L"Não foi possível abrir o site. O WebView2 do Windows precisa estar instalado.", L"无法打开网站。Windows 需要安装 WebView2 运行时。" },
 { L"O Steam abriu o papel de parede: clique em Assinar lá. Ele vira o seu papel de parede dinâmico sozinho quando o download terminar.", L"Steam 已打开该墙纸:请在那里点按“订阅”。下载完成后它会自动成为你的动态墙纸。" },
 { L"Clique em Subscribe in the Steam app no papel que quiser. Vídeo, Web e Application funcionam no WacOS; Scene mostra só a prévia. É preciso ter o Wallpaper Engine na Steam.", L"在喜欢的墙纸上点按“Subscribe in the Steam app”。视频、Web 和 Application 可在 WacOS 中使用;Scene 只显示预览。需要 Steam 上的 Wallpaper Engine。" },
+{ L"Mesa pontilhada", L"点状桌面" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"用 1984 年 Macintosh 的点状灰色代替墙纸。关闭后，你的墙纸会回来；墙纸从不会被更改。" },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1：黑白，无玻璃效果，无动画。" },
+{ L"Mostrar o Dock", L"显示程序坞" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"1984 年的 Mac 没有程序坞：磁盘放在桌面上，从磁盘打开访达。打开后，程序坞以黑白样式回来。" },

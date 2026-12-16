@@ -193,7 +193,9 @@ fn golden_menus() -> bool {
     backdrop::liquid() && backdrop::current().golden
 }
 fn menu_r() -> f32 {
-    if golden_menus() {
+    if crate::liquid::system1() {
+        0.0 // System 1: caixa de canto reto
+    } else if golden_menus() {
         11.0
     } else {
         MENU_R_TAHOE
@@ -339,6 +341,20 @@ fn formats() -> (IDWriteTextFormat, IDWriteTextFormat) {
             }
         }
     }
+    if crate::liquid::system1() {
+        // System 1: tudo em negrito na fonte do tema (o atalho alinhado à direita)
+        thread_local! {
+            static S1: (IDWriteTextFormat, IDWriteTextFormat) = {
+                let a = ui::format_face(comum::tema::FONTE_SYSTEM1, 12.0, DWRITE_FONT_WEIGHT_BOLD);
+                let b = ui::format_face(comum::tema::FONTE_SYSTEM1, 12.0, DWRITE_FONT_WEIGHT_BOLD);
+                unsafe {
+                    let _ = comum::cjk::alinhar(&b, DWRITE_TEXT_ALIGNMENT_TRAILING);
+                }
+                (a, b)
+            };
+        }
+        return S1.with(|t| t.clone());
+    }
     st.tf.get_or_insert_with(|| (ui::fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL), ui::format(13.0, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_TRAILING))).clone()
 }
 fn scrolls(l: &Level) -> bool {
@@ -424,21 +440,37 @@ fn measure(l: &mut Level) {
 unsafe fn paint_on(l: &Level, rt: &ID2D1DeviceContext) {
     let (tf, tf_r) = formats();
     let tf_icon = s().tf_icon.clone();
-    let dark = ui::dark();
+    // System 1: branco chapado, texto preto, o item escolhido invertido e a borda preta (sem vidro, sem modo escuro)
+    let s1 = crate::liquid::system1();
+    let dark = ui::dark() && !s1;
     let clear = l.glass && menu_glass_on(); // vidro do Dock: a tinta fica quase toda no vidro
-    let Ok(br) = rt.CreateSolidColorBrush(&if dark { col(0.16, 0.16, 0.17, if clear { 0.22 } else { 0.40 }) } else { col(0.97, 0.97, 0.97, if clear { 0.24 } else { 0.45 }) }, None) else { return };
+    let Ok(br) = rt.CreateSolidColorBrush(&if s1 { col(1.0, 1.0, 1.0, 1.0) } else if dark { col(0.16, 0.16, 0.17, if clear { 0.22 } else { 0.40 }) } else { col(0.97, 0.97, 0.97, if clear { 0.24 } else { 0.45 }) }, None) else { return };
     rt.FillRectangle(&rf(0.0, 0.0, l.w, l.view), &br);
     let (up, down) = (up_arrow(l), down_arrow(l));
     let mut base = mat::ident();
     rt.GetTransform(&mut base);
     rt.PushAxisAlignedClip(&rf(0.0, if up { ARROW } else { 0.0 }, l.w, l.view - if down { ARROW } else { 0.0 }), D2D1_ANTIALIAS_MODE_ALIASED);
     rt.SetTransform(&mat::mul(&mat::trans(0.0, -l.scroll), &base));
-    let text = if dark { col(1.0, 1.0, 1.0, 0.92) } else { col(0.0, 0.0, 0.0, 0.88) };
-    let dim = if dark { col(1.0, 1.0, 1.0, 0.30) } else { col(0.0, 0.0, 0.0, 0.28) };
-    let gray = if dark { col(1.0, 1.0, 1.0, 0.45) } else { col(0.0, 0.0, 0.0, 0.45) };
+    let text = if s1 { col(0.0, 0.0, 0.0, 1.0) } else if dark { col(1.0, 1.0, 1.0, 0.92) } else { col(0.0, 0.0, 0.0, 0.88) };
+    let dim = if s1 { col(0.0, 0.0, 0.0, 0.5) } else if dark { col(1.0, 1.0, 1.0, 0.30) } else { col(0.0, 0.0, 0.0, 0.28) };
+    let gray = if s1 { text } else if dark { col(1.0, 1.0, 1.0, 0.45) } else { col(0.0, 0.0, 0.0, 0.45) };
+    if s1 {
+        rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_ALIASED);
+    }
     let white = col(1.0, 1.0, 1.0, 1.0);
     let golden = golden_menus();
     for (i, it) in l.items.iter().enumerate() {
+        if it.sep && s1 {
+            // System 1: a linha pontilhada de ponta a ponta
+            let y = ((it.r.top + it.r.bottom) / 2.0).floor();
+            br.SetColor(&text);
+            let mut x = 0.0;
+            while x < l.w {
+                rt.FillRectangle(&rf(x, y, x + 1.0, y + 1.0), &br);
+                x += 2.0;
+            }
+            continue;
+        }
         if it.sep {
             let y = ((it.r.top + it.r.bottom) / 2.0).floor() + 0.5;
             br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.10) });
@@ -446,7 +478,10 @@ unsafe fn paint_on(l: &Level, rt: &ID2D1DeviceContext) {
             continue;
         }
         let hot = i as i32 == l.hover && !it.disabled;
-        if hot {
+        if hot && s1 {
+            br.SetColor(&text);
+            rt.FillRectangle(&rf(0.0, it.r.top, l.w, it.r.bottom), &br);
+        } else if hot {
             br.SetColor(&ui::destaque_ou(if golden { col(0.0, 122.0 / 255.0, 1.0, 1.0) } else { col(0.04, 0.40, 0.95, 1.0) })); // cor de destaque do Mac
             let (inn, rad) = if golden { (5.5, 7.0) } else { (INSET, 4.0) };
             rt.FillRoundedRectangle(&rr(rf(inn, it.r.top, l.w - inn, it.r.bottom), rad, rad), &br);
@@ -489,6 +524,14 @@ unsafe fn paint_on(l: &Level, rt: &ID2D1DeviceContext) {
     if down {
         let yy = l.view - ARROW / 2.0;
         draw_polyline(rt, &br, &[pt(cx - 4.0, yy - 2.0), pt(cx, yy + 2.0), pt(cx + 4.0, yy - 2.0)], 1.5, false, None);
+    }
+    if s1 {
+        // System 1: a borda preta de 1 pixel
+        rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        br.SetColor(&text);
+        let t = 1.0 / l.scale;
+        rt.DrawRectangle(&rf(t / 2.0, t / 2.0, l.w - t / 2.0, l.view - t / 2.0), &br, t, None);
+        return;
     }
     if l.glass {
         // contorno fino no canto arredondado (no lugar da borda do Windows)

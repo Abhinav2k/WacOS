@@ -227,10 +227,15 @@ pub fn light_center(k: i32) -> Ponto {
     if !s().tahoe_lay && crate::leopard_theme() {
         return pt(semaforo::luz_x(k, w, 14.5, 21.0), 12.0); // Leopard: na linha do título (22 px), 21 entre centros
     }
+    if !s().tahoe_lay && crate::system1_theme() {
+        return pt(semaforo::luz_x(k, w, 14.5, 21.0), 10.0); // System 1: a caixa de fechar na faixa do título
+    }
     pt(semaforo::luz_x(k, w, x0_luzes(), 23.0), s().lay.tool_cy)
 }
 pub fn hit_light(p: Ponto) -> i32 {
-    (0..3).find(|&k| {
+    // System 1: só a caixa de fechar existe
+    let n = if !s().tahoe_lay && crate::system1_theme() { 1 } else { 3 };
+    (0..n).find(|&k| {
         let c = light_center(k);
         (p.x - c.x).abs() <= 8.0 && (p.y - c.y).abs() <= 8.0
     }).unwrap_or(-1)

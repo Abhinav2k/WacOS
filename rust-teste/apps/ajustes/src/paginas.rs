@@ -1244,11 +1244,19 @@ pub fn acessibilidade() -> Page {
 }
 
 // ================= Aparência
-/// Tema: Golden Gate (liquid_glass=1 + golden_gate=1), Tahoe (liquid_glass=1), Sequoia, Leopard (leopard=1 sem o liquid_glass)
+/// Tema: Golden Gate (liquid_glass=1 + golden_gate=1), Tahoe (liquid_glass=1), Sequoia, Leopard (leopard=1 sem o
+/// liquid_glass), System 1 (system1=1 sem o liquid_glass: o Mac de 1984 em preto e branco; opcional, nada muda para quem
+/// não escolher)
 pub fn tema_row() -> Row {
-    popup("Tema", &["macOS Golden Gate", "macOS Tahoe", "macOS Sequoia", "Mac OS X Leopard"], || {
+    popup("Tema", &["macOS Golden Gate", "macOS Tahoe", "macOS Sequoia", "Mac OS X Leopard", "System 1"], || {
         if setting("liquid_glass", "0") != "1" {
-            return if setting("leopard", "0") == "1" { 3 } else { 2 };
+            return if setting("system1", "0") == "1" {
+                4
+            } else if setting("leopard", "0") == "1" {
+                3
+            } else {
+                2
+            };
         }
         if setting("golden_gate", "0") == "1" {
             0
@@ -1260,6 +1268,7 @@ pub fn tema_row() -> Row {
             set_setting("liquid_estilo", "nitido"); // o vidro do Golden Gate é o controle deslizante
         }
         set_setting("leopard", if i == 3 { "1" } else { "0" });
+        set_setting("system1", if i == 4 { "1" } else { "0" });
         set_setting("golden_gate", if i == 0 { "1" } else { "0" });
         set_setting("liquid_glass", if i == 0 || i == 1 { "1" } else { "0" });
         comum::tema::avisar(); // todos os apps abertos trocam junto
@@ -1379,6 +1388,10 @@ fn barras_rolagem_row() -> Row {
     })
 }
 pub fn aparencia() -> Page {
+    // System 1: só o que existe no tema (sem as miniaturas, cores e estilos de ícone do macOS moderno)
+    if setting("system1", "0") == "1" && setting("liquid_glass", "0") != "1" {
+        return aparencia_system1();
+    }
     // Mac OS X Leopard: o painel Aparência do 10.5 (pop-ups Aqua em vez das miniaturas do macOS moderno)
     if setting("leopard", "0") == "1" && setting("liquid_glass", "0") != "1" {
         return aparencia_leopard();
@@ -1708,12 +1721,40 @@ pub fn aparencia_golden() -> Page {
     p.groups.push(g0(vec![link("Transparência e Efeitos", || push_page("Transparência e Efeitos", crate::paginas2::transparencia_efeitos), 0xE790, C_BLUE)]));
     let mut tema = tema_row();
     tema.label = "Estilo do WacOS".into();
-    if setting("leopard", "0") == "1" && setting("liquid_glass", "0") != "1" {
+    if setting("system1", "0") == "1" && setting("liquid_glass", "0") != "1" {
+        // System 1: a mesa pontilhada é só desenho do Shell (o papel de parede do Windows não muda)
+        let pont = toggle("Mesa pontilhada", || setting("system1_pontilhado", "1") != "0", |v| {
+            set_setting("system1_pontilhado", if v { "1" } else { "0" });
+            rebuild();
+        }, "O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.");
+        let dock = toggle("Mostrar o Dock", || setting("system1_dock", "0") == "1", |v| {
+            set_setting("system1_dock", if v { "1" } else { "0" });
+            rebuild();
+        }, "O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.");
+        p.groups.push(g0(vec![tema, pont, dock, note("System 1: preto e branco, sem vidro e sem animações.")]));
+    } else if setting("leopard", "0") == "1" && setting("liquid_glass", "0") != "1" {
         let aurora = button("Papel de parede do Leopard", "Usar o Aurora", usar_aurora, "Aurora, o papel de parede original do Mac OS X Leopard. Trocar de tema não muda o seu papel de parede.");
         p.groups.push(g0(vec![tema, aurora]));
     } else {
         p.groups.push(g0(vec![tema]));
     }
+    p
+}
+/// o painel "Aparência" no System 1: o tema, a mesa pontilhada, o Dock e as barras de rolagem
+pub fn aparencia_system1() -> Page {
+    let mut p = Page::default();
+    let mut tema = tema_row();
+    tema.label = "Estilo do WacOS".into();
+    let pont = toggle("Mesa pontilhada", || setting("system1_pontilhado", "1") != "0", |v| {
+        set_setting("system1_pontilhado", if v { "1" } else { "0" });
+        rebuild();
+    }, "O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.");
+    let dock = toggle("Mostrar o Dock", || setting("system1_dock", "0") == "1", |v| {
+        set_setting("system1_dock", if v { "1" } else { "0" });
+        rebuild();
+    }, "O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.");
+    p.groups.push(g0(vec![tema, pont, dock, note("System 1: preto e branco, sem vidro e sem animações.")]));
+    p.groups.push(g0(vec![barras_rolagem_row()]));
     p
 }
 /// o painel "Aparência" das Preferências do Sistema do 10.5

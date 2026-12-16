@@ -1509,3 +1509,8 @@
 { L"Não foi possível abrir o site. O WebView2 do Windows precisa estar instalado.", L"Site açılamadı. Windows'ta WebView2 Runtime yüklü olmalıdır." },
 { L"O Steam abriu o papel de parede: clique em Assinar lá. Ele vira o seu papel de parede dinâmico sozinho quando o download terminar.", L"Steam duvar kâğıdını açtı: orada Abone Ol'a tıklayın. İndirme bitince kendiliğinden dinamik duvar kâğıdınız olur." },
 { L"Clique em Subscribe in the Steam app no papel que quiser. Vídeo, Web e Application funcionam no WacOS; Scene mostra só a prévia. É preciso ter o Wallpaper Engine na Steam.", L"İstediğiniz duvar kâğıdında Subscribe in the Steam app'e tıklayın. Video, Web ve Application WacOS'ta çalışır; Scene yalnızca önizlemeyi gösterir. Steam'de Wallpaper Engine gerekir." },
+{ L"Mesa pontilhada", L"Noktalı masaüstü" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"Duvar kâğıdı yerine 1984 Macintosh’unun noktalı grisi. Kapalıyken duvar kâğıdınız geri gelir; asla değiştirilmez." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: siyah beyaz, cam yok, animasyon yok." },
+{ L"Mostrar o Dock", L"Dock’u göster" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"1984 Mac’inde Dock yoktu: diskler masaüstünde durur ve Finder onlardan açılır. Açıkken Dock siyah beyaz olarak geri gelir." },

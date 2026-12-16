@@ -109,6 +109,8 @@ struct Tema {
     liquid: bool,
     golden: bool,
     leopard: bool,
+    /// System 1 (system1=1 sem liquid_glass): o Finder de 1984 em 1 bit
+    system1: bool,
     folder: i32,
     accent: String,
     lido: u32,
@@ -119,7 +121,8 @@ static FOTO_ESCURO: AtomicBool = AtomicBool::new(false);
 fn ler_tema(m: &BTreeMap<String, String>) -> Tema {
     let v = |k: &str| m.get(k).map(String::as_str).unwrap_or("");
     let liquid = v("liquid_glass") == "1";
-    Tema { liquid, golden: liquid && v("golden_gate") == "1", leopard: !liquid && v("leopard") == "1", folder: v("cor_pastas").parse().unwrap_or(-1), accent: v("destaque").to_string(), lido: unsafe { GetTickCount() } }
+    let system1 = !liquid && v("system1") == "1";
+    Tema { liquid, golden: liquid && v("golden_gate") == "1", leopard: !liquid && !system1 && v("leopard") == "1", system1, folder: v("cor_pastas").parse().unwrap_or(-1), accent: v("destaque").to_string(), lido: unsafe { GetTickCount() } }
 }
 fn tema() -> &'static Tema {
     let t = TEMA.get();
@@ -147,6 +150,10 @@ pub fn reduzir_transparencia() -> bool {
 pub fn leopard_theme() -> bool {
     tema().leopard
 }
+/// System 1: branco e preto, a faixa listrada do título com a caixa de fechar, texto sem suavização
+pub fn system1_theme() -> bool {
+    tema().system1
+}
 /// Aparência > Cor das pastas (-1 = automática); só no Tahoe
 pub fn folder_color() -> i32 {
     if tema().liquid {
@@ -157,6 +164,9 @@ pub fn folder_color() -> i32 {
 }
 /// cor de destaque escolhida nos Ajustes; no escuro um tom mais claro
 pub fn accent(dark: bool) -> Cor {
+    if tema().system1 {
+        return col(0.0, 0.0, 0.0, 1.0); // System 1: preto (ícones da lateral, seleção)
+    }
     const COLS: [(&str, u32); 9] = [("azul", 0x007AFF), ("roxo", 0x953D96), ("rosa", 0xF74F9E), ("vermelho", 0xE0383E), ("laranja", 0xF7821B), ("amarelo", 0xFCB827), ("verde", 0x62BA46), ("grafite", 0x8C8C8C), ("lavanda", 0x98A8D9)];
     let c = COLS.iter().find(|(n, _)| *n == tema().accent).map(|x| x.1).unwrap_or(0x007AFF);
     let (mut r, mut g, mut b) = (((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0);
@@ -264,9 +274,11 @@ fn pick_family(names: &[&str]) -> String {
 fn create_formats() -> (Fonts, String, String, DWRITE_FONT_WEIGHT) {
     // a SF Pro só se estiver instalada (a licença da Apple não deixa distribuí-la); sem ela, a Inter
     // issue #283: no tema Mac OS X (Leopard), Lucida (Grande no Mac; a Lucida Sans Unicode do Windows)
-    let primeira = if comum::semaforo::leopard() { "Lucida Sans Unicode" } else { "SF Pro Text" };
+    // System 1: a fonte do tema em negrito em tudo (comum::tema::FONTE_SYSTEM1)
+    let s1 = comum::semaforo::system1();
+    let primeira = if s1 { comum::tema::FONTE_SYSTEM1 } else if comum::semaforo::leopard() { "Lucida Sans Unicode" } else { "SF Pro Text" };
     let ui = pick_family(&[primeira, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI"]);
-    let body = if ui == "SF Pro Text" { DWRITE_FONT_WEIGHT_NORMAL } else { DWRITE_FONT_WEIGHT_MEDIUM };
+    let body = if s1 { DWRITE_FONT_WEIGHT_BOLD } else if ui == "SF Pro Text" { DWRITE_FONT_WEIGHT_NORMAL } else { DWRITE_FONT_WEIGHT_MEDIUM };
     let icons = pick_family(&["Segoe Fluent Icons", "Segoe MDL2 Assets"]);
     let mono = pick_family(&["SF Mono", "Cascadia Mono", "Consolas"]);
     let (l, c, r) = (DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -342,6 +354,8 @@ fn apply_window_theme() {
     }
     // Leopard: a barra "unified" do 10.5 tem 56; os botões descem para a segunda linha e a barra lateral começa abaixo
     let leo = !tahoe && leopard_theme();
+    // System 1: os botões descem para a segunda linha, como no Leopard, e a faixa listrada do título fica em cima
+    let s1 = !tahoe && system1_theme();
     if leo {
         if s().view == View::Gallery {
             s().view = View::List;
@@ -355,15 +369,15 @@ fn apply_window_theme() {
     }
     s().lay.toolbar_h = if tahoe {
         52.0
-    } else if leo {
+    } else if leo || s1 {
         56.0
     } else {
         53.0
     };
-    s().lay.tool_cy = if leo { 38.5 } else { 26.3 };
+    s().lay.tool_cy = if leo || s1 { 38.5 } else { 26.3 };
     s().lay.header_h = if leo { 17.0 } else { 28.0 };
     s().rows_dirty = true;
-    s().lay.side_top = if leo { s().lay.toolbar_h + 8.0 } else { 47.0 };
+    s().lay.side_top = if leo || s1 { s().lay.toolbar_h + 8.0 } else { 47.0 };
     tags::tema(tahoe, s().dark);
     let h = s().hwnd;
     if h.0.is_null() {
@@ -388,9 +402,9 @@ fn apply_window_theme() {
                 sh.set_radius(0.0);
             }
         }
-        let corner = 2u32; // cantos arredondados do Windows 11
+        let corner = if s1 { 1u32 } else { 2u32 }; // cantos arredondados do Windows 11 (System 1: retos)
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const c_void, 4);
-        let border = if s().dark { app2d::colorref(88, 88, 92) } else { app2d::colorref(196, 196, 200) }; // borda fina e clara, como no Mac
+        let border = if s1 { app2d::colorref(0, 0, 0) } else if s().dark { app2d::colorref(88, 88, 92) } else { app2d::colorref(196, 196, 200) }; // borda fina e clara, como no Mac
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(34), &border as *const _ as *const c_void, 4);
         // issue #235: com "Mostrar a cor de destaque nas barras de título" do Windows ligado, o DWM pintava o topo da barra
         // lateral (atrás dos semáforos) com a cor de destaque na janela ativa. Sem cor de barra (DWMWA_COLOR_NONE); se o
@@ -401,8 +415,8 @@ fn apply_window_theme() {
             let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(35), &lateral as *const _ as *const c_void, 4);
         }
         if com_gfx {
-            // acrílico do sistema, sem tinta extra nossa (DWMSBT_TRANSIENTWINDOW)
-            let backdrop = 3i32;
+            // acrílico do sistema, sem tinta extra nossa (DWMSBT_TRANSIENTWINDOW); System 1: nenhum (DWMSBT_NONE)
+            let backdrop = if s1 { 1i32 } else { 3i32 };
             let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(38), &backdrop as *const _ as *const c_void, 4);
         }
         if !comum::squircle::win11() {
@@ -437,6 +451,7 @@ pub fn sombra_update() {
 /// o desenho com a Composição (o vidro da janela, a borda de rolagem e o canto contínuo do Tahoe), como no C++
 unsafe fn render_gfx(dc: &ID2D1DeviceContext) {
     let rt: ID2D1RenderTarget = dc.cast().unwrap();
+    rt.SetTextAntialiasMode(if system1_theme() { D2D1_TEXT_ANTIALIAS_MODE_ALIASED } else { D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE });
     quicklook::ql_sync_media();
     media::update_frame(&rt);
     let mut pal = colors();
@@ -600,6 +615,7 @@ unsafe fn draw_separators(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, w_: 
     line(h - s().lay.footer_h);
 }
 unsafe fn render(rt: &ID2D1RenderTarget) {
+    rt.SetTextAntialiasMode(if system1_theme() { D2D1_TEXT_ANTIALIAS_MODE_ALIASED } else { D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE });
     quicklook::ql_sync_media();
     media::update_frame(rt);
     let mut pal = colors();
@@ -2240,7 +2256,10 @@ unsafe fn on_timer(h: HWND, id: usize) {
             // tema mudou nos Ajustes do Sistema: troca Sequoia/Tahoe/Leopard sem reabrir
             let t = liquid_on();
             let l = leopard_theme();
-            if t != s().tahoe || l != s().cover_flow_leo() {
+            // System 1 ligado ou desligado: a faixa do título e a barra de ferramentas mudam de altura
+            static S1_ANTES: AtomicBool = AtomicBool::new(false);
+            let s1_mudou = S1_ANTES.swap(system1_theme(), Ordering::Relaxed) != system1_theme();
+            if t != s().tahoe || l != s().cover_flow_leo() || s1_mudou {
                 s().tahoe = t;
                 s().dark = is_dark_mode();
                 s().pack_bmps.clear();
@@ -2944,7 +2963,11 @@ unsafe fn foto_gfx(out: &str, fw: f32, fh: f32) -> Result<()> {
     let rt: ID2D1RenderTarget = off.dc.cast()?;
     for passo in 0..5 {
         off.dc.BeginDraw();
+        let alvo = comum::tema::um_bit_comeca(&off.dc); // System 1: o mesmo filtro da janela (na GPU)
         render_gfx(&off.dc);
+        if let Some(v) = alvo {
+            comum::tema::um_bit_termina(&off.dc, v);
+        }
         off.dc.EndDraw(None, None)?;
         let pend: Vec<thumbs::Resultado> = std::mem::take(FOTO_THUMBS.get());
         if pend.is_empty() && passo > 0 {
@@ -2955,6 +2978,11 @@ unsafe fn foto_gfx(out: &str, fw: f32, fh: f32) -> Result<()> {
         }
     }
     let px = off.ler().ok_or_else(|| Error::from(E_FAIL))?;
+    if system1_theme() {
+        // conferência do filtro da GPU: no System 1 todo pixel opaco tem de sair preto ou branco
+        let fora = px.chunks_exact(4).filter(|p| p[3] >= 128 && !(p[0] == p[1] && p[1] == p[2] && (p[0] == 0 || p[0] == p[3]))).count();
+        println!("1 bit (GPU): {fora} pixels fora do preto e branco");
+    }
     let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
     let bmp = wic.CreateBitmapFromMemory(w_, h_, &GUID_WICPixelFormat32bppPBGRA, w_ * 4, &px)?;
     app2d::salvar_png(&bmp, out)
@@ -3063,9 +3091,10 @@ fn main() {
             m.insert("liquid_glass".into(), lg.into());
             m.insert("golden_gate".into(), gg.into());
             m.insert("leopard".into(), leo.into());
+            m.insert("system1".into(), if t == "system1" { "1" } else { "0" }.into());
         }
         let t = ler_tema(&m);
-        semaforo::forcar(semaforo::Estado { grafite: t.accent.starts_with("grafite"), aqua: t.golden, liquid: t.liquid, leopard: t.leopard });
+        semaforo::forcar(semaforo::Estado { grafite: t.accent.starts_with("grafite"), aqua: t.golden, liquid: t.liquid, leopard: t.leopard, system1: t.system1 });
         *TEMA.get() = Some(t);
     }
     if let Some(p) = val("--info-foto=") {

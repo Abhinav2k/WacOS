@@ -1397,3 +1397,8 @@
 { L"Não foi possível abrir o site. O WebView2 do Windows precisa estar instalado.", L"Couldn't open the site. Windows needs the WebView2 Runtime installed." },
 { L"O Steam abriu o papel de parede: clique em Assinar lá. Ele vira o seu papel de parede dinâmico sozinho quando o download terminar.", L"Steam opened the wallpaper: click Subscribe there. It becomes your dynamic wallpaper on its own when the download finishes." },
 { L"Clique em Subscribe in the Steam app no papel que quiser. Vídeo, Web e Application funcionam no WacOS; Scene mostra só a prévia. É preciso ter o Wallpaper Engine na Steam.", L"Click Subscribe in the Steam app on any wallpaper you like. Video, Web and Application work in WacOS; Scene shows only the preview. You need Wallpaper Engine on Steam." },
+{ L"Mesa pontilhada", L"Dotted desktop" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"The dotted gray of the 1984 Macintosh in place of the wallpaper. When off, your wallpaper comes back; it is never changed." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: black and white, no glass and no animations." },
+{ L"Mostrar o Dock", L"Show the Dock" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"The 1984 Mac had no Dock: the disks stay on the desktop and the Finder opens from them. When on, the Dock comes back in black and white." },
