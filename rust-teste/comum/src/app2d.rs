@@ -115,6 +115,9 @@ pub fn family() -> String {
 }
 
 pub fn has_font(nome: &str) -> bool {
+    if nome == crate::tema::FONTE_SYSTEM1 {
+        return true; // a coleção própria do System 1 (o cjk::format cai na reserva se o arquivo faltar)
+    }
     unsafe {
         let mut c: Option<IDWriteFontCollection> = None;
         if dw().GetSystemFontCollection(&mut c, false).is_err() {

@@ -61,9 +61,46 @@ pub fn mudou(m: u32) -> bool {
     crate::semaforo::ler(true);
     true
 }
-/// A fonte do System 1. Nenhuma fonte de pixel livre vem com o Windows e a Chicago não pode ir no pacote: a Tahoma em
-/// negrito (traço reto, feita para a grade de pixels) desenhada sem suavização dá o mesmo ar de tela de 1 bit
-pub const FONTE_SYSTEM1: &str = "Tahoma";
+/// A fonte do System 1: a ChicagoFLF (Robin Casady, domínio público; icones\system1\ChicagoFLF.ttf), a recriação livre
+/// da fonte de sistema de 1984. Não é instalada no Windows: o DirectWrite a lê numa coleção só nossa (colecao_system1).
+/// Sem o arquivo, a Tahoma (traço reto, feita para a grade de pixels) no lugar
+pub const FONTE_SYSTEM1: &str = "ChicagoFLF";
+pub const FONTE_SYSTEM1_RESERVA: &str = "Tahoma";
+
+thread_local! {
+    static COLECAO_S1: std::cell::RefCell<Option<(usize, Option<windows::Win32::Graphics::DirectWrite::IDWriteFontCollection>)>> = const { std::cell::RefCell::new(None) };
+}
+/// a coleção privada com a ChicagoFLF (uma por fábrica do DirectWrite; None se o arquivo não existe ou não abriu)
+pub fn colecao_system1(f: &windows::Win32::Graphics::DirectWrite::IDWriteFactory) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteFontCollection> {
+    use windows::core::Interface;
+    use windows::Win32::Graphics::DirectWrite::*;
+    COLECAO_S1.with(|c| {
+        let mut c = c.borrow_mut();
+        let chave = f.as_raw() as usize;
+        if let Some((k, col)) = c.as_ref() {
+            if *k == chave {
+                return col.clone();
+            }
+        }
+        let col = (|| -> Option<IDWriteFontCollection> {
+            let arq = crate::util::install_dir().join("icones").join("system1").join("ChicagoFLF.ttf");
+            if !arq.exists() {
+                return None;
+            }
+            let caminho = crate::util::wz(&arq.to_string_lossy());
+            unsafe {
+                let f5: IDWriteFactory5 = f.cast().ok()?;
+                let arquivo = f5.CreateFontFileReference(crate::util::pc(&caminho), None).ok()?;
+                let b = f5.CreateFontSetBuilder().ok()?;
+                b.AddFontFile(&arquivo).ok()?;
+                let conj = b.CreateFontSet().ok()?;
+                f5.CreateFontCollectionFromFontSet(&conj).ok()?.cast().ok()
+            }
+        })();
+        *c = Some((chave, col.clone()));
+        col
+    })
+}
 
 // ---------------------------------------------------------------------------- System 1: o quadro inteiro em 1 bit
 // Tudo que as telas desenham (ícones vetoriais coloridos, controles, fotos) passa por um limiar no fim do quadro: cada
