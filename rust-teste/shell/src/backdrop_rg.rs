@@ -969,15 +969,23 @@ pub mod rg {
             post_frame(0);
         }
     }
-    fn glass_areas(menu: Option<&MenuFrame>) -> Vec<RECT> {
+    /// as áreas das peças e as reservadas (só para escolher o que fica capturado: a montagem do fundo continua só onde
+    /// há peça à mostra, e quando a peça aparece a montagem já acha os quadros guardados)
+    fn areas_captura(menu: Option<&MenuFrame>) -> Vec<RECT> {
         let r_ = rg();
         let all = RECT { left: 0, top: 0, right: r_.tex_w as i32, bottom: r_.tex_h as i32 };
-        let mut v: Vec<RECT> = menu.into_iter().map(|m| m.area).collect();
+        let mut v = glass_areas(menu);
         for (_, a) in MANTER.lock().unwrap().iter() {
             if let Some(a) = inter(&offset(*a, -r_.mon.left, -r_.mon.top), &all) {
                 v.push(a);
             }
         }
+        v
+    }
+    fn glass_areas(menu: Option<&MenuFrame>) -> Vec<RECT> {
+        let r_ = rg();
+        let all = RECT { left: 0, top: 0, right: r_.tex_w as i32, bottom: r_.tex_h as i32 };
+        let mut v: Vec<RECT> = menu.into_iter().map(|m| m.area).collect();
         for e in st().entries.values() {
             if !e.real || !unsafe { IsWindowVisible(e.hwnd).as_bool() } || covered_by_fullscreen(e.hwnd) {
                 continue;
@@ -1120,13 +1128,20 @@ pub mod rg {
                 BOOL::from(!mesa) // a mesa é a última
             }
             unsafe {
-                let mut cx = Cx { out: Vec::new(), me: GetCurrentProcessId(), covered: CreateRectRgn(0, 0, 0, 0), tmp: CreateRectRgn(0, 0, 0, 0), after_mesa: false, areas: glass_areas(menu.as_deref()), mon: r.mon };
+                let mut cx = Cx { out: Vec::new(), me: GetCurrentProcessId(), covered: CreateRectRgn(0, 0, 0, 0), tmp: CreateRectRgn(0, 0, 0, 0), after_mesa: false, areas: areas_captura(menu.as_deref()), mon: r.mon };
                 let _ = EnumWindows(Some(cb), LPARAM(&mut cx as *mut _ as isize));
                 let _ = DeleteObject(cx.covered);
                 let _ = DeleteObject(cx.tmp);
                 want = cx.out;
             }
             want.reverse();
+            // Mostrar Mesa: as janelas estacionadas fora da tela seguem capturadas (não entram na montagem, estão longe das
+            // peças); antes a captura fechava e, ao voltar para uma janela (Alt+Tab na mesa), o vidro mostrava o papel de
+            // parede até a captura nova chegar (Discord, 16/12)
+            let estacionadas: Vec<isize> = r.caps.iter().map(|c| c.h).filter(|h| !want.contains(h) && crate::revelar::parked(HWND(*h as *mut _))).collect();
+            for h in estacionadas.into_iter().rev() {
+                want.insert(0, h);
+            }
         }
         let mut changed = false;
         let mut next: Vec<Arc<WinCap>> = Vec::new();
