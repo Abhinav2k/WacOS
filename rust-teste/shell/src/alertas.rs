@@ -1285,10 +1285,14 @@ fn show(mut cx: i32, mut cy: i32) {
             y = y.min(mw.rcWork.bottom - hpx).max(mw.rcWork.top);
         }
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
-        let _ = SetWindowPos(st.back, st.wnd, x, y, wpx, hpx, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        shadow_show(x, y, wpx, hpx, k, alert_r());
+        // posicionar sem mostrar -> desenhar -> mostrar: mostrado antes do desenho, o vidro de trás aparecia por um
+        // instante como ficou na última vez (inteiro) e só depois a animação começava do zero; o alerta parecia abrir,
+        // fechar e abrir de novo
+        let _ = SetWindowPos(st.back, st.wnd, x, y, wpx, hpx, SWP_NOACTIVATE);
         st.open_at = anim::now();
         paint();
+        let _ = SetWindowPos(st.back, st.wnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        shadow_show(x, y, wpx, hpx, k, alert_r());
         let _ = ShowWindow(st.wnd, SW_SHOW);
         ui::frame_clock(st.wnd, WM_AL_FRAME, true);
         let fg = GetForegroundWindow();
