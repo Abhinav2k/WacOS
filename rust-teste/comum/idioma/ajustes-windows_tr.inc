@@ -377,3 +377,5 @@
 { L"Aplicar na tela de login (AuthUX)", L"Oturum açma ekranına uygula (AuthUX)" },
 { L"Aplicar…", L"Uygula…" },
 { L"Grava o estilo, espessura e tamanho do relógio em HKLM\\SOFTWARE\\AuthUX para a tela de login/Win+L (pede administrador)", L"Saat stilini, kalınlığını ve boyutunu oturum açma/Win+L ekranı için HKLM\\SOFTWARE\\AuthUX'e yazar (yönetici izni ister)" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L, Windows’u kilitlemek için ayrılmıştır. Başka bir kısayol seçin." },
+{ L"Atalho reservado", L"Ayrılmış kısayol" },

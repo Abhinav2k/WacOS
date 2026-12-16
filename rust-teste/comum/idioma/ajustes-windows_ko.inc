@@ -342,3 +342,5 @@
 { L"Sugestões da web", L"웹 제안" },
 { L"O que você digita vai para o Google para sugerir pesquisas", L"입력한 내용이 검색 제안을 위해 Google로 전송됩니다" },
 { L"Sacudir o ponteiro do mouse para localizá-lo", L"마우스 포인터를 흔들어서 찾기" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L은 Windows 잠금에 예약되어 있습니다. 다른 단축키를 선택하세요." },
+{ L"Atalho reservado", L"예약된 단축키" },

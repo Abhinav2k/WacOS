@@ -367,3 +367,5 @@
 { L"Não foi possível iniciar a ação da impressora.", L"Не удалось выполнить действие с принтером." },
 { L"Não foi possível definir a impressora padrão.", L"Не удалось назначить принтер по умолчанию." },
 { L"Não foi possível remover a impressora.", L"Не удалось удалить принтер." },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L зарезервировано для блокировки Windows. Выберите другое сочетание." },
+{ L"Atalho reservado", L"Зарезервированное сочетание" },

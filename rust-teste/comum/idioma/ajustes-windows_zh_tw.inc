@@ -366,3 +366,5 @@
 { L"Rede local", L"區域網路" },
 { L"Rede local e Internet", L"區域網路和網際網路" },
 { L"Termos de licença", L"授權條款" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L 保留用於鎖定 Windows。請選擇其他快捷鍵。" },
+{ L"Atalho reservado", L"保留的快捷鍵" },

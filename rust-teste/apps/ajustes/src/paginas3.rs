@@ -1422,7 +1422,7 @@ pub fn teclado() -> Page {
         })];
         for (i, (id, nome, padrao)) in ATALHOS.iter().enumerate() {
             let atual = setting(&format!("atalho_{id}"), "");
-            let texto = if atual.is_empty() { padrao.to_string() } else { atalho_nome(&atual) };
+            let texto = if atual.is_empty() || atalho_reservado(&atual) { padrao.to_string() } else { atalho_nome(&atual) };
             let _ = i;
             rows.push(button(nome, &texto, move || grava_atalho(id), ""));
         }
@@ -1537,6 +1537,9 @@ unsafe extern "system" fn grava_hook(code: i32, w_: WPARAM, l: LPARAM) -> LRESUL
     CallNextHookEx(None, code, w_, l)
 }
 /// issue #568: grava o próximo atalho apertado para a ação (Esc cancela; 15 s sem nada, desiste)
+fn atalho_reservado(s: &str) -> bool {
+    s == "win+76"
+}
 fn grava_atalho(id: &str) {
     use std::sync::atomic::Ordering;
     unsafe {
@@ -1571,6 +1574,11 @@ fn grava_atalho(id: &str) {
     }
     let novo = GRAVADO.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(s) = novo {
+        if atalho_reservado(&s) {
+            app2d::message_box(&tr("Win+L é reservado para bloquear o Windows. Escolha outro atalho."), &tr("Atalho reservado"), MB_OK | MB_ICONWARNING);
+            rebuild();
+            return;
+        }
         // o mesmo atalho em outra ação sai de lá
         for (outro, _, _) in ATALHOS.iter() {
             if *outro != id && setting(&format!("atalho_{outro}"), "") == s {
@@ -1954,11 +1962,8 @@ fn papel_bloqueio(src: Option<String>) {
         ),
         None => format!("Remove-Item '{dir}\\personalizado.jpg', '{dir}\\personalizado.mp4' -Force -ErrorAction SilentlyContinue\r\n"),
     };
-    let script = std::env::temp_dir().join("wacos-fundo-bloqueio.ps1");
-    if std::fs::write(&script, format!("\u{feff}{corpo}")).is_err() {
-        return;
-    }
-    runas_powershell(format!("-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{}\"", script.display()), SW_HIDE);
+    // O comando codificado evita um script temporario gravavel por outros processos.
+    crate::w_comum::admin_ps(&corpo);
 }
 /// powershell como administrador numa thread à parte (issue #508): o ShellExecute "runas" só volta depois do UAC, e na
 /// thread da janela o Ajustes ficava parado (sem responder) enquanto o pedido de administrador estava na tela
@@ -2001,5 +2006,15 @@ mod testes_cantos {
     fn raio_digitado() {
         let v = ["20", " 8 px ", "15pt", "500", "0", "abc", ""].map(super::le_raio);
         assert_eq!(v, [Some(20), Some(8), Some(15), Some(100), Some(1), None, None]);
+    }
+}
+
+#[cfg(test)]
+mod shortcut_validation_tests {
+    #[test]
+    fn reserves_windows_lock_shortcut() {
+        assert!(super::atalho_reservado("win+76"));
+        assert!(!super::atalho_reservado("ctrl+win+76"));
+        assert!(!super::atalho_reservado("win+75"));
     }
 }

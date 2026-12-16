@@ -342,3 +342,5 @@
 { L"Sugestões da web", L"Websuchvorschläge" },
 { L"O que você digita vai para o Google para sugerir pesquisas", L"Was du eingibst, wird an Google gesendet, um Suchen vorzuschlagen" },
 { L"Sacudir o ponteiro do mouse para localizá-lo", L"Zum Finden den Mauszeiger schütteln" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L ist zum Sperren von Windows reserviert. Wählen Sie ein anderes Tastenkürzel." },
+{ L"Atalho reservado", L"Reserviertes Tastenkürzel" },

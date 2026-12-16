@@ -365,3 +365,5 @@
 { L"Rede local", L"本地网络" },
 { L"Rede local e Internet", L"本地网络和 Internet" },
 { L"Termos de licença", L"许可条款" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L 保留用于锁定 Windows。请选择其他快捷键。" },
+{ L"Atalho reservado", L"保留的快捷键" },

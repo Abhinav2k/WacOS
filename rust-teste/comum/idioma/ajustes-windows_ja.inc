@@ -342,3 +342,5 @@
 { L"Sugestões da web", L"Web の候補" },
 { L"O que você digita vai para o Google para sugerir pesquisas", L"入力した内容が検索候補のために Google に送信されます" },
 { L"Sacudir o ponteiro do mouse para localizá-lo", L"マウスポインタをシェイクして見つける" },
+{ L"Win+L é reservado para bloquear o Windows. Escolha outro atalho.", L"Win+L は Windows のロック用に予約されています。別のショートカットを選択してください。" },
+{ L"Atalho reservado", L"予約済みのショートカット" },
