@@ -1113,11 +1113,12 @@ fn usar_link_copiado() {
     let t = comum::clipboard_get_text(window()).unwrap_or_default();
     let mut id = id_workshop(&t);
     if id.is_none() {
-        // página do site: o id está no link "Subscribe in the Steam app" (o site às vezes recusa programas: 429)
+        // página do site: o id está no link "Subscribe in the Steam app". O site recusa programas (429): o pedido vai
+        // como WacOS, sem fingir ser navegador; recusado, a nota pede o link do Steam Workshop
         if let Some(resto) = t.trim().split("wallpaperengine.space").nth(1) {
             let caminho = resto.split(['#', ' ', '\n']).next().unwrap_or("/").to_string();
             let caminho = if caminho.starts_with('/') { caminho } else { format!("/{caminho}") };
-            if let Some(html) = comum::rede::get("www.wallpaperengine.space", &caminho, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", 4 * 1024 * 1024) {
+            if let Some(html) = comum::rede::get("www.wallpaperengine.space", &caminho, "WacOS-Ajustes", 4 * 1024 * 1024) {
                 id = id_workshop(&String::from_utf8_lossy(&html));
             }
         }
