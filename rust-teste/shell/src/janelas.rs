@@ -61,6 +61,11 @@ struct S {
     mapa_h: HANDLE,
     /// *mut GanchoMapa
     mapa: usize,
+    /// as cópias que o antivírus já conferiu neste Shell (conferir), e se a conferência está em andamento
+    conferidas: [String; 2],
+    conferindo: bool,
+    /// o Shell está saindo: a conferência que acabar agora não liga nada
+    parado: bool,
     ev: HWINEVENTHOOK,
     ev_create: HWINEVENTHOOK,
     /// a janela que vem para a frente ou deixa de estar escondida pelo DWM (apps da bandeja que voltam sem um novo
@@ -701,9 +706,31 @@ fn hook_proc(m: HMODULE) -> HOOKPROC {
 fn load(path: &str) -> HMODULE {
     unsafe { LoadLibraryW(pc(&wz(path))).unwrap_or_default() }
 }
+/// abre a DLL como imagem executável, sem carregar (o código dela não roda): é nessa hora que o antivírus confere um
+/// arquivo novo, e quem abre primeiro espera. O Microsoft Defender segura até ~10 s consultando a nuvem. Sem isto, quem
+/// esperava era a thread da interface de cada app, dentro da carregadora: depois de uma versão nova o Helium e o Claude
+/// pararam 10 s, e o Discord novo não voltou mais (provavelmente o vigia dele suspendeu a thread no meio da espera; 15/12/2026)
+fn conferir(path: &str) -> bool {
+    unsafe {
+        let Ok(f) = CreateFileW(pc(&wz(path)), (FILE_GENERIC_READ | FILE_GENERIC_EXECUTE).0, FILE_SHARE_READ | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None) else {
+            return false;
+        };
+        let mut ok = false;
+        if let Ok(m) = CreateFileMappingW(f, None, PAGE_EXECUTE_READ | SEC_IMAGE, 0, 0, PCWSTR::null()) {
+            let v = MapViewOfFile(m, FILE_MAP_READ | FILE_MAP_EXECUTE, 0, 0, 0);
+            if !v.Value.is_null() {
+                ok = true;
+                let _ = UnmapViewOfFile(v);
+            }
+            let _ = CloseHandle(m);
+        }
+        let _ = CloseHandle(f);
+        ok
+    }
+}
 pub fn start() {
     let st = s();
-    if !st.dll.is_invalid() {
+    if !st.dll.is_invalid() || st.conferindo || st.parado {
         return;
     }
     unsafe {
@@ -744,6 +771,28 @@ pub fn start() {
         let tem32 = GetSystemWow64DirectoryW(Some(&mut wow)) > 0;
         let wow = from_w(&wow);
         let copy32 = if tem32 { own_copy(DLL_WINDOW32, "WacOSWindow32") } else { String::new() };
+        // a versão nova só vai para os apps depois de conferida pelo antivírus, numa thread daqui. Até lá eles continuam
+        // com a que têm, e as janelas novas esperam (o EnumWindows do fim pega todas)
+        let copias = [copy.clone(), copy32.clone()];
+        if st.conferidas != copias {
+            st.conferindo = true;
+            std::thread::spawn(move || {
+                let t = std::time::Instant::now();
+                let mal: Vec<&String> = copias.iter().filter(|c| !c.is_empty() && !conferir(c)).collect();
+                let ms = t.elapsed().as_millis();
+                if ms > 500 || !mal.is_empty() {
+                    log!("janelas: conferência das DLLs em {ms} ms{}", if mal.is_empty() { String::new() } else { format!(", sem abrir: {mal:?}") });
+                }
+                let copias = copias.clone();
+                shell::na_interface(Box::new(move || {
+                    let st = s();
+                    st.conferindo = false;
+                    st.conferidas = copias;
+                    start();
+                }));
+            });
+            return;
+        }
         let gancho = carregadora(DLL_GANCHO);
         let gancho32 = if tem32 { carregadora(DLL_GANCHO32) } else { String::new() };
         if st.mapa_h.is_invalid() {
@@ -891,6 +940,7 @@ fn soltar() {
 }
 pub fn stop() {
     let st = s();
+    st.parado = true;
     if st.dll.is_invalid() {
         return;
     }
