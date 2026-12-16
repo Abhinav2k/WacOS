@@ -3070,3 +3070,13 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Iba pre aplikáciu, ktorá je už vpredu. Ak je vypnuté, kliknutie nič nerobí, ako na Macu." },
 { L"Fechar o app com o botão do meio", L"Ukončiť aplikáciu stredným tlačidlom" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Ak je vypnuté, stredné tlačidlo otvorí nové okno aplikácie." },
+// papel de parede dinâmico (Ajustes > Papel de Parede)
+{ L"Papel de Parede Dinâmico", L"Dynamická tapeta" },
+{ L"Papel de parede dinâmico", L"Dynamická tapeta" },
+{ L"Tocar o som do papel de parede", L"Prehrávať zvuk tapety" },
+{ L"Pausar quando um app cobre a mesa", L"Pozastaviť, keď aplikácia zakryje plochu" },
+{ L"Pausar na economia de energia", L"Pozastaviť v režime šetrenia batérie" },
+{ L"Pausar o papel de parede dinâmico", L"Pozastaviť dynamickú tapetu" },
+{ L"Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa.", L"Videá (MP4, WebM, MOV, MKV, WMV), animované GIF, WebP a PNG, dynamické HEIC z macOS, webové stránky a priečinky Wallpaper Engine a Lively (scény Wallpaper Engine zobrazujú iba náhľad). Pozastaví sa sama, keď aplikácia alebo hra zakryje plochu." },
+{ L"Wallpaper Engine e Lively", L"Wallpaper Engine a Lively" },
+{ L"Papéis de parede dinâmicos", L"Dynamické tapety" },

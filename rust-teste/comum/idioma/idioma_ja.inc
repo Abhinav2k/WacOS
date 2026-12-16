@@ -1324,3 +1324,13 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"すでに前面にあるアプリのみ。オフのときは、Mac と同じくクリックしても何も起きません。" },
 { L"Fechar o app com o botão do meio", L"中央ボタンでアプリを終了" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"オフのときは、中央ボタンでアプリの新しいウインドウが開きます。" },
+// papel de parede dinâmico (Ajustes > Papel de Parede)
+{ L"Papel de Parede Dinâmico", L"ダイナミック壁紙" },
+{ L"Papel de parede dinâmico", L"ダイナミック壁紙" },
+{ L"Tocar o som do papel de parede", L"壁紙のサウンドを再生" },
+{ L"Pausar quando um app cobre a mesa", L"アプリがデスクトップを覆ったら一時停止" },
+{ L"Pausar na economia de energia", L"省電力モードで一時停止" },
+{ L"Pausar o papel de parede dinâmico", L"ダイナミック壁紙を一時停止" },
+{ L"Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa.", L"ビデオ(MP4、WebM、MOV、MKV、WMV)、アニメーションGIF・WebP・PNG、macOSのダイナミックHEIC、Webページ、Wallpaper EngineとLivelyのフォルダ(Wallpaper Engineのシーンはプレビューのみ表示)。アプリやゲームがデスクトップを覆うと自動的に一時停止します。" },
+{ L"Wallpaper Engine e Lively", L"Wallpaper EngineとLively" },
+{ L"Papéis de parede dinâmicos", L"ダイナミック壁紙" },

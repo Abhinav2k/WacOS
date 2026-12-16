@@ -1482,3 +1482,13 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Yalnızca zaten önde olan uygulama için. Kapalıyken tıklama Mac’teki gibi hiçbir şey yapmaz." },
 { L"Fechar o app com o botão do meio", L"Orta düğmeyle uygulamadan çık" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Kapalıyken orta düğme uygulamanın yeni bir penceresini açar." },
+// papel de parede dinâmico (Ajustes > Papel de Parede)
+{ L"Papel de Parede Dinâmico", L"Dinamik Duvar Kâğıdı" },
+{ L"Papel de parede dinâmico", L"Dinamik duvar kâğıdı" },
+{ L"Tocar o som do papel de parede", L"Duvar kâğıdının sesini çal" },
+{ L"Pausar quando um app cobre a mesa", L"Bir uygulama masaüstünü kapattığında duraklat" },
+{ L"Pausar na economia de energia", L"Pil tasarrufunda duraklat" },
+{ L"Pausar o papel de parede dinâmico", L"Dinamik duvar kâğıdını duraklat" },
+{ L"Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa.", L"Videolar (MP4, WebM, MOV, MKV, WMV), hareketli GIF, WebP ve PNG, macOS dinamik HEIC, web sayfaları ve Wallpaper Engine ile Lively klasörleri (Wallpaper Engine sahneleri yalnızca önizlemeyi gösterir). Bir uygulama veya oyun masaüstünü kapattığında kendiliğinden duraklar." },
+{ L"Wallpaper Engine e Lively", L"Wallpaper Engine ve Lively" },
+{ L"Papéis de parede dinâmicos", L"Dinamik duvar kâğıtları" },

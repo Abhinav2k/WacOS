@@ -1466,3 +1466,13 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"仅适用于已在最前面的应用。关闭时，点按不会有任何反应，与 Mac 相同。" },
 { L"Fechar o app com o botão do meio", L"用中键退出应用" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"关闭时，中键会打开应用的新窗口。" },
+// papel de parede dinâmico (Ajustes > Papel de Parede)
+{ L"Papel de Parede Dinâmico", L"动态墙纸" },
+{ L"Papel de parede dinâmico", L"动态墙纸" },
+{ L"Tocar o som do papel de parede", L"播放墙纸的声音" },
+{ L"Pausar quando um app cobre a mesa", L"有 App 遮住桌面时暂停" },
+{ L"Pausar na economia de energia", L"省电模式下暂停" },
+{ L"Pausar o papel de parede dinâmico", L"暂停动态墙纸" },
+{ L"Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa.", L"视频(MP4、WebM、MOV、MKV、WMV)、动画 GIF、WebP 和 PNG、macOS 动态 HEIC、网页以及 Wallpaper Engine 和 Lively 文件夹(Wallpaper Engine 的场景只显示预览)。当 App 或游戏遮住桌面时会自动暂停。" },
+{ L"Wallpaper Engine e Lively", L"Wallpaper Engine 和 Lively" },
+{ L"Papéis de parede dinâmicos", L"动态墙纸" },

@@ -1324,3 +1324,13 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"이미 앞에 있는 앱에만 적용됩니다. 끄면 Mac처럼 클릭해도 아무 일도 일어나지 않습니다." },
 { L"Fechar o app com o botão do meio", L"가운데 버튼으로 앱 종료" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"끄면 가운데 버튼이 앱의 새 윈도우를 엽니다." },
+// papel de parede dinâmico (Ajustes > Papel de Parede)
+{ L"Papel de Parede Dinâmico", L"다이내믹 배경화면" },
+{ L"Papel de parede dinâmico", L"다이내믹 배경화면" },
+{ L"Tocar o som do papel de parede", L"배경화면 소리 재생" },
+{ L"Pausar quando um app cobre a mesa", L"앱이 데스크탑을 가리면 일시 정지" },
+{ L"Pausar na economia de energia", L"배터리 절약 모드에서 일시 정지" },
+{ L"Pausar o papel de parede dinâmico", L"다이내믹 배경화면 일시 정지" },
+{ L"Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa.", L"비디오(MP4, WebM, MOV, MKV, WMV), 애니메이션 GIF, WebP 및 PNG, macOS 다이내믹 HEIC, 웹 페이지, Wallpaper Engine 및 Lively 폴더(Wallpaper Engine 장면은 미리보기만 표시). 앱이나 게임이 데스크탑을 가리면 자동으로 일시 정지됩니다." },
+{ L"Wallpaper Engine e Lively", L"Wallpaper Engine 및 Lively" },
+{ L"Papéis de parede dinâmicos", L"다이내믹 배경화면" },

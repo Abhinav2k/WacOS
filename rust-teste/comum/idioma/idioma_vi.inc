@@ -1367,3 +1367,13 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Chỉ áp dụng cho ứng dụng đang ở phía trước. Khi tắt, bấm không làm gì cả, giống như trên Mac." },
 { L"Fechar o app com o botão do meio", L"Thoát ứng dụng bằng nút giữa" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Khi tắt, nút giữa mở một cửa sổ mới của ứng dụng." },
+// papel de parede dinâmico (Ajustes > Papel de Parede)
+{ L"Papel de Parede Dinâmico", L"Hình nền động" },
+{ L"Papel de parede dinâmico", L"Hình nền động" },
+{ L"Tocar o som do papel de parede", L"Phát âm thanh của hình nền" },
+{ L"Pausar quando um app cobre a mesa", L"Tạm dừng khi một ứng dụng che màn hình nền" },
+{ L"Pausar na economia de energia", L"Tạm dừng khi tiết kiệm pin" },
+{ L"Pausar o papel de parede dinâmico", L"Tạm dừng hình nền động" },
+{ L"Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa.", L"Video (MP4, WebM, MOV, MKV, WMV), GIF, WebP và PNG động, HEIC động của macOS, trang web và thư mục Wallpaper Engine và Lively (cảnh của Wallpaper Engine chỉ hiển thị bản xem trước). Hình nền tự tạm dừng khi một ứng dụng hoặc trò chơi che màn hình nền." },
+{ L"Wallpaper Engine e Lively", L"Wallpaper Engine và Lively" },
+{ L"Papéis de parede dinâmicos", L"Hình nền động" },

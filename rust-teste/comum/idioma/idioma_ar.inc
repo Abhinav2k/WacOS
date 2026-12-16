@@ -1529,3 +1529,13 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"فقط للتطبيق الموجود في المقدمة. عند الإيقاف، لا تفعل النقرة شيئًا، كما في Mac." },
 { L"Fechar o app com o botão do meio", L"إنهاء التطبيق بالزر الأوسط" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"عند الإيقاف، يفتح الزر الأوسط نافذة جديدة للتطبيق." },
+// papel de parede dinâmico (Ajustes > Papel de Parede)
+{ L"Papel de Parede Dinâmico", L"خلفية ديناميكية" },
+{ L"Papel de parede dinâmico", L"خلفية ديناميكية" },
+{ L"Tocar o som do papel de parede", L"تشغيل صوت الخلفية" },
+{ L"Pausar quando um app cobre a mesa", L"الإيقاف المؤقت عندما يغطي تطبيق سطح المكتب" },
+{ L"Pausar na economia de energia", L"الإيقاف المؤقت في وضع توفير الطاقة" },
+{ L"Pausar o papel de parede dinâmico", L"إيقاف الخلفية الديناميكية مؤقتًا" },
+{ L"Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa.", L"مقاطع الفيديو (MP4 وWebM وMOV وMKV وWMV) وصور GIF وWebP وPNG المتحركة وملفات HEIC الديناميكية من macOS وصفحات الويب ومجلدات Wallpaper Engine وLively (مشاهد Wallpaper Engine تعرض المعاينة فقط). تتوقف مؤقتًا من تلقاء نفسها عندما يغطي تطبيق أو لعبة سطح المكتب." },
+{ L"Wallpaper Engine e Lively", L"Wallpaper Engine وLively" },
+{ L"Papéis de parede dinâmicos", L"خلفيات ديناميكية" },

@@ -1326,3 +1326,13 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Только для приложения, которое уже на переднем плане. Если выключено, нажатие ничего не делает, как на Mac." },
 { L"Fechar o app com o botão do meio", L"Закрывать приложение средней кнопкой" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Если выключено, средняя кнопка открывает новое окно приложения." },
+// papel de parede dinâmico (Ajustes > Papel de Parede)
+{ L"Papel de Parede Dinâmico", L"Динамические обои" },
+{ L"Papel de parede dinâmico", L"Динамические обои" },
+{ L"Tocar o som do papel de parede", L"Воспроизводить звук обоев" },
+{ L"Pausar quando um app cobre a mesa", L"Приостанавливать, когда приложение закрывает рабочий стол" },
+{ L"Pausar na economia de energia", L"Приостанавливать в режиме экономии энергии" },
+{ L"Pausar o papel de parede dinâmico", L"Приостановить динамические обои" },
+{ L"Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa.", L"Видео (MP4, WebM, MOV, MKV, WMV), анимированные GIF, WebP и PNG, динамические HEIC из macOS, веб-страницы и папки Wallpaper Engine и Lively (сцены Wallpaper Engine показывают только превью). Обои сами приостанавливаются, когда приложение или игра закрывает рабочий стол." },
+{ L"Wallpaper Engine e Lively", L"Wallpaper Engine и Lively" },
+{ L"Papéis de parede dinâmicos", L"Динамические обои" },

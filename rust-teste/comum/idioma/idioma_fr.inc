@@ -1324,3 +1324,13 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Uniquement pour l’app déjà au premier plan. Désactivé, le clic ne fait rien, comme sur Mac." },
 { L"Fechar o app com o botão do meio", L"Quitter l’app avec le bouton du milieu" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Désactivé, le bouton du milieu ouvre une nouvelle fenêtre de l’app." },
+// papel de parede dinâmico (Ajustes > Papel de Parede)
+{ L"Papel de Parede Dinâmico", L"Fond d’écran dynamique" },
+{ L"Papel de parede dinâmico", L"Fond d’écran dynamique" },
+{ L"Tocar o som do papel de parede", L"Lire le son du fond d’écran" },
+{ L"Pausar quando um app cobre a mesa", L"Mettre en pause quand une app couvre le bureau" },
+{ L"Pausar na economia de energia", L"Mettre en pause en mode économie d’énergie" },
+{ L"Pausar o papel de parede dinâmico", L"Mettre en pause le fond d’écran dynamique" },
+{ L"Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa.", L"Vidéos (MP4, WebM, MOV, MKV, WMV), GIF, WebP et PNG animés, HEIC dynamique de macOS, pages web et dossiers Wallpaper Engine et Lively (les scènes Wallpaper Engine n’affichent que l’aperçu). Il se met en pause tout seul quand une app ou un jeu couvre le bureau." },
+{ L"Wallpaper Engine e Lively", L"Wallpaper Engine et Lively" },
+{ L"Papéis de parede dinâmicos", L"Fonds d’écran dynamiques" },
