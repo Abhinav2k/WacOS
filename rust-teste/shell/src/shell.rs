@@ -88,6 +88,27 @@ pub fn log_abrir(caminho: &str) {
         log_grava();
     });
 }
+/// abre um log que vai crescendo entre as execuções (o motor do papel dinâmico abre e fecha muitas vezes); passou de
+/// 1 MB, recomeça
+pub fn log_anexar(caminho: &str) {
+    if std::fs::metadata(caminho).map(|m| m.len() > 1024 * 1024).unwrap_or(false) {
+        let _ = std::fs::remove_file(caminho);
+    }
+    if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(caminho) {
+        *log_().arq.lock().unwrap() = Some(f);
+        LOG_ABERTO.store(true, std::sync::atomic::Ordering::Release);
+    }
+    std::thread::spawn(|| loop {
+        {
+            let l = log_();
+            let mut g = l.fila.lock().unwrap();
+            while g.is_empty() {
+                g = l.cv.wait(g).unwrap();
+            }
+        }
+        log_grava();
+    });
+}
 fn log_grava() {
     let s = std::mem::take(&mut *log_().fila.lock().unwrap());
     if s.is_empty() {

@@ -658,7 +658,7 @@ pub mod rg {
     /// abre a captura de uma janela (numa thread MTA; cada uma leva ~8 ms conversando com o DWM)
     fn start_cap(h: HWND) -> Option<Arc<WinCap>> {
         let cl = class_of(h);
-        let mesa = cl == "SequoiaMesa" || cl == "Progman" || cl == "WorkerW";
+        let mesa = cl == "SequoiaMesa" || cl == "Progman" || cl == "WorkerW" || crate::papel_din::e_classe(&cl);
         let wdev = WDEV.lock().unwrap().as_ref()?.0.clone();
         let r = (|| -> Result<Arc<WinCap>> {
             let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
@@ -768,7 +768,8 @@ pub mod rg {
                 c.fresh.store(true, Ordering::Relaxed);
                 if relevant {
                     let cl = class_of(HWND(c.h as *mut _));
-                    if cl != "Progman" && cl != "WorkerW" && cl != "SequoiaMesa" {
+                    // o papel dinâmico próprio (papel_din.rs) é papel de parede: entra no ritmo de "papel animado"
+                    if cl != "Progman" && cl != "WorkerW" && cl != "SequoiaMesa" && !crate::papel_din::e_classe(&cl) {
                         ST_NON_DESK.store(true, Ordering::Relaxed);
                     } else {
                         ST_DESK_EXPLORER.store(cl != "SequoiaMesa", Ordering::Relaxed);
@@ -1062,7 +1063,8 @@ pub mod rg {
                 // mesa do Windows (Progman), logo abaixo: o vidro pega as duas
                 if cx.after_mesa {
                     let c = class_of(h);
-                    if c == "Progman" || c == "WorkerW" {
+                    // ou o papel dinâmico próprio (papel_din.rs), logo abaixo da mesa
+                    if c == "Progman" || c == "WorkerW" || crate::papel_din::e_classe(&c) {
                         cx.out.push(h.0 as isize);
                         return FALSE;
                     }

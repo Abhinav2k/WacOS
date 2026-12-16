@@ -67,6 +67,9 @@ mod mouse_atalhos;
 mod notarapida;
 mod notificacoes;
 mod palco;
+mod papel_din; // papel de parede dinâmico próprio: vídeo, GIF/WebP/APNG, HEIC do macOS, Wallpaper Engine e Lively
+mod papel_din_formatos;
+mod papel_din_motor;
 mod palco_gpu;
 mod pastas;
 mod pilhas;
@@ -163,6 +166,19 @@ fn main() {
     }
     if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--teste-configuracoes=")) {
         std::process::exit(configuracoes::teste(out)); // só lê a página do Configurações aberto (não fecha nada)
+    }
+    if args.iter().any(|a| a == "--papel-motor") {
+        std::process::exit(papel_din::motor_processo(&args)); // o tocador do papel dinâmico, à parte do Shell
+    }
+    if args.iter().any(|a| a == "--papel-heic") {
+        std::process::exit(papel_din::heic_processo(&args));
+    }
+    if let Some(arq) = args.iter().find_map(|a| a.strip_prefix("--teste-papel=")) {
+        // toca um papel dinâmico numa janela fora da tela e confere animação, captura do vidro, pausa e memória
+        let saida = args.iter().find_map(|a| a.strip_prefix("--saida=")).map(|s| s.to_string()).unwrap_or_else(|| format!("{}\\wacos-teste-papel", std::env::var("TEMP").unwrap_or_else(|_| ".".into())));
+        let _ = std::fs::create_dir_all(&saida);
+        shell::log_abrir(&format!("{saida}\\teste.log"));
+        std::process::exit(papel_din::teste(arq, &saida));
     }
     if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--foto=")) {
         std::process::exit(match foto::rodar(out, &args) {
