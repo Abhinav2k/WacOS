@@ -505,7 +505,9 @@ fn paint_golden() {
 }
 
 fn paint() {
-    if !begin_paint() {
+    // wm_paint ainda valida a região com BeginPaint/EndPaint. Desenhar no
+    // alvo minimizado fazia a memória crescer a cada atualização de 20 s.
+    if unsafe { IsIconic(wnd()).as_bool() } || !begin_paint() {
         return;
     }
     a().hits.clear();
@@ -1078,7 +1080,9 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_PAINT => return wm_paint(h, paint),
             WM_ERASEBKGND => return LRESULT(1),
             WM_SIZE => {
-                on_size(l);
+                if w_.0 != SIZE_MINIMIZED as usize {
+                    on_size(l);
+                }
                 return LRESULT(0);
             }
             WM_DPICHANGED => {
@@ -1110,7 +1114,11 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                         }
                         a().last_write = mt;
                     }
-                    invalidate();
+                    // Continue lendo o arquivo mesmo minimizado. Ao restaurar,
+                    // on_size invalida a janela com as dimensões atuais.
+                    if !IsIconic(h).as_bool() {
+                        invalidate();
+                    }
                 }
                 return LRESULT(0);
             }
