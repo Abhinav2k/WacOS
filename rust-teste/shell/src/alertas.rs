@@ -748,14 +748,14 @@ fn paint() {
     }
     sombra_alfa(st.shadow, mo.fade);
 }
-/// como o alerta aparece: no Sequoia, como no Mac, só um esmaecimento curto (120 ms), sem crescer; com a mola comum o
+/// como o alerta aparece: no Sequoia, como no Mac, só um esmaecimento curto (60 ms), sem crescer; com a mola comum o
 /// vidro de trás surgia maior, com a borda clara, e a sombra já vinha inteira, e o alerta parecia abrir em duas etapas
 fn abertura(ms: f64) -> anim::Panel {
     if golden_wide() || golden() || tahoe() {
         return anim::panel_in(ms);
     }
-    let u = (ms / 120.0).clamp(0.0, 1.0) as f32;
-    anim::Panel { fade: 1.0 - (1.0 - u).powi(3), scale: 1.0, done: ms >= 120.0 }
+    let u = (ms / 60.0).clamp(0.0, 1.0) as f32;
+    anim::Panel { fade: 1.0 - (1.0 - u).powi(3), scale: 1.0, done: ms >= 60.0 }
 }
 /// opacidade da janela da sombra, acompanhando a do cartão
 fn sombra_alfa(h: HWND, a: f32) {
