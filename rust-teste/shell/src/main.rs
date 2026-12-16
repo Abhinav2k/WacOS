@@ -105,6 +105,7 @@ mod som;
 mod sombras;
 mod spot_cursor;
 mod spotlight;
+mod substituir; // Substituições de Texto do macOS (text_replacement=1)
 mod tempo;
 mod tempo_tela; // Tempo de Tela: mede o uso dos apps em segundo plano
 mod ui;

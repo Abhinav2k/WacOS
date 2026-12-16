@@ -1798,6 +1798,7 @@ pub fn teclado() -> Page {
         slider("Atraso até repetir", 0.0, 3.0, || (3 - sys::key_delay()) as f32, |v| sys::set_key_delay(3 - v.round() as i32), "Longo", "Curto"),
     ]));
     p.groups.extend(crate::w_hora::grupo_teclado()); // fontes de entrada e digitação
+    p.groups.push(crate::w_subst::grupo());
     p.groups.push(g0(vec![uri("Ditado", "ms-settings:speech", 0xE720, C_GRAY)]));
     p.groups.push(g(vec![
         flag1("Atalhos do Mac para apps", "atalhos_mac", "1"),
@@ -2278,7 +2279,7 @@ pub fn sidebar_items() -> &'static mut Vec<SideItem> {
         it("Game Center", 0xE7FC, C_GREEN, jogos, 4, "jogos xbox", "jogos"),
         it("iCloud", 0xE753, C_CYAN, nuvem, 4, "onedrive nuvem backup", "nuvem"),
         it("Contas de Internet", '@' as u16, C_BLUE, contas_internet, 4, "email e-mail contas", "contas"),
-        it("Teclado", 0xE765, C_GRAY, teclado, 5, "repetição teclas digitação fontes de entrada idioma do teclado layout correção ortográfica sugestões teclado de toque touch keyboard", "teclado"),
+        it("Teclado", 0xE765, C_GRAY, teclado, 5, "repetição teclas digitação fontes de entrada idioma do teclado layout correção ortográfica sugestões teclado de toque touch keyboard substituições de texto atalho text replacement", "teclado"),
         it("Mouse", 0xE962, C_GRAY, crate::mouse::page, 5, "rastreamento clique rolagem", "mouse"),
         it("Trackpad", 0xEFA5, C_GRAY, trackpad, 5, "touchpad gestos", "trackpad"),
         it("Impressoras e Scanners", 0xE749, C_GRAY, crate::impressoras::page, 5, "imprimir scanner", "impressoras"),

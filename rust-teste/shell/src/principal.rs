@@ -432,6 +432,10 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         ALT_TAB.store(false, Ordering::Relaxed);
         return next();
     }
+    // Substituições de Texto (text_replacement=1): o separador que fecha um atalho é engolido e volta depois do texto
+    if crate::substituir::ligado() && crate::substituir::tecla(k, vk, down, st.win_down) {
+        return LRESULT(1);
+    }
     // a tecla Windows deixada para o Windows (tecla_windows_launchpad=0) não leva junto o Alt+Tab do Mac (o seletor do
     // Windows aparecia e parecia o WacOS falhando)
     let full = FULL_HOOK.load(Ordering::Relaxed);
@@ -2337,8 +2341,8 @@ struct Ultimos {
 static ULT: Global<Option<Ultimos>> = Global::new(None);
 /// o Ajustes do Sistema gravou ajustes.txt
 #[allow(clippy::too_many_arguments)]
-fn key_thread_needed(so_dock: bool, seletor_mac: bool, full_hook: bool, volume_keys: bool, swap_left_mods: bool, mac_space_keys: bool, spot_atalho: i32, custom_shortcuts: bool, bloqueio_on: bool) -> bool {
-    (!so_dock && seletor_mac) || full_hook || volume_keys || swap_left_mods || mac_space_keys || spot_atalho != 0 || custom_shortcuts || (!so_dock && bloqueio_on)
+fn key_thread_needed(so_dock: bool, seletor_mac: bool, full_hook: bool, volume_keys: bool, swap_left_mods: bool, mac_space_keys: bool, spot_atalho: i32, custom_shortcuts: bool, bloqueio_on: bool, substituicoes: bool) -> bool {
+    (!so_dock && seletor_mac) || full_hook || volume_keys || swap_left_mods || mac_space_keys || spot_atalho != 0 || custom_shortcuts || (!so_dock && bloqueio_on) || substituicoes
 }
 fn refresh_keyboard_flags(so_dock: bool) {
     FULL_HOOK.store(!so_dock && shell::setting("tecla_windows_launchpad", "1") == "1", Ordering::Relaxed);
@@ -2353,6 +2357,7 @@ fn refresh_keyboard_flags(so_dock: bool) {
     SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
     VOLUME_KEYS.store(shell::setting("volume_mac", "1") == "1", Ordering::Relaxed);
     update_keyboard_remap();
+    crate::substituir::sync();
     ensure_key_thread(key_thread_needed(
         so_dock,
         SELETOR_MAC.load(Ordering::Relaxed),
@@ -2363,6 +2368,7 @@ fn refresh_keyboard_flags(so_dock: bool) {
         SPOT_ATALHO.load(Ordering::Relaxed),
         crate::teclas::tem_atalhos(),
         shell::setting("bloqueio", "1") != "0",
+        crate::substituir::ligado(),
     ));
 }
 fn ajustes_mudaram() {
@@ -3422,10 +3428,11 @@ mod tests {
 
     #[test]
     fn key_thread_stays_needed_for_custom_shortcuts_and_spotlight_hotkey() {
-        assert!(!key_thread_needed(true, false, false, false, false, false, 0, false, false));
-        assert!(key_thread_needed(true, false, false, false, false, false, 1, false, false));
-        assert!(key_thread_needed(true, false, false, false, false, false, 0, true, false));
-        assert!(key_thread_needed(false, false, true, false, false, false, 0, false, false));
+        assert!(!key_thread_needed(true, false, false, false, false, false, 0, false, false, false));
+        assert!(key_thread_needed(true, false, false, false, false, false, 1, false, false, false));
+        assert!(key_thread_needed(true, false, false, false, false, false, 0, true, false, false));
+        assert!(key_thread_needed(false, false, true, false, false, false, 0, false, false, false));
+        assert!(key_thread_needed(true, false, false, false, false, false, 0, false, false, true));
     }
 
     #[test]

@@ -42,6 +42,7 @@ pub mod simbolo;
 pub mod siri;
 pub mod whisper;
 pub mod squircle;
+pub mod substituicoes; // a lista das Substituições de Texto
 pub mod tahoe;
 pub mod tema;
 pub mod temperatura;
