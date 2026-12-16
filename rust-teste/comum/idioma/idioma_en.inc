@@ -1307,3 +1307,8 @@
 { L"Manter Ambos", L"Keep Both" },
 { L"Não foi possível adicionar ao Launchpad", L"Couldn't add to Launchpad" },
 { L"Tentar Novamente", L"Try Again" },
+{ L"Nenhum App Usando Energia Significativa", L"No Apps Using Significant Energy" },
+{ L"Usando Energia Significativa", L"Using Significant Energy" },
+{ L"{t} até carregar totalmente", L"{t} until fully charged" },
+{ L"{m} min", L"{m}m" },
+{ L"{h} h {m} min", L"{h}h {m}m" },

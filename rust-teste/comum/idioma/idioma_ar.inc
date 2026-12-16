@@ -1463,3 +1463,8 @@
 { L"Por 1 hora", L"لمدة ساعة واحدة" },
 { L"Até esta noite", L"حتى هذا المساء" },
 { L"Até amanhã de manhã", L"حتى صباح الغد" },
+{ L"Nenhum App Usando Energia Significativa", L"لا توجد تطبيقات تستخدم طاقة كبيرة" },
+{ L"Usando Energia Significativa", L"تطبيقات تستخدم طاقة كبيرة" },
+{ L"{t} até carregar totalmente", L"{t} حتى الشحن الكامل" },
+{ L"{m} min", L"{m} د" },
+{ L"{h} h {m} min", L"{h} س {m} د" },

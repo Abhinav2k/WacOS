@@ -1267,3 +1267,9 @@
 { L"Por 1 hora", L"1시간 동안" },
 { L"Até esta noite", L"오늘 저녁까지" },
 { L"Até amanhã de manhã", L"내일 아침까지" },
+
+{ L"Nenhum App Usando Energia Significativa", L"에너지를 많이 사용하는 앱 없음" },
+{ L"Usando Energia Significativa", L"에너지를 많이 사용하는 앱" },
+{ L"{t} até carregar totalmente", L"완전히 충전될 때까지 {t}" },
+{ L"{m} min", L"{m}분" },
+{ L"{h} h {m} min", L"{h}시간 {m}분" },

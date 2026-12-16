@@ -1267,3 +1267,9 @@
 { L"Por 1 hora", L"Pendant 1 heure" },
 { L"Até esta noite", L"Jusqu’à ce soir" },
 { L"Até amanhã de manhã", L"Jusqu’à demain matin" },
+
+{ L"Nenhum App Usando Energia Significativa", L"Aucune app n’utilise beaucoup d’énergie" },
+{ L"Usando Energia Significativa", L"Apps utilisant beaucoup d’énergie" },
+{ L"{t} até carregar totalmente", L"{t} avant la charge complète" },
+{ L"{m} min", L"{m} min" },
+{ L"{h} h {m} min", L"{h} h {m} min" },

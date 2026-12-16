@@ -3268,3 +3268,8 @@
 { L"Por 1 hora", L"1 小時" },
 { L"Até esta noite", L"直到今晚" },
 { L"Até amanhã de manhã", L"直到明天早上" },
+{ L"Nenhum App Usando Energia Significativa", L"沒有App正在使用大量能源" },
+{ L"Usando Energia Significativa", L"正在使用大量能源的App" },
+{ L"{t} até carregar totalmente", L"距離充飽{t}" },
+{ L"{m} min", L"{m}分鐘" },
+{ L"{h} h {m} min", L"{h}小時{m}分鐘" },

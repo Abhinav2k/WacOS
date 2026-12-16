@@ -1424,3 +1424,8 @@
 { L"Por 1 hora", L"1 saat boyunca" },
 { L"Até esta noite", L"Bu akşama kadar" },
 { L"Até amanhã de manhã", L"Yarın sabaha kadar" },
+{ L"Nenhum App Usando Energia Significativa", L"Önemli Miktarda Enerji Kullanan Uygulama Yok" },
+{ L"Usando Energia Significativa", L"Önemli Miktarda Enerji Kullananlar" },
+{ L"{t} até carregar totalmente", L"Tam şarj olmasına {t}" },
+{ L"{m} min", L"{m} dk" },
+{ L"{h} h {m} min", L"{h} sa {m} dk" },

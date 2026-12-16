@@ -1267,3 +1267,9 @@
 { L"Por 1 hora", L"Durante 1 hora" },
 { L"Até esta noite", L"Hasta esta tarde" },
 { L"Até amanhã de manhã", L"Hasta mañana por la mañana" },
+
+{ L"Nenhum App Usando Energia Significativa", L"Ninguna app consume mucha energía" },
+{ L"Usando Energia Significativa", L"Apps que consumen mucha energía" },
+{ L"{t} até carregar totalmente", L"{t} hasta la carga completa" },
+{ L"{m} min", L"{m} min" },
+{ L"{h} h {m} min", L"{h} h {m} min" },

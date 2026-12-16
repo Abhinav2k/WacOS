@@ -1267,3 +1267,9 @@
 { L"Por 1 hora", L"Für 1 Stunde" },
 { L"Até esta noite", L"Bis heute Abend" },
 { L"Até amanhã de manhã", L"Bis morgen früh" },
+
+{ L"Nenhum App Usando Energia Significativa", L"Keine Apps mit hohem Energieverbrauch" },
+{ L"Usando Energia Significativa", L"Apps mit hohem Energieverbrauch" },
+{ L"{t} até carregar totalmente", L"{t} bis vollständig geladen" },
+{ L"{m} min", L"{m} Min." },
+{ L"{h} h {m} min", L"{h} Std. {m} Min." },
