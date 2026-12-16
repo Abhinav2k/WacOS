@@ -17,6 +17,8 @@
 { L"Avançado", L"Advanced" },
 { L"Sons do Sistema", L"System Sounds" },
 { L"Volume dos Aplicativos", L"App Volume" },
+{ L"Manter o Finder pronto em segundo plano", L"Keep Finder ready in the background" },
+{ L"Desative para liberar a memória da janela de reserva. As pastas podem demorar mais para abrir.", L"Turn off to release the standby window’s memory. Folders may open more slowly." },
 { L"Nenhum aplicativo está usando o som agora.", L"No apps are using sound right now." },
 { L"Saída e entrada por aplicativo", L"Output and input per app" },
 { L"Escolha um alto-falante ou microfone diferente para cada app", L"Choose a different speaker or microphone for each app" },

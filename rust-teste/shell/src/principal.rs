@@ -2823,6 +2823,9 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                     apply_work_area();
                     if shell::setting("finder_reserva", "1") == "1" {
                         ensure_reserve();
+                    } else if let Ok(spare) = FindWindowW(w!("ArquivosJanela"), w!("\u{200B}ArquivosReserva")) {
+                        // Finder checks its state again when it handles this message.
+                        let _ = PostMessageW(spare, WM_APP + 8, WPARAM(0), LPARAM(0));
                     }
                     ensure_screenshot();
                 }

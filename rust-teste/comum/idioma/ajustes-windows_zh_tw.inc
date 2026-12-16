@@ -17,6 +17,8 @@
 { L"Informações da tela e perfil de cor", L"顯示器資訊和色彩設定檔" },
 { L"Avançado", L"進階" },
 { L"Sons do Sistema", L"系統聲音" },
+{ L"Manter o Finder pronto em segundo plano", L"讓 Finder 在背景待命" },
+{ L"Desative para liberar a memória da janela de reserva. As pastas podem demorar mais para abrir.", L"關閉後可釋放待命視窗佔用的記憶體，資料夾開啟速度可能會變慢。" },
 { L"Volume dos Aplicativos", L"App 音量" },
 { L"Nenhum aplicativo está usando o som agora.", L"目前沒有 App 在使用聲音。" },
 { L"Saída e entrada por aplicativo", L"按 App 設定輸出和輸入" },
