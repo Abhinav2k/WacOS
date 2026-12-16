@@ -1099,13 +1099,12 @@ fn id_workshop(t: &str) -> Option<String> {
     }
     None
 }
-/// abre o site: o "Subscribe in the Steam app" de lá abre o Steam, que baixa; o Shell pega o primeiro papel novo que
-/// aparecer no Workshop na próxima hora e liga sozinho
+/// abre o site dentro do Ajustes: o "Subscribe in the Steam app" de lá abre o Steam, que baixa; o Shell liga o papel
+/// sozinho quando o download terminar
 fn abrir_wallpaper_engine_space() {
-    set_setting("papel_dinamico_espera", &format!("novo:{}", agora_unix()));
+    // o site dentro do Ajustes (site_papeis.rs): o "Subscribe" de lá vira o pedido ao Steam
     *LINK_ERRO.get() = false;
-    open_uri("https://www.wallpaperengine.space/wallpaper");
-    rebuild();
+    push_page(crate::site_papeis::TITULO, crate::site_papeis::pagina);
 }
 /// o link copiado (do Wallpaper Engine Space ou do Steam Workshop): o Steam abre a página do item para assinar e o
 /// Shell liga o papel quando o download terminar

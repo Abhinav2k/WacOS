@@ -1348,3 +1348,6 @@
 { L"Ondas", L"Ondas" },
 { L"Constelação", L"Constelación" },
 { L"Tinta", L"Tinta" },
+{ L"Não foi possível abrir o site. O WebView2 do Windows precisa estar instalado.", L"No se pudo abrir el sitio. Windows necesita el WebView2 Runtime instalado." },
+{ L"O Steam abriu o papel de parede: clique em Assinar lá. Ele vira o seu papel de parede dinâmico sozinho quando o download terminar.", L"Steam abrió el fondo: haz clic en Suscribirse allí. Se convertirá solo en tu fondo de pantalla dinámico cuando termine la descarga." },
+{ L"Clique em Subscribe in the Steam app no papel que quiser. Vídeo, Web e Application funcionam no WacOS; Scene mostra só a prévia. É preciso ter o Wallpaper Engine na Steam.", L"Haz clic en Subscribe in the Steam app en el fondo que quieras. Vídeo, Web y Application funcionan en WacOS; Scene solo muestra la vista previa. Necesitas Wallpaper Engine en Steam." },

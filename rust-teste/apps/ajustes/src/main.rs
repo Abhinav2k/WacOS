@@ -17,6 +17,7 @@ mod modelo;
 mod paginas;
 mod paginas2;
 mod paginas3;
+mod site_papeis; // Papel de Parede > Wallpaper Engine Space: o site num WebView2
 mod wallpaper_grid;
 mod mouse;
 mod sistema;
@@ -565,6 +566,7 @@ pub fn push(title: &str, b: Builder) {
     let mut p = b();
     p.title = title.into();
     a().page = Rc::new(p);
+    site_papeis::pagina_mudou(title);
     a().scroll_s.snap(0.0);
     invalidate();
 }
@@ -1290,6 +1292,7 @@ fn show_page() {
     };
     let mut p = b();
     p.title = t;
+    site_papeis::pagina_mudou(&p.title);
     a().page = Rc::new(p);
 }
 fn select_side(i: usize) {
@@ -4109,6 +4112,9 @@ fn main() {
     }
     apply_window_theme();
     update_side_visible();
+    // --pagina=site-papeis: Papel de Parede > Wallpaper Engine Space (o site dentro do Ajustes)
+    let site = page == "site-papeis";
+    let page = if site { "fundo".to_string() } else { page };
     let start = {
         let s = sidebar_index_for(&if page.is_empty() { setting("ajustes_pagina", "geral") } else { page.clone() });
         if s < 0 {
@@ -4120,6 +4126,9 @@ fn main() {
     a().hist.push(Entry { side: start.max(0), stack: Vec::new() });
     a().hist_at = 0;
     show_page();
+    if site {
+        push(site_papeis::TITULO, paginas::builder(site_papeis::pagina));
+    }
     a().leo_all = page.is_empty(); // Leopard: abre no Mostrar Todos, a não ser que tenham pedido um painel
     if let Some(dir) = foto_dir {
         let so = if page.is_empty() { None } else { Some(page.clone()) };

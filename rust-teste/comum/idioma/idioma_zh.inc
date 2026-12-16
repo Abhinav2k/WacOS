@@ -1490,3 +1490,6 @@
 { L"Ondas", L"波浪" },
 { L"Constelação", L"星座" },
 { L"Tinta", L"墨水" },
+{ L"Não foi possível abrir o site. O WebView2 do Windows precisa estar instalado.", L"无法打开网站。Windows 需要安装 WebView2 运行时。" },
+{ L"O Steam abriu o papel de parede: clique em Assinar lá. Ele vira o seu papel de parede dinâmico sozinho quando o download terminar.", L"Steam 已打开该墙纸:请在那里点按“订阅”。下载完成后它会自动成为你的动态墙纸。" },
+{ L"Clique em Subscribe in the Steam app no papel que quiser. Vídeo, Web e Application funcionam no WacOS; Scene mostra só a prévia. É preciso ter o Wallpaper Engine na Steam.", L"在喜欢的墙纸上点按“Subscribe in the Steam app”。视频、Web 和 Application 可在 WacOS 中使用;Scene 只显示预览。需要 Steam 上的 Wallpaper Engine。" },

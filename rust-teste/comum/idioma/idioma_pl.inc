@@ -1348,3 +1348,6 @@
 { L"Ondas", L"Fale" },
 { L"Constelação", L"Konstelacja" },
 { L"Tinta", L"Atrament" },
+{ L"Não foi possível abrir o site. O WebView2 do Windows precisa estar instalado.", L"Nie można otworzyć strony. System Windows wymaga WebView2 Runtime." },
+{ L"O Steam abriu o papel de parede: clique em Assinar lá. Ele vira o seu papel de parede dinâmico sozinho quando o download terminar.", L"Steam otworzył tapetę: kliknij tam Subskrybuj. Sama stanie się Twoją tapetą dynamiczną po zakończeniu pobierania." },
+{ L"Clique em Subscribe in the Steam app no papel que quiser. Vídeo, Web e Application funcionam no WacOS; Scene mostra só a prévia. É preciso ter o Wallpaper Engine na Steam.", L"Kliknij Subscribe in the Steam app przy wybranej tapecie. Wideo, Web i Application działają w WacOS; Scene pokazuje tylko podgląd. Potrzebny jest Wallpaper Engine na Steam." },

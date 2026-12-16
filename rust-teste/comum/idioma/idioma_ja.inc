@@ -1348,3 +1348,6 @@
 { L"Ondas", L"波" },
 { L"Constelação", L"星座" },
 { L"Tinta", L"インク" },
+{ L"Não foi possível abrir o site. O WebView2 do Windows precisa estar instalado.", L"サイトを開けませんでした。WindowsにWebView2ランタイムが必要です。" },
+{ L"O Steam abriu o papel de parede: clique em Assinar lá. Ele vira o seu papel de parede dinâmico sozinho quando o download terminar.", L"Steamで壁紙が開きました。そこで「サブスクライブ」をクリックしてください。ダウンロードが終わると自動的にダイナミック壁紙になります。" },
+{ L"Clique em Subscribe in the Steam app no papel que quiser. Vídeo, Web e Application funcionam no WacOS; Scene mostra só a prévia. É preciso ter o Wallpaper Engine na Steam.", L"好きな壁紙の「Subscribe in the Steam app」をクリックしてください。ビデオ、Web、ApplicationはWacOSで動作し、Sceneはプレビューのみ表示されます。SteamのWallpaper Engineが必要です。" },

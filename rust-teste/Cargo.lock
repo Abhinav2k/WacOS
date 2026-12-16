@@ -920,6 +920,7 @@ dependencies = [
  "serde",
  "serde_json",
  "wacos-comum",
+ "webview2-com",
  "windows-core",
 ]
 

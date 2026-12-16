@@ -1348,3 +1348,6 @@
 { L"Ondas", L"물결" },
 { L"Constelação", L"별자리" },
 { L"Tinta", L"잉크" },
+{ L"Não foi possível abrir o site. O WebView2 do Windows precisa estar instalado.", L"사이트를 열 수 없습니다. Windows에 WebView2 런타임이 필요합니다." },
+{ L"O Steam abriu o papel de parede: clique em Assinar lá. Ele vira o seu papel de parede dinâmico sozinho quando o download terminar.", L"Steam에서 배경화면이 열렸습니다. 거기서 '구독'을 클릭하십시오. 다운로드가 끝나면 자동으로 다이내믹 배경화면이 됩니다." },
+{ L"Clique em Subscribe in the Steam app no papel que quiser. Vídeo, Web e Application funcionam no WacOS; Scene mostra só a prévia. É preciso ter o Wallpaper Engine na Steam.", L"원하는 배경화면에서 'Subscribe in the Steam app'을 클릭하십시오. 비디오, 웹, Application은 WacOS에서 작동하며 Scene은 미리보기만 표시됩니다. Steam의 Wallpaper Engine이 필요합니다." },

@@ -1506,3 +1506,6 @@
 { L"Ondas", L"Dalgalar" },
 { L"Constelação", L"Takımyıldız" },
 { L"Tinta", L"Mürekkep" },
+{ L"Não foi possível abrir o site. O WebView2 do Windows precisa estar instalado.", L"Site açılamadı. Windows'ta WebView2 Runtime yüklü olmalıdır." },
+{ L"O Steam abriu o papel de parede: clique em Assinar lá. Ele vira o seu papel de parede dinâmico sozinho quando o download terminar.", L"Steam duvar kâğıdını açtı: orada Abone Ol'a tıklayın. İndirme bitince kendiliğinden dinamik duvar kâğıdınız olur." },
+{ L"Clique em Subscribe in the Steam app no papel que quiser. Vídeo, Web e Application funcionam no WacOS; Scene mostra só a prévia. É preciso ter o Wallpaper Engine na Steam.", L"İstediğiniz duvar kâğıdında Subscribe in the Steam app'e tıklayın. Video, Web ve Application WacOS'ta çalışır; Scene yalnızca önizlemeyi gösterir. Steam'de Wallpaper Engine gerekir." },
