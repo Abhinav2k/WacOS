@@ -469,14 +469,21 @@ pub fn maximizada(h: HWND) {
         // a borda invisível de redimensionar fica para fora numa maximizada comum: só corrige quem passa dela
         let dpi = GetDpiForWindow(h);
         let borda = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) + 2;
-        if sem_titulo {
+        // Com barra de título, mas a área de cliente vai até o topo da janela (janela de reunião de vídeo): o quadro do DWM
+        // fica certo, só que o app pinta a borda de 8 px de cima, que aparecia através da barra de menus. O app devolve a
+        // janela ao lugar se ela for movida, então ela também é recortada
+        let mut co = POINT::default();
+        let topo_cliente = if ClientToScreen(h, &mut co).as_bool() { co.y } else { fb.top };
+        let conteudo_em_cima = !sem_titulo && topo_cliente < wa.top && topo_cliente < fb.top;
+        if sem_titulo || conteudo_em_cima {
             let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
             if !GetMonitorInfoW(hm, &mut mi).as_bool() {
                 return;
             }
             let m = mi.rcMonitor;
             // tela cheia de verdade (jogo sem borda) cobre o monitor: nunca mexe
-            if (fb.top <= m.top && fb.bottom >= m.bottom) || (fb.top >= wa.top && fb.bottom <= wa.bottom && fb.left >= wa.left && fb.right <= wa.right) {
+            let dentro = fb.top >= wa.top && fb.bottom <= wa.bottom && fb.left >= wa.left && fb.right <= wa.right;
+            if (fb.top <= m.top && fb.bottom >= m.bottom) || (dentro && !conteudo_em_cima) {
                 tira_recorte(h);
                 return;
             }
@@ -499,7 +506,7 @@ pub fn maximizada(h: HWND) {
             l.push((k, rel));
             drop(l);
             let _ = SetWindowRgn(h, CreateRectRgn(rel.left, rel.top, rel.right, rel.bottom), true);
-            log!("limites: maximizada sem moldura '{}' passava da área de trabalho: recortada nela", shell::class_name(h));
+            log!("limites: maximizada '{}' pintava fora da área de trabalho: recortada nela", shell::class_name(h));
             return;
         } else if fb.top >= wa.top - borda && fb.bottom <= wa.bottom + borda {
             return;
