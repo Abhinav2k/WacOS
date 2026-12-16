@@ -684,6 +684,20 @@ fn key(vk: VIRTUAL_KEY) {
         SendInput(&[mk(KEYBD_EVENT_FLAGS(0)), mk(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32);
     }
 }
+/// o programa ignorou a tecla e o clique interno (Adobe, 16/12/2026): os menus dele ficam nativos a partir daqui
+/// (native_menu_apps), ou todo clique no menu era engolido e nada acontecia
+fn marca_nativo(native: HWND) {
+    let dono = unsafe { GetAncestor(native, GA_ROOTOWNER) };
+    let exe = crate::apps::exe_of_window(if dono.0.is_null() { native } else { dono });
+    let Some(nome) = exe.rsplit(['\\', '/']).next().map(str::to_lowercase).filter(|n| !n.is_empty()) else { return };
+    let lista = shell::setting("native_menu_apps", "");
+    if lista.split('|').any(|i| i == nome) {
+        return;
+    }
+    let nova = if lista.is_empty() { nome.clone() } else { format!("{lista}|{nome}") };
+    shell::set_setting("native_menu_apps", &nova);
+    log!("menu: escolha ignorada duas vezes; menus nativos para {}", nome);
+}
 /// força o menu nativo a cancelar: o laço dele segura o mouse do sistema inteiro (a captura é da janela do menu), e
 /// um programa que não saiu do laço (a tecla e o clique interno ignorados) deixa o mouse morto até outro menu abrir
 fn cancela_nativo(native: HWND) {
@@ -1231,6 +1245,7 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
                     SetTimer(h, T_CHOOSECHECK, 250, None);
                 } else {
                     log!("menu: o programa não aceitou a escolha; cancelando o menu nativo");
+                    marca_nativo(nat);
                     cancela_nativo(nat);
                 }
             }

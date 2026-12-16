@@ -208,7 +208,7 @@ unsafe extern "system" fn menu_show_event(_: HWINEVENTHOOK, _: u32, h: HWND, obj
         if obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || h.0.is_null() {
             return;
         }
-        if class_name(h) != "#32768" || !GetPropW(h, w!("ShellMenuLivre")).0.is_null() || !host_de_menus() {
+        if class_name(h) != "#32768" || !GetPropW(h, w!("ShellMenuLivre")).0.is_null() || !host_de_menus() || menu_nativo_app() {
             return;
         }
         let r = win_rect(h);
