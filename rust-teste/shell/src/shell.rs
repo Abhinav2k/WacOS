@@ -165,6 +165,24 @@ fn display_filter_matches_only_whole_device_names() {
 pub fn setting(key: &str, def: &str) -> String {
     SETTINGS.read().unwrap().get(key).cloned().unwrap_or_else(|| def.to_string())
 }
+fn app_matches(list: &str, path: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+    !name.is_empty() && list.split('|').any(|item| item == name)
+}
+pub fn native_for(h: HWND, key: &str) -> bool {
+    let list = setting(key, "");
+    !list.is_empty() && app_matches(&list, &crate::apps::exe_of_window(h))
+}
+#[test]
+fn compatibility_matches_executable_not_substrings() {
+    let list = "editor.exe|áudio player.exe";
+    assert!(app_matches(list, r"C:\Apps\Editor.EXE"));
+    assert!(app_matches(list, "Áudio Player.exe"));
+    assert!(!app_matches(list, "myeditor.exe"));
+    assert!(!app_matches(list, r"C:\editor.exe\helper.exe"));
+    assert!(!app_matches("", ""));
+}
+
 fn settings_path() -> std::path::PathBuf {
     data_path("ajustes.txt")
 }
