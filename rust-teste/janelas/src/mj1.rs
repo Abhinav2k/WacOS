@@ -155,6 +155,9 @@ pub struct Info {
     pub vert_pend_n: u8,
     /// borda direita da barra lateral (px a partir da esquerda do quadro); 0 = sem barra lateral
     pub vert_x: i32,
+    /// Largura útil em pontos da coluna recolhida do Chrome. Zero usa os botões normais.
+    pub coluna_pt: u8,
+    pub coluna_saindo: bool,
     /// o mouse está em cima de: 1 o grupo movido, 2 o ˅, 3 o grupo da direita (repassado ao app)
     pub sobre: i32,
     pub bar_glyph: i32,
@@ -333,6 +336,8 @@ impl Info {
             vert: false,
             vert_pend_n: 0,
             vert_x: 0,
+            coluna_pt: 0,
+            coluna_saindo: false,
             sobre: 0,
             bar_glyph: 0,
             lp_h_log: (0, 0, 0),
@@ -1019,6 +1024,11 @@ pub fn win_app_inset(i: &Info) -> f32 {
 }
 /// posição dos três botões (pt): centro do 1º, passo entre centros e raio; o desenho e o clique usam esta
 pub fn lights_layout(i: &Info) -> (f32, f32, f32) {
+    if i.coluna_pt != 0 && !lights_right(i) {
+        let w = f32::from(i.coluna_pt);
+        let passo = (w / 3.0).floor().min(23.0);
+        return (w / 2.0 - passo, passo, (passo / 3.0).min(7.0));
+    }
     let (mut lx0, mut lpitch, mut lr) = if i.tool { (14.0, 20.0, 6.0) } else { (19.0, 23.0, 7.0) };
     // Tahoe (guia, seção 9.1): só título = 14×14 com centro em 16, 23 entre eles; utilitário = 10×10, centro 13, 17
     if tema_tahoe() {
@@ -1072,7 +1082,8 @@ pub fn light_x(i: &Info, k: usize, ww: f32) -> f32 {
 /// largura (pt) da faixa da esquerda na barra própria: só até 6 pt depois do verde
 pub fn patch_l(i: &Info) -> f32 {
     let (lx0, lp, lr) = lights_layout(i);
-    lx0 + 2.0 * lp + lr + 6.0
+    let w = lx0 + 2.0 * lp + lr + 6.0;
+    if i.coluna_pt != 0 && !lights_right(i) { w.min(f32::from(i.coluna_pt)) } else { w }
 }
 /// a faixa da esquerda pintada: os botões e, quando há, o grupo movido para depois deles
 pub fn patch_left(i: &Info) -> f32 {
@@ -1081,6 +1092,9 @@ pub fn patch_left(i: &Info) -> f32 {
     }
     let sc = scale(i.owner);
     let mut w_ = patch_l(i);
+    if i.coluna_pt != 0 {
+        return w_; // uma cópia da medição anterior não pode cobrir o Voltar
+    }
     if i.chunk_w != 0 {
         w_ = w_.max((i.chunk_dst + i.chunk_w) as f32 / sc + 4.0);
     }
@@ -1817,7 +1831,19 @@ pub fn hit_light(i: &mut Info, client_pt: POINT) -> i32 {
     let hh = (r.bottom - r.top) as f32 / sc;
     let (x, y) = (client_pt.x as f32 / sc, client_pt.y as f32 / sc);
     let ww = (r.right - r.left) as f32 / sc;
-    (0..3).find(|&k| (x - light_x(i, k as usize, ww)).abs() <= 9.0 && (y - lights_y(i, hh)).abs() <= 8.0).unwrap_or(-1)
+    botao_em(i, x, y, ww, hh)
+}
+
+fn botao_em(i: &Info, x: f32, y: f32, ww: f32, hh: f32) -> i32 {
+    if (y - lights_y(i, hh)).abs() > 8.0 {
+        return -1;
+    }
+    let compacto = i.coluna_pt != 0 && !lights_right(i);
+    let raio = if compacto { (lights_layout(i).1 / 2.0).min(9.0) } else { 9.0 };
+    (0..3).find(|&k| {
+        let dx = x - light_x(i, k as usize, ww);
+        if compacto { dx >= -raio && dx < raio } else { dx.abs() <= raio }
+    }).unwrap_or(-1)
 }
 /// bordas invisíveis de redimensionar (fora da parte visível da janela), em px da janela: (l, t, r, b)
 pub fn frame_insets(h: HWND) -> (i32, i32, i32, i32) {

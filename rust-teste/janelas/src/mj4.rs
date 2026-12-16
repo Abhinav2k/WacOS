@@ -180,9 +180,46 @@ pub fn medir_barra(i: &mut Info) {
     }
     i.remedir = false;
 }
+// Com uma só linha de ferramentas, o renderizador começa ao lado da coluna de abas.
+// A moldura invisível de uma janela maximizada não entra nas distâncias.
+fn largura_coluna(f: RECT, r: RECT, sc: f32) -> Option<u8> {
+    if r.right <= r.left || r.bottom <= r.top || f.right <= f.left || f.bottom <= f.top || sc <= 0.0 {
+        return None;
+    }
+    let dx = (r.left - f.left) as f32 / sc;
+    let dy = (r.top - f.top) as f32 / sc;
+    // 78 pt é o espaço normal do Chrome. Arredondar para baixo mantém o clique dentro da coluna.
+    Some(if (36.0..78.0).contains(&dx) && (30.0..=62.0).contains(&dy) { dx.floor() as u8 } else { 0 })
+}
+
+// Reduz de imediato. Uma foto vazia durante a troca de aba não alarga a faixa.
+fn atualizar_coluna(atual: u8, saindo: bool, medida: Option<u8>) -> (u8, bool) {
+    match medida {
+        Some(0) if atual != 0 && !saindo => (atual, true),
+        Some(w) => (w, false),
+        None => (atual, false),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i32) -> u32, bg: u32, x0: i32, x1: i32, y0: i32, ya: i32, yb: i32, pe: Option<i32>, bh: i32, sc: f32) {
     let h = i.owner;
+    let coluna_antes = i.coluna_pt;
+    let chrome = i.filho && i.cromo && !lights_right(i) && exe_name() == "chrome.exe" && chrome_da_google();
+    let render = if chrome || (gancho_vivo() && i.filho) {
+        filha_classe(h, "Chrome_RenderWidgetHostHWND").map(|c| win_rect(c))
+    } else {
+        None
+    };
+    if chrome {
+        let medida = render.and_then(|r| largura_coluna(frame_rect(h), r, sc));
+        (i.coluna_pt, i.coluna_saindo) = atualizar_coluna(i.coluna_pt, i.coluna_saindo, medida);
+        i.remedir |= i.coluna_saindo;
+    } else {
+        i.coluna_pt = 0;
+        i.coluna_saindo = false;
+    }
+    let mudou_coluna = coluna_antes != i.coluna_pt;
     // abas verticais (Chrome/Edge com o gancho): o conteúdo (Chrome_RenderWidgetHostHWND) começa depois da barra
     // lateral e logo abaixo da linha das ferramentas; nas abas horizontais ele começa na borda esquerda do quadro.
     // É a geometria da filha, sem depender de cor nenhuma (a aba ativa horizontal tem a cor das ferramentas e uma
@@ -192,7 +229,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     if gancho_vivo() && i.filho {
         let f = frame_rect(h);
         let (mut cand, mut vx) = (false, 0);
-        if let Some(r) = filha_classe(h, "Chrome_RenderWidgetHostHWND").map(|c| win_rect(c)).filter(|r| r.right > r.left && r.bottom > r.top) {
+        if let Some(r) = render.filter(|r| r.right > r.left && r.bottom > r.top) {
             let (dx, dy) = (r.left - f.left, r.top - f.top);
             if dx >= (100.0 * sc) as i32 && dx <= (640.0 * sc) as i32 && dy >= bh - (10.0 * sc) as i32 && dy <= bh + (20.0 * sc) as i32 {
                 cand = true;
@@ -386,7 +423,15 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     // desenho medido, a cópia andava, o mouse saía do botão e ela voltava: indo de um lado para o outro (05/12)
     // (vale com o ponteiro em qualquer ponto da barra, e logo depois de sair dela: o app ainda mostra o realce na foto
     // seguinte e a medida mudava do mesmo jeito; mede de novo quando o ponteiro estiver fora)
-    let congelado = i.sobre != 0 || i.recap_on || ponteiro_na_barra(i);
+    let congelado = !mudou_coluna && (i.sobre != 0 || i.recap_on || ponteiro_na_barra(i));
+    if mudou_coluna {
+        i.sobre = 0;
+        i.seta_w = 0;
+        i.seta_h = 0;
+        i.recusa_n = 0;
+        i.recusa_trocas = 0;
+        i.recusa_pausa_ate = 0;
+    }
     let geo_antes = (i.chunk_w, i.chunk_dst, i.chunk_src, i.chunk_top, i.chunk_h, i.seta_x, i.seta_y, i.seta_w, i.seta_h, i.gr_w, i.gr_src, i.gr_top, i.gr_h);
     i.gr_w = 0;
     i.chunk_w = 0;
@@ -394,8 +439,8 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     let mut recusa = !i.sem_botoes_dir && pr <= 0.0;
     let mut porque: i32 = if recusa { 1 } else { 0 }; // 1 botões do app não medidos, 2 desenho do app debaixo dos botões do Mac
     let abas_reservadas = gancho_vivo() && !unsafe { GetPropW(h, w!("MacJanelaAbas")) }.is_invalid();
-    if abas_reservadas {
-        if !semaforos_direita() {
+    if abas_reservadas || i.coluna_pt != 0 {
+        if i.coluna_pt == 0 && !semaforos_direita() {
             medir_seta(i, at, &dist3, bg, x0, x1, y0, ya, yb, sc);
         }
     } else if !i.sem_botoes_dir && !semaforos_direita() {
@@ -728,7 +773,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     }
     // (a 1ª medida depois de mudar de tamanho também confere: o Claude no meio da troca de layout recusava por 6 s; só a
     // 1ª medida de uma janela recém-pega vale direto)
-    if (i.layout_at != 0 || i.medida_feita) && recusa != i.recusa {
+    if !mudou_coluna && (i.layout_at != 0 || i.medida_feita) && recusa != i.recusa {
         if i.recusa_trocas >= 4 {
             recusa = true;
             if i.recusa_pausa_ate == 0 {
@@ -766,7 +811,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     if [i.vazio_x0, i.vazio_x1] != old_vazio {
         conta(h, &format!("vazio das abas {}-{}", i.vazio_x0, i.vazio_x1));
     }
-    if i.chunk_w != old_w || i.chunk_dst != old_dst || i.chunk_src != old_src || [i.seta_x, i.seta_y, i.seta_w, i.seta_h] != old_seta || mudou_recusa || img_mudou || [i.gr_w, i.gr_src] != old_gr || [i.vazio_x0, i.vazio_x1] != old_vazio {
+    if i.chunk_w != old_w || i.chunk_dst != old_dst || i.chunk_src != old_src || [i.seta_x, i.seta_y, i.seta_w, i.seta_h] != old_seta || mudou_coluna || mudou_recusa || img_mudou || [i.gr_w, i.gr_src] != old_gr || [i.vazio_x0, i.vazio_x1] != old_vazio {
         place_overlay(i);
     }
 }
@@ -1030,7 +1075,67 @@ pub fn ponteiro_na_barra(i: &mut Info) -> bool {
 
 #[cfg(test)]
 mod testes {
-    use super::pe_da_barra;
+    use super::{atualizar_coluna, largura_coluna, pe_da_barra, RECT};
+
+    #[test]
+    fn chrome_coluna_recolhida_nao_cobre_voltar() {
+        let f = RECT { left: 0, top: 60, right: 2880, bottom: 1617 };
+        let r = RECT { left: 112, top: 158, right: 2880, bottom: 1704 };
+        assert_eq!(largura_coluna(f, r, 2.0), Some(56));
+        for sc in [1.0, 1.25, 1.5, 2.0] {
+            let frame = RECT { left: -1920, top: -40, right: 0, bottom: 1040 };
+            let teste = |dx: f32, dy: f32| largura_coluna(frame, RECT {
+                left: frame.left + (dx * sc) as i32, top: frame.top + (dy * sc) as i32, ..frame
+            }, sc);
+            assert_eq!(teste(56.0, 49.0), Some(56));
+            assert_eq!(teste(220.0, 49.0), Some(0));
+            assert_eq!(teste(0.0, 84.0), Some(0));
+            assert_eq!(teste(56.0, 84.0), Some(0));
+            assert_eq!(teste(0.0, 45.0), Some(0));
+        }
+        assert_eq!(largura_coluna(f, RECT::default(), 2.0), None);
+    }
+
+    #[test]
+    fn chrome_botoes_e_cliques_cabem_a_esquerda() {
+        use super::{botao_em, entrada_faixas, light_x, lights_layout, lights_right, patch_left, scale, Info, HWND};
+        let mut i = Info::new(HWND::default());
+        i.custom = true;
+        i.cromo = true;
+        i.filho = true;
+        i.patch_r = 138.0;
+        i.chunk_w = 120;
+        let ov = RECT { left: 0, top: 60, right: 2880, bottom: 156 };
+        for w in 36..78 {
+            i.coluna_pt = w;
+            assert!(!lights_right(&i));
+            let (left, right) = entrada_faixas(&i, &ov);
+            assert!(left > 0 && left <= (f32::from(w) * scale(i.owner)).ceil() as i32);
+            assert_eq!(right, 0);
+            let (_, passo, raio) = lights_layout(&i);
+            for k in 0..3 {
+                let x = light_x(&i, k, 1440.0);
+                assert!(x >= raio && x + raio <= patch_left(&i));
+                assert_eq!(botao_em(&i, x, 24.0, 1440.0, 48.0), k as i32);
+                if k > 0 {
+                    assert_eq!(botao_em(&i, x - (passo / 2.0).min(9.0) + 0.1, 24.0, 1440.0, 48.0), k as i32);
+                }
+            }
+            assert_eq!(botao_em(&i, f32::from(w), 24.0, 1440.0, 48.0), -1);
+        }
+        i.coluna_pt = 56;
+        assert_eq!(lights_layout(&i), (10.0, 18.0, 6.0));
+        assert_eq!(patch_left(&i) * 2.0, 112.0);
+    }
+
+    #[test]
+    fn chrome_troca_de_aba_nao_alarga_a_faixa() {
+        assert_eq!(atualizar_coluna(0, false, Some(56)), (56, false));
+        assert_eq!(atualizar_coluna(56, false, None), (56, false));
+        assert_eq!(atualizar_coluna(56, false, Some(0)), (56, true));
+        assert_eq!(atualizar_coluna(56, true, Some(56)), (56, false));
+        assert_eq!(atualizar_coluna(56, true, Some(0)), (0, false));
+    }
 
     #[test]
     fn pe_da_barra_do_discord() {
