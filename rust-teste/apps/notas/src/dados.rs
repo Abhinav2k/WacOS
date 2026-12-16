@@ -35,6 +35,7 @@ pub const K_FILE: u8 = 2;
 /// texto em UTF-16 (o editor anda por unidades, como o C++)
 pub type WStr = Vec<u16>;
 
+#[cfg_attr(test, derive(Debug))]
 #[derive(Clone, Default, PartialEq)]
 pub struct Para {
     pub text: WStr,
