@@ -1078,6 +1078,60 @@ fn itens_da_pasta(dir: &str) -> Vec<(String, String, String)> {
     }
     out
 }
+// ---- Wallpaper Engine Space (wallpaperengine.space): o site é um catálogo; cada papel é um item do Steam Workshop
+static LINK_ERRO: Global<bool> = Global::new(false);
+fn agora_unix() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+/// o id do Workshop num link do Steam (filedetails/?id=, steam://url/CommunityFilePage/) ou num número solto
+fn id_workshop(t: &str) -> Option<String> {
+    let t = t.trim();
+    if t.len() >= 6 && t.len() <= 20 && t.chars().all(|c| c.is_ascii_digit()) {
+        return Some(t.to_string());
+    }
+    for marca in ["CommunityFilePage/", "filedetails/?id=", "?id=", "&id="] {
+        if let Some(i) = t.find(marca) {
+            let d: String = t[i + marca.len()..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            if d.len() >= 6 {
+                return Some(d);
+            }
+        }
+    }
+    None
+}
+/// abre o site: o "Subscribe in the Steam app" de lá abre o Steam, que baixa; o Shell pega o primeiro papel novo que
+/// aparecer no Workshop na próxima hora e liga sozinho
+fn abrir_wallpaper_engine_space() {
+    set_setting("papel_dinamico_espera", &format!("novo:{}", agora_unix()));
+    *LINK_ERRO.get() = false;
+    open_uri("https://www.wallpaperengine.space/wallpaper");
+    rebuild();
+}
+/// o link copiado (do Wallpaper Engine Space ou do Steam Workshop): o Steam abre a página do item para assinar e o
+/// Shell liga o papel quando o download terminar
+fn usar_link_copiado() {
+    let t = comum::clipboard_get_text(window()).unwrap_or_default();
+    let mut id = id_workshop(&t);
+    if id.is_none() {
+        // página do site: o id está no link "Subscribe in the Steam app" (o site às vezes recusa programas: 429)
+        if let Some(resto) = t.trim().split("wallpaperengine.space").nth(1) {
+            let caminho = resto.split(['#', ' ', '\n']).next().unwrap_or("/").to_string();
+            let caminho = if caminho.starts_with('/') { caminho } else { format!("/{caminho}") };
+            if let Some(html) = comum::rede::get("www.wallpaperengine.space", &caminho, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", 4 * 1024 * 1024) {
+                id = id_workshop(&String::from_utf8_lossy(&html));
+            }
+        }
+    }
+    match id {
+        Some(id) => {
+            set_setting("papel_dinamico_espera", &format!("{id}:{}", agora_unix()));
+            *LINK_ERRO.get() = false;
+            let _ = comum::shell_open(&format!("steam://url/CommunityFilePage/{id}"), None);
+        }
+        None => *LINK_ERRO.get() = true,
+    }
+    rebuild();
+}
 fn dinamico_arquivo() {
     unsafe {
         if let Ok(d) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_ALL) {
@@ -1140,6 +1194,13 @@ fn dinamico_grupos() -> Vec<Group> {
         rows.push(flag("Pausar o papel de parede dinâmico", "papel_dinamico_pausado", "0", ""));
     }
     rows.push(note("Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa."));
+    rows.push(button("Wallpaper Engine Space", "Abrir Site", abrir_wallpaper_engine_space, "Escolha um papel no site e clique em Subscribe in the Steam app. O Steam baixa e ele vira o seu papel de parede dinâmico sozinho (é preciso ter o Wallpaper Engine na Steam)."));
+    rows.push(button("Link do site ou do Steam Workshop", "Usar Link Copiado", usar_link_copiado, "Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar."));
+    if *LINK_ERRO.get() {
+        rows.push(note("O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel."));
+    } else if !setting("papel_dinamico_espera", "").is_empty() {
+        rows.push(note("Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar."));
+    }
     rows.push(note("Escolher Arquivo… usa um vídeo avulso. Adicionar Pasta… aceita a pasta do Wallpaper Engine (a da Steam ou a do Workshop) ou uma pasta de vídeos: os papéis dela aparecem embaixo, cada pasta numa seção, para escolher com um clique."));
     let mut bs: Vec<(&str, F0)> = vec![("Escolher Arquivo…", f0(dinamico_arquivo)), ("Adicionar Pasta…", f0(dinamico_pasta))];
     if !atual.is_empty() {
