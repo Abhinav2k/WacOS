@@ -1663,6 +1663,7 @@ pub fn experimental() -> Page {
         linhas.push(maxi);
     }
     linhas.push(crate::excluidas::linha());
+    linhas.push(link("Compatibilidade por app", || push_page("Compatibilidade por app", crate::excluidas::compatibility), 0xE8BB, C_GRAY));
     p.groups.push(g(linhas, "Janelas", ""));
     // o Configurações do Windows trazido para cá (w_*.rs): os links ms-settings: e a janela dele viram este Ajustes
     let mut no_lugar = flag1("Abrir este Ajustes no lugar das Configurações do Windows", "ajustes_no_lugar_windows", "0");
