@@ -2873,11 +2873,14 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         sym(dc, &br, sr, fr, rf(right - 16.0, cy - 8.0, right, cy + 8.0), white);
         let tr_ = rf(r.left + 36.0, cy - 2.5, right - 26.0, cy + 2.5);
         let kx = tr_.left + KN_W / 2.0 + v.clamp(0.0, 1.0) * (tr_.right - tr_.left - KN_W);
-        draw_track(tr_, kx);
         let ki = if track == HitId::Bright { 0 } else { 1 };
         let cs = c();
         // macOS 27: o botão aparece com o ponteiro em cima (fade) e arrastando vira lente (issue #20)
         let k_vis = if liquid::golden() { cs.k_hover[ki].max(cs.k_press[ki]) } else { 1.0 };
+        // sem o botão à vista o preenchimento vai até o valor real: em 100% enche o trilho todo,
+        // em vez de parar no centro do botão escondido e deixar uma ponta escura (issues #643 #650)
+        let fx = tr_.left + v.clamp(0.0, 1.0) * (tr_.right - tr_.left);
+        draw_track(tr_, kx + (fx - kx) * (1.0 - k_vis.clamp(0.0, 1.0)));
         if k_vis > 0.001 {
             if k_vis < 0.999 {
                 push_opacity(dc, k_vis, None);
