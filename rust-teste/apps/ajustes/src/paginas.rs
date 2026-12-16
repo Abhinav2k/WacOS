@@ -1106,6 +1106,7 @@ fn general_page(personal: bool) -> Page {
     ], "Apps Padrão", ""));
     p.groups.push(g(vec![
         toggle("Abrir ao entrar no Windows", shell_auto_start_cached, set_shell_auto_start_async, ""),
+        toggle("Manter o Finder pronto em segundo plano", || setting("finder_reserva", "1") == "1", |on| set_setting("finder_reserva", if on { "1" } else { "0" }), "Desative para liberar a memória da janela de reserva. As pastas podem demorar mais para abrir."),
         // pedido no Discord (04/12): cada pasta abre na visão em que foi deixada (o Finder lê na hora)
         toggle("Lembrar a visão de cada pasta no Finder", || setting("finder_vista_por_pasta", "0") == "1", |on| set_setting("finder_vista_por_pasta", if on { "1" } else { "0" }), "Ícones, lista, colunas ou galeria, por pasta. As pastas sem escolha abrem na visão padrão."),
         // Só o Dock e a barra de menus (modo=dock): o resto fica com o Windows. Reinicia o Shell.

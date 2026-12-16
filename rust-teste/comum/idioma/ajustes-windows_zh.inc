@@ -17,6 +17,8 @@
 { L"Avançado", L"高级" },
 { L"Sons do Sistema", L"系统声音" },
 { L"Volume dos Aplicativos", L"App 音量" },
+{ L"Manter o Finder pronto em segundo plano", L"让访达在后台待命" },
+{ L"Desative para liberar a memória da janela de reserva. As pastas podem demorar mais para abrir.", L"关闭后可释放待命窗口占用的内存，文件夹打开速度可能会变慢。" },
 { L"Nenhum aplicativo está usando o som agora.", L"目前没有 App 在使用声音。" },
 { L"Saída e entrada por aplicativo", L"按 App 设置输出和输入" },
 { L"Escolha um alto-falante ou microfone diferente para cada app", L"为每个 App 选择不同的扬声器或麦克风" },
