@@ -305,6 +305,10 @@ fn kb() -> &'static mut Kb {
 fn msg() -> HWND {
     HWND(MSG_WND.load(Ordering::Relaxed) as *mut _)
 }
+/// Esvaziar Lixeira pela fila de mensagens: o alerta só abre depois que quem pediu (o menu do Dock) terminou de fechar
+pub fn esvaziar_lixeira_depois() {
+    post(WM_APP + 176, 0, 0);
+}
 fn post(m: u32, w: usize, l: isize) {
     unsafe {
         let _ = PostMessageW(msg(), m, WPARAM(w), LPARAM(l));

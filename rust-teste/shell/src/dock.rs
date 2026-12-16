@@ -3202,7 +3202,8 @@ fn context_menu(i: usize) {
                 open_finder("shell:RecycleBinFolder");
             }
             if id == 2 {
-                esvaziar_lixeira();
+                // aberto aqui, dentro do fechamento do menu, o alerta aparecia, sumia e aparecia de novo
+                crate::principal::esvaziar_lixeira_depois();
             }
             return;
         }
