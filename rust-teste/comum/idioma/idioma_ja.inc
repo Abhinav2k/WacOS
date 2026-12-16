@@ -1230,7 +1230,7 @@
 { L"Uma música com o nome bem comprido", L"とても長い名前の曲" },
 { L"Usa o papel de parede da mesa", L"デスクトップの壁紙を使用" },
 { L"Usado:", L"使用済み:" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"プレビューとWacOSのロック画面に適用されます。プレビューはロックもサインアウトもせずにライブで開きます(Escで閉じます)。" },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"この設定は WacOS のプレビューだけに適用されます（Esc で閉じます）。Win+L で Windows をロックするときには適用されません。" },
 { L"Visual da Tela Bloqueada do WacOS", L"WacOSのロック画面の外観" },
 { L"Visualizador de Eventos", L"イベントビューアー" },
 { L"Você tem", L"件数:" },

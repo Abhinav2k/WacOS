@@ -1230,7 +1230,7 @@
 { L"Uma música com o nome bem comprido", L"Un morceau avec un titre vraiment très long" },
 { L"Usa o papel de parede da mesa", L"Utilise le fond d’écran du bureau" },
 { L"Usado:", L"Utilisé :" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"S’applique à l’aperçu et à l’écran verrouillé de WacOS. L’aperçu s’ouvre en direct, sans verrouiller ni fermer la session (Esc le ferme)." },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"Ces options modifient uniquement l’aperçu de WacOS (Échap pour le fermer). Le verrouillage de Windows avec Win+L n’utilise pas ces options." },
 { L"Visual da Tela Bloqueada do WacOS", L"Apparence de l’écran verrouillé de WacOS" },
 { L"Visualizador de Eventos", L"Observateur d’événements" },
 { L"Você tem", L"Vous avez" },

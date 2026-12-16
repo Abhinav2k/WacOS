@@ -1230,7 +1230,7 @@
 { L"Uma música com o nome bem comprido", L"Utwór o naprawdę długiej nazwie" },
 { L"Usa o papel de parede da mesa", L"Używa tapety biurka" },
 { L"Usado:", L"Użyte:" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"Dotyczy podglądu i ekranu blokady WacOS. Podgląd otwiera się na żywo, bez blokowania ani wylogowania (Esc zamyka)." },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"Te opcje zmieniają tylko podgląd WacOS (Esc go zamyka). Blokowanie Windows skrótem Win+L nie korzysta z tych opcji." },
 { L"Visual da Tela Bloqueada do WacOS", L"Wygląd ekranu blokady WacOS" },
 { L"Visualizador de Eventos", L"Podgląd zdarzeń" },
 { L"Você tem", L"Masz" },

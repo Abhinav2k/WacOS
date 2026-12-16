@@ -1280,7 +1280,7 @@
 { L"Uma música com o nome bem comprido", L"Một bài hát có tên rất dài" },
 { L"Usa o papel de parede da mesa", L"Dùng hình nền của màn hình nền" },
 { L"Usado:", L"Đã dùng:" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"Áp dụng cho bản xem trước và màn hình khóa của WacOS. Bản xem trước mở trực tiếp, không khóa hay đăng xuất (Esc để đóng)." },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"Các tùy chọn này chỉ thay đổi bản xem trước của WacOS (nhấn Esc để đóng). Khóa Windows bằng Win+L không dùng các tùy chọn này." },
 { L"Visual da Tela Bloqueada do WacOS", L"Giao diện màn hình khóa của WacOS" },
 { L"Visualizador de Eventos", L"Trình xem sự kiện" },
 { L"Você tem", L"Bạn có" },

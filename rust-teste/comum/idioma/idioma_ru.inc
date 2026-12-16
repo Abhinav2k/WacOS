@@ -1232,7 +1232,7 @@
 { L"Uma música com o nome bem comprido", L"Песня с очень длинным названием" },
 { L"Usa o papel de parede da mesa", L"Использует обои рабочего стола" },
 { L"Usado:", L"Использовано:" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"Применяется к предпросмотру и к экрану блокировки WacOS. Предпросмотр открывается в реальном времени, без блокировки и выхода из сеанса (Esc закрывает)." },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"Эти параметры меняют только предпросмотр WacOS (Esc закрывает его). При блокировке Windows через Win+L эти параметры не используются." },
 { L"Visual da Tela Bloqueada do WacOS", L"Оформление экрана блокировки WacOS" },
 { L"Visualizador de Eventos", L"Просмотр событий" },
 { L"Você tem", L"У вас" },

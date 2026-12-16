@@ -3256,7 +3256,7 @@
 { L"Trocar…", L"更改…" },
 { L"Usa o papel de parede da mesa", L"使用桌面背景圖片" },
 { L"Uso da bateria por app", L"各 App 的電池用量" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"適用於預覽和 WacOS 鎖定畫面。預覽會即時打開，不會鎖定也不會登出（按 Esc 關閉）。" },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"這些選項只會變更 WacOS 預覽（按 Esc 關閉）。使用 Win+L 鎖定 Windows 時不會套用這些選項。" },
 { L"Visual da Tela Bloqueada do WacOS", L"WacOS 鎖定畫面外觀" },
 { L"Voltar ao papel de parede da mesa", L"恢復為桌面背景圖片" },
 { L"a chave do Groq não vale", L"Groq 密鑰無效" },

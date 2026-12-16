@@ -1230,7 +1230,7 @@
 { L"Uma música com o nome bem comprido", L"Una canción con un nombre muy largo" },
 { L"Usa o papel de parede da mesa", L"Usa el fondo de pantalla del escritorio" },
 { L"Usado:", L"Usado:" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"Se aplica a la vista previa y a la pantalla bloqueada de WacOS. La vista previa se abre en directo, sin bloquear ni cerrar la sesión (Esc la cierra)." },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"Estas opciones solo cambian la vista previa de WacOS (Esc para cerrarla). Al bloquear Windows con Win+L no se aplican estas opciones." },
 { L"Visual da Tela Bloqueada do WacOS", L"Aspecto de la pantalla bloqueada de WacOS" },
 { L"Visualizador de Eventos", L"Visor de eventos" },
 { L"Você tem", L"Tienes" },

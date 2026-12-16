@@ -1230,7 +1230,7 @@
 { L"Uma música com o nome bem comprido", L"이름이 아주 긴 곡" },
 { L"Usa o papel de parede da mesa", L"데스크탑 배경화면 사용" },
 { L"Usado:", L"사용됨:" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"미리보기와 WacOS 잠금 화면에 적용됩니다. 미리보기는 잠그거나 로그아웃하지 않고 실시간으로 열립니다(Esc를 누르면 닫힘)." },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"이 옵션은 WacOS 미리 보기에만 적용됩니다(Esc로 닫기). Win+L로 Windows를 잠글 때는 적용되지 않습니다." },
 { L"Visual da Tela Bloqueada do WacOS", L"WacOS 잠금 화면 모양" },
 { L"Visualizador de Eventos", L"이벤트 뷰어" },
 { L"Você tem", L"남은 항목:" },

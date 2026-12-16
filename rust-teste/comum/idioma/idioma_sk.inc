@@ -3063,7 +3063,7 @@
 { L"Só aparece em computador com bateria", L"Zobrazí sa len na počítačoch s batériou" },
 { L"Trocar…", L"Zmeniť…" },
 { L"Usa o papel de parede da mesa", L"Použiť tapetu plochy" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"Platí pre náhľad aj uzamknutú obrazovku WacOS. Náhľad sa otvorí naživo, bez zamknutia či odhlásenia (Esc ho zavrie)." },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"Tieto možnosti menia iba náhľad WacOS (Esc ho zatvorí). Pri uzamknutí systému Windows pomocou Win+L sa nepoužijú." },
 { L"Visual da Tela Bloqueada do WacOS", L"Vzhľad uzamknutej obrazovky WacOS" },
 { L"Voltar ao papel de parede da mesa", L"Vrátiť sa k tapete plochy" },
 { L"Ocultar o app ao clicar no ícone dele", L"Skryť aplikáciu po kliknutí na jej ikonu" },
