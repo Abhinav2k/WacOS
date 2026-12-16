@@ -741,10 +741,30 @@ fn paint() {
     if st.glass {
         backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: if golden_wide() { 16.0 } else { r_ } * k, piso: tn.a, ..Default::default() }], tn, frost);
     }
-    let mo = anim::panel_in(anim::now() - st.open_at); // aparece com a mola comum, em volta do centro
+    let mo = abertura(anim::now() - st.open_at);
     ui::gpu_motion(&st.s, mo.scale, wpx as f32 / 2.0, hpx as f32 / 2.0, mo.fade);
     if st.glass {
         backdrop::fade(st.back, mo.fade, mo.scale, wpx as f32 / 2.0, hpx as f32 / 2.0);
+    }
+    sombra_alfa(st.shadow, mo.fade);
+}
+/// como o alerta aparece: no Sequoia, como no Mac, só um esmaecimento curto (120 ms), sem crescer; com a mola comum o
+/// vidro de trás surgia maior, com a borda clara, e a sombra já vinha inteira, e o alerta parecia abrir em duas etapas
+fn abertura(ms: f64) -> anim::Panel {
+    if golden_wide() || golden() || tahoe() {
+        return anim::panel_in(ms);
+    }
+    let u = (ms / 120.0).clamp(0.0, 1.0) as f32;
+    anim::Panel { fade: 1.0 - (1.0 - u).powi(3), scale: 1.0, done: ms >= 120.0 }
+}
+/// opacidade da janela da sombra, acompanhando a do cartão
+fn sombra_alfa(h: HWND, a: f32) {
+    if h.0.is_null() {
+        return;
+    }
+    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (a.clamp(0.0, 1.0) * 255.0).round() as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
+    unsafe {
+        let _ = UpdateLayeredWindow(h, None, None, None, None, None, COLORREF(0), Some(&bf), ULW_ALPHA);
     }
 }
 unsafe extern "system" fn def_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
@@ -754,10 +774,15 @@ unsafe extern "system" fn def_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
 /// seguindo o canto arredondado do cartão
 fn shadow_show(x: i32, y: i32, w_: i32, h: i32, k: f32, radius: f32) {
     let st = g();
-    sombra(&mut st.shadow, st.back, x, y, w_, h, k, radius);
+    let a = abertura(anim::now() - st.open_at).fade;
+    sombra_com(&mut st.shadow, st.back, x, y, w_, h, k, radius, a);
 }
 /// a mesma sombra para outro painel (a Executar do Mac): `slot` guarda a janela da sombra, que fica logo abaixo de `abaixo`
 pub fn sombra(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k: f32, radius: f32) {
+    sombra_com(slot, abaixo, x, y, w_, h, k, radius, 1.0);
+}
+#[allow(clippy::too_many_arguments)]
+fn sombra_com(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k: f32, radius: f32, alfa: f32) {
     unsafe {
         if slot.0.is_null() {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(def_proc), hInstance: shell::inst(), lpszClassName: w!("ShellAlertaSombra"), ..Default::default() });
@@ -805,7 +830,7 @@ pub fn sombra(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k:
         let pos = POINT { x: x - m, y: y - m };
         let zero = POINT::default();
         let size = SIZE { cx: ww, cy: hh };
-        let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (alfa.clamp(0.0, 1.0) * 255.0).round() as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
         let _ = UpdateLayeredWindow(*slot, None, Some(&pos), Some(&size), mem, Some(&zero), COLORREF(0), Some(&bf), ULW_ALPHA);
         let _ = SetWindowPos(*slot, abaixo, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         SelectObject(mem, old);
@@ -1545,7 +1570,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             if aberto() {
                 paint();
             }
-            if !aberto() || anim::panel_in(anim::now() - st.open_at).done {
+            if !aberto() || abertura(anim::now() - st.open_at).done {
                 ui::frame_clock(h, WM_AL_FRAME, false);
             }
             LRESULT(0)
