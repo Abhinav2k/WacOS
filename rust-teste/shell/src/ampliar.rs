@@ -349,14 +349,25 @@ fn check_ready(an: &mut Anim, now: u32) -> bool {
     }
     let el = now.wrapping_sub(an.poll_start);
     if an.flags & 8 != 0 {
-        if el >= 1200 {
+        // limite de 500 ms (era 1,2 s): nos apps escuros (Claude, Discord) a comparação com a foto de antes quase nunca
+        // via o layout novo e a foto ficava os 1,2 s inteiros na tela (Discord, 16/12)
+        if el >= 500 {
             log!("ampliar: a página não mudou de layout em {el} ms, a foto sai assim mesmo");
             return true;
         }
         let Some(sig) = signature(an.h, an.to) else { return el >= 350 };
-        let pronta = !layout_velho(an, &sig);
+        // a janela de verdade mudou desde que apareceu e parou de mudar: o layout novo chegou
+        if an.sig_first.is_empty() {
+            an.sig_first = sig.clone();
+            an.sig_last = sig.clone();
+        } else if sig_diff(&sig, &an.sig_first) > 20 {
+            an.changed = true;
+        }
+        let parou = an.changed && sig_diff(&sig, &an.sig_last) <= 3;
+        an.sig_last = sig.clone();
+        let pronta = parou || !layout_velho(an, &sig);
         if pronta {
-            log!("ampliar: layout novo {el} ms depois de a janela aparecer");
+            log!("ampliar: layout novo {el} ms depois de a janela aparecer{}", if parou { " (mudou e parou)" } else { "" });
         }
         return pronta;
     }
