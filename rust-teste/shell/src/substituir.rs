@@ -149,11 +149,11 @@ enum Separador {
     Tecla { vk: u16, scan: u16, ext: bool },
     Letra(char),
 }
+fn apagares(n: usize) -> Vec<Toque> {
+    (0..n).flat_map(|_| [false, true].map(|s| da_tecla(VK_BACK.0, 0x0E, false, s))).collect()
+}
 fn toques(apagar: usize, texto: &str, sep: Separador) -> Vec<Toque> {
-    let mut v = Vec::new();
-    for _ in 0..apagar {
-        v.extend([false, true].map(|s| da_tecla(VK_BACK.0, 0x0E, false, s)));
-    }
+    let mut v = apagares(apagar);
     v.extend(do_texto(texto));
     match sep {
         Separador::Tecla { vk, scan, ext } => v.extend([false, true].map(|s| da_tecla(vk, scan, ext, s))),
@@ -171,9 +171,65 @@ fn manda(v: &[Toque]) {
         unsafe { SendInput(&e, std::mem::size_of::<INPUT>() as i32) };
     }
 }
-/// digita um texto no app da frente (o painel de emojis também usa)
+/// digita um texto no app da frente (o painel de emojis também usa). Espera o app: fora da thread da interface
 pub fn digita_texto(t: &str) {
-    manda(&do_texto(t));
+    if !caixa_moderna().is_some_and(|c| escreve_direto(c, t)) {
+        manda(&do_texto(t));
+    }
+}
+
+/// a caixa de texto do Bloco de Notas novo (e dos apps com a mesma): ela lê tarde os caracteres do KEYEVENTF_UNICODE, e
+/// numa rajada uns saem trocados pelos seguintes (medido: 1 em 5). Nela o texto entra de uma vez, pelo EM_REPLACESEL
+const CAIXA_MODERNA: &str = "RichEditD2DPT";
+const EM_GETSEL: u32 = 0xB0;
+const EM_REPLACESEL: u32 = 0xC2;
+fn caixa_moderna() -> Option<HWND> {
+    const ES_READONLY: i32 = 0x800;
+    let mut g = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    unsafe {
+        GetGUIThreadInfo(0, &mut g).ok()?;
+        let h = g.hwndFocus;
+        (!h.0.is_null() && shell::class_name(h) == CAIXA_MODERNA && GetWindowLongW(h, GWL_STYLE) & ES_READONLY == 0).then_some(h)
+    }
+}
+/// false = a janela não aceitou (as teclas ainda servem). Demorou: o texto já está na fila dela e entra depois; repetir
+/// pelas teclas o escreveria duas vezes
+fn escreve_direto(caixa: HWND, t: &str) -> bool {
+    let t: Vec<u16> = t.encode_utf16().chain([0]).collect();
+    unsafe { SendMessageTimeoutW(caixa, EM_REPLACESEL, WPARAM(1), LPARAM(t.as_ptr() as isize), SMTO_ABORTIFHUNG, 1000, None).0 != 0 || GetLastError() == ERROR_TIMEOUT }
+}
+/// onde começa a seleção (o cursor)
+fn cursor(caixa: HWND) -> Option<u32> {
+    let (mut ini, mut fim) = (0u32, 0u32);
+    let ok = unsafe { SendMessageTimeoutW(caixa, EM_GETSEL, WPARAM(&mut ini as *mut u32 as usize), LPARAM(&mut fim as *mut u32 as isize), SMTO_ABORTIFHUNG, 200, None) };
+    (ok.0 != 0).then_some(ini)
+}
+/// espera os apagares chegarem: o cursor recuou e parou
+fn espera_apagar(caixa: HWND, antes: u32) {
+    let (mut ultimo, mut parado) = (antes, 0);
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let Some(c) = cursor(caixa) else { return };
+        parado = if c == ultimo && c < antes { parado + 1 } else { 0 };
+        if parado == 3 {
+            return;
+        }
+        ultimo = c;
+    }
+}
+/// apaga o atalho, escreve o texto e devolve o separador
+fn troca_no_app(p: &Pedido) {
+    if let Some((caixa, antes)) = caixa_moderna().and_then(|c| Some((c, cursor(c)?))) {
+        manda(&apagares(p.troca.apagar));
+        espera_apagar(caixa, antes);
+        if escreve_direto(caixa, &p.troca.texto) {
+            manda(&toques(0, "", p.sep));
+        } else {
+            manda(&toques(0, &p.troca.texto, p.sep));
+        }
+        return;
+    }
+    manda(&toques(p.troca.apagar, &p.troca.texto, p.sep));
 }
 
 // ---------------------------------------------------------------------------
@@ -196,7 +252,11 @@ fn trabalha(rx: Receiver<Pedido>) {
     while let Ok(p) = rx.recv() {
         // a janela mudou nesse meio-tempo: sem a troca, mas o separador engolido não se perde
         let mesma = unsafe { GetForegroundWindow() }.0 as isize == p.janela;
-        manda(&if mesma { toques(p.troca.apagar, &p.troca.texto, p.sep) } else { toques(0, "", p.sep) });
+        if mesma {
+            troca_no_app(&p);
+        } else {
+            manda(&toques(0, "", p.sep));
+        }
         // as teclas guardadas, até não chegar mais nenhuma: só então o gancho volta a deixar passar (uma tecla que
         // passasse enquanto as outras saem chegaria antes delas, e um soltar antes do apertar a deixaria presa)
         loop {
@@ -219,7 +279,7 @@ fn segura(k: &KBDLLHOOKSTRUCT, vk: u32, down: bool, combinacao: bool) -> bool {
     }
     let Ok(mut f) = FILA.try_lock() else { return false };
     let Some(f) = f.as_mut() else { return false };
-    if f.teclas.len() >= 64 || unsafe { GetTickCount() }.wrapping_sub(f.desde) > 250 {
+    if f.teclas.len() >= 64 || unsafe { GetTickCount() }.wrapping_sub(f.desde) > 1000 {
         return false;
     }
     f.teclas.push(da_tecla(vk as u16, k.scanCode as u16, k.flags.0 & LLKHF_EXTENDED.0 != 0, !down));
