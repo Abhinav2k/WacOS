@@ -127,6 +127,7 @@ pub unsafe extern "system" fn uncloak_shown(h: HWND, _: u32, _: usize, _: u32) {
 pub static G_TLS: AtomicU32 = AtomicU32::new(TLS_OUT_OF_INDEXES);
 pub static G_TLS_SHOW: AtomicU32 = AtomicU32::new(TLS_OUT_OF_INDEXES);
 pub static G_TLS_POS: AtomicU32 = AtomicU32::new(TLS_OUT_OF_INDEXES);
+pub static G_TLS_CBT: AtomicU32 = AtomicU32::new(TLS_OUT_OF_INDEXES);
 fn tls_get(slot: &AtomicU32) -> isize {
     let i = slot.load(Ordering::SeqCst);
     if i == TLS_OUT_OF_INDEXES {
@@ -349,12 +350,46 @@ unsafe extern "system" fn show_proc(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT
         CallNextHookEx(None, code, w_, l)
     })
 }
+/// terceiro gancho da thread: o pedido de minimizar (HCBT_MINMAX) chega antes de o programa saber de qualquer coisa.
+/// O aviso do WM_WINDOWPOSCHANGING (show_proc) vem depois de o programa tratar a mudança, e o Chromium já tinha parado
+/// de desenhar: a foto do gênio saía preta por um quadro e a tela piscava antes de o gênio começar
+unsafe extern "system" fn cbt_proc(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT {
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda(LRESULT(0), || {
+        if code >= 0 && velha() {
+            stop_show_hook(); // cópia velha: sai da thread
+            return CallNextHookEx(None, code, w_, l);
+        }
+        if code == HCBT_MINMAX as i32 {
+            let h = HWND(w_.0 as *mut _);
+            let cmd = (l.0 & 0xFFFF) as i32;
+            let minimiza = cmd == SW_MINIMIZE.0 || cmd == SW_SHOWMINIMIZED.0 || cmd == SW_SHOWMINNOACTIVE.0 || cmd == SW_FORCEMINIMIZE.0;
+            // as mesmas janelas do gênio: sem WS_CAPTION também (Chromium maximizado), desde que tenham o botão de minimizar
+            if minimiza
+                && visible(h)
+                && !IsIconic(h).as_bool()
+                && !cloaked(h)
+                && GetAncestor(h, GA_ROOT) == h
+                && get_style(h) as u32 & (WS_CAPTION.0 | WS_MINIMIZEBOX.0) != 0
+                && get_ex(h) as u32 & WS_EX_TOOLWINDOW.0 == 0
+            {
+                notify_minimize(h);
+            }
+        }
+        CallNextHookEx(None, code, w_, l)
+    })
+}
 pub fn stop_show_hook() {
     unsafe {
         let hk = tls_get(&G_TLS_SHOW);
         if hk != 0 {
             let _ = UnhookWindowsHookEx(HHOOK(hk as *mut _)); // volta com a próxima varredura (Shell aberto de novo)
             tls_set(&G_TLS_SHOW, 0);
+        }
+        let hc = tls_get(&G_TLS_CBT);
+        if hc != 0 {
+            let _ = UnhookWindowsHookEx(HHOOK(hc as *mut _));
+            tls_set(&G_TLS_CBT, 0);
         }
         let hp = tls_get(&G_TLS_POS);
         if hp != 0 {
@@ -418,6 +453,11 @@ pub unsafe extern "system" fn GetMsgProc(code: i32, w_: WPARAM, l: LPARAM) -> LR
                         tls_set(&G_TLS_SHOW, hk.0 as isize);
                     }
                 }
+                if G_TLS_CBT.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && tls_get(&G_TLS_CBT) == 0 {
+                    if let Ok(hk) = SetWindowsHookExW(WH_CBT, Some(cbt_proc), None, GetCurrentThreadId()) {
+                        tls_set(&G_TLS_CBT, hk.0 as isize);
+                    }
+                }
                 if G_TLS_POS.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && tls_get(&G_TLS_POS) == 0 {
                     let hk = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, g_mod(), Some(menu_show_event), GetCurrentProcessId(), GetCurrentThreadId(), WINEVENT_INCONTEXT);
                     tls_set(&G_TLS_POS, hk.0 as isize);
@@ -443,6 +483,11 @@ pub unsafe extern "system" fn WacOSPropria() -> BOOL {
         if G_TLS_SHOW.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && tls_get(&G_TLS_SHOW) == 0 {
             if let Ok(s) = SetWindowsHookExW(WH_CALLWNDPROCRET, Some(show_proc), None, tid) {
                 tls_set(&G_TLS_SHOW, s.0 as isize);
+            }
+        }
+        if G_TLS_CBT.load(Ordering::SeqCst) != TLS_OUT_OF_INDEXES && tls_get(&G_TLS_CBT) == 0 {
+            if let Ok(s) = SetWindowsHookExW(WH_CBT, Some(cbt_proc), None, tid) {
+                tls_set(&G_TLS_CBT, s.0 as isize);
             }
         }
         hk.is_ok().into()
@@ -631,6 +676,7 @@ pub unsafe extern "system" fn DllMain(h: HINSTANCE, reason: u32, _: *mut core::f
             G_TLS.store(TlsAlloc(), Ordering::SeqCst);
             G_TLS_SHOW.store(TlsAlloc(), Ordering::SeqCst);
             G_TLS_POS.store(TlsAlloc(), Ordering::SeqCst);
+            G_TLS_CBT.store(TlsAlloc(), Ordering::SeqCst);
             let _ = DisableThreadLibraryCalls(HMODULE(h.0));
             // fica carregada até o programa fechar: se o Shell cair e o gancho sumir, as janelas que usam o nosso código não
             // podem perder a DLL (o programa travaria)
