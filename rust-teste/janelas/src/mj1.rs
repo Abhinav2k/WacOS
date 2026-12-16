@@ -194,6 +194,8 @@ pub struct Info {
     /// barra própria de um app que não é Chromium (WinUI 3, UWP, Terminal, Office, Firefox): não aceita mouse repassado,
     /// então nada de grupo movido; com o lado esquerdo ocupado pelo app, os botões vão para a direita (direita)
     pub cromo: bool,
+    /// o Discord novo (GPUI): a faixa é uma janela solta, e as cores vêm só da foto do app
+    pub phoenix: bool,
     pub direita: bool,
     /// a última medida achou à esquerda algo que não anda (só para o shell.log não repetir)
     pub sobra_avisada: bool,
@@ -357,6 +359,7 @@ impl Info {
             right_color: rgb(32, 32, 32),
             cor_foto_ativa: -1,
             cromo: false,
+            phoenix: false,
             direita: false,
             sobra_avisada: false,
             topo_n: 0,
@@ -657,7 +660,7 @@ pub fn mode(h: HWND, showing: bool) -> i32 {
         // Zen Browser: diálogos com barra própria sem redimensionar (ex. Zen Settings = MozillaDialogClass, resizable=no) também ganham os semáforos do Mac
         let zen_dialog = matches!(cls.as_str(), "MozillaWindowClass" | "MozillaDialogClass") && exe_name() == "zen.exe" && ex & WS_EX_TOPMOST.0 == 0 && wr.right - wr.left >= 400 && wr.bottom - wr.top >= 300;
         let redim = st & WS_THICKFRAME.0 != 0 && st & WS_MAXIMIZEBOX.0 != 0;
-        if ((redim && ((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls))) || zen_dialog) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
+        if ((redim && ((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls) || jogos::discord_phoenix(&cls, &exe_name()))) || zen_dialog) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
             return 2;
         }
     }
@@ -1486,6 +1489,8 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
                 0.0
             } else if i.capas {
                 corner_radius(owner) as f32 / sc
+            } else if i.phoenix {
+                18.0 // a curva da borda dele mede ~16 pt: com folga, o que sobra no canto e o fundo do proprio app
             } else if leopard::on() {
                 4.0
             } else {
@@ -1520,8 +1525,17 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
                 rt.FillGeometry(&g, b, None);
             }
         };
+        // Discord novo: a faixa solta fica por cima da borda fina e dos cantos que o DWM desenha (a filha fica por baixo
+        // deles): deixa a borda à mostra e acompanha o canto dos dois lados
+        let borda = if i.phoenix && !zoomed(owner) {
+            let mut v = 0u32;
+            let ok = DwmGetWindowAttribute(owner, DWMWINDOWATTRIBUTE(37), &mut v as *mut _ as *mut _, 4).is_ok(); // VISIBLE_FRAME_BORDER_THICKNESS
+            (if ok { v.clamp(1, 4) } else { 1 }) as f32 / sc
+        } else {
+            0.0
+        };
         if !i.sem_botoes_dir && patch_left(i) > 0.0 {
-            fill(i.left_color, rf(0.0, 0.0, patch_left(i), hh), true);
+            fill(i.left_color, rf(borda, borda, patch_left(i), hh), true);
         }
         // por cima dos botões do Windows: canto reto. Quem arredonda a janela é o DWM; o nosso arco de 8 pt não casava com o
         // dele e a ponta do Fechar aceso (vermelho) aparecia no canto (Chrome, 06/12/2026)
@@ -1529,8 +1543,12 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
         if pr > 0.0 {
             // Zen sem botões do Windows à direita: a cor do próprio topo é a medida à esquerda
             let c = if i.sem_botoes_dir { i.left_color } else { i.right_color };
-            b.SetColor(&cor_d2d(c, 1.0));
-            rt.FillRectangle(&rf(ww - pr, 0.0, ww, hh), b);
+            if i.phoenix {
+                fill(c, rf(ww - pr, borda, ww - borda, hh), false);
+            } else {
+                b.SetColor(&cor_d2d(c, 1.0));
+                rt.FillRectangle(&rf(ww - pr, 0.0, ww, hh), b);
+            }
         }
         // Edge: o vazio da linha das abas entre o "+" e a faixa da direita ele não desenha (preto puro, medido na
         // foto): a faixa pinta o fundo da linha ali, só até o pé da linha. O clique atravessa (HTTRANSPARENT)

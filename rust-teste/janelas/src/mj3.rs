@@ -817,11 +817,13 @@ pub fn sample_bar(i: &mut Info) {
         if !i.sem_botoes_dir && i.bar_glyph != 0 {
             bar_h = i.bar_glyph; // a medida pelos botões do app vale mais (medir_barra)
         }
-        let lc = if ver_esq { bgr_to_cor(left) } else { i.left_color };
-        let rc = if ver_dir { bgr_to_cor(right) } else { i.right_color };
+        // (Discord novo: as cores vêm da foto do app, em medir_desenho. A tela pegava o que outro programa desenha por cima,
+        // e a cor errada ficava lembrada)
+        let lc = if ver_esq && !i.phoenix { bgr_to_cor(left) } else { i.left_color };
+        let rc = if ver_dir && !i.phoenix { bgr_to_cor(right) } else { i.right_color };
         // a cor deste estado, já assentada (250 ms depois de ativar/desativar o app repintou), fica lembrada
         let assentada = i.ativou_at == 0 || tick().wrapping_sub(i.ativou_at) > 250;
-        if ver_esq && ver_dir && assentada {
+        if ver_esq && ver_dir && assentada && !i.phoenix {
             let k = i.active as usize;
             if !i.cores_ok[k] || i.cores_mem[k] != (lc, rc) {
                 i.cores_mem[k] = (lc, rc);
