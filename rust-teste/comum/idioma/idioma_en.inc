@@ -1370,3 +1370,8 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Only for the app that is already in front. When off, the click does nothing, like on the Mac." },
 { L"Fechar o app com o botão do meio", L"Quit the app with the middle button" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"When off, the middle button opens a new window of the app." },
+{ L"Mesa pontilhada", L"Dotted desktop" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"The dotted gray of the 1984 Macintosh in place of the wallpaper. When off, your wallpaper comes back; it is never changed." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: black and white, no glass and no animations." },
+{ L"Mostrar o Dock", L"Show the Dock" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"The 1984 Mac had no Dock: the disks stay on the desktop and the Finder opens from them. When on, the Dock comes back in black and white." },

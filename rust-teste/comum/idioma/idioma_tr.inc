@@ -1482,3 +1482,8 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Yalnızca zaten önde olan uygulama için. Kapalıyken tıklama Mac’teki gibi hiçbir şey yapmaz." },
 { L"Fechar o app com o botão do meio", L"Orta düğmeyle uygulamadan çık" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Kapalıyken orta düğme uygulamanın yeni bir penceresini açar." },
+{ L"Mesa pontilhada", L"Noktalı masaüstü" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"Duvar kâğıdı yerine 1984 Macintosh’unun noktalı grisi. Kapalıyken duvar kâğıdınız geri gelir; asla değiştirilmez." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: siyah beyaz, cam yok, animasyon yok." },
+{ L"Mostrar o Dock", L"Dock’u göster" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"1984 Mac’inde Dock yoktu: diskler masaüstünde durur ve Finder onlardan açılır. Açıkken Dock siyah beyaz olarak geri gelir." },

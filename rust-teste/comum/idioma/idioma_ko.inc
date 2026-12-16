@@ -1324,3 +1324,8 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"이미 앞에 있는 앱에만 적용됩니다. 끄면 Mac처럼 클릭해도 아무 일도 일어나지 않습니다." },
 { L"Fechar o app com o botão do meio", L"가운데 버튼으로 앱 종료" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"끄면 가운데 버튼이 앱의 새 윈도우를 엽니다." },
+{ L"Mesa pontilhada", L"점무늬 데스크탑" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"배경화면 대신 1984년 Macintosh의 점무늬 회색을 표시합니다. 끄면 배경화면이 돌아오며, 배경화면은 절대 바뀌지 않습니다." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: 흑백, 유리 효과 없음, 애니메이션 없음." },
+{ L"Mostrar o Dock", L"Dock 표시" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"1984년 Mac에는 Dock이 없었습니다. 디스크는 데스크탑에 있고 Finder는 디스크에서 열립니다. 켜면 흑백 Dock이 돌아옵니다." },

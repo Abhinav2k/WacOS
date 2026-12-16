@@ -58,7 +58,8 @@ pub fn init() -> bool {
         return false;
     }
     // issue #283: no tema Mac OS X (Leopard) todo o texto é em Lucida (a Lucida Sans Unicode do Windows), não a SF
-    let primeira = if comum::semaforo::leopard() { "Lucida Sans Unicode" } else { "SF Pro Text" };
+    // System 1: a fonte de traço reto do tema (comum::tema::FONTE_SYSTEM1) em todo o texto do Shell
+    let primeira = if comum::semaforo::system1() { comum::tema::FONTE_SYSTEM1 } else if comum::semaforo::leopard() { "Lucida Sans Unicode" } else { "SF Pro Text" };
     *FAMILY.get() = [primeira, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI"].iter().find(|f| has_family(f)).unwrap_or(&"Segoe UI").to_string();
     *ICON_FAMILY.get() = if has_family("Segoe Fluent Icons") { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" }.into();
     log!("fonte: {}, ícones: {}", family(), icon_family());
@@ -124,6 +125,9 @@ fn tema_do_windows_escuro() -> bool {
 }
 /// ajuste "tema": auto (segue o Windows), claro ou escuro
 pub fn dark() -> bool {
+    if crate::liquid::system1() {
+        return false; // System 1: 1 bit, preto no branco (o Mac de 1984 não tinha modo escuro)
+    }
     match shell::setting("tema", "auto").as_str() {
         "claro" => false,
         "escuro" => true,
@@ -258,6 +262,10 @@ pub fn end(s: &mut Surface, layered: bool, pos: POINT) {
         if rt.EndDraw(None, None).is_err() {
             s.rt = None;
             return;
+        }
+        if comum::semaforo::system1() && !s.bits.is_null() {
+            // System 1: a superfície em 1 bit antes de ir para a tela
+            comum::tema::limiar_1bit(std::slice::from_raw_parts_mut(s.bits as *mut u8, (s.w.max(0) * s.h.max(0) * 4) as usize), s.w.max(1) as usize);
         }
         if layered {
             let sz = SIZE { cx: s.w, cy: s.h };
@@ -411,6 +419,8 @@ pub struct GpuSurface {
     /// quadros seguidos desta superfície em erro: o contador geral zera quando OUTRA superfície desenha, e uma que
     /// ficou presa a um recurso do dispositivo morto nunca chegaria aos 30 do abort
     pub falhas: u32,
+    /// System 1: o alvo de verdade enquanto o quadro é desenhado à parte (comum::tema::um_bit_comeca)
+    pub alvo_1bit: Option<ID2D1Image>,
 }
 unsafe fn bind_back(s: &mut GpuSurface, dc: &ID2D1DeviceContext) {
     let Some(sw) = &s.swap else { return };
@@ -489,6 +499,7 @@ pub fn gpu_begin(s: &mut GpuSurface, w: i32, h: i32, scale: f32) -> Option<ID2D1
         g.dc.BeginDraw();
         g.dc.SetTransform(&mat::ident());
         g.dc.Clear(Some(&col(0.0, 0.0, 0.0, 0.0)));
+        s.alvo_1bit = comum::tema::um_bit_comeca(&g.dc);
         Some(g.dc.clone())
     }
 }
@@ -505,6 +516,9 @@ pub fn gpu_end_sujo(s: &mut GpuSurface, sujo: Option<RECT>) {
     }
     unsafe {
         let Some(g) = GPU.get().as_ref() else { return };
+        if let Some(v) = s.alvo_1bit.take() {
+            comum::tema::um_bit_termina(&g.dc, v);
+        }
         // a mesma contagem do gpu_end: sem ela, a Ilha (a única que usa este caminho) ficava em erro para sempre
         // depois de uma queda do dispositivo, sem recriar nem cair no abort
         let caiu = conta_end_draw(s, g.dc.EndDraw(None, None));
@@ -576,6 +590,9 @@ pub fn gpu_end(s: &mut GpuSurface) {
             return;
         }
         let Some(g) = GPU.get().as_ref() else { return };
+        if let Some(v) = s.alvo_1bit.take() {
+            comum::tema::um_bit_termina(&g.dc, v);
+        }
         let caiu = conta_end_draw(s, g.dc.EndDraw(None, None));
         if let Some(sw) = &s.swap {
             let hr = sw.Present(0, DXGI_PRESENT(0));
@@ -2387,6 +2404,12 @@ pub fn pack_icon(name: &str) -> String {
     let root = install_dir().join("icones");
     let ex = |p: std::path::PathBuf| p.exists().then(|| p.to_string_lossy().into_owned());
     let file = format!("{name}.png");
+    if crate::liquid::system1() {
+        // System 1: os ícones próprios em 1 bit (tools/icones-system1.py) antes de qualquer outro
+        if let Some(p) = ex(root.join("system1").join(&file)) {
+            return p;
+        }
+    }
     if crate::liquid::leopard() {
         if let Some(p) = ex(root.join("leopard").join(&file)) {
             return p;

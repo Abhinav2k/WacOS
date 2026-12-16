@@ -53,6 +53,11 @@ pub fn colors() -> Palette {
     if !s().tahoe && crate::leopard_theme() {
         p.side = leopard::sidebar(s().win_active, s().dark); // Leopard: barra lateral azul-acinzentada, opaca
     }
+    if !s().tahoe && crate::system1_theme() {
+        // System 1: só preto e branco; a seleção é a inversão (preto chapado com o texto branco)
+        let (pr, br_) = (col(0.0, 0.0, 0.0, 1.0), col(1.0, 1.0, 1.0, 1.0));
+        p = Palette { side: br_, content: br_, text: pr, text2: pr, line: pr, hover: col(0.0, 0.0, 0.0, 0.12), sel_icon: col(0.0, 0.0, 0.0, 0.25), accent: pr, field: br_, inactive_sel: col(0.0, 0.0, 0.0, 0.5), bar: br_ };
+    }
     p
 }
 pub fn round_stroke() -> Option<ID2D1StrokeStyle> {
@@ -470,6 +475,13 @@ fn fmt_cached(cache: &mut HashMap<String, IDWriteTextFormat>, fam: &str, size: f
 /// Pasta própria: aba e fundo em azul forte, frente ciano-claro quase da altura toda, borda de baixo mais escura e
 /// símbolo gravado (sombra clara por baixo do traço escuro)
 pub unsafe fn draw_folder(rt: &ID2D1RenderTarget, bx: RectF, emblem: u16, b: &ID2D1SolidColorBrush) {
+    if !s().tahoe && crate::system1_theme() {
+        // System 1: a pasta própria em 1 bit (icones\system1, tools/icones-system1.py), sem suavização
+        if let Some(bm) = pack_bitmap(rt, "system1", "folder default") {
+            rt.DrawBitmap(&bm, Some(&bx), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
+            return;
+        }
+    }
     if s().tahoe && draw_tahoe_folder(rt, bx, emblem, false) {
         return;
     }
@@ -618,7 +630,36 @@ pub unsafe fn draw_document(rt: &ID2D1RenderTarget, bx: RectF, name: &str, b: &I
         text(rt, &label, &tf_ext, lr, &br(b));
     }
 }
+/// System 1: a faixa do título de 20 pt em cima da janela inteira: listras de 1 pixel (só na janela ativa), a caixa de
+/// fechar à esquerda, o nome no meio numa faixa branca e a linha preta embaixo
+pub unsafe fn faixa_system1(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, title_f: &IDWriteTextFormat) {
+    let (w_, _) = client_dip();
+    let hh = 20.0;
+    let px = 1.0 / s().scale.max(0.5);
+    let (preto, branco) = (col(0.0, 0.0, 0.0, 1.0), col(1.0, 1.0, 1.0, 1.0));
+    b.SetColor(&branco);
+    rt.FillRectangle(&rf(0.0, 0.0, w_, hh), b);
+    b.SetColor(&preto);
+    rt.FillRectangle(&rf(0.0, hh - px, w_, hh), b);
+    if s().win_active {
+        for k in 0..6 {
+            let y = 4.0 + 2.0 * k as f32;
+            rt.FillRectangle(&rf(2.0, y, w_ - 2.0, y + px), b);
+        }
+    }
+    semaforo::caixa_system1(rt, light_center(0), s().win_active, s().hover_lights, b);
+    let title = current_title();
+    let tw = (w_ - 200.0).max(20.0).min(text_width(&title, title_f));
+    let x0 = ((w_ - tw) / 2.0 - 8.0).round();
+    b.SetColor(&branco);
+    rt.FillRectangle(&rf(x0, 0.0, x0 + tw + 16.0, hh - px), b);
+    b.SetColor(&if s().win_active { preto } else { col(0.0, 0.0, 0.0, 0.5) });
+    text(rt, &title, title_f, rf(x0 + 8.0, 0.0, x0 + 8.0 + tw + 2.0, hh), &br(b));
+}
 pub unsafe fn draw_lights(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush) {
+    if !s().tahoe && crate::system1_theme() {
+        return; // System 1: a caixa de fechar vai na faixa do título (faixa_system1)
+    }
     // cores do macOS medidas na referência: preenchimento e aro de 0,5 pt um tom abaixo
     let fill = semaforo::pick([col(1.0, 0.373, 0.345, 1.0), col(0.996, 0.737, 0.18, 1.0), col(0.157, 0.784, 0.251, 1.0)], semaforo::Kind::Fill);
     let ring = semaforo::pick([col(0.886, 0.275, 0.247, 1.0), col(0.882, 0.631, 0.086, 1.0), col(0.071, 0.675, 0.157, 1.0)], semaforo::Kind::Ring);
@@ -1129,7 +1170,9 @@ pub unsafe fn draw_toolbar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Solid
         }
     }
     let title_f = s().f.title.clone();
-    if leo {
+    if !tahoe && crate::system1_theme() {
+        faixa_system1(rt, b, &title_f);
+    } else if leo {
         // Leopard: a pastinha e o nome centralizados na linha do título (22 px), com relevo branco
         let title = current_title();
         let (sw, _) = client_dip();

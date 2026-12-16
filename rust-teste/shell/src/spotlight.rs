@@ -5177,6 +5177,9 @@ pub(crate) fn apps_open() -> bool {
     st.open && st.mode == 1
 }
 pub fn toggle() {
+    if crate::liquid::system1() {
+        return; // System 1: o Mac de 1984 não tinha este painel (nada moderno no tema)
+    }
     let st = s();
     if st.open {
         close(true);
@@ -5189,6 +5192,9 @@ pub fn toggle() {
     open_with(-1);
 }
 pub fn open_mode(mode: i32) {
+    if crate::liquid::system1() {
+        return; // System 1: o Mac de 1984 não tinha este painel (nada moderno no tema)
+    }
     let st = s();
     if st.open && st.mode == mode && st.query.is_empty() {
         close(false);

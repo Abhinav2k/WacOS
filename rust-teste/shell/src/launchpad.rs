@@ -3168,6 +3168,9 @@ pub fn warm() {
     comp_backdrop(r.right - r.left, r.bottom - r.top);
 }
 pub fn toggle() {
+    if crate::liquid::system1() {
+        return; // System 1: o Mac de 1984 não tinha este painel (nada moderno no tema)
+    }
     let _m = crate::desempenho::Abrir::new("launchpad");
     let st = s();
     // Tahoe: o Launchpad virou "Apps", o Spotlight no modo Aplicativos (exceto com o estilo Clássico, launchpad_estilo)

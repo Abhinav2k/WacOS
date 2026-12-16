@@ -34,6 +34,8 @@ pub struct Fab {
     pub tf_leo: Option<IDWriteTextFormat>,
     /// título das janelas de plug-in (menor, normal)
     pub tf_tool: Option<IDWriteTextFormat>,
+    /// System 1: o título em negrito na fonte do tema
+    pub tf_s1: Option<IDWriteTextFormat>,
 }
 pub static FAB: Global<Option<Fab>> = Global::new(None);
 pub fn fab() -> Option<&'static Fab> {
@@ -1734,6 +1736,10 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
         }
         rt.PopAxisAlignedClip();
     }
+    if semaforo::system1() && !i.custom && !i.tool && u == 0 {
+        paint_system1(i, rt, b, f, ww, hh, sc);
+        return;
+    }
     // os três botões no tamanho padrão do projeto: 14 pt, 23 pt entre centros
     let on = semaforo::pick([col(1.0, 0.373, 0.341, 1.0), col(0.996, 0.737, 0.18, 1.0), col(0.157, 0.784, 0.251, 1.0)], semaforo::Kind::Fill);
     let st = i.style as u32;
@@ -1811,13 +1817,67 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
         }
     }
 }
+/// System 1 (barra padrão): a barra branca com as listras horizontais (só na janela ativa), o título no meio numa faixa
+/// branca, a caixa de fechar quadrada à esquerda e a linha preta embaixo. Desenho próprio, em preto e branco
+unsafe fn paint_system1(i: &Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, f: &Fab, ww: f32, hh: f32, sc: f32) {
+    let px = 1.0 / sc;
+    let (preto, branco) = (col(0.0, 0.0, 0.0, 1.0), col(1.0, 1.0, 1.0, 1.0));
+    b.SetColor(&branco);
+    rt.FillRectangle(&rf(0.0, 0.0, ww, hh), b);
+    b.SetColor(&preto);
+    rt.FillRectangle(&rf(0.0, hh - px, ww, hh), b);
+    let cy = lights_y(i, hh);
+    let topo = (cy - 5.5).round();
+    if i.active {
+        // seis listras de 1 pixel, uma linha sim e outra não, de borda a borda (2 pt das pontas)
+        for k in 0..6 {
+            let y = topo + 2.0 * k as f32;
+            rt.FillRectangle(&rf(2.0, y, ww - 2.0, y + px), b);
+        }
+    }
+    // a caixa de fechar: um quadrado de 11 pt com um vão branco em volta, por cima das listras
+    let cx = light_x(i, 0, ww);
+    let caixa = rf((cx - 5.5).round(), topo, (cx - 5.5).round() + 11.0, topo + 11.0);
+    if i.active {
+        b.SetColor(&branco);
+        rt.FillRectangle(&rf(caixa.left - 2.0, caixa.top - 1.0, caixa.right + 2.0, caixa.bottom + 1.0), b);
+        b.SetColor(&preto);
+        rt.DrawRectangle(&rf(caixa.left + px / 2.0, caixa.top + px / 2.0, caixa.right - px / 2.0, caixa.bottom - px / 2.0), b, px, None);
+        if i.hover_lights {
+            // apertando/passando: o X dentro da caixa
+            comum::draw_strokes(rt, b, &[(pt(caixa.left + 3.0, caixa.top + 3.0), pt(caixa.right - 3.0, caixa.bottom - 3.0)), (pt(caixa.left + 3.0, caixa.bottom - 3.0), pt(caixa.right - 3.0, caixa.top + 3.0))], px, None);
+        }
+    }
+    // o título no meio, numa faixa branca que corta as listras
+    let t = window_text(i.owner);
+    if t.is_empty() {
+        return;
+    }
+    let Some(tf) = f.tf_s1.as_ref().or(f.tf.as_ref()) else { return };
+    let tw = w(&t);
+    let larg = f.dw.CreateTextLayout(&tw, tf, (ww - 120.0).max(10.0), hh).ok().and_then(|l| {
+        let mut m = DWRITE_TEXT_METRICS::default();
+        l.GetMetrics(&mut m).ok().map(|_| m.width)
+    });
+    let larg = larg.unwrap_or(ww * 0.4).min(ww - 120.0);
+    let x0 = ((ww - larg) / 2.0 - 8.0).round();
+    b.SetColor(&branco);
+    rt.FillRectangle(&rf(x0, 0.0, ww - x0, hh - px), b);
+    b.SetColor(&if i.active { preto } else { col(0.0, 0.0, 0.0, 0.5) });
+    let aa = rt.GetTextAntialiasMode();
+    rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_ALIASED);
+    rt.DrawText(&tw, tf, &rf(60.0, 0.0, ww - 60.0, hh), b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    rt.SetTextAntialiasMode(aa);
+}
 pub fn hit_light(i: &mut Info, client_pt: POINT) -> i32 {
     let sc = scale(i.owner);
     let r = bar_rect(i);
     let hh = (r.bottom - r.top) as f32 / sc;
     let (x, y) = (client_pt.x as f32 / sc, client_pt.y as f32 / sc);
     let ww = (r.right - r.left) as f32 / sc;
-    (0..3).find(|&k| (x - light_x(i, k as usize, ww)).abs() <= 9.0 && (y - lights_y(i, hh)).abs() <= 8.0).unwrap_or(-1)
+    // System 1: só a caixa de fechar (os outros dois não aparecem na barra)
+    let n = if semaforo::system1() && !i.custom && !i.tool && unified_bar(i.owner) == 0 { 1 } else { 3 };
+    (0..n).find(|&k| (x - light_x(i, k as usize, ww)).abs() <= 9.0 && (y - lights_y(i, hh)).abs() <= 8.0).unwrap_or(-1)
 }
 /// bordas invisíveis de redimensionar (fora da parte visível da janela), em px da janela: (l, t, r, b)
 pub fn frame_insets(h: HWND) -> (i32, i32, i32, i32) {

@@ -1367,3 +1367,8 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Chỉ áp dụng cho ứng dụng đang ở phía trước. Khi tắt, bấm không làm gì cả, giống như trên Mac." },
 { L"Fechar o app com o botão do meio", L"Thoát ứng dụng bằng nút giữa" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Khi tắt, nút giữa mở một cửa sổ mới của ứng dụng." },
+{ L"Mesa pontilhada", L"Màn hình nền chấm" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"Màu xám chấm của Macintosh 1984 thay cho hình nền. Khi tắt, hình nền của bạn trở lại; hình nền không bao giờ bị thay đổi." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: đen trắng, không kính, không hiệu ứng chuyển động." },
+{ L"Mostrar o Dock", L"Hiện Dock" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"Mac năm 1984 không có Dock: các ổ đĩa nằm trên màn hình nền và Finder mở từ đó. Khi bật, Dock trở lại với màu đen trắng." },

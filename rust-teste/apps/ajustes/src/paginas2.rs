@@ -124,6 +124,7 @@ pub fn transparencia_efeitos() -> Page {
                     set_setting("liquid_glass", "0");
                     set_setting("golden_gate", "0");
                     set_setting("leopard", "0");
+                    set_setting("system1", "0");
                 } else {
                     set_setting("liquid_estilo", if k == 1 { "nitido" } else { "tingido" });
                     set_setting("liquid_glass", "1");
@@ -139,6 +140,7 @@ pub fn transparencia_efeitos() -> Page {
             set_setting("golden_gate", "0");
         } else {
             set_setting("leopard", "0");
+            set_setting("system1", "0");
         }
         rebuild();
     }, "O vidro do macOS Tahoe: pouco fosco e mais vivo, com brilho nas bordas e cantos mais redondos.");

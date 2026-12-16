@@ -3070,3 +3070,8 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Iba pre aplikáciu, ktorá je už vpredu. Ak je vypnuté, kliknutie nič nerobí, ako na Macu." },
 { L"Fechar o app com o botão do meio", L"Ukončiť aplikáciu stredným tlačidlom" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Ak je vypnuté, stredné tlačidlo otvorí nové okno aplikácie." },
+{ L"Mesa pontilhada", L"Bodkovaná plocha" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"Bodkovaná sivá z Macintoshu z roku 1984 namiesto tapety. Po vypnutí sa vaša tapeta vráti; nikdy sa nemení." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: čiernobiely, bez skla a bez animácií." },
+{ L"Mostrar o Dock", L"Zobraziť Dock" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"Mac z roku 1984 nemal Dock: disky sú na ploche a Finder sa otvára cez ne. Po zapnutí sa Dock vráti v čiernobielom." },

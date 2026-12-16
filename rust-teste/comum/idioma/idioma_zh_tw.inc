@@ -3327,3 +3327,8 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"僅適用於已在最前面的 App。關閉時，點按不會有任何反應，與 Mac 相同。" },
 { L"Fechar o app com o botão do meio", L"用中鍵結束 App" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"關閉時，中鍵會打開 App 的新視窗。" },
+{ L"Mesa pontilhada", L"點狀桌面" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"用 1984 年 Macintosh 的點狀灰色取代桌布。關閉後，你的桌布會回來；桌布絕不會被更改。" },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1：黑白，無玻璃效果，無動畫。" },
+{ L"Mostrar o Dock", L"顯示 Dock" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"1984 年的 Mac 沒有 Dock：磁碟放在桌面上，從磁碟打開 Finder。開啟後，Dock 以黑白樣式回來。" },

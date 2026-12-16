@@ -1324,3 +1324,8 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Nur für die App, die bereits vorne ist. Wenn aus, bewirkt der Klick nichts, wie auf dem Mac." },
 { L"Fechar o app com o botão do meio", L"App mit der mittleren Taste beenden" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Wenn aus, öffnet die mittlere Taste ein neues Fenster der App." },
+{ L"Mesa pontilhada", L"Gepunkteter Schreibtisch" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"Das gepunktete Grau des Macintosh von 1984 anstelle des Hintergrundbilds. Ausgeschaltet kommt dein Hintergrundbild zurück; es wird nie geändert." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: Schwarz-Weiß, ohne Glas und ohne Animationen." },
+{ L"Mostrar o Dock", L"Dock anzeigen" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"Der Mac von 1984 hatte kein Dock: Die Laufwerke liegen auf dem Schreibtisch und der Finder öffnet sich über sie. Eingeschaltet kommt das Dock in Schwarz-Weiß zurück." },

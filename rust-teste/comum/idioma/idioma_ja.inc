@@ -1324,3 +1324,8 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"すでに前面にあるアプリのみ。オフのときは、Mac と同じくクリックしても何も起きません。" },
 { L"Fechar o app com o botão do meio", L"中央ボタンでアプリを終了" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"オフのときは、中央ボタンでアプリの新しいウインドウが開きます。" },
+{ L"Mesa pontilhada", L"点描のデスクトップ" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"壁紙の代わりに1984年のMacintoshの点描グレーを表示します。オフにすると壁紙が戻ります。壁紙が変更されることはありません。" },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1：白黒、ガラスなし、アニメーションなし。" },
+{ L"Mostrar o Dock", L"Dockを表示" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"1984年のMacにはDockがありませんでした。ディスクはデスクトップに置かれ、そこからFinderを開きます。オンにすると白黒のDockが戻ります。" },

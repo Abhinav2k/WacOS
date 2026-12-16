@@ -534,6 +534,10 @@ fn tahoe() -> bool {
 fn leo() -> bool {
     liquid::leopard()
 }
+/// System 1: faixa branca chapada com borda preta e sombra seca de 1 pixel, sem vidro atrás e sem cantos
+fn s1() -> bool {
+    liquid::system1()
+}
 /// opt-in (dock_fisica=1): smoothstep magnification with exact-integral spacing and bounces that land on the ground
 fn physics_on() -> bool {
     shell::setting("dock_fisica", "0") == "1"
@@ -561,7 +565,9 @@ fn slot() -> f32 {
     d().tile * if tahoe() { 1.0625 } else if leo() { 1.17 } else { 1.076 } + d().espaco
 }
 fn dock_radius() -> f32 {
-    if d().raio_pct >= 0.0 {
+    if s1() {
+        0.0
+    } else if d().raio_pct >= 0.0 {
         (d().tile + pad_top() + pad_bottom()) * 0.5 * d().raio_pct
     } else {
         d().tile * if tahoe() { 0.40 } else { 0.28 }
@@ -1956,11 +1962,11 @@ fn paint_back() {
     let bgs = to_screen_rect(st.bg);
     let (mut x, mut y, mut w, mut h) = (bgs.left, bgs.top, bgs.right - bgs.left, bgs.bottom - bgs.top);
     unsafe {
-        if st.reveal <= 0.01 || leo() {
+        if st.reveal <= 0.01 || leo() || s1() {
             let _ = ShowWindow(st.back, SW_HIDE);
             st.last_bg = rf(0.0, 0.0, 0.0, 0.0);
             // escondido pela ocultação: o vidro real segue capturando o que fica atrás de onde ele surge
-            crate::backdrop::rg::manter_area(st.back.0 as isize, if st.autohide && st.glass && !leo() { st.area_vidro } else { None });
+            crate::backdrop::rg::manter_area(st.back.0 as isize, if st.autohide && st.glass && !leo() && !s1() { st.area_vidro } else { None });
             return;
         }
         if st.reveal >= 0.99 {
@@ -2519,7 +2525,7 @@ fn paint_v() {
         want.right = want.left + 1;
     }
     // na foto: o vidro do fundo primeiro (no PC é a janela de baixo, desenhada pela Composição)
-    if st.foto.is_some() && !leo() && st.reveal > 0.01 {
+    if st.foto.is_some() && !leo() && !s1() && st.reveal > 0.01 {
         if let Some(f) = ui::foto() {
             let r = to_screen_rect(st.bg);
             unsafe {
@@ -2595,6 +2601,16 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
     // quase transparente: só para o fundo do Dock receber o clique
     rt.FillRoundedRectangle(&comum::rr(bg, rad, rad), &br);
     let px = 1.0 / k;
+    let s1 = s1();
+    if s1 {
+        // System 1: a faixa branca com a borda preta de 1 pixel e a sombra seca à direita e embaixo
+        br.SetColor(&col(0.0, 0.0, 0.0, 1.0));
+        rt.FillRectangle(&rf(bg.left + px, bg.top + px, bg.right + px, bg.bottom + px), &br);
+        br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+        rt.FillRectangle(&bg, &br);
+        br.SetColor(&col(0.0, 0.0, 0.0, 1.0));
+        rt.DrawRectangle(&rf(bg.left + px / 2.0, bg.top + px / 2.0, bg.right - px / 2.0, bg.bottom - px / 2.0), &br, px, None);
+    }
     let leo = leo();
     let (mut leo_back, mut leo_front, mut leo_in) = (0.0, 0.0, 0.0);
     let mut shelf: Option<ID2D1PathGeometry> = None;
@@ -2659,14 +2675,14 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
         rt.PushLayer(&lp, None);
         drop(std::mem::ManuallyDrop::into_inner(lp.geometricMask));
     }
-    if !leo && !(st.glass && backdrop::liquid()) {
+    if !leo && !s1 && !(st.glass && backdrop::liquid()) {
         // bordas do vidro (como no Sequoia): 1 px escuro por fora, 1 px claro logo por dentro
         br.SetColor(&if dark { col(0.0, 0.0, 0.0, 0.40) } else { col(0.0, 0.0, 0.0, 0.10) });
         rt.DrawRoundedRectangle(&comum::rr(rf(bg.left + px / 2.0, bg.top + px / 2.0, bg.right - px / 2.0, bg.bottom - px / 2.0), rad - px / 2.0, rad - px / 2.0), &br, px, None);
         br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.16) } else { col(1.0, 1.0, 1.0, 0.55) });
         rt.DrawRoundedRectangle(&comum::rr(rf(bg.left + px * 1.5, bg.top + px * 1.5, bg.right - px * 1.5, bg.bottom - px * 1.5), rad - px * 1.5, rad - px * 1.5), &br, px, None);
     }
-    if !leo && pos() == 0 {
+    if !leo && !s1 && pos() == 0 {
         // a neve na borda de cima (neve=1), antes dos ícones: o ícone ampliado passa por cima dela
         crate::neve::dock_desenha(rt, bg, rad, !dark, bg.bottom + 8.0, anim::ease_in_out(st.reveal));
     }
@@ -2705,7 +2721,7 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
             continue;
         }
         if it.kind == Kind::Sep {
-            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.22) } else { col(0.0, 0.0, 0.0, 0.18) });
+            br.SetColor(&if s1 { col(0.0, 0.0, 0.0, 1.0) } else if dark { col(1.0, 1.0, 1.0, 0.22) } else { col(0.0, 0.0, 0.0, 0.18) });
             let (h, cy) = (tile * 0.93, (bg.top + bg.bottom) / 2.0);
             // sem suavização: o centro de cada divisória cai numa fração de pixel diferente, e com a suavização uma
             // saía nítida e a outra borrada em dois pixels mais claros (pareciam linhas diferentes)
@@ -2887,7 +2903,9 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
                 }
             } else {
                 let th = tahoe();
-                br.SetColor(&if th {
+                br.SetColor(&if s1 {
+                    col(0.0, 0.0, 0.0, 1.0) // System 1: o ponto preto chapado
+                } else if th {
                     if dark {
                         col(1.0, 1.0, 1.0, 0.85)
                     } else {
@@ -2937,7 +2955,17 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
         let th = 26.0;
         let r = lb.r;
         let t = w_(&lb.t);
-        if leo {
+        if s1 {
+            // System 1: a etiqueta numa caixinha branca de borda preta, com a sombra seca, sem cantos
+            let q = rf(r.left, r.top + 2.0, r.right, r.bottom - 2.0);
+            br.SetColor(&col(0.0, 0.0, 0.0, 1.0));
+            rt.FillRectangle(&rf(q.left + 1.0, q.top + 1.0, q.right + 1.0, q.bottom + 1.0), &br);
+            br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+            rt.FillRectangle(&q, &br);
+            br.SetColor(&col(0.0, 0.0, 0.0, 1.0));
+            rt.DrawRectangle(&rf(q.left + 0.5, q.top + 0.5, q.right - 0.5, q.bottom - 0.5), &br, 1.0, None);
+            rt.DrawText(&t, tfl, &r, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        } else if leo {
             let rr2 = th / 2.0 - 2.0;
             let q = rf(r.left, r.top + 2.0, r.right, r.bottom - 2.0);
             br.SetColor(&col(0.0, 0.0, 0.0, 0.62));
@@ -4294,7 +4322,8 @@ fn read_settings() {
     st.magnify = shell::setting("ampliacao", "0") == "1";
     let oc = shell::setting("ocultar", "0");
     st.autohide = oc == "1" || oc == "inteligente";
-    st.desligado = oc == "desligado";
+    // System 1: o Mac de 1984 não tinha Dock (os discos ficam na mesa e o Finder abre por eles); system1_dock=1 devolve
+    st.desligado = oc == "desligado" || (liquid::system1_ajuste() && shell::setting("system1_dock", "0") != "1");
     st.smart = oc == "inteligente";
     st.barra_oculto = shell::setting("dock_barra_oculto", "1") == "1";
     st.tile = st.tile.clamp(16.0, 128.0);
@@ -4929,6 +4958,9 @@ fn raise_layers(st: &D) {
 pub fn foto(tela: RECT, escala: f32, mouse_no_app: Option<usize>) {
     d().foto = Some((tela, escala));
     read_settings();
+    if d().desligado {
+        return; // Dock desligado (ou o System 1 sem Dock): a foto fica sem ele, como a tela
+    }
     if d().autohide && mouse_no_app.is_none() {
         d().reveal = 0.0; // ocultar ligado: a foto mostra o Dock escondido (e a barrinha da borda)
     }

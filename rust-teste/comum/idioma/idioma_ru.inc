@@ -1326,3 +1326,8 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Только для приложения, которое уже на переднем плане. Если выключено, нажатие ничего не делает, как на Mac." },
 { L"Fechar o app com o botão do meio", L"Закрывать приложение средней кнопкой" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Если выключено, средняя кнопка открывает новое окно приложения." },
+{ L"Mesa pontilhada", L"Точечный рабочий стол" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"Точечный серый фон Macintosh 1984 года вместо обоев. При выключении ваши обои вернутся; они никогда не меняются." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: чёрно-белый, без стекла и без анимаций." },
+{ L"Mostrar o Dock", L"Показывать Dock" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"У Mac 1984 года не было Dock: диски лежат на рабочем столе, и Finder открывается через них. Если включено, Dock возвращается в чёрно-белом виде." },
