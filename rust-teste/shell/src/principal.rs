@@ -2150,6 +2150,70 @@ pub(crate) fn dynamic_wallpaper() {
         shell::set_setting("fundo_dyn_tema", &claro);
     }
 }
+/// apresentação de slides: pasta escolhida na página Papel de Parede; troca a cada `fundo_slide_min` minutos
+pub(crate) fn slideshow_wallpaper() {
+    let dir = shell::setting("fundo_slideshow", "");
+    let dir = dir.trim().trim_end_matches(['\\', '/']);
+    if dir.is_empty() || !std::path::Path::new(dir).is_dir() {
+        return;
+    }
+    let mins: u64 = shell::setting("fundo_slide_min", "30").trim().parse::<u64>().unwrap_or(30).max(1);
+    let last: u64 = shell::setting("fundo_slide_at", "0").trim().parse().unwrap_or(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if now == 0 || (last > 0 && now.saturating_sub(last) < mins.saturating_mul(60)) {
+        return;
+    }
+    let mut imgs: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.path().is_file())
+                .map(|e| e.path())
+                .filter(|p| p.extension().map(|x| ["jpg", "jpeg", "png", "bmp", "webp"].contains(&x.to_string_lossy().to_lowercase().as_str())).unwrap_or(false))
+                .map(|p| p.to_string_lossy().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    if imgs.is_empty() {
+        return;
+    }
+    imgs.sort();
+    let mut cur_buf = [0u16; 520];
+    let mut cur_cb = (cur_buf.len() * 2) as u32;
+    let cur = unsafe {
+        if RegGetValueW(HKEY_CURRENT_USER, w!("Control Panel\\Desktop"), w!("WallPaper"), RRF_RT_REG_SZ, None, Some(cur_buf.as_mut_ptr() as *mut _), Some(&mut cur_cb)) == ERROR_SUCCESS {
+            from_w(&cur_buf)
+        } else {
+            String::new()
+        }
+    };
+    let cur_idx = imgs.iter().position(|p| p.eq_ignore_ascii_case(&cur));
+    let rand = shell::setting("fundo_slide_rand", "1") != "0";
+    let next_idx = if imgs.len() == 1 {
+        0
+    } else if rand {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as u64).unwrap_or(0);
+        let seed = now.wrapping_mul(6364136223846793005).wrapping_add(nanos ^ (unsafe { GetTickCount() } as u64));
+        let mut idx = (seed as usize) % imgs.len();
+        if Some(idx) == cur_idx {
+            idx = (idx + 1) % imgs.len();
+        }
+        idx
+    } else {
+        match cur_idx {
+            Some(i) => (i + 1) % imgs.len(),
+            None => 0,
+        }
+    };
+    let next = &imgs[next_idx];
+    if std::path::Path::new(next).exists() {
+        let w = wz(next);
+        unsafe {
+            let _ = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(w.as_ptr() as *mut _), SPIF_UPDATEINIFILE | SPIF_SENDWININICHANGE);
+        }
+        mesa::wallpaper_now(next);
+        shell::set_setting("fundo_slide_at", &now.to_string());
+    }
+}
 fn auto_appearance() {
     if shell::setting("aparencia_auto", "0") != "1" {
         return;
@@ -2813,11 +2877,15 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                         update_keyboard_remap();
                     }
                     static TICKS: AtomicU32 = AtomicU32::new(0);
-                    if TICKS.fetch_add(1, Ordering::Relaxed) % 60 == 0 {
+                    let tk = TICKS.fetch_add(1, Ordering::Relaxed);
+                    if tk % 60 == 0 {
                         auto_appearance();
                         dynamic_wallpaper();
                     }
                     changed();
+                    if tk % 15 == 0 {
+                        slideshow_wallpaper();
+                    }
                     check_fullscreen();
                     hide_taskbars();
                     apply_work_area();
