@@ -1371,3 +1371,5 @@
 { L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" hiện kết quả, không cần internet" },
 { L"Iniciar timers", L"Bắt đầu hẹn giờ" },
 { L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" bắt đầu hẹn giờ" },
+{ L"Trazer o app ao segurar um arquivo em cima", L"Đưa ứng dụng ra trước khi giữ tệp bên trên" },
+{ L"As janelas do app aparecem, para soltar o arquivo numa delas.", L"Các cửa sổ của ứng dụng hiện ra để bạn thả tệp vào." },

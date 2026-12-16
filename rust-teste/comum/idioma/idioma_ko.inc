@@ -1328,3 +1328,5 @@
 { L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\"의 결과를 인터넷 없이 표시합니다" },
 { L"Iniciar timers", L"타이머 시작" },
 { L"\"timer 10 min\" começa um timer", L"\"timer 10 min\"을 입력하면 타이머가 시작됩니다" },
+{ L"Trazer o app ao segurar um arquivo em cima", L"파일을 앱 위에 올려두면 앱을 앞으로 가져오기" },
+{ L"As janelas do app aparecem, para soltar o arquivo numa delas.", L"앱 윈도우가 나타나 파일을 놓을 수 있습니다." },

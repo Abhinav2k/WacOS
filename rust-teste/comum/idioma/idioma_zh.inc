@@ -1470,3 +1470,5 @@
 { L"\"5 ft in cm\" mostra o resultado, sem internet", L"输入 \"5 ft in cm\" 即可显示结果，无需联网" },
 { L"Iniciar timers", L"启动计时器" },
 { L"\"timer 10 min\" começa um timer", L"输入 \"timer 10 min\" 即可启动计时器" },
+{ L"Trazer o app ao segurar um arquivo em cima", L"将文件悬停在 App 上时显示该 App" },
+{ L"As janelas do app aparecem, para soltar o arquivo numa delas.", L"App 的窗口会出现，可将文件放入其中。" },

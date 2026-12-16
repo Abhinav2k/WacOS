@@ -1328,3 +1328,5 @@
 { L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" の結果をインターネットなしで表示します" },
 { L"Iniciar timers", L"タイマーを開始" },
 { L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" でタイマーを開始します" },
+{ L"Trazer o app ao segurar um arquivo em cima", L"ファイルを重ねたままにするとアプリを前面に表示" },
+{ L"As janelas do app aparecem, para soltar o arquivo numa delas.", L"アプリのウインドウが表示され、そこにファイルをドロップできます。" },

@@ -3331,3 +3331,5 @@
 { L"\"5 ft in cm\" mostra o resultado, sem internet", L"輸入 \"5 ft in cm\" 即可顯示結果，無需連線" },
 { L"Iniciar timers", L"啟動計時器" },
 { L"\"timer 10 min\" começa um timer", L"輸入 \"timer 10 min\" 即可啟動計時器" },
+{ L"Trazer o app ao segurar um arquivo em cima", L"將檔案停留在 App 上時顯示該 App" },
+{ L"As janelas do app aparecem, para soltar o arquivo numa delas.", L"App 的視窗會出現，可將檔案放入其中。" },

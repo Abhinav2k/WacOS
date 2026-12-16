@@ -3575,6 +3575,23 @@ struct DockDrop {
     pastas: std::cell::Cell<bool>,
     /// PR #355: o Dock desta janela (0 = o principal)
     view: usize,
+    /// dock_mola: o app embaixo do arquivo arrastado e desde quando (0 = já veio para a frente)
+    mola: std::cell::Cell<(i32, u32)>,
+}
+/// segurar o arquivo em cima de um app por este tempo traz as janelas dele (issue #659)
+const MOLA_MS: u32 = 700;
+/// o app em que o arquivo parado há MOLA_MS deve abrir, e o estado novo. `app` -1 = fora dos apps
+fn mola_passo(antes: (i32, u32), app: i32, agora: u32) -> (bool, (i32, u32)) {
+    if app < 0 {
+        return (false, (-1, 0));
+    }
+    if antes.0 != app {
+        return (false, (app, agora.max(1)));
+    }
+    if antes.1 != 0 && agora.wrapping_sub(antes.1) >= MOLA_MS {
+        return (true, (app, 0)); // uma vez só, até sair e voltar
+    }
+    (false, antes)
 }
 /// GitHub #199: a operação de arquivo do Dock numa thread própria; no fim, o ícone da Lixeira (cheia/vazia) é relido
 fn operacao_de_arquivo(func: u32, from: Vec<u16>, to: Vec<u16>, flags: u16) {
@@ -3681,6 +3698,22 @@ impl IDropTarget_Impl for DockDrop_Impl {
         let i = self.at(p);
         let ef = self.effect(i);
         unsafe { *e = ef };
+        // o OLE chama o DragOver também com o mouse parado: não precisa de timer
+        let app = if i >= 0 && !self.programs.get() && d().items[i as usize].kind == Kind::App { d().items[i as usize].app } else { -1 };
+        let (abrir, novo) = mola_passo(self.mola.get(), app, unsafe { GetTickCount() });
+        self.mola.set(novo);
+        if abrir && shell::setting("dock_mola", "0") == "1" {
+            let id = apps::list().get(app as usize).filter(|a| !a.wins.is_empty()).map(|a| a.id.clone());
+            // fora da chamada do OLE: trazer janelas aqui dentro seguraria o arrastar do outro programa
+            if let Some(id) = id {
+                shell::na_interface(Box::new(move || {
+                    if let Some(a) = apps::list().iter_mut().find(|a| a.id == id && !a.wins.is_empty()) {
+                        log!("dock: {} veio para a frente com um arquivo em cima", a.name);
+                        apps::activate(a);
+                    }
+                }));
+            }
+        }
         let hl = if ef.0 != 0 && !self.pin_spot(i) && !self.folder_spot(i) { i } else { -1 };
         if hl != d().drop_hit {
             d().drop_hit = hl;
@@ -3690,6 +3723,7 @@ impl IDropTarget_Impl for DockDrop_Impl {
     }
     fn DragLeave(&self) -> Result<()> {
         let _g = UseView::new(self.view);
+        self.mola.set((-1, 0));
         d().drop_hit = -1;
         paint();
         Ok(())
@@ -3699,6 +3733,7 @@ impl IDropTarget_Impl for DockDrop_Impl {
         let i = self.at(p);
         let ef = self.effect(i);
         unsafe { *e = ef };
+        self.mola.set((-1, 0));
         d().drop_hit = -1;
         if ef.0 != 0 && self.folder_spot(i) {
             // pasta solta num lugar vazio do Dock: fica fixada, como no Mac (issue #469)
@@ -4476,7 +4511,7 @@ unsafe fn create_windows(hi: HINSTANCE) -> bool {
             ui::acrylic(st.back, if ui::dark() { ACR_DARK } else { ACR_LIGHT });
         }
         st.tf_label = Some(ui::format(13.0, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER));
-        let dt: IDropTarget = DockDrop { programs: std::cell::Cell::new(false), pastas: std::cell::Cell::new(false), view: CUR.load(Ordering::Relaxed) }.into();
+        let dt: IDropTarget = DockDrop { programs: std::cell::Cell::new(false), pastas: std::cell::Cell::new(false), mola: std::cell::Cell::new((-1, 0)), view: CUR.load(Ordering::Relaxed) }.into();
         let _ = RegisterDragDrop(st.icons, &dt);
         std::mem::forget(dt);
         build_items();
@@ -5118,5 +5153,32 @@ mod dock_physics_tests {
 
         EXTRA.get().truncate(prev_extra);
         primary().icons = prev_primary;
+    }
+}
+
+#[cfg(test)]
+mod mola_tests {
+    use super::*;
+    #[test]
+    fn opens_once_after_holding_still() {
+        let (a, s) = mola_passo((-1, 0), 3, 1000);
+        assert!(!a);
+        let (a, s) = mola_passo(s, 3, 1000 + MOLA_MS - 1);
+        assert!(!a);
+        let (a, s) = mola_passo(s, 3, 1000 + MOLA_MS);
+        assert!(a);
+        let (a, s) = mola_passo(s, 3, 9000);
+        assert!(!a, "once per hover");
+        // outro app recomeça a contagem; sair também
+        let (a, s) = mola_passo(s, 4, 9100);
+        assert!(!a);
+        assert!(mola_passo(s, 4, 9100 + MOLA_MS).0);
+        assert_eq!(mola_passo(s, -1, 9200), (false, (-1, 0)));
+    }
+    #[test]
+    fn survives_tick_count_wrap() {
+        let (_, s) = mola_passo((-1, 0), 1, u32::MAX - 100);
+        assert!(!mola_passo(s, 1, 50).0);
+        assert!(mola_passo(s, 1, MOLA_MS).0);
     }
 }

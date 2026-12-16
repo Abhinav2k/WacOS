@@ -1330,3 +1330,5 @@
 { L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" показывает результат без интернета" },
 { L"Iniciar timers", L"Запускать таймеры" },
 { L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" запускает таймер" },
+{ L"Trazer o app ao segurar um arquivo em cima", L"Показывать приложение при удержании файла над ним" },
+{ L"As janelas do app aparecem, para soltar o arquivo numa delas.", L"Появятся окна приложения, чтобы отпустить файл в одном из них." },

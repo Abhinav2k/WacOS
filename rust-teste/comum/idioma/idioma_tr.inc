@@ -1486,3 +1486,5 @@
 { L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" sonucu internetsiz gösterir" },
 { L"Iniciar timers", L"Sayaç başlat" },
 { L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" bir sayaç başlatır" },
+{ L"Trazer o app ao segurar um arquivo em cima", L"Üzerinde dosya tutulunca uygulamayı öne getir" },
+{ L"As janelas do app aparecem, para soltar o arquivo numa delas.", L"Dosyayı bırakabilmeniz için uygulamanın pencereleri görünür." },

@@ -1533,3 +1533,5 @@
 { L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" يعرض النتيجة دون إنترنت" },
 { L"Iniciar timers", L"بدء المؤقتات" },
 { L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" يبدأ مؤقتًا" },
+{ L"Trazer o app ao segurar um arquivo em cima", L"إظهار التطبيق عند إبقاء ملف فوقه" },
+{ L"As janelas do app aparecem, para soltar o arquivo numa delas.", L"تظهر نوافذ التطبيق لإفلات الملف في إحداها." },

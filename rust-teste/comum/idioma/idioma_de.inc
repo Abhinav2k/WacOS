@@ -1328,3 +1328,5 @@
 { L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" zeigt das Ergebnis, ohne Internet" },
 { L"Iniciar timers", L"Timer starten" },
 { L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" startet einen Timer" },
+{ L"Trazer o app ao segurar um arquivo em cima", L"App nach vorne holen, wenn eine Datei darüber gehalten wird" },
+{ L"As janelas do app aparecem, para soltar o arquivo numa delas.", L"Die Fenster der App erscheinen, um die Datei dort abzulegen." },

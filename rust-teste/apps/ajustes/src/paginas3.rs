@@ -402,10 +402,12 @@ pub fn mesa_dock() -> Page {
     }, |i| set_setting("dock_previa_atraso", ["80", "250", "600"][i.min(2) as usize]));
     // issue #452: as janelas voltam para dentro ao soltar por cima da barra de menus ou do Dock (como no Mac)
     let limites = flag1("Manter as janelas entre a barra de menus e o Dock", "limitar_janelas", "1");
+    // o Dock do Mac também faz isto com arquivos (issue #659)
+    let mola = flag("Trazer o app ao segurar um arquivo em cima", "dock_mola", "0", "As janelas do app aparecem, para soltar o arquivo numa delas.");
     let pers = link("Personalizar o Dock…", || push_page("Personalizar o Dock", personalizar_dock), 0, 0);
     let mut linhas = vec![dock];
     if dock_on {
-        linhas.extend([size, mag, mag_size, pos, mon_row, barra_win, hide, barra, min_efeito, min_jogos, titulo_duplo, min_icon, meio_fecha, clique_oculta, anim, velocidade, ind, previa, previa_tam, previa_atraso, limites, dl, mesa_btn, pers]);
+        linhas.extend([size, mag, mag_size, pos, mon_row, barra_win, hide, barra, min_efeito, min_jogos, titulo_duplo, min_icon, meio_fecha, clique_oculta, anim, velocidade, ind, previa, previa_tam, previa_atraso, limites, dl, mesa_btn, mola, pers]);
     }
     p.groups.push(g(linhas, "Dock", ""));
     for (dev, name) in mons.iter().skip(2) {
