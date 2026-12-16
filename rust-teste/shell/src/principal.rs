@@ -54,6 +54,7 @@ const WM_APP_MACKEY: u32 = WM_APP + 43;
 const WM_APP_EXPOSE: u32 = WM_APP + 44;
 const WM_APP_SIRI: u32 = WM_APP + 45;
 const WM_APP_CICLA: u32 = WM_APP + 47; // GitLab #12: Alt+` (wParam 1 = para trás)
+const WM_APP_PROPRIO: u32 = WM_APP + 48; // atalho próprio de Ajustes > Teclado (wParam: o índice)
 /// do processo vigia do teclado (--teclado-vigia) para a janela ShellVigiaTeclado: uma tecla vista pelo Raw Input
 const WM_APP_TECLA_CRUA: u32 = WM_APP + 101;
 /// alternar_janelas_app (padrão ligado), lido com os ajustes
@@ -835,6 +836,7 @@ fn dispara_acao(a: u8) {
     unsafe {
         let painel = || RegisterWindowMessageW(w!("ShellAbrirPainel"));
         match a {
+            a if a >= crate::teclas::PROPRIO => post(WM_APP_PROPRIO, (a - crate::teclas::PROPRIO) as usize, 0),
             1 => post(WM_APP_LAUNCHPAD, 0, 0),
             2 => post(WM_APP_SPOTLIGHT, 0, 0),
             3 => post(WM_APP_MISSION, 0, 0),
@@ -3031,6 +3033,10 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             } else {
                 shell::open_monitor();
             }
+            return LRESULT(0);
+        }
+        WM_APP_PROPRIO => {
+            crate::teclas::executa_proprio(w_.0);
             return LRESULT(0);
         }
         WM_APP_SWITCH => {
