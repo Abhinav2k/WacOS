@@ -724,7 +724,9 @@ pub fn attach(h: HWND, mode: i32) {
         }
         i.custom = mode == 2;
         i.recusa = i.custom; // só desenha sobre uma barra própria depois de medir espaço para os botões
-        if i.custom {
+        let phoenix = i.custom && jogos::discord_phoenix(&class_name(h), &exe_name());
+        i.phoenix = phoenix;
+        if i.custom && !phoenix {
             // as cores lembradas deste programa: a faixa já abre na cor da barra dele, sem o cinza #202020 inicial
             for ativa in [false, true] {
                 if let Some(c) = cores_lidas(h, ativa) {
@@ -786,7 +788,7 @@ pub fn attach(h: HWND, mode: i32) {
             }
         } else {
             i.dark = dark(); // barra própria: os botões do Mac e a faixa por cima dos botões do app
-            i.cromo = class_name(h) == "Chrome_WidgetWin_1" && processo_chromium();
+            i.cromo = (class_name(h) == "Chrome_WidgetWin_1" && processo_chromium()) || phoenix; // a barra do Discord novo é a do antigo
             let _ = SetPropW(h, w!("MacJanelaPropria"), HANDLE(1 as *mut _));
             if exe_name() != "zen.exe" {
                 i.patch_r = *G_ULTIMO_PATCH.get();
@@ -797,7 +799,8 @@ pub fn attach(h: HWND, mode: i32) {
                 refaz_barra(h); // Chrome medido: as abas começam depois dos botões do Mac
             }
         }
-        if i.custom && dc_iniciar() {
+        // Discord novo: o GPUI desenha por DirectComposition por cima das filhas; a faixa vai solta por cima da janela
+        if i.custom && !phoenix && dc_iniciar() {
             // filha sem a superfície comum (desenha por DirectComposition), como a do próprio Chromium
             i.overlay = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, w!("MacJanelaBarra"), w!(""), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 1, 1, h, None, g_mod(), None).unwrap_or_default();
             i.filho = !i.overlay.0.is_null();

@@ -365,7 +365,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             }
         };
         // o lado à mostra fica com a leitura da tela (sample_bar), que é a cor de agora
-        let (ve, vd) = pontos_a_mostra(i);
+        let (ve, vd) = if i.phoenix { (false, false) } else { pontos_a_mostra(i) };
         let lc = if ve { i.left_color } else { esq.map(bgr_to_cor).unwrap_or(i.left_color) };
         let rc = if vd { i.right_color } else { dir.map(bgr_to_cor).unwrap_or(i.right_color) };
         if lc != i.left_color || rc != i.right_color {

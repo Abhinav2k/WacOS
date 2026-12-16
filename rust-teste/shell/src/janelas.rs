@@ -454,7 +454,7 @@ fn candidate(h: HWND) -> i32 {
         if cls == "MozillaDialogClass" && !ex.contains(WS_EX_NOACTIVATE) && !ex.contains(WS_EX_TOPMOST) && wr.right - wr.left >= 400 && wr.bottom - wr.top >= 300 {
             return 2; // Zen Settings (dialogo com barra própria, resizable=no)
         }
-        if cls != "Chrome_WidgetWin_1" && !jogos::classe_barra_propria(&cls) {
+        if cls != "Chrome_WidgetWin_1" && cls != jogos::CLASSE_GPUI && !jogos::classe_barra_propria(&cls) {
             return 0;
         }
         if st.contains(WS_THICKFRAME) && st.contains(WS_MAXIMIZEBOX) && !ex.contains(WS_EX_NOACTIVATE) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
@@ -587,6 +587,9 @@ fn propria_ok(h: HWND, tipo: i32, pm: &Permissao) -> bool {
     let cls = class_of(h);
     if cls == "Chrome_WidgetWin_1" {
         return pm.ok && pm.chromium;
+    }
+    if cls == jogos::CLASSE_GPUI {
+        return pm.ok && jogos::discord_phoenix(&cls, &pm.exe) && shell::setting("barra_mac_propria", "0") == "1";
     }
     if cls == "MozillaDialogClass" {
         return pm.ok && pm.exe == "zen.exe" && shell::setting("barra_mac_propria", "0") == "1";
