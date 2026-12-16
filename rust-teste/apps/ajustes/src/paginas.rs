@@ -989,6 +989,20 @@ pub fn set_shell_do_windows(on: bool) {
     }
     reg_set_sz(HKEY_CURRENT_USER, WINLOGON_K, "Shell", &format!("\"{exe}\""));
 }
+fn alternar_desktop() {
+    if crate::modo_foto() {
+        return;
+    }
+    if let Some(h) = crate::paginas2::shell_msg_window() {
+        // Same cleanup as the exit shortcut, including taskbar and folder associations.
+        if unsafe { PostMessageW(h, WM_HOTKEY, WPARAM(1), LPARAM(0)) }.is_err() {
+            app2d::message_box(&tr("Não foi possível fechar o Shell."), "WacOS", MB_OK | MB_ICONERROR);
+        }
+    } else {
+        shell_open(&format!("{}\\WacOSShell.exe", bin_dir()), None);
+    }
+}
+
 fn turn_shell_off() {
     let r = app2d::message_box(&tr("O WacOS vai fechar agora e não vai mais abrir ao entrar no Windows. A barra de tarefas e o Explorador do Windows voltam como antes, e as pastas voltam a abrir no Explorador.\n\nPara usar de novo: abra \"WacOS\" no Menu Iniciar."), &tr("Desligar o WacOS?"), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
     if r != IDOK {
@@ -1127,10 +1141,22 @@ fn general_page(personal: bool) -> Page {
         }),
         // reinicia só o Shell (barra, Dock, mesa, vidro): o mesmo do "ShellReiniciar" que a atualização usa
         button("Reiniciar o WacOS", "Reiniciar", shell_reiniciar, "Fecha e abre de novo a barra de menus, o Dock, a mesa e o vidro, sem sair do Windows. Os seus apps continuam abertos."),
+        button("Alternar entre Windows e WacOS", "Alternar agora", alternar_desktop, "Fecha ou abre o Shell nesta sessão, sem alterar a inicialização."),
         button("Parar de usar o WacOS", "Desligar…", turn_shell_off, "Fecha o Shell e devolve a barra de tarefas e o Explorador do Windows"),
     ], "WacOS", "Só o Dock e a barra de menus: a área de trabalho, as pastas, o Alt+Tab, a tecla Windows, a captura de tela e as barras de título ficam com o Windows."));
     let _ = set_shell_do_windows;
     p
+}
+
+#[test]
+fn session_switch_is_separate_from_permanent_shutdown() {
+    for personal in [true, false] {
+        let page = general_page(personal);
+        let rows = || page.groups.iter().flat_map(|g| g.rows.iter());
+        for label in ["Alternar entre Windows e WacOS", "Parar de usar o WacOS", "Reiniciar o WacOS"] {
+            assert_eq!(rows().filter(|r| r.label == label && r.click.is_some()).count(), 1);
+        }
+    }
 }
 
 #[test]
