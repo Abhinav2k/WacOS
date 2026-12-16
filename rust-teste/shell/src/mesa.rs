@@ -1440,7 +1440,9 @@ fn reveal_frame(m: &mut Mon) -> bool {
             return false;
         }
         if finish_mon_reveal(m) && m.primary {
-            crate::backdrop::rg::papel_trocou();
+            // fim da troca do papel: captura a mesa de novo, senão o vidro do Dock seguia mostrando
+            // o papel antigo nas capturas guardadas (Discord, 16/12)
+            crate::backdrop::rg::papel_novo();
             menubar::apply_theme();
         }
     }
@@ -1533,11 +1535,9 @@ fn load_wallpapers() {
     }
     s().wall_cache = wall_cache;
     if any_immediate {
-        if any_first_init {
-            crate::backdrop::rg::papel_novo();
-        } else {
-            crate::backdrop::rg::papel_trocou();
-        }
+        // papel novo (no arranque ou trocado): o vidro captura a mesa de novo, não só remonta
+        crate::backdrop::rg::papel_novo();
+        let _ = any_first_init;
     }
     if any_changed {
         log!("mesa: papel de parede {} (estilo {}{})", wl.path, wl.style, if wl.tile { ", lado a lado" } else { "" });
