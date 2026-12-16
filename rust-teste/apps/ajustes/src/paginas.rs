@@ -706,8 +706,12 @@ fn upd_check() {
             // bin\versao.txt e a mais nova direto do GitHub
             let versao = std::fs::read_to_string(format!("{}\\versao.txt", bin_dir())).unwrap_or_default();
             u.atual = versao.trim_start_matches('\u{feff}').lines().next().unwrap_or("").trim().to_string();
-            // primeiro a release mais nova do GitHub; sem resposta ou sem release, o atualizacao.json do GitLab
-            let achou = [("api.github.com", "/repos/renzyxreal/WacOS/releases/latest"), ("gitlab.com", "/renzyx/WacOS/-/raw/main/atualizacao.json")]
+            // Same order as the updater. The public manifest also works without the releases API.
+            let achou = [
+                ("api.github.com", "/repos/renzyxreal/WacOS/releases/latest"),
+                ("gitlab.com", "/renzyx/WacOS/-/raw/main/atualizacao.json"),
+                ("raw.githubusercontent.com", "/renzyxreal/WacOS/main/atualizacao.json"),
+            ]
                 .into_iter()
                 .filter_map(|(h, p)| comum::rede::get(h, p, "WacOS", 4 << 20))
                 .find(|b| !comum::rede::json_field(&String::from_utf8_lossy(b), "tag_name").is_empty());
