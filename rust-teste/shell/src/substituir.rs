@@ -194,15 +194,22 @@ static PEDIDOS: OnceLock<SyncSender<Pedido>> = OnceLock::new();
 fn trabalha(rx: Receiver<Pedido>) {
     shell::thread_de_gancho();
     while let Ok(p) = rx.recv() {
-        let mut v = Vec::new();
-        if unsafe { GetForegroundWindow() }.0 as isize == p.janela {
-            v = toques(p.troca.apagar, &p.troca.texto, p.sep);
+        // a janela mudou nesse meio-tempo: sem a troca, mas o separador engolido não se perde
+        let mesma = unsafe { GetForegroundWindow() }.0 as isize == p.janela;
+        manda(&if mesma { toques(p.troca.apagar, &p.troca.texto, p.sep) } else { toques(0, "", p.sep) });
+        // as teclas guardadas, até não chegar mais nenhuma: só então o gancho volta a deixar passar (uma tecla que
+        // passasse enquanto as outras saem chegaria antes delas, e um soltar antes do apertar a deixaria presa)
+        loop {
+            let mut f = FILA.lock().unwrap_or_else(|e| e.into_inner());
+            let teclas = f.as_mut().map(|f| std::mem::take(&mut f.teclas)).unwrap_or_default();
+            if teclas.is_empty() {
+                *f = None;
+                PENDENTE.store(false, Ordering::Relaxed);
+                break;
+            }
+            drop(f);
+            manda(&teclas);
         }
-        PENDENTE.store(false, Ordering::Relaxed);
-        if let Some(f) = FILA.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            v.extend(f.teclas);
-        }
-        manda(&v);
     }
 }
 /// true = a tecla fica guardada e sai depois da troca
@@ -367,6 +374,9 @@ unsafe fn tecla_com(e: &mut Estado, k: &KBDLLHOOKSTRUCT, vk: u32, down: bool, wi
     };
     let Some(troca) = e.dig.digita(c, &lista) else { return false };
     drop(lista);
+    if altgr {
+        return false; // com o AltGr apertado os apagares sairiam como Ctrl+Alt+Backspace
+    }
     let Some(tx) = PEDIDOS.get() else { return false };
     let Ok(mut f) = FILA.try_lock() else { return false };
     *f = Some(Fila { desde: GetTickCount(), teclas: Vec::new() });
