@@ -95,6 +95,14 @@ pub fn link(label: &str, click: impl Fn() + 'static, icon: u16, color: u32) -> R
 pub fn link_v(label: &str, click: impl Fn() + 'static, icon: u16, color: u32, v: impl Fn() -> String + 'static) -> Row {
     Row { value: Some(Rc::new(v)), ..link(label, click, icon, color) }
 }
+pub fn link_subpagina(label: &str, titulo: &str, f: fn() -> Page, icon: u16, color: u32) -> Row {
+    let titulo = titulo.to_owned();
+    let subpagina = Subpagina { titulo: titulo.clone(), montar: f, abrir: None };
+    Row { subpagina: Some(subpagina), ..link(label, move || push_page(&titulo, f), icon, color) }
+}
+pub fn link_subpagina_v(label: &str, titulo: &str, f: fn() -> Page, icon: u16, color: u32, v: impl Fn() -> String + 'static) -> Row {
+    Row { value: Some(Rc::new(v)), ..link_subpagina(label, titulo, f, icon, color) }
+}
 pub fn uri(label: &str, u: &str, icon: u16, color: u32) -> Row {
     let u = u.to_string();
     link(label, move || open_uri(&u), icon, color)
@@ -785,7 +793,7 @@ pub fn atualizacao() -> Page {
     let i = sys::about();
     let mut p = Page::default();
     let mut u = UPD.lock().unwrap().clone().unwrap_or_default();
-    if u.state == 0 {
+    if u.state == 0 && !crate::indexando_busca() {
         if crate::modo_foto() {
             u = Upd { state: 2, atual: "build-32".into(), novo: "build-32".into(), data: "23/11/2026".into(), ..Default::default() }; // a foto não sai para a rede
         } else {
@@ -860,7 +868,7 @@ pub fn atualizacao() -> Page {
 pub fn inicio() -> Page {
     let mut p = Page::default();
     let mut gr = g(vec![], "Abrir ao Iniciar Sessão", "Estes itens abrem automaticamente quando você inicia a sessão.");
-    for s in sys::startup_items() {
+    for s in (!crate::indexando_busca()).then(sys::startup_items).into_iter().flatten() {
         let (n1, n2) = (s.name.clone(), s.name.clone());
         gr.rows.push(toggle(&s.name, move || sys::startup_items().iter().find(|x| x.name == n1).map(|x| x.enabled).unwrap_or(false), move |on| sys::set_startup_enabled(&n2, on), ""));
     }
@@ -1101,12 +1109,12 @@ fn general_page(personal: bool) -> Page {
         });
         p.groups.push(g0(vec![hero]));
     }
-    let about = link("Sobre", || push_page("Sobre", sobre), 0xE7F4, C_GRAY);
-    let update = link("Atualização de Software", || push_page("Atualização de Software", atualizacao), 0xE895, C_GRAY);
+    let about = link_subpagina("Sobre", "Sobre", sobre, 0xE7F4, C_GRAY);
+    let update = link_subpagina("Atualização de Software", "Atualização de Software", atualizacao, 0xE895, C_GRAY);
     let news = link("Novidades desta versão", abrir_novidades, 0xE734, C_ORANGE);
-    let storage = link("Armazenamento", crate::storage::open, 0xEDA2, C_GRAY);
-    let apps = link("Aplicativos", || push_page("Aplicativos", crate::w_apps::pagina), 0xE71D, C_BLUE);
-    let login = link("Itens de Início", || push_page("Itens de Início", inicio), 0xE8FD, C_GRAY);
+    let storage = crate::storage::linha();
+    let apps = link_subpagina("Aplicativos", "Aplicativos", crate::w_apps::pagina, 0xE71D, C_BLUE);
+    let login = link_subpagina("Itens de Início", "Itens de Início", inicio, 0xE8FD, C_GRAY);
     let mais = crate::w_mac::linhas_geral();
     let extra = if personal {
         p.groups.push(g0(vec![about, update]));
@@ -1120,6 +1128,17 @@ fn general_page(personal: bool) -> Page {
         p.groups.push(g0(vec![mais[1].clone(), login]));
         None
     };
+    p.groups.push(g0(vec![toggle(
+        &tr_pick("Buscar controles nos Ajustes", "Search individual settings"),
+        || setting("ajustes_busca_controles", "0") == "1",
+        |v| {
+            set_setting("ajustes_busca_controles", if v { "1" } else { "0" });
+            crate::update_side_visible();
+            crate::invalidate();
+        },
+        &tr_pick("Mostra o caminho até cada opção e destaca o controle ao abrir um resultado.",
+                 "Show the path to each setting and highlight the control when you open a result."),
+    )]));
     // Idioma do WacOS (idioma=<código> no ajustes.txt): o Shell troca na hora; este app também; os outros ao abrir
     let langs: Vec<String> = idioma::MENU_ORDER.iter().map(|&l| idioma::INFO[l].native.to_string()).collect();
     let mut lang = popup_v("Idioma", langs, || {
@@ -1138,7 +1157,7 @@ fn general_page(personal: bool) -> Page {
     lang.icon = 0xE774;
     lang.icon_color = C_BLUE;
     p.groups.push(g(vec![lang, note("O Shell muda na hora. Os apps abertos (Finder, Notas, Terminal…) mudam ao serem reabertos.")], "Idioma do WacOS", ""));
-    p.groups.push(g0(vec![link("Idioma e Região", || push_page("Idioma e Região", crate::w_hora::idioma_regiao), 0xE774, C_BLUE), link("Data e Hora", || push_page("Data e Hora", crate::w_hora::data_hora), 0xE787, C_BLUE)]));
+    p.groups.push(g0(vec![link_subpagina("Idioma e Região", "Idioma e Região", crate::w_hora::idioma_regiao, 0xE774, C_BLUE), link_subpagina("Data e Hora", "Data e Hora", crate::w_hora::data_hora, 0xE787, C_BLUE)]));
     p.groups.push(g0(vec![mais[2].clone(), mais[3].clone(), uri("Histórico de Arquivos", "control.exe /name Microsoft.FileHistory", 0xE81C, C_GREEN), uri("Transferir ou Redefinir", "ms-settings:recovery", 0xE777, C_GRAY)]));
     p.groups.extend(extra);
     // Apps Padrão (GitHub #14): quais apps do WacOS ficam no lugar dos do Windows; desligado, o Windows abre o dele
@@ -1705,7 +1724,7 @@ pub fn aparencia_golden() -> Page {
 
     // ---- Janelas (barras de rolagem), Transparência e Efeitos e o tema do WacOS
     p.groups.push(g(vec![barras_rolagem_row()], "Janelas", ""));
-    p.groups.push(g0(vec![link("Transparência e Efeitos", || push_page("Transparência e Efeitos", crate::paginas2::transparencia_efeitos), 0xE790, C_BLUE)]));
+    p.groups.push(g0(vec![link_subpagina("Transparência e Efeitos", "Transparência e Efeitos", crate::paginas2::transparencia_efeitos, 0xE790, C_BLUE)]));
     let mut tema = tema_row();
     tema.label = "Estilo do WacOS".into();
     if setting("leopard", "0") == "1" && setting("liquid_glass", "0") != "1" {
