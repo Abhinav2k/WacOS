@@ -951,10 +951,32 @@ pub mod rg {
     }
 
     /// Área do fundo que as peças usam (coordenadas da tela principal): cada janela de vidro mais a margem
+    /// áreas (tela) onde uma peça escondida vai aparecer de novo: o Dock com ocultação guarda aqui onde ele surge, e as
+    /// janelas atrás dele seguem capturadas. Antes, com o Dock escondido, a captura da janela da frente fechava e, ao
+    /// subir, o vidro mostrava o papel de parede até a captura nova chegar (Discord, 16/12)
+    static MANTER: Mutex<Vec<(isize, RECT)>> = Mutex::new(Vec::new());
+    pub fn manter_area(dono: isize, r: Option<RECT>) {
+        let mut m = MANTER.lock().unwrap();
+        let antes = m.iter().find(|(d, _)| *d == dono).map(|(_, r)| *r);
+        m.retain(|(d, _)| *d != dono);
+        if let Some(r) = r {
+            m.push((dono, r));
+        }
+        if antes != r {
+            drop(m);
+            CAP_DIRTY.store(true, Ordering::SeqCst);
+            post_frame(0);
+        }
+    }
     fn glass_areas(menu: Option<&MenuFrame>) -> Vec<RECT> {
         let r_ = rg();
         let all = RECT { left: 0, top: 0, right: r_.tex_w as i32, bottom: r_.tex_h as i32 };
         let mut v: Vec<RECT> = menu.into_iter().map(|m| m.area).collect();
+        for (_, a) in MANTER.lock().unwrap().iter() {
+            if let Some(a) = inter(&offset(*a, -r_.mon.left, -r_.mon.top), &all) {
+                v.push(a);
+            }
+        }
         for e in st().entries.values() {
             if !e.real || !unsafe { IsWindowVisible(e.hwnd).as_bool() } || covered_by_fullscreen(e.hwnd) {
                 continue;

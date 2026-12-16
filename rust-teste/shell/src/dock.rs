@@ -292,6 +292,8 @@ struct D {
     large: f32,
     magnify: bool,
     autohide: bool,
+    /// onde o fundo de vidro fica com o Dock à mostra (backdrop::rg::manter_area enquanto ele está oculto)
+    area_vidro: Option<RECT>,
     /// ocultar=desligado (PR #187, issue #179): o Dock nunca aparece e não reserva espaço
     desligado: bool,
     smart: bool,
@@ -456,6 +458,7 @@ fn new_d() -> D {
         large: 128.0,
         magnify: false,
         autohide: false,
+        area_vidro: None,
     desligado: false,
         smart: false,
         barra_oculto: true,
@@ -1956,7 +1959,12 @@ fn paint_back() {
         if st.reveal <= 0.01 || leo() {
             let _ = ShowWindow(st.back, SW_HIDE);
             st.last_bg = rf(0.0, 0.0, 0.0, 0.0);
+            // escondido pela ocultação: o vidro real segue capturando o que fica atrás de onde ele surge
+            crate::backdrop::rg::manter_area(st.back.0 as isize, if st.autohide && st.glass && !leo() { st.area_vidro } else { None });
             return;
+        }
+        if st.reveal >= 0.99 {
+            st.area_vidro = Some(bgs);
         }
         let was_visible = IsWindowVisible(st.back).as_bool();
         let same = st.bg.left == st.last_bg.left && st.bg.top == st.last_bg.top && st.bg.right == st.last_bg.right && st.bg.bottom == st.last_bg.bottom;
