@@ -61,6 +61,29 @@ static ULTIMA_LETRA: Global<String> = Global::new(String::new());
 const BAR_PT_SEQUOIA: f32 = 24.0;
 /// Sequoia: quanto o fundo de um título de menu aberto passa do item, de cada lado (print do Mac: 16 do texto, 11 de folga)
 const MENU_FUNDO_EXTRA: f32 = 5.0;
+/// Sequoia: altura da caixa dos símbolos da direita, medida num print do macOS Sequoia a 2x (Wi-Fi 17,1 x 12,35 pt,
+/// lupa 12,6 x 12,9 pt, Central de Controle 13,2 x 13,3 pt). O contorno de 1 px do desenho soma ~0,25 pt, já descontado
+const WIFI_PT_SEQUOIA: f32 = 12.1;
+const LUPA_PT_SEQUOIA: f32 = 12.7;
+const CC_PT_SEQUOIA: f32 = 13.0;
+/// Sequoia: como no Mac, cada item da direita ocupa a própria largura e fica a 20 pt do vizinho (print do macOS Sequoia
+/// a 2x: 19 a 20,5 pt entre os símbolos). O relógio continua com pad() de cada lado: 18 da Central, como no Mac
+const VAO_SEQUOIA: f32 = 20.0;
+/// folga de cada lado de um item da direita (o relógio usa pad())
+fn pad_item() -> f32 {
+    if tema_seq() {
+        VAO_SEQUOIA / 2.0
+    } else {
+        pad()
+    }
+}
+/// Sequoia: a largura do símbolo desenhado com a altura h, sem sobra dos lados; nos outros temas (ou sem o .svg), `padrao`
+fn larg_sym(nome: &str, h: f32, padrao: f32) -> f32 {
+    if !tema_seq() {
+        return padrao;
+    }
+    unsafe { simbolo::largura(ui::d2d(), nome, h) }.unwrap_or(padrao)
+}
 /// issue #68: Ajustes > Central de Controle > "Altura da barra de menus" (barra_altura = menor | padrao | maior): -3 ou
 /// +6 pt sobre a do tema. Lida na hora (o ajuste está na memória): com cache, o aviso dos Ajustes chegava antes de ele
 /// vencer e o apply_theme não via a mudança, a janela ficava com a altura velha até reiniciar o Shell
@@ -1903,19 +1926,20 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     // direita (da borda para dentro), na ordem do Mac
     let mut r = ww - 10.0;
     let padd = pad();
-    // inset: a folga à direita do símbolo (padrão: padd); o grupo do Bluetooth com baterias encosta na fonte de entrada
+    let padi = pad_item();
+    // inset: a folga à direita do símbolo (padrão: padi); o grupo do Bluetooth com baterias encosta na fonte de entrada
     let slot_in = |icon_w: f32, k: Kind, i: i32, r: &mut f32, inset: f32| -> RectF {
-        let w_ = icon_w + padd + inset;
+        let w_ = icon_w + padi + inset;
         if *r - w_ < lim_d {
             return rf(-1000.0, 0.0, -1000.0 + icon_w, hh); // o Dock ocupa o lugar: fica de fora
         }
         add(rf(*r - w_, 0.0, *r, hh), k, i);
-        let bx = rf(*r - w_ + padd, 0.0, *r - inset, hh);
+        let bx = rf(*r - w_ + padi, 0.0, *r - inset, hh);
         *r -= w_;
         br.SetColor(&fg_or_lit());
         bx
     };
-    let slot = |icon_w: f32, k: Kind, i: i32, r: &mut f32| -> RectF { slot_in(icon_w, k, i, r, padd) };
+    let slot = |icon_w: f32, k: Kind, i: i32, r: &mut f32| -> RectF { slot_in(icon_w, k, i, r, padi) };
     let bb: ID2D1Brush = br.cast().unwrap();
     let sym = |name: &str, bx: RectF, h: f32| simbolo::draw(rt, name, rf(bx.left, hh / 2.0 - h / 2.0, bx.right, hh / 2.0 + h / 2.0), &bb);
     let tf_icon = s().tf_icon.clone().unwrap();
@@ -1978,14 +2002,14 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     // a Siri entre o relógio e a Central de Controle (só com um serviço escolhido; barra_siri=0 tira)
     // movida com Command (Ctrl) + arrastar, ela passa para a fila dos itens que mudam de lugar, à esquerda da Central
     if siri::pronta() && shell::setting("barra_siri", "1") != "0" && !ordem().contains(&"barra_siri") {
-        let bx = slot(16.0, Kind::Siri, 0, &mut r);
+        let bx = slot(larg_sym("apple.intelligence", 14.5, 16.0), Kind::Siri, 0, &mut r);
         if !sym("apple.intelligence", bx, if tema_seq() { 14.5 } else { 16.0 }) {
             rt.DrawEllipse(&ell(pt((bx.left + bx.right) / 2.0, hh / 2.0), 6.5, 6.5), &br, 1.6, None);
         }
     }
     {
-        let bx = slot(18.0, Kind::Cc, 0, &mut r);
-        if !sym("switch.2", bx, 14.0) {
+        let bx = slot(larg_sym("switch.2", CC_PT_SEQUOIA, 18.0), Kind::Cc, 0, &mut r);
+        if !sym("switch.2", bx, if tema_seq() { CC_PT_SEQUOIA } else { 14.0 }) {
             draw_cc(rt, &br, (bx.left + bx.right) / 2.0, hh / 2.0);
         }
     }
@@ -2035,7 +2059,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     // o rádio e as baterias abrem o mesmo menu e dividem a mesma área de clique
     let draw_bluetooth = |r: &mut f32| {
         let junto = bs().hits.last().map(|h| h.kind == Kind::Input).unwrap_or(false);
-        let grupo = slot_in(bt_w, Kind::Bt, 0, r, if baterias.is_empty() || !junto { padd } else { bt_inset });
+        let grupo = slot_in(bt_w, Kind::Bt, 0, r, if baterias.is_empty() || !junto { padi } else { bt_inset });
         let mut x = grupo.left;
         if show_bt {
             // o símbolo do Bluetooth do Mac (não está no SF Symbols público)
@@ -2196,10 +2220,10 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         let r0 = r;
         match vis[j] {
             "barra_wifi" => {
-                let bx = slot(18.0, Kind::Net, 0, &mut r);
+                let bx = slot(larg_sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, WIFI_PT_SEQUOIA, 18.0), Kind::Net, 0, &mut r);
                 if st.wired && !st.wifi_on {
                     glyph(0xE839, bx); // Ethernet (Segoe Fluent Icons e MDL2 Assets)
-                } else if !sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, bx, if tema_seq() { 13.0 } else { 14.0 }) {
+                } else if !sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, bx, if tema_seq() { WIFI_PT_SEQUOIA } else { 14.0 }) {
                     glyph(0xE701, bx);
                 }
             }
@@ -2221,7 +2245,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 }
             }
             "barra_som" => {
-                let bx = slot(if st.phones { 16.0 } else { 21.0 }, Kind::Sound, 0, &mut r);
+                let bx = slot(largura_som(st.phones, st.muted), Kind::Sound, 0, &mut r);
                 if st.muted || st.phones {
                     sym(if st.muted { "speaker.slash.fill" } else { "headphones" }, bx, if st.phones { 16.0 } else { 14.0 });
                 } else {
@@ -2254,19 +2278,19 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 }
             }
             "barra_spotlight" => {
-                let bx = slot(15.0, Kind::Spot, 0, &mut r);
-                if !sym("magnifyingglass", bx, if tema_seq() { 13.0 } else { 15.0 }) {
+                let bx = slot(larg_sym("magnifyingglass", LUPA_PT_SEQUOIA, 15.0), Kind::Spot, 0, &mut r);
+                if !sym("magnifyingglass", bx, if tema_seq() { LUPA_PT_SEQUOIA } else { 15.0 }) {
                     glyph(0xE721, bx);
                 }
             }
             "barra_foco" => {
-                let bx = slot(15.0, Kind::Foco, 0, &mut r);
+                let bx = slot(larg_sym("moon.fill", 14.0, 15.0), Kind::Foco, 0, &mut r);
                 if !sym("moon.fill", bx, 14.0) {
                     glyph(0xE708, bx);
                 }
             }
             "barra_siri" => {
-                let bx = slot(16.0, Kind::Siri, 0, &mut r);
+                let bx = slot(larg_sym("apple.intelligence", 14.5, 16.0), Kind::Siri, 0, &mut r);
                 if !sym("apple.intelligence", bx, if tema_seq() { 14.5 } else { 16.0 }) {
                     rt.DrawEllipse(&ell(pt((bx.left + bx.right) / 2.0, hh / 2.0), 6.5, 6.5), &br, 1.6, None);
                 }
@@ -2832,7 +2856,8 @@ fn render_principal() {
 /// a largura do ícone da bateria no estilo escolhido (o mesmo no desenho e no vão do arrasto)
 fn largura_bateria(tf: &IDWriteTextFormat) -> f32 {
     let estilo = EstiloBateria::ler(&shell::setting(BARRA_BATERIA_ESTILO, ""), liquid::golden());
-    let icon_width = (if estilo == EstiloBateria::Interno { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 }) + 3.5;
+    // Sequoia: a ponta vai até 3 pt depois do corpo (draw_battery); a caixa fica justa, como os símbolos
+    let icon_width = (if estilo == EstiloBateria::Interno { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 }) + if tema_seq() { 3.0 } else { 3.5 };
     if estilo == EstiloBateria::Separado {
         icon_width + 4.0 + ui::text_width(tf, &format!("{}%", s().st.battery.map_or(0, |battery| battery.percent))).ceil()
     } else {
@@ -2843,18 +2868,28 @@ fn largura_bateria(tf: &IDWriteTextFormat) -> f32 {
 fn largura_item(chave: &str) -> f32 {
     let st = &s().st;
     let w = match chave {
-        "barra_wifi" => 18.0,
-        "barra_som" => if st.phones { 16.0 } else { 21.0 },
+        "barra_wifi" => larg_sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, WIFI_PT_SEQUOIA, 18.0),
+        "barra_som" => largura_som(st.phones, st.muted),
         "barra_bateria" => s().tf.clone().map(|tf| largura_bateria(&tf)).unwrap_or(27.0),
-        "barra_spotlight" => 15.0,
-        "barra_siri" => 16.0,
-        "barra_ia" => return IA_W.get().max(9.0 + 2.0 * pad()),
-        "barra_foco" => 15.0,
+        "barra_spotlight" => larg_sym("magnifyingglass", LUPA_PT_SEQUOIA, 15.0),
+        "barra_siri" => larg_sym("apple.intelligence", 14.5, 16.0),
+        "barra_ia" => return IA_W.get().max(9.0 + 2.0 * pad_item()),
+        "barra_foco" => larg_sym("moon.fill", 14.0, 15.0),
         "barra_teclado" => s().tf_badge.clone().map(|tfb| 15f32.max(ui::text_width(&tfb, &input_badge(st.hkl)) + 7.0)).unwrap_or(15.0),
         "barra_teclado_toque" => 18.0,
         _ => 9.0,
     };
-    w + 2.0 * pad()
+    w + 2.0 * pad_item()
+}
+/// o símbolo do som: os fones, o alto-falante cortado (mudo) ou com as ondas
+fn largura_som(fones: bool, mudo: bool) -> f32 {
+    if fones {
+        larg_sym("headphones", 16.0, 16.0)
+    } else if mudo {
+        larg_sym("speaker.slash.fill", 14.0, 21.0)
+    } else {
+        larg_sym("speaker.wave.3.fill", 14.0, 21.0)
+    }
 }
 /// um passo do arrasto de um item da barra: com o ponteiro em cima da barra principal, o vão abre entre os dois itens
 /// mais perto; fora dela, fecha
