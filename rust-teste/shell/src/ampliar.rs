@@ -348,6 +348,11 @@ fn check_ready(an: &mut Anim, now: u32) -> bool {
         return false; // ainda se mexendo
     }
     let el = now.wrapping_sub(an.poll_start);
+    if an.flags & 8 != 0 && shell::setting("ampliar_esperar_layout", "0") != "1" {
+        // pedido do usuário (16/12): a janela de verdade aparece logo no fim da animação, como no Windows, mesmo que o
+        // Chrome/Electron mostrem por um instante a imagem velha; ampliar_esperar_layout=1 volta a esperar o layout novo
+        return true;
+    }
     if an.flags & 8 != 0 {
         // limite de 500 ms (era 1,2 s): nos apps escuros (Claude, Discord) a comparação com a foto de antes quase nunca
         // via o layout novo e a foto ficava os 1,2 s inteiros na tela (Discord, 16/12)
