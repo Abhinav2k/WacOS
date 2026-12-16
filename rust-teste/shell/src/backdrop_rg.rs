@@ -497,6 +497,10 @@ pub mod rg {
             dump(); // diagnóstico: grava o fundo montado e cada janela em bin\vidro-*.bmp
             return LRESULT(1);
         }
+        if m == reg_msg("ShellVidroFoto") {
+            // diagnóstico: salva o fundo montado do vidro (o que as peças leem) em vidro-fundo.bmp, ao lado do log
+            return LRESULT(foto_fundo() as isize);
+        }
         if m == reg_msg("ShellVidroMesaPreta") {
             // teste do issue #31: a mesa capturada preta
             r.finge_mesa_preta = w.0 != 0;
@@ -1239,6 +1243,47 @@ pub mod rg {
                 }
             }
         }
+    }
+    /// diagnóstico (mensagem ShellVidroFoto): a tela montada inteira em vidro-fundo.bmp, na pasta do log
+    unsafe fn foto_fundo() -> bool {
+        let r = rg();
+        let (Some(d3d), Some(ctx), Some(t)) = (&r.d3d, &r.ctx, &r.tex) else {
+            log!("vidro real: foto do fundo sem tela montada");
+            return false;
+        };
+        let mut d = D3D11_TEXTURE2D_DESC::default();
+        t.GetDesc(&mut d);
+        let s = D3D11_TEXTURE2D_DESC { Width: d.Width, Height: d.Height, MipLevels: 1, ArraySize: 1, Format: d.Format, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_STAGING, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, ..Default::default() };
+        let mut st_: Option<ID3D11Texture2D> = None;
+        if d3d.CreateTexture2D(&s, None, Some(&mut st_)).is_err() {
+            return false;
+        }
+        let Some(st_) = st_ else { return false };
+        ctx.CopyResource(&st_, t);
+        let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+        if ctx.Map(&st_, 0, D3D11_MAP_READ, 0, Some(&mut m)).is_err() {
+            return false;
+        }
+        let (w, h) = (d.Width as usize, d.Height as usize);
+        let mut out = Vec::with_capacity(54 + w * h * 4);
+        let tam = (54 + w * h * 4) as u32;
+        out.extend_from_slice(b"BM");
+        out.extend_from_slice(&tam.to_le_bytes());
+        out.extend_from_slice(&[0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0]);
+        out.extend_from_slice(&(w as i32).to_le_bytes());
+        out.extend_from_slice(&(-(h as i32)).to_le_bytes());
+        out.extend_from_slice(&[1, 0, 32, 0, 0, 0, 0, 0]);
+        out.extend_from_slice(&((w * h * 4) as u32).to_le_bytes());
+        out.extend_from_slice(&[0u8; 16]);
+        for y in 0..h {
+            let linha = std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), w * 4);
+            out.extend_from_slice(linha);
+        }
+        ctx.Unmap(&st_, 0);
+        let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+        let ok = std::fs::write(dir.join("vidro-fundo.bmp"), &out).is_ok();
+        log!("vidro real: foto do fundo {}x{} formato {} gravada={ok}; papel={} chave={:X}; capturas: {}", w, h, d.Format.0, r.papel.is_some(), r.papel_key, r.caps.iter().map(|c| format!("{}{}", class_of(c.hwnd()), if c.mesa { "(mesa)" } else { "" })).collect::<Vec<_>>().join(", "));
+        ok
     }
     /// 9 pontos do quadro da mesa (cópia mínima para a CPU): todos quase pretos = a captura veio preta
     unsafe fn quadro_preto(t: &ID3D11Texture2D, w: u32, h: u32) -> bool {
