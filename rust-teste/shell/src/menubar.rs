@@ -730,8 +730,48 @@ fn taxa(bytes_s: f64) -> String {
 }
 /// o que a barra mostra do uso do sistema (bits: 1 CPU, 2 GPU, 4 memória, 8 disco, 16 rede)
 static USO_QUER: AtomicI32 = AtomicI32::new(0);
+// O relogio da barra pede o status a cada segundo. Nao deixe as teclas de volume encurtarem esse intervalo.
+fn usage_sample_due(last: &mut Option<(u32, i32)>, now: u32, mask: i32) -> bool {
+    if last.is_some_and(|(at, old_mask)| old_mask == mask && now.wrapping_sub(at) < 900) {
+        return false;
+    }
+    *last = Some((now, mask));
+    true
+}
+
+#[cfg(test)]
+mod usage_sample_tests {
+    use super::usage_sample_due;
+
+    #[test]
+    fn repeated_volume_refreshes_do_not_advance_the_sample() {
+        let mut last = None;
+        assert!(usage_sample_due(&mut last, 1_000, 19));
+        for now in (1_015..1_900).step_by(15) {
+            assert!(!usage_sample_due(&mut last, now, 19));
+        }
+        assert!(usage_sample_due(&mut last, 1_985, 19));
+    }
+
+    #[test]
+    fn configuration_changes_sample_immediately() {
+        let mut last = None;
+        assert!(usage_sample_due(&mut last, 0, 0));
+        assert!(usage_sample_due(&mut last, 1, 19));
+        assert!(!usage_sample_due(&mut last, 2, 19));
+    }
+
+    #[test]
+    fn timing_survives_tick_count_wraparound() {
+        let mut last = Some((u32::MAX - 499, 19));
+        assert!(!usage_sample_due(&mut last, 399, 19));
+        assert!(usage_sample_due(&mut last, 400, 19));
+    }
+}
+
 #[derive(Default)]
 struct Uso {
+    last_sample: Option<(u32, i32)>,
     ocioso0: u64,
     total0: u64,
     pdh: Option<(isize, isize)>,
@@ -745,6 +785,9 @@ struct Uso {
 fn ler_uso(st: &mut Status, u: &mut Uso) {
     let q = USO_QUER.load(Ordering::Relaxed);
     unsafe {
+        if !usage_sample_due(&mut u.last_sample, GetTickCount(), q) {
+            return;
+        }
         if q & 1 != 0 {
             // CPU: tempo ocupado entre duas leituras
             let (mut fi, mut fk, mut fu) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
