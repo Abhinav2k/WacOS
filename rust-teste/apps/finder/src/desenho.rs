@@ -632,10 +632,8 @@ pub unsafe fn draw_lights(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush) {
         let lit = lit && !(k == 1 && s().pick.on);
         b.SetColor(&if lit {
             fill[k]
-        } else if dark {
-            col(0.24, 0.24, 0.25, 1.0)
         } else {
-            col(0.839, 0.839, 0.839, 1.0)
+            semaforo::apagado(dark)
         });
         rt.FillEllipse(&ell(c, 7.0, 7.0), b);
         semaforo::gloss(rt, c, 7.0, b);
