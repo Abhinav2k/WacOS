@@ -435,6 +435,8 @@ struct Ctrl {
     heic_i: Option<usize>,
     heic_gerando: bool,
     ultimo_desejado: Option<Estado>,
+    /// o motor caiu (código que não é 0 nem 2): na 3ª vez seguida desiste até trocar de papel
+    quedas: u32,
 }
 static CTRL: Global<Option<Ctrl>> = Global::new(None);
 static HEIC_META: Mutex<Option<(u32, fmt::Heic)>> = Mutex::new(None);
@@ -459,6 +461,7 @@ fn ctrl() -> &'static mut Ctrl {
         heic_i: None,
         heic_gerando: false,
         ultimo_desejado: None,
+        quedas: 0,
     })
 }
 fn ler_config() -> Config {
@@ -508,6 +511,7 @@ fn aplicar_config(c: Config) {
         st.heic_at = None;
         st.heic_i = None;
         st.ultimo_desejado = None;
+        st.quedas = 0;
         if c.caminho.is_empty() {
             log!("papel dinâmico: desligado");
             definir_parado("");
@@ -732,8 +736,16 @@ pub fn tique() {
     if let Some(ch) = st.filho.as_mut() {
         if let Ok(Some(s)) = ch.try_wait() {
             log!("papel dinâmico: motor saiu ({:?})", s.code());
-            if s.code() == Some(2) {
-                st.falhou = true;
+            match s.code() {
+                Some(0) => st.quedas = 0,
+                Some(2) => st.falhou = true,
+                _ => {
+                    st.quedas += 1;
+                    if st.quedas >= 3 {
+                        log!("papel dinâmico: o motor caiu {} vezes seguidas; fica o quadro parado até trocar de papel", st.quedas);
+                        st.falhou = true;
+                    }
+                }
             }
             st.filho = None;
             st.motor_wnd = HWND::default();
