@@ -4124,7 +4124,9 @@ fn row_at(p: Ponto) -> i32 {
         return -1;
     }
     let y = p.y - list_top() + st.scroll;
-    st.rows.iter().position(|r| r.res >= 0 && p.x >= r.r.left && p.x < r.r.right && y >= r.r.top && y < r.r.bottom).map(|x| x as i32).unwrap_or(-1)
+    // as linhas de modo (Aplicativos, Arquivos, Ações, Área de Transferência) não têm res: sem elas aqui o clique
+    // caía no vazio e a categoria só acendia no hover (Blitz, builds 70-71)
+    st.rows.iter().position(|r| (r.res >= 0 || r.ty == RowType::Mode) && p.x >= r.r.left && p.x < r.r.right && y >= r.r.top && y < r.r.bottom).map(|x| x as i32).unwrap_or(-1)
 }
 /// Um clique abre o app, como no Mac (antes o primeiro só selecionava). Arquivos e pastas: o primeiro seleciona
 fn abre_ao_soltar(k: Kind, na_mesma: bool, ja_era: bool) -> bool {
