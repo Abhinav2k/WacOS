@@ -169,6 +169,8 @@ fn lay(st: &S) -> Lay {
 /// texto com a linha de base em `base`, entre x0 e x1 (alinhamento do formato)
 unsafe fn texto_base(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, x0: f32, x1: f32, base: f32, tf: &IDWriteTextFormat, c: Cor) {
     let Ok(l) = ui::dw().CreateTextLayout(&w(t), tf, (x1 - x0).max(1.0), 64.0) else { return };
+    // o formato vem centrado na vertical: aqui a linha fica no topo, para a base cair em `base`
+    let _ = l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     let mut lm = [DWRITE_LINE_METRICS::default(); 2];
     let mut n = 0u32;
     let _ = l.GetLineMetrics(Some(&mut lm), &mut n);
