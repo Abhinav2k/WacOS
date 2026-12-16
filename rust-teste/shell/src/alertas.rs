@@ -1147,8 +1147,8 @@ fn take_message(dlg: HWND) {
     show((wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2);
     log!("alertas: caixa de mensagem de {cap} no alerta do Mac ({} botão(ões))", btns.len());
 }
-fn medir() {
-    let st = g();
+/// a largura do texto e as fontes do título e da mensagem do tema atual
+fn formatos() -> (f32, IDWriteTextFormat, IDWriteTextFormat) {
     let inner = if leo() {
         L_W - L_TX - 20.0
     } else if golden_wide() {
@@ -1166,6 +1166,11 @@ fn medir() {
         let al = if golden() { DWRITE_TEXT_ALIGNMENT_LEADING } else { DWRITE_TEXT_ALIGNMENT_CENTER };
         (fmt(13.0, if golden_wide() { DWRITE_FONT_WEIGHT_NORMAL } else { DWRITE_FONT_WEIGHT_BOLD }, al, true), fmt(if golden() { 13.0 } else { 11.0 }, DWRITE_FONT_WEIGHT_NORMAL, al, true))
     };
+    (inner, tt, ti)
+}
+fn medir() {
+    let st = g();
+    let (inner, tt, ti) = formatos();
     st.title_h = text_h(&st.title, &tt, inner);
     st.info_h = text_h(&st.info, &ti, inner);
     st.hover = -1;
@@ -1175,6 +1180,23 @@ fn medir() {
         let i = st.icon_of.clone();
         st.icon_of = "\u{0}".into();
         set_icon(&i);
+    }
+}
+/// issue #605: uma mensagem enorme (a pilha de um erro do .NET) deixava o alerta mais alto que a tela, com o botão fora
+/// dela. O texto da mensagem é cortado (com "…") até o alerta caber em max_h
+fn cortar_info(max_h: f32) {
+    let st = g();
+    let mut n = 0;
+    while panel_h() > max_h && n < 40 {
+        let chars: Vec<char> = st.info.trim_end_matches('…').chars().collect();
+        if chars.len() < 20 {
+            break;
+        }
+        let keep = chars.len() * 4 / 5;
+        st.info = format!("{}…", chars[..keep].iter().collect::<String>().trim_end());
+        let (inner, _, ti) = formatos();
+        st.info_h = text_h(&st.info, &ti, inner);
+        n += 1;
     }
 }
 fn show(mut cx: i32, mut cy: i32) {
@@ -1198,8 +1220,17 @@ fn show(mut cx: i32, mut cy: i32) {
         }
         // a escala do monitor onde vai abrir (a da janela pode ser a de outro monitor ainda: abria cortado)
         let k = if g().foto { sc() } else { ui::scale_mon(MonitorFromPoint(POINT { x: cx, y: cy }, MONITOR_DEFAULTTOPRIMARY)) };
+        let mut mw = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let tem_mon = GetMonitorInfoW(MonitorFromPoint(POINT { x: cx, y: cy }, MONITOR_DEFAULTTOPRIMARY), &mut mw).as_bool() && !g().foto;
+        if tem_mon {
+            cortar_info((mw.rcWork.bottom - mw.rcWork.top) as f32 / k * 0.9);
+        }
         let (wpx, hpx) = ((aw() * k).round() as i32, (panel_h() * k).round() as i32);
-        let (x, y) = (cx - wpx / 2, cy - hpx / 2);
+        let (x, mut y) = (cx - wpx / 2, cy - hpx / 2);
+        if tem_mon {
+            // dentro da área de trabalho do monitor: o botão nunca fica fora da tela
+            y = y.min(mw.rcWork.bottom - hpx).max(mw.rcWork.top);
+        }
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
         let _ = SetWindowPos(st.back, st.wnd, x, y, wpx, hpx, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         shadow_show(x, y, wpx, hpx, k, alert_r());
