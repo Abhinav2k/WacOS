@@ -1389,3 +1389,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"Copy a wallpaper's link and click here: Steam opens its page so you can subscribe." },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"The copied link has no Steam Workshop number. Copy the Subscribe in Steam Workshop link from the wallpaper's page." },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"Waiting for Steam to download the wallpaper. It switches on by itself when the download finishes." },
+{ L"Interativos do WacOS", L"WacOS Interactive" },
+{ L"Partículas", L"Particles" },
+{ L"Ondas", L"Waves" },
+{ L"Constelação", L"Constellation" },
+{ L"Tinta", L"Ink" },

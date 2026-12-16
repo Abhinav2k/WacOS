@@ -3346,3 +3346,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"拷貝背景圖片的連結並按一下這裡:Steam 會打開它的頁面供你訂閱。" },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"拷貝的連結中沒有 Steam 工作坊編號。請從背景圖片頁面拷貝「Subscribe in Steam Workshop」連結。" },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"正在等待 Steam 下載背景圖片。下載完成後會自動啟用。" },
+{ L"Interativos do WacOS", L"WacOS 互動背景" },
+{ L"Partículas", L"粒子" },
+{ L"Ondas", L"波浪" },
+{ L"Constelação", L"星座" },
+{ L"Tinta", L"墨水" },

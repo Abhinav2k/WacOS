@@ -1343,3 +1343,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"Skopiuj link do tapety i kliknij tutaj: Steam otworzy jej stronę, aby ją zasubskrybować." },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"Skopiowany link nie ma numeru Warsztatu Steam. Skopiuj link Subscribe in Steam Workshop ze strony tapety." },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"Czekam, aż Steam pobierze tapetę. Włączy się sama po zakończeniu pobierania." },
+{ L"Interativos do WacOS", L"Interaktywne WacOS" },
+{ L"Partículas", L"Cząsteczki" },
+{ L"Ondas", L"Fale" },
+{ L"Constelação", L"Konstelacja" },
+{ L"Tinta", L"Atrament" },

@@ -1572,6 +1572,14 @@ fn build_secs() -> Vec<Sec> {
         }
         secs.push(Sec { title: folder_display_name(&dir), folder: Some(dir), items: Rc::new(items) });
     }
+    // os papéis interativos que vêm com o WacOS (bin\papeis: páginas que reagem ao mouse e ao clique)
+    let papeis = [comum::exe_dir().join("papeis"), comum::install_dir().join("bin").join("papeis")].into_iter().find(|p| p.is_dir());
+    if let Some(dir) = papeis {
+        let it: Vec<Item> = itens_da_pasta(&dir.to_string_lossy()).into_iter().map(|(p, t, pv)| Item { path: format!("*dinamico*{p}"), label: tr(&t), dark: None, collage: if pv.is_empty() { Vec::new() } else { vec![pv] } }).collect();
+        if !it.is_empty() {
+            secs.push(Sec { title: "Interativos do WacOS".into(), folder: None, items: Rc::new(it) });
+        }
+    }
     // as pastas adicionadas no papel dinâmico (Wallpaper Engine, Lively, vídeos): uma seção cada, com Remover
     for dir in pastas_dinamicas() {
         let it: Vec<Item> = itens_da_pasta(&dir).into_iter().map(|(p, t, pv)| Item { path: format!("*dinamico*{p}"), label: t, dark: None, collage: if pv.is_empty() { Vec::new() } else { vec![pv] } }).collect();
@@ -1781,7 +1789,7 @@ pub fn fundo() -> Page {
                     if let Some(b) = it.collage.first().and_then(|f| bitmap_from_file(f, 256)) {
                         draw_cover(c, &b, t, 6.0);
                     }
-                    if dyn_atual.eq_ignore_ascii_case(dir) {
+                    if dyn_atual.replace('/', "\\").trim_end_matches('\\').eq_ignore_ascii_case(dir.replace('/', "\\").trim_end_matches('\\')) {
                         stroke_rr(c, inflate(t, 2.5), 8.0, c.accent, 2.5);
                     }
                     crate::text_raw(c, &it.label, rf(t.left, t.bottom + 3.0, t.right, t.bottom + LABEL), &c.note_center, c.text);

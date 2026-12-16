@@ -1343,3 +1343,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"Copiez le lien d’un fond d’écran et cliquez ici : Steam ouvre sa page pour vous abonner." },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"Le lien copié ne contient pas le numéro du Steam Workshop. Copiez le lien Subscribe in Steam Workshop de la page du fond d’écran." },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"En attente du téléchargement par Steam. Le fond d’écran s’activera tout seul à la fin du téléchargement." },
+{ L"Interativos do WacOS", L"Interactifs de WacOS" },
+{ L"Partículas", L"Particules" },
+{ L"Ondas", L"Vagues" },
+{ L"Constelação", L"Constellation" },
+{ L"Tinta", L"Encre" },

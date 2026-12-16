@@ -89,6 +89,9 @@ foreach ($g in 'WacOSGancho.dll', 'WacOSGancho32.dll') {
     $c = @("$repo\bin\$g", "$principal\bin\$g") | Where-Object { Test-Path $_ } | Select-Object -First 1
     if ($c) { Copy-Item $c $bin -Force } else { Write-Warning "sem $g do C++ (rode build.cmd janelas no repositório principal)" }
 }
+# os papéis de parede interativos do WacOS (Ajustes > Papel de Parede > Interativos do WacOS), dentro de bin\ para o
+# instalador e a atualização levarem junto
+robocopy (Join-Path $aqui 'recursos\papeis') (Join-Path $bin 'papeis') /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
 # o pacote como o do C++ (o WacOSSetup ao lado de bin\ instala daqui para %LOCALAPPDATA%\Programs\WacOS-Rust):
 # icones\: o repositório não tem tudo (leopard\ e goldengate\ saem do pacote montado no PC), então a base é o
 # icones\ da instalação do C++, e o do repositório por cima; sons\ e o cursor também vêm da instalação do C++

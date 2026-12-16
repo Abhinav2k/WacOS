@@ -1548,3 +1548,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"انسخ رابط خلفية وانقر هنا: يفتح Steam صفحتها للاشتراك." },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"الرابط المنسوخ لا يحتوي على رقم ورشة Steam. انسخ رابط Subscribe in Steam Workshop من صفحة الخلفية." },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"في انتظار أن ينزّل Steam الخلفية. ستعمل تلقائيًا عند اكتمال التنزيل." },
+{ L"Interativos do WacOS", L"خلفيات WacOS التفاعلية" },
+{ L"Partículas", L"جسيمات" },
+{ L"Ondas", L"أمواج" },
+{ L"Constelação", L"كوكبة" },
+{ L"Tinta", L"حبر" },

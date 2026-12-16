@@ -1343,3 +1343,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"Copia il link di uno sfondo e fai clic qui: Steam apre la sua pagina per l’iscrizione." },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"Il link copiato non contiene il numero dello Steam Workshop. Copia il link Subscribe in Steam Workshop dalla pagina dello sfondo." },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"In attesa che Steam scarichi lo sfondo. Si attiverà da solo al termine del download." },
+{ L"Interativos do WacOS", L"Interattivi di WacOS" },
+{ L"Partículas", L"Particelle" },
+{ L"Ondas", L"Onde" },
+{ L"Constelação", L"Costellazione" },
+{ L"Tinta", L"Inchiostro" },

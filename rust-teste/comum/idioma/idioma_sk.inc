@@ -3089,3 +3089,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"Skopírujte odkaz na tapetu a kliknite sem: Steam otvorí jej stránku na odber." },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"Skopírovaný odkaz nemá číslo Steam Workshopu. Skopírujte odkaz Subscribe in Steam Workshop zo stránky tapety." },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"Čaká sa, kým Steam stiahne tapetu. Zapne sa sama, keď sa sťahovanie skončí." },
+{ L"Interativos do WacOS", L"Interaktívne WacOS" },
+{ L"Partículas", L"Častice" },
+{ L"Ondas", L"Vlny" },
+{ L"Constelação", L"Súhvezdie" },
+{ L"Tinta", L"Atrament" },

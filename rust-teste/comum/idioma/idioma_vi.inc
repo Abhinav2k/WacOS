@@ -1386,3 +1386,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"Sao chép liên kết của một hình nền rồi bấm vào đây: Steam mở trang của nó để bạn đăng ký." },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"Liên kết đã sao chép không có số Steam Workshop. Hãy sao chép liên kết Subscribe in Steam Workshop từ trang của hình nền." },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"Đang chờ Steam tải hình nền. Hình nền sẽ tự bật khi tải xong." },
+{ L"Interativos do WacOS", L"Tương tác của WacOS" },
+{ L"Partículas", L"Hạt" },
+{ L"Ondas", L"Sóng" },
+{ L"Constelação", L"Chòm sao" },
+{ L"Tinta", L"Mực" },

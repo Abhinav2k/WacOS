@@ -109,6 +109,10 @@ pub struct Motor {
     pub falhou: bool,
     parado_feito: bool,
     acordou: Option<Instant>,
+    /// mouse repassado à página web: o último ponto, o botão esquerdo e a janela do Chromium de cada tela
+    mouse: Option<(POINT, bool)>,
+    mouse_alvos: Vec<HWND>,
+    mouse_t: u32,
 }
 impl Drop for Motor {
     fn drop(&mut self) {
@@ -135,6 +139,9 @@ impl Motor {
             falhou: false,
             parado_feito: false,
             acordou: None,
+            mouse: None,
+            mouse_alvos: Vec::new(),
+            mouse_t: 0,
             cfg,
         };
         match fmt::resolver(&m.cfg.caminho) {
@@ -190,6 +197,14 @@ impl Motor {
                 _ => 8,
             },
             Some(Tipo::Animada) => self.anim_prox.saturating_duration_since(Instant::now()).as_millis() as u32,
+            // página web: o mouse é conferido no ritmo da tela enquanto está sobre a mesa (16 ms), senão 100 ms
+            Some(Tipo::Web) => {
+                if self.mouse.is_some() {
+                    16
+                } else {
+                    100
+                }
+            }
             _ => 250,
         };
         ate.max(1)
@@ -825,7 +840,80 @@ impl Motor {
         }
         true
     }
+    /// a janela do Chromium (Chrome_RenderWidgetHostHWND) dentro de uma janela do papel: é ela que recebe o mouse
+    fn janela_chromium(h: HWND) -> HWND {
+        unsafe extern "system" fn cb(c: HWND, l: LPARAM) -> BOOL {
+            if shell::class_name(c) == "Chrome_RenderWidgetHostHWND" {
+                *(l.0 as *mut HWND) = c;
+                return FALSE;
+            }
+            TRUE
+        }
+        let mut achou = HWND::default();
+        unsafe {
+            let _ = EnumChildWindows(h, Some(cb), LPARAM(&mut achou as *mut _ as isize));
+        }
+        achou
+    }
+    /// Papel interativo (como no Lively e no Wallpaper Engine): a página fica embaixo da mesa e não recebe o mouse. O
+    /// motor lê o cursor e o botão esquerdo e, com o cursor sobre a mesa (o vazio dela ou um ícone: a mesa é
+    /// transparente), repassa movimento e clique para a janela do Chromium. Com uma janela por cima, nada é repassado.
+    fn web_mouse(&mut self) {
+        if self.mouse_alvos.len() != self.telas.len() || self.mouse_alvos.iter().any(|h| h.0.is_null() || !unsafe { IsWindow(*h).as_bool() }) {
+            self.mouse_alvos = self.telas.iter().map(|t| Self::janela_chromium(t.h)).collect();
+        }
+        let teste = TESTE.lock().unwrap().is_some();
+        let (p, botao) = if teste {
+            // teste: o cursor de mentira passeia pelo monitor de teste e clica a cada 2 s
+            self.mouse_t = self.mouse_t.wrapping_add(1);
+            let Some(r) = self.telas.first().map(|t| t.r) else { return };
+            let k = self.mouse_t as f32 / 30.0;
+            let p = POINT { x: r.left + ((r.right - r.left) as f32 * (0.5 + 0.4 * k.cos())) as i32, y: r.top + ((r.bottom - r.top) as f32 * (0.5 + 0.4 * (k * 1.3).sin())) as i32 };
+            (p, (self.mouse_t / 60) % 2 == 1)
+        } else {
+            let mut p = POINT::default();
+            unsafe {
+                let _ = GetCursorPos(&mut p);
+            }
+            // os botões trocados do Windows: o "esquerdo" físico continua o principal
+            let vk = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 { 0x02 } else { 0x01 };
+            (p, unsafe { comum::windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk) } as u16 & 0x8000 != 0)
+        };
+        let Some(i) = self.telas.iter().position(|t| p.x >= t.r.left && p.x < t.r.right && p.y >= t.r.top && p.y < t.r.bottom) else {
+            self.mouse = None;
+            return;
+        };
+        if !teste {
+            let raiz = unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) };
+            let c = shell::class_name(raiz);
+            if !(c == "SequoiaMesa" || c == CLASSE || c == "Progman" || c == "WorkerW") {
+                self.mouse = None;
+                return;
+            }
+        }
+        let alvo = self.mouse_alvos[i];
+        if alvo.0.is_null() {
+            return;
+        }
+        let r = self.telas[i].r;
+        let lp = LPARAM((((p.y - r.top) as u32 & 0xFFFF) << 16 | ((p.x - r.left) as u32 & 0xFFFF)) as isize);
+        let (antes, botao_antes) = self.mouse.map(|(a, b)| (Some(a), b)).unwrap_or((None, false));
+        unsafe {
+            if antes != Some(p) {
+                let _ = PostMessageW(alvo, WM_MOUSEMOVE, WPARAM(if botao { 0x0001 } else { 0 }), lp);
+            }
+            if botao && !botao_antes {
+                let _ = PostMessageW(alvo, WM_LBUTTONDOWN, WPARAM(0x0001), lp);
+            } else if !botao && botao_antes {
+                let _ = PostMessageW(alvo, WM_LBUTTONUP, WPARAM(0), lp);
+            }
+        }
+        self.mouse = Some((p, botao));
+    }
     fn web_passo(&mut self) {
+        if MOSTRANDO.load(Ordering::Relaxed) {
+            self.web_mouse();
+        }
         // a página só aparece depois de carregada (antes disso a janela é preta); 15 s sem carregar: aparece assim mesmo
         if self.acordou.is_some_and(|a| a.elapsed() > Duration::from_secs(15)) {
             for t in &self.telas {

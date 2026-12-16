@@ -1343,3 +1343,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"배경화면 링크를 복사하고 여기를 클릭하면 Steam에서 구독할 수 있는 페이지가 열립니다." },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"복사한 링크에 Steam 창작마당 번호가 없습니다. 배경화면 페이지에서 'Subscribe in Steam Workshop' 링크를 복사하십시오." },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"Steam이 배경화면을 다운로드하기를 기다리는 중입니다. 다운로드가 끝나면 자동으로 켜집니다." },
+{ L"Interativos do WacOS", L"WacOS 인터랙티브" },
+{ L"Partículas", L"입자" },
+{ L"Ondas", L"물결" },
+{ L"Constelação", L"별자리" },
+{ L"Tinta", L"잉크" },

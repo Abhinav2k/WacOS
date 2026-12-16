@@ -1501,3 +1501,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"Bir duvar kâğıdının bağlantısını kopyalayıp buraya tıklayın: Steam abone olmanız için sayfasını açar." },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"Kopyalanan bağlantıda Steam Atölyesi numarası yok. Duvar kâğıdının sayfasından Subscribe in Steam Workshop bağlantısını kopyalayın." },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"Steam'in duvar kâğıdını indirmesi bekleniyor. İndirme bitince kendiliğinden açılır." },
+{ L"Interativos do WacOS", L"WacOS Etkileşimli" },
+{ L"Partículas", L"Parçacıklar" },
+{ L"Ondas", L"Dalgalar" },
+{ L"Constelação", L"Takımyıldız" },
+{ L"Tinta", L"Mürekkep" },

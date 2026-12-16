@@ -1345,3 +1345,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"Скопируйте ссылку на обои и нажмите здесь: Steam откроет их страницу для подписки." },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"В скопированной ссылке нет номера Мастерской Steam. Скопируйте ссылку Subscribe in Steam Workshop со страницы обоев." },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"Ожидание загрузки обоев в Steam. Они включатся сами, когда загрузка завершится." },
+{ L"Interativos do WacOS", L"Интерактивные WacOS" },
+{ L"Partículas", L"Частицы" },
+{ L"Ondas", L"Волны" },
+{ L"Constelação", L"Созвездие" },
+{ L"Tinta", L"Чернила" },

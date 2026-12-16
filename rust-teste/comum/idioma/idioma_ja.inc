@@ -1343,3 +1343,8 @@
 { L"Copie o link de um papel e clique aqui: o Steam abre a página dele para assinar.", L"壁紙のリンクをコピーしてここをクリックすると、Steamでそのページが開き、サブスクライブできます。" },
 { L"O link copiado não tem o número do Steam Workshop. Copie o link Subscribe in Steam Workshop da página do papel.", L"コピーしたリンクにSteamワークショップの番号がありません。壁紙のページから「Subscribe in Steam Workshop」のリンクをコピーしてください。" },
 { L"Esperando o Steam baixar o papel de parede. Ele entra sozinho quando o download terminar.", L"Steamが壁紙をダウンロードするのを待っています。ダウンロードが終わると自動的に切り替わります。" },
+{ L"Interativos do WacOS", L"WacOSのインタラクティブ" },
+{ L"Partículas", L"パーティクル" },
+{ L"Ondas", L"波" },
+{ L"Constelação", L"星座" },
+{ L"Tinta", L"インク" },
