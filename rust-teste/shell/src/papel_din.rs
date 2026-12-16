@@ -1140,10 +1140,11 @@ pub fn teste(caminho: &str, saida: &str) -> i32 {
     ok &= mostrando();
     // 7. desligado
     aplicar_config(Config::default());
-    let ms = espera(&|| ctrl().filho.is_none() && !mostrando(), 4000);
-    bomba(500);
+    let t7 = Instant::now();
+    let _ = espera(&|| ctrl().filho.is_none() && !mostrando(), 4000);
+    let _ = espera(&|| unsafe { WaitForSingleObject(hp2, 0) == WAIT_OBJECT_0 }, 3000);
     let vivo = unsafe { WaitForSingleObject(hp2, 0) != WAIT_OBJECT_0 };
-    anota!("7. desligado: motor fechado em {ms} ms (ainda rodando: {vivo}); quadro parado {:?}", parado());
+    anota!("7. desligado: o processo do motor saiu em {} ms (ainda rodando: {vivo}); quadro parado {:?}", t7.elapsed().as_millis(), parado());
     ok &= !vivo && parado().is_none();
     unsafe {
         let _ = CloseHandle(hp2);
