@@ -4474,6 +4474,22 @@ pub fn update_async() {
         }
     }
 }
+/// janela que nunca é o app que a pessoa vê (issue #387): invisível, sem área (0×0) ou escondida pelo DWM. Utilitários do
+/// fabricante (ASUS AsHotplugCtrl, AsHDRControl) ganham o foco assim, e a barra mostrava o menu chinês deles
+fn janela_fantasma(h: HWND) -> bool {
+    unsafe {
+        if !IsWindowVisible(h).as_bool() {
+            return true;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(h, &mut r).is_ok() && (r.right - r.left <= 0 || r.bottom - r.top <= 0) {
+            return true;
+        }
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, 4);
+        cloaked != 0
+    }
+}
 pub fn update() {
     unsafe {
         // na foto a janela da frente é a mesa (o Finder ativo), sem olhar o PC
@@ -4488,7 +4504,7 @@ pub fn update() {
             if desktop {
                 s().finder_active = true;
                 s().fg = HWND::default();
-            } else if fg != s().fg && !IsIconic(fg).as_bool() {
+            } else if fg != s().fg && !IsIconic(fg).as_bool() && !janela_fantasma(fg) {
                 // uma janela minimizada nunca é o app ativo: o Windows pode dar o foco a uma por um instante
                 // quando uma janela nossa se esconde (Launchpad fecha sem devolver o foco à mesa) e a barra
                 // piscava o nome dela (bug 3)
