@@ -368,6 +368,10 @@ fn show() {
         st.visible = true;
         paint();
         let _ = SetWindowPos(st.back, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
+        if st.glass {
+            // a área reservada passa a ser a deste monitor/tamanho (a próxima abertura já acha tudo capturado)
+            crate::backdrop::rg::manter_area(st.back.0 as isize, Some(RECT { left: x, top: y, right: x + wpx, bottom: y + hpx }));
+        }
         // mostra só depois que o vidro redesenhado chegou à tela (senão a janela antiga aparecia por um quadro)
         if st.glass {
             backdrop::after_commit(st.wnd, WM_SHOWNOW);
@@ -509,6 +513,18 @@ pub fn create(hi: HINSTANCE) -> bool {
     apps::ours().push(st.wnd);
     apps::ours().push(st.back);
     st.s.hwnd = st.wnd;
+    if st.glass {
+        // o vidro real já monta e captura o meio da tela principal (onde o seletor abre): antes, no Alt+Tab, o vidro
+        // aparecia com o papel de parede e só depois mostrava a janela da frente (Discord, 16/12)
+        unsafe {
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+            let m = mi.rcMonitor;
+            let (w, h) = (m.right - m.left, m.bottom - m.top);
+            let faixa = RECT { left: m.left + w * 3 / 100, top: m.top + h * 35 / 100, right: m.right - w * 3 / 100, bottom: m.top + h * 65 / 100 };
+            crate::backdrop::rg::manter_area(st.back.0 as isize, Some(faixa));
+        }
+    }
     true
 }
 pub fn is_active() -> bool {
