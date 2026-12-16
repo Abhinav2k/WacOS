@@ -25,6 +25,8 @@ pub enum Tipo {
     Web,
     /// só uma imagem parada (a prévia de uma cena do Wallpaper Engine, uma foto)
     Imagem,
+    /// um programa (.exe) que desenha o papel: "application" do Wallpaper Engine, app/Unity/Godot do Lively
+    App,
 }
 
 #[derive(Clone, Debug)]
@@ -35,6 +37,8 @@ pub struct Fonte {
     pub titulo: String,
     /// a prévia que o projeto traz (Wallpaper Engine / Lively), para o quadro parado
     pub previa: String,
+    /// argumentos do programa (só no App)
+    pub args: String,
 }
 
 const VIDEO: [&str; 8] = ["mp4", "m4v", "webm", "mov", "mkv", "wmv", "avi", "mpg"];
@@ -77,7 +81,7 @@ pub fn resolver(caminho: &str) -> std::result::Result<Fonte, String> {
         return Err("vazio".into());
     }
     if caminho.starts_with("http://") || caminho.starts_with("https://") {
-        return Ok(Fonte { tipo: Tipo::Web, arquivo: caminho.into(), titulo: caminho.into(), previa: String::new() });
+        return Ok(Fonte { tipo: Tipo::Web, arquivo: caminho.into(), titulo: caminho.into(), previa: String::new(), args: String::new() });
     }
     let p = std::path::Path::new(caminho);
     // escolheu o project.json / LivelyInfo.json: vale a pasta dele
@@ -117,7 +121,7 @@ pub fn resolver(caminho: &str) -> std::result::Result<Fonte, String> {
     } else if e == "heic" || e == "heif" {
         Tipo::Heic
     } else if e == "html" || e == "htm" {
-        return Ok(Fonte { tipo: Tipo::Web, arquivo: url_de_arquivo(caminho), titulo, previa: String::new() });
+        return Ok(Fonte { tipo: Tipo::Web, arquivo: url_de_arquivo(caminho), titulo, previa: String::new(), args: String::new() });
     } else if e == "png" || e == "apng" || e == "webp" {
         if animada(caminho) { Tipo::Animada } else { Tipo::Imagem }
     } else if IMAGEM.contains(&e.as_str()) {
@@ -125,7 +129,7 @@ pub fn resolver(caminho: &str) -> std::result::Result<Fonte, String> {
     } else {
         return Err(format!("formato não suportado: .{e}"));
     };
-    Ok(Fonte { tipo, arquivo: caminho.into(), titulo, previa: String::new() })
+    Ok(Fonte { tipo, arquivo: caminho.into(), titulo, previa: String::new(), args: String::new() })
 }
 
 /// a prévia como fonte: GIF anima, o resto fica parado
@@ -135,7 +139,7 @@ fn so_previa(pasta: &str, previa: &str, titulo: String, porque: &str) -> std::re
     }
     log!("papel dinâmico: {porque}; fica a prévia do projeto ({previa})");
     let tipo = if ext(previa) == "gif" || ((ext(previa) == "webp" || ext(previa) == "png") && animada(previa)) { Tipo::Animada } else { Tipo::Imagem };
-    Ok(Fonte { tipo, arquivo: previa.into(), titulo, previa: previa.into() })
+    Ok(Fonte { tipo, arquivo: previa.into(), titulo, previa: previa.into(), args: String::new() })
 }
 
 /// project.json do Wallpaper Engine (pasta steamapps\workshop\content\431960\<id> ou um projeto exportado)
@@ -146,10 +150,10 @@ fn projeto_wallpaper_engine(pasta: &str, v: &serde_json::Value) -> std::result::
     let titulo = v["title"].as_str().map(|s| s.to_string()).unwrap_or_else(|| nome(pasta));
     let arq = junta(pasta, file);
     match tipo.as_str() {
-        "video" if !file.is_empty() && std::path::Path::new(&arq).exists() => Ok(Fonte { tipo: Tipo::Video, arquivo: arq, titulo, previa }),
-        "web" if !file.is_empty() && std::path::Path::new(&arq).exists() => Ok(Fonte { tipo: Tipo::Web, arquivo: url_de_arquivo(&arq), titulo, previa }),
+        "video" if !file.is_empty() && std::path::Path::new(&arq).exists() => Ok(Fonte { tipo: Tipo::Video, arquivo: arq, titulo, previa, args: String::new() }),
+        "web" if !file.is_empty() && std::path::Path::new(&arq).exists() => Ok(Fonte { tipo: Tipo::Web, arquivo: url_de_arquivo(&arq), titulo, previa, args: String::new() }),
         "scene" => so_previa(pasta, &previa, titulo, "cenas do Wallpaper Engine (scene.pkg) ainda não são suportadas"),
-        "application" => so_previa(pasta, &previa, titulo, "papéis de parede \"application\" do Wallpaper Engine (um .exe) não são suportados"),
+        "application" if !file.is_empty() && std::path::Path::new(&arq).exists() && ext(&arq) == "exe" => Ok(Fonte { tipo: Tipo::App, arquivo: arq, titulo, previa, args: String::new() }),
         _ => so_previa(pasta, &previa, titulo, &format!("tipo \"{tipo}\" do Wallpaper Engine não suportado")),
     }
 }
@@ -165,11 +169,12 @@ fn projeto_lively(pasta: &str, v: &serde_json::Value) -> std::result::Result<Fon
     let arq = junta(pasta, &file);
     let existe = !file.is_empty() && std::path::Path::new(&arq).exists();
     match tipo {
-        7 | 10 if existe => Ok(Fonte { tipo: Tipo::Video, arquivo: arq, titulo, previa }),
-        8 if existe => Ok(Fonte { tipo: Tipo::Animada, arquivo: arq, titulo, previa }),
-        11 if existe => Ok(Fonte { tipo: if animada(&arq) || ext(&arq) == "gif" { Tipo::Animada } else { Tipo::Imagem }, arquivo: arq, titulo, previa }),
-        1 | 2 if existe => Ok(Fonte { tipo: Tipo::Web, arquivo: url_de_arquivo(&arq), titulo, previa }),
-        3 if file.starts_with("http") => Ok(Fonte { tipo: Tipo::Web, arquivo: file, titulo, previa }),
+        7 | 10 if existe => Ok(Fonte { tipo: Tipo::Video, arquivo: arq, titulo, previa, args: String::new() }),
+        8 if existe => Ok(Fonte { tipo: Tipo::Animada, arquivo: arq, titulo, previa, args: String::new() }),
+        11 if existe => Ok(Fonte { tipo: if animada(&arq) || ext(&arq) == "gif" { Tipo::Animada } else { Tipo::Imagem }, arquivo: arq, titulo, previa, args: String::new() }),
+        1 | 2 if existe => Ok(Fonte { tipo: Tipo::Web, arquivo: url_de_arquivo(&arq), titulo, previa, args: String::new() }),
+        0 | 5 | 6 | 9 if existe && ext(&arq) == "exe" => Ok(Fonte { tipo: Tipo::App, arquivo: arq, titulo, previa, args: campo("Arguments") }),
+        3 if file.starts_with("http") => Ok(Fonte { tipo: Tipo::Web, arquivo: file, titulo, previa, args: String::new() }),
         _ => so_previa(pasta, &previa, titulo, &format!("tipo {tipo} do Lively não suportado")),
     }
 }

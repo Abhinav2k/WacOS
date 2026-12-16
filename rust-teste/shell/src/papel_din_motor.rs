@@ -32,7 +32,7 @@ use comum::windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use webview2_com::{CapturePreviewCompletedHandler, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler, NavigationCompletedEventHandler};
+use webview2_com::{AddScriptToExecuteOnDocumentCreatedCompletedHandler, CapturePreviewCompletedHandler, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler, NavigationCompletedEventHandler};
 
 use crate::papel_din::{avisar, avisar_janelas, definir_parado, id_fonte, mostrar, pasta_dados, shell_pid, MotorCfg, CLASSE, K_POS, MOSTRANDO, TESTE};
 use crate::papel_din_formatos::{self as fmt, Tipo};
@@ -113,6 +113,11 @@ pub struct Motor {
     mouse: Option<(POINT, bool)>,
     mouse_alvos: Vec<HWND>,
     mouse_t: u32,
+    /// a página web quer o espectro do som (wallpaperRegisterAudioListener / livelyAudioListener)
+    web_audio: bool,
+    web_audio_at: Option<Instant>,
+    /// o programa do papel (tipo App) e a janela dele, presa na janela do papel
+    app: Option<(std::process::Child, HWND)>,
 }
 impl Drop for Motor {
     fn drop(&mut self) {
@@ -142,10 +147,13 @@ impl Motor {
             mouse: None,
             mouse_alvos: Vec::new(),
             mouse_t: 0,
+            web_audio: false,
+            web_audio_at: None,
+            app: None,
             cfg,
         };
         match fmt::resolver(&m.cfg.caminho) {
-            Ok(f) if matches!(f.tipo, Tipo::Video | Tipo::Animada | Tipo::Web) => {
+            Ok(f) if matches!(f.tipo, Tipo::Video | Tipo::Animada | Tipo::Web | Tipo::App) => {
                 log!("papel dinâmico (motor): {:?} {}", f.tipo, f.arquivo);
                 m.id = id_fonte(&f.arquivo);
                 m.parado_feito = std::path::Path::new(&format!("{}\\parado-{}.png", pasta_dados(), m.id)).exists();
@@ -205,6 +213,13 @@ impl Motor {
                     100
                 }
             }
+            Some(Tipo::App) => {
+                if self.mouse.is_some() || self.app.as_ref().is_some_and(|a| a.1.0.is_null()) {
+                    16
+                } else {
+                    100
+                }
+            }
             _ => 250,
         };
         ate.max(1)
@@ -217,6 +232,7 @@ impl Motor {
             Some(Tipo::Video) => self.video_passo(),
             Some(Tipo::Animada) => self.anim_passo(),
             Some(Tipo::Web) => self.web_passo(),
+            Some(Tipo::App) => self.app_passo(),
             _ => {}
         }
     }
@@ -235,6 +251,15 @@ impl Motor {
         }
     }
     fn pausar(&mut self) {
+        if self.tipo() == Some(Tipo::App) {
+            // um programa (Unity, Godot...) gasta como um jogo: pausado, fecha; volta quando a mesa aparecer
+            log!("papel dinâmico: pausado; o programa do papel fecha até a mesa voltar");
+            self.dormir();
+            return;
+        }
+        if self.web_audio {
+            crate::espectro::liga(false); // o som não é capturado com o papel parado
+        }
         log!("papel dinâmico: pausado (a mesa está coberta, um jogo na frente ou a tela apagada)");
         self.estado = Estado::Pausado;
         self.pausado_desde = Some(Instant::now());
@@ -252,6 +277,9 @@ impl Motor {
         }
     }
     fn retomar(&mut self) {
+        if self.web_audio {
+            crate::espectro::liga(true);
+        }
         log!("papel dinâmico: tocando de novo");
         self.estado = Estado::Tocando;
         self.pausado_desde = None;
@@ -316,9 +344,12 @@ impl Motor {
     fn criar_telas(&mut self) {
         let hi = unsafe { GetModuleHandleW(None).map(|m| HINSTANCE(m.0)).unwrap_or_default() };
         let nome = wz(CLASSE);
+        // sem superfície própria (a swap chain e o WebView2 desenham por cima); o programa (tipo App) é uma janela
+        // comum presa dentro da nossa e precisa dela, senão some
+        let ex = if self.tipo() == Some(Tipo::App) { WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE } else { WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP };
         for r in Self::monitores() {
             let h = unsafe {
-                CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, pc(&nome), w!("WacOS Papel de Parede"), WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, hi, None).unwrap_or_default()
+                CreateWindowExW(ex, pc(&nome), w!("WacOS Papel de Parede"), WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, hi, None).unwrap_or_default()
             };
             if h.0.is_null() {
                 continue;
@@ -391,6 +422,7 @@ impl Motor {
             Tipo::Video => self.abrir_video(&f.arquivo),
             Tipo::Animada => self.abrir_anim(&f.arquivo),
             Tipo::Web => self.abrir_web(&f.arquivo),
+            Tipo::App => self.abrir_app(&f.arquivo, &f.args),
             _ => false,
         };
         if !ok {
@@ -405,6 +437,11 @@ impl Motor {
     }
     /// solta tudo: a mesa volta a desenhar o quadro parado e só depois as janelas somem
     pub fn dormir(&mut self) {
+        if let Some((mut ch, _)) = self.app.take() {
+            // o programa do papel fecha junto (era nosso: foi aberto pelo motor)
+            let _ = ch.kill();
+            let _ = ch.wait();
+        }
         if let Some(v) = self.video.take() {
             unsafe {
                 let t = v.eng.GetCurrentTime();
@@ -781,6 +818,12 @@ impl Motor {
             })
             .collect();
         let (url, som, env_slot) = (url.to_string(), self.cfg.som, self.web_env.clone());
+        let (props, audio) = web_projeto(&url);
+        self.web_audio = audio;
+        if audio {
+            log!("papel dinâmico (motor): a página reage ao som; espectro ligado");
+            crate::espectro::liga(true);
+        }
         let pronto = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |res, env| {
             let Some(env) = env.filter(|_| res.is_ok()) else {
                 log!("papel dinâmico: WebView2 indisponível ({res:?})");
@@ -788,7 +831,7 @@ impl Motor {
             };
             *env_slot.borrow_mut() = Some(env.clone());
             for (h, slot, pronta) in telas {
-                let (url, slot2) = (url.clone(), slot.clone());
+                let (url, slot2, props) = (url.clone(), slot.clone(), props.clone());
                 let feito = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |res, c| {
                     let Some(c) = c.filter(|_| res.is_ok()) else {
                         log!("papel dinâmico: controlador do WebView2 falhou ({res:?})");
@@ -820,8 +863,28 @@ impl Motor {
                             })),
                             &mut tok,
                         );
-                        let u = wz(&url);
-                        let _ = w.Navigate(pc(&u));
+                        // as APIs que os papéis web do Wallpaper Engine e do Lively chamam (senão muitos nem começam)
+                        let props2 = props.clone();
+                        let w_props = w.clone();
+                        let mut tok2 = Default::default();
+                        let _ = w.add_NavigationCompleted(
+                            &NavigationCompletedEventHandler::create(Box::new(move |_, _| {
+                                let j = wz(&format!("{{\"p\":{props2}}}"));
+                                let _ = w_props.PostWebMessageAsJson(pc(&j));
+                                Ok(())
+                            })),
+                            &mut tok2,
+                        );
+                        let w2 = w.clone();
+                        let u = url.clone();
+                        let _ = w.AddScriptToExecuteOnDocumentCreated(
+                            pc(&wz(SHIM_WEB)),
+                            &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, _| {
+                                let u = wz(&u);
+                                let _ = w2.Navigate(pc(&u));
+                                Ok(())
+                            })),
+                        );
                         let _ = c.SetIsVisible(true);
                     }
                     *slot2.borrow_mut() = Some(c);
@@ -839,6 +902,137 @@ impl Motor {
             return false;
         }
         true
+    }
+    /// Papel que é um programa (application do Wallpaper Engine; app, Unity e Godot do Lively). Só na primeira tela (é
+    /// um programa só). Unity recebe -parentHWND (o jeito dele de nascer dentro da nossa janela); os outros têm a
+    /// janela principal presa na nossa (SetParent) sem moldura, como o Lively faz
+    fn abrir_app(&mut self, exe: &str, args: &str) -> bool {
+        for t in self.telas.drain(1..) {
+            unsafe {
+                let _ = DestroyWindow(t.h);
+            }
+        }
+        let Some(t) = self.telas.first() else { return false };
+        let pasta = std::path::Path::new(exe).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let unity = pasta.join("UnityPlayer.dll").exists();
+        let mut c = std::process::Command::new(exe);
+        c.current_dir(&pasta);
+        for a in args.split_whitespace() {
+            c.arg(a);
+        }
+        if unity {
+            c.arg("-parentHWND").arg((t.h.0 as isize).to_string()).arg("delayed");
+        }
+        match c.spawn() {
+            Ok(ch) => {
+                log!("papel dinâmico (motor): programa {exe} aberto (pid {}{})", ch.id(), if unity { ", Unity embutido" } else { "" });
+                self.app = Some((ch, HWND::default()));
+                true
+            }
+            Err(e) => {
+                log!("papel dinâmico (motor): não deu para abrir {exe}: {e}");
+                false
+            }
+        }
+    }
+    fn app_passo(&mut self) {
+        let Some(t) = self.telas.first() else { return };
+        let (th, tr) = (t.h, t.r);
+        let Some((ch, j)) = self.app.as_mut() else { return };
+        if let Ok(Some(st)) = ch.try_wait() {
+            log!("papel dinâmico (motor): o programa do papel fechou sozinho ({:?})", st.code());
+            self.app = None;
+            self.falhou = true;
+            return;
+        }
+        if j.0.is_null() {
+            // a janela do programa: dentro da nossa (Unity) ou a principal dele (a maior visível)
+            let pid = ch.id();
+            let mut achou = HWND::default();
+            unsafe {
+                unsafe extern "system" fn filho(c: HWND, l: LPARAM) -> BOOL {
+                    *(l.0 as *mut HWND) = c;
+                    FALSE
+                }
+                let _ = EnumChildWindows(th, Some(filho), LPARAM(&mut achou as *mut _ as isize));
+                if achou.0.is_null() {
+                    struct Cx(u32, HWND, i64);
+                    unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
+                        let cx = &mut *(l.0 as *mut Cx);
+                        let mut p = 0;
+                        GetWindowThreadProcessId(h, Some(&mut p));
+                        if p == cx.0 && IsWindowVisible(h).as_bool() && GetWindow(h, GW_OWNER).unwrap_or_default().0.is_null() {
+                            let mut r = RECT::default();
+                            let _ = GetWindowRect(h, &mut r);
+                            let a = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+                            if a > cx.2 {
+                                *cx = Cx(cx.0, h, a);
+                            }
+                        }
+                        TRUE
+                    }
+                    let mut cx = Cx(pid, HWND::default(), 0);
+                    let _ = EnumWindows(Some(cb), LPARAM(&mut cx as *mut _ as isize));
+                    if !cx.1.0.is_null() {
+                        achou = cx.1;
+                        let st = GetWindowLongW(achou, GWL_STYLE) as u32;
+                        let st = (st & !(WS_POPUP.0 | WS_CAPTION.0 | WS_THICKFRAME.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0 | WS_SYSMENU.0)) | WS_CHILD.0 | WS_VISIBLE.0;
+                        SetWindowLongW(achou, GWL_STYLE, st as i32);
+                        let _ = SetParent(achou, th);
+                    }
+                }
+                if !achou.0.is_null() {
+                    let _ = SetWindowPos(achou, None, 0, 0, tr.right - tr.left, tr.bottom - tr.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+                    let mut rr = RECT::default();
+                    let _ = GetWindowRect(achou, &mut rr);
+                    log!("papel dinâmico (motor): a janela do programa ({}) está presa no papel (pai certo: {}, visível: {}, {},{} {}x{})", shell::class_name(achou), GetParent(achou).unwrap_or_default() == th, IsWindowVisible(achou).as_bool(), rr.left, rr.top, rr.right - rr.left, rr.bottom - rr.top);
+                    *j = achou;
+                }
+            }
+            if j.0.is_null() {
+                if self.acordou.is_some_and(|a| a.elapsed() > Duration::from_secs(25)) {
+                    log!("papel dinâmico (motor): o programa não abriu janela em 25 s");
+                    self.falhou = true;
+                }
+                return;
+            }
+            // dá um tempo para ele desenhar antes de aparecer
+            self.acordou = Some(Instant::now());
+        }
+        if !self.telas[0].desenhou && self.acordou.is_some_and(|a| a.elapsed() > Duration::from_millis(800)) {
+            self.telas[0].desenhou = true;
+        }
+        self.talvez_mostrar();
+        if MOSTRANDO.load(Ordering::Relaxed) {
+            self.web_mouse();
+        }
+    }
+    /// o espectro (48 faixas do espectro.rs) no formato do Wallpaper Engine: 128 valores, 64 do canal esquerdo e 64 do
+    /// direito, do grave ao agudo (o mesmo vai para o livelyAudioListener do Lively)
+    fn web_som(&mut self) {
+        let mut b = [0f32; crate::espectro::N];
+        let ok = crate::espectro::bandas(&mut b);
+        let mut v = [0f32; 128];
+        if ok {
+            for i in 0..64 {
+                let x = i as f32 * (crate::espectro::N - 1) as f32 / 63.0;
+                let (a, f) = (x.floor() as usize, x.fract());
+                let y = b[a] * (1.0 - f) + b[(a + 1).min(crate::espectro::N - 1)] * f;
+                v[i] = y;
+                v[64 + i] = y;
+            }
+        }
+        let j = format!("{{\"a\":[{}]}}", v.iter().map(|x| format!("{x:.3}")).collect::<Vec<_>>().join(","));
+        let jw = wz(&j);
+        for t in &self.telas {
+            if let Some(c) = t.web.as_ref().and_then(|w| w.borrow().clone()) {
+                unsafe {
+                    if let Ok(w) = c.CoreWebView2() {
+                        let _ = w.PostWebMessageAsJson(pc(&jw));
+                    }
+                }
+            }
+        }
     }
     /// a janela do Chromium (Chrome_RenderWidgetHostHWND) dentro de uma janela do papel: é ela que recebe o mouse
     fn janela_chromium(h: HWND) -> HWND {
@@ -859,7 +1053,10 @@ impl Motor {
     /// motor lê o cursor e o botão esquerdo e, com o cursor sobre a mesa (o vazio dela ou um ícone: a mesa é
     /// transparente), repassa movimento e clique para a janela do Chromium. Com uma janela por cima, nada é repassado.
     fn web_mouse(&mut self) {
-        if self.mouse_alvos.len() != self.telas.len() || self.mouse_alvos.iter().any(|h| h.0.is_null() || !unsafe { IsWindow(*h).as_bool() }) {
+        if let Some((_, j)) = &self.app {
+            // o programa: a janela dele (presa na primeira tela)
+            self.mouse_alvos = vec![*j];
+        } else if self.mouse_alvos.len() != self.telas.len() || self.mouse_alvos.iter().any(|h| h.0.is_null() || !unsafe { IsWindow(*h).as_bool() }) {
             self.mouse_alvos = self.telas.iter().map(|t| Self::janela_chromium(t.h)).collect();
         }
         let teste = TESTE.lock().unwrap().is_some();
@@ -891,7 +1088,7 @@ impl Motor {
                 return;
             }
         }
-        let alvo = self.mouse_alvos[i];
+        let Some(&alvo) = self.mouse_alvos.get(i) else { return };
         if alvo.0.is_null() {
             return;
         }
@@ -913,6 +1110,10 @@ impl Motor {
     fn web_passo(&mut self) {
         if MOSTRANDO.load(Ordering::Relaxed) {
             self.web_mouse();
+            if self.web_audio && self.web_audio_at.map_or(true, |t| t.elapsed() >= Duration::from_millis(33)) {
+                self.web_audio_at = Some(Instant::now());
+                self.web_som();
+            }
         }
         // a página só aparece depois de carregada (antes disso a janela é preta); 15 s sem carregar: aparece assim mesmo
         if self.acordou.is_some_and(|a| a.elapsed() > Duration::from_secs(15)) {
@@ -1011,4 +1212,77 @@ unsafe extern "system" fn janela_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) ->
         }
         _ => DefWindowProcW(h, m, wp, l),
     }
+}
+
+/// as funções que os papéis web chamam no Wallpaper Engine e no Lively. Entra antes de qualquer script da página; o
+/// motor manda as configurações (do project.json / LivelyProperties.json) e o espectro do som por mensagens
+const SHIM_WEB: &str = r#"(function(){
+  const ouvintes = [];
+  const nada = function(){};
+  window.wallpaperRegisterAudioListener = function(f){ if (typeof f === 'function') ouvintes.push(f); };
+  window.wallpaperRegisterMediaStatusListener = nada;
+  window.wallpaperRegisterMediaPropertiesListener = nada;
+  window.wallpaperRegisterMediaThumbnailListener = nada;
+  window.wallpaperRegisterMediaPlaybackListener = nada;
+  window.wallpaperRegisterMediaTimelineListener = nada;
+  window.wallpaperRequestRandomFileForProperty = nada;
+  function props(p){
+    const w = window.wallpaperPropertyListener;
+    if (w) {
+      try { if (w.applyGeneralProperties) w.applyGeneralProperties({ fps: 60 }); } catch(e){}
+      try { if (w.applyUserProperties) w.applyUserProperties(p); } catch(e){}
+    }
+    if (typeof window.livelyPropertyListener === 'function') for (const k in p) { try { window.livelyPropertyListener(k, p[k] && p[k].value !== undefined ? p[k].value : p[k]); } catch(e){} }
+  }
+  function som(a){
+    for (const f of ouvintes) { try { f(a); } catch(e){} }
+    if (typeof window.livelyAudioListener === 'function') { try { window.livelyAudioListener(a); } catch(e){} }
+  }
+  if (window.chrome && window.chrome.webview) window.chrome.webview.addEventListener('message', function(e){
+    const d = e.data || {};
+    if (d.p) { props(d.p); setTimeout(function(){ props(d.p); }, 1500); }
+    if (d.a) som(d.a);
+  });
+})();"#;
+
+/// as configurações padrão do projeto (JSON) e se a página usa o som, a partir do endereço file:/// dela
+fn web_projeto(url: &str) -> (String, bool) {
+    let Some(arq) = url.strip_prefix("file:///") else { return ("{}".into(), false) };
+    let arq = arq.replace("%20", " ").replace("%23", "#").replace("%25", "%").replace('/', "\\");
+    let pasta = std::path::Path::new(&arq).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let ler = |p: &str| std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok());
+    let mut props = serde_json::Value::Object(Default::default());
+    let mut audio = false;
+    if let Some(v) = ler(&format!("{pasta}\\project.json")) {
+        if let Some(p) = v.pointer("/general/properties") {
+            props = p.clone();
+        }
+        audio |= v.pointer("/general/supportsaudioprocessing").and_then(|x| x.as_bool()).unwrap_or(false);
+    }
+    if let Some(v) = ler(&format!("{pasta}\\LivelyInfo.json")) {
+        audio |= v["Type"].as_i64() == Some(2);
+    }
+    if let Some(v) = ler(&format!("{pasta}\\LivelyProperties.json")) {
+        if props.as_object().map_or(true, |o| o.is_empty()) {
+            props = v;
+        }
+    }
+    // a página (e os .js da pasta) pede o som?
+    if !audio {
+        if let Ok(rd) = std::fs::read_dir(&pasta) {
+            for e in rd.filter_map(|e| e.ok()).take(60) {
+                let p = e.path();
+                let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+                if (ext == "html" || ext == "htm" || ext == "js") && e.metadata().map(|m| m.len() < 4 * 1024 * 1024).unwrap_or(false) {
+                    if let Ok(t) = std::fs::read_to_string(&p) {
+                        if t.contains("wallpaperRegisterAudioListener") || t.contains("livelyAudioListener") {
+                            audio = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (props.to_string(), audio)
 }

@@ -487,7 +487,7 @@ fn ler_config() -> Config {
     }
 }
 fn precisa_motor(t: Option<Tipo>) -> bool {
-    matches!(t, Some(Tipo::Video | Tipo::Animada | Tipo::Web))
+    matches!(t, Some(Tipo::Video | Tipo::Animada | Tipo::Web | Tipo::App))
 }
 /// (thread da interface) os ajustes mudaram ou o Shell abriu: liga, desliga ou reconfigura o papel dinâmico
 pub fn ajustes_mudaram() {
@@ -1042,7 +1042,10 @@ pub fn teste(caminho: &str, saida: &str) -> i32 {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
-    let area = RECT { left: -3000, top: 100, right: -3000 + 1280, bottom: 100 + 534 };
+    // fora da tela; com --na-tela, no fundo de tudo dentro da tela (atrás da mesa): programas GDI (tipo App) não pintam
+    // fora de qualquer monitor
+    let x0 = if std::env::args().any(|a| a == "--na-tela") { 100 } else { -3000 };
+    let area = RECT { left: x0, top: 100, right: x0 + 1280, bottom: 100 + 534 };
     *TESTE.lock().unwrap() = Some(area);
     *PASTA.lock().unwrap() = saida.to_string();
     // a janela de controle (a da mesa no Shell): recebe os avisos do motor
@@ -1081,7 +1084,8 @@ pub fn teste(caminho: &str, saida: &str) -> i32 {
         }
         t0.elapsed().as_millis()
     };
-    let base = Config { caminho: caminho.to_string(), som: false, pausar_cobertura: true, pausar_economia: false, pausado: false, escuro: false, lat: -23.5, lon: -46.6, espera: String::new() };
+    // dentro da tela as janelas de verdade cobrem a área de teste: a pausa por cobertura não vale
+    let base = Config { caminho: caminho.to_string(), som: false, pausar_cobertura: x0 < 0, pausar_economia: false, pausado: false, escuro: false, lat: -23.5, lon: -46.6, espera: String::new() };
     aplicar_config(base.clone());
     let Some(tipo) = ctrl().fonte.as_ref().map(|f| f.tipo) else {
         anota!("FALHA: formato não reconhecido: {caminho}");
