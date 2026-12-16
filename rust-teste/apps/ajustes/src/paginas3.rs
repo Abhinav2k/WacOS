@@ -1878,7 +1878,7 @@ pub fn sidebar_items() -> &'static mut Vec<SideItem> {
         it("Trackpad", 0xEFA5, C_GRAY, trackpad, 5, "touchpad gestos", "trackpad"),
         it("Impressoras e Scanners", 0xE749, C_GRAY, crate::impressoras::page, 5, "imprimir scanner", "impressoras"),
         it("Experimental", 0xE945, C_ORANGE, experimental, 6, "experimental teste beta barra de título botões shell login", "experimental"),
-        it("Conta", 0xE77B, C_GRAY, conta, 9, "conta usuário perfil", "conta"),
+        it("Conta Apple", 0xE77B, C_GRAY, conta, 9, "conta usuário perfil", "conta"),
     ];
     items
 }
