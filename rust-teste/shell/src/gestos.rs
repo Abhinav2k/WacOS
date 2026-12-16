@@ -15,8 +15,8 @@
 //! %APPDATA%\Shell\gesto-tres-dedos-antes.txt e o põe em 0 ("nada"); ao desligar, devolve o valor guardado (ou apaga o
 //! valor, se ele não existia) e apaga o arquivo. Sem touchpad de precisão no PC, nada disso acontece (nem o registro é
 //! mexido, nem a janela é criada).
-//! Custo: nenhuma thread nem temporizador. Uma janela só de mensagens na thread da interface recebe WM_INPUT, e só
-//! enquanto o ajuste está ligado (sem o ajuste ela nem existe). Cada relatório do touchpad é lido com as funções HidP_*
+//! A pinça opcional de quatro dedos usa os mesmos contatos para abrir o Launchpad ou mostrar a mesa.
+//! Uma janela de mensagens em uma thread dedicada recebe WM_INPUT e lê o touchpad com as funções HidP_*
 //! do hid.dll, declaradas aqui (o crate windows não tem essas features ligadas no comum, e ligar recompilaria tudo).
 #![allow(non_snake_case)]
 
@@ -36,6 +36,9 @@ use comum::windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::{anim, apps, espaco_slide, jogo, launchpad, log, mesa, missioncontrol, shell};
 
+mod pinca;
+use pinca::{Action, Motion, Pinch};
+
 const T_SCRUB_END: usize = 0x4754;
 const FLICKER_GRACE_MS: f64 = 45.0;
 
@@ -50,6 +53,7 @@ static CFG_TARGET_FINGERS: AtomicUsize = AtomicUsize::new(3);
 static CFG_REDUCE_MOTION: AtomicBool = AtomicBool::new(false);
 static CFG_SLIDE: AtomicBool = AtomicBool::new(false);
 static CFG_SPACE_ANIMS: AtomicBool = AtomicBool::new(true);
+static CFG_PINCH: AtomicBool = AtomicBool::new(false);
 static SCRUB_DY: Mutex<f32> = Mutex::new(0.0);
 static SCRUB_QUEUED: AtomicBool = AtomicBool::new(false);
 static SLIDE_DX: Mutex<f32> = Mutex::new(0.0);
@@ -323,6 +327,13 @@ impl SwipeDetector {
         self.feed_for(contacts, 3, c, allow_vert, now_ms)
     }
 
+    // Só a descida é discreta. Uma subida rápida pertence ao controle 1:1
+    // e não deve travá-lo marcando vert_done no detector do Exposé.
+    fn feed_down(&mut self, contacts: usize, target: usize, c: (f32, f32), now_ms: f64) -> bool {
+        let down = self.ini.is_some_and(|(_, y)| c.1 > y);
+        self.feed_for(contacts, target, c, down, now_ms) == SwipeAction::Vert(false)
+    }
+
     pub fn feed_for(&mut self, contacts: usize, target: usize, c: (f32, f32), allow_vert: bool, now_ms: f64) -> SwipeAction {
         if contacts == 0 {
             self.reset();
@@ -540,6 +551,7 @@ struct InputState {
     horiz_3: HorizTracker,
     horiz_4: HorizTracker,
     mc_swipe_fired: bool,
+    pinch: Pinch,
 }
 
 thread_local! {
@@ -692,6 +704,7 @@ fn ensure_input_thread(need: bool) {
                     st.tracker.reset();
                     st.horiz_3.reset();
                     st.horiz_4.reset();
+                    st.pinch.reset();
                 });
                 while WANT_ACTIVE.load(Ordering::Acquire) && GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     let _ = TranslateMessage(&msg);
@@ -731,6 +744,8 @@ pub fn sync() {
     let reduce_motion = anim::reduce_motion();
     let quer_slide = shell::setting("espaco_slide", "0") == "1";
     let ws_anims = anim::workspace_anims();
+    let quer_pinca = shell::setting("gestos_pinca", "0") == "1" && !shell::so_dock();
+    CFG_PINCH.store(quer_pinca, Ordering::Release);
     CFG_3_HORIZ.store(quer_3_horiz, Ordering::Release);
     CFG_SCRUB.store(quer_scrub, Ordering::Release);
     CFG_TARGET_FINGERS.store(target, Ordering::Release);
@@ -739,7 +754,8 @@ pub fn sync() {
     CFG_SPACE_ANIMS.store(ws_anims, Ordering::Release);
     let (need_3_ptp_suppress, need_4_ptp_suppress, want_input) =
         sync_config(quer_3_horiz, quer_scrub, quer_slide && ws_anims, reduce_motion, target);
-    let quer = want_input && tem_touchpad();
+    // A pinça sozinha não desliga os deslizes nativos do Windows.
+    let quer = (want_input || quer_pinca) && tem_touchpad();
     if quer {
         if need_3_ptp_suppress {
             desliga_gesto_do_windows();
@@ -759,7 +775,7 @@ pub fn sync() {
     let was = LAST_ON.swap(quer, Ordering::AcqRel);
     if quer != was {
         if quer {
-            log!("gestos: touchpad ligado (thread dedicada, 3-dedos={}, scrub={}, slide-1:1={})", quer_3_horiz, quer_scrub, quer_slide && !reduce_motion);
+            log!("gestos: touchpad ligado (thread dedicada, 3-dedos={}, scrub={}, slide-1:1={}, pinca={})", quer_3_horiz, quer_scrub, quer_slide && !reduce_motion, quer_pinca);
         } else {
             log!("gestos: touchpad desligado");
         }
@@ -829,12 +845,14 @@ fn ensure_dev(st: &mut InputState, h: HANDLE) -> bool {
 /// um relatório do touchpad (na thread dedicada): atualiza os dedos encostados e vê se virou gesto
 unsafe fn relatorio(st: &mut InputState, dev_key: isize, rep: &[u8]) {
     if PAUSED.load(Ordering::Relaxed) || jogo::vidro_pausado() {
+        st.pinch.reset();
         return;
     }
     let Some(Some(d)) = st.devs.get(&dev_key) else { return };
     let pp = d.pp.as_ptr() as *const c_void;
     let agora = GetTickCount();
     if agora.wrapping_sub(st.ultimo) > 150 {
+        st.pinch.reset();
         st.contatos.clear(); // ficou parado (ou um "soltou" se perdeu): começa do zero
         st.frame_contatos.clear();
         st.frame_rem = 0;
@@ -871,6 +889,7 @@ unsafe fn relatorio(st: &mut InputState, dev_key: isize, rep: &[u8]) {
         let mut busos = [0u16; 8];
         let mut bn = busos.len() as u32;
         if HidP_GetUsages(HIDP_INPUT, PAG_BOTAO, blink, busos.as_mut_ptr(), &mut bn, pp, rep.as_ptr(), rep.len() as u32) == HIDP_OK && busos[..bn as usize].contains(&0x01) {
+            st.pinch.reset();
             st.contatos.clear();
             st.frame_contatos.clear();
             st.frame_rem = 0;
@@ -994,6 +1013,38 @@ unsafe fn relatorio(st: &mut InputState, dev_key: isize, rep: &[u8]) {
     let (sx, sy) = st.contatos.values().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
     let c = if n > 0 { (sx / n as f32, sy / n as f32) } else { (0.0, 0.0) };
     let mc_open = missioncontrol::is_open();
+
+    // Com o slide 1:1 ou a visão geral ativa, nem todo detector recebe o
+    // quadro de soltura. Não deixe o Exposé bloquear a próxima pinça.
+    if n == 0 {
+        st.swipe.reset();
+        st.down_swipe.reset();
+    }
+
+    // Antes do primeiro deslocamento do centro, dê à pinça a chance de
+    // reservar o gesto. Nunca interrompa uma animação que já está em curso.
+    if CFG_PINCH.load(Ordering::Acquire) && !mc_open
+        && !st.horiz_4.scrubbing && !st.horiz_3.scrubbing && !st.tracker.scrubbing
+        && !st.down_swipe.vert_done && !st.swipe.horiz_fired && !st.swipe.vert_done
+    {
+        let motion = st.pinch.update(&st.contatos);
+        if motion != Motion::Pass {
+            st.horiz_4.reset();
+            st.horiz_3.reset();
+            st.tracker.reset();
+            st.swipe.reset();
+            st.down_swipe.reset();
+            if !st.wnd.0.is_null() {
+                let _ = KillTimer(st.wnd, T_SCRUB_END);
+            }
+            if motion != Motion::Hold {
+                shell::na_interface(Box::new(move || pinch_action(motion)));
+            }
+            return;
+        }
+    } else {
+        st.pinch.reset();
+    }
 
     // Priority 1: Active 4-finger Spaces 1:1 horizontal slide
     if st.horiz_4.scrubbing {
@@ -1147,7 +1198,7 @@ unsafe fn relatorio(st: &mut InputState, dev_key: isize, rep: &[u8]) {
         let target_fingers = CFG_TARGET_FINGERS.load(Ordering::Acquire);
 
         if !mc_open && !horiz_dom && !st.swipe.horiz_fired {
-            if let SwipeAction::Vert(false) = st.down_swipe.feed_for(n, target_fingers, c, true, now_ms) {
+            if st.down_swipe.feed_down(n, target_fingers, c, now_ms) {
                 st.tracker.reset();
                 st.horiz_3.reset();
                 st.horiz_4.reset();
@@ -1205,6 +1256,45 @@ unsafe fn relatorio(st: &mut InputState, dev_key: isize, rep: &[u8]) {
             SwipeAction::Vert(cima) => shell::na_interface(Box::new(move || vertical(cima))),
             _ => {}
         }
+    }
+}
+
+// Só a thread da interface pode consultar as janelas e executar estas ações.
+fn pinch_action(motion: Motion) {
+    if !CFG_PINCH.load(Ordering::Acquire) || PAUSED.load(Ordering::Relaxed) || jogo::vidro_pausado()
+        || missioncontrol::is_open() || espaco_slide::is_active() {
+        return;
+    }
+    let classic = launchpad::is_open();
+    let apps = launchpad::usa_spotlight() && crate::spotlight::apps_open();
+    match motion.action(classic || apps, mesa::desktop_shown()) {
+        Some(Action::RestoreWindows) => {
+            log!("gestos: pinça -> restaurar janelas");
+            mesa::show_desktop_toggle();
+        }
+        Some(Action::OpenLaunchpad) => {
+            if !launchpad::usa_spotlight() && crate::spotlight::is_open() {
+                crate::spotlight::toggle();
+            }
+            log!("gestos: pinça -> Launchpad");
+            launchpad::toggle();
+        }
+        Some(Action::CloseLaunchpad) => {
+            log!("gestos: abrir quatro dedos -> fechar Launchpad");
+            if classic {
+                launchpad::toggle();
+            } else {
+                crate::spotlight::toggle();
+            }
+        }
+        Some(Action::ShowDesktop) => {
+            if crate::spotlight::is_open() {
+                crate::spotlight::toggle();
+            }
+            log!("gestos: abrir quatro dedos -> mesa");
+            mesa::show_desktop_toggle();
+        }
+        None => {}
     }
 }
 
@@ -1373,7 +1463,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         return LRESULT(0);
     }
     if m == WM_INPUT_DEVICE_CHANGE {
-        INP.with(|cell| cell.borrow_mut().devs.clear());
+        INP.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.devs.clear();
+            st.pinch.reset();
+        });
     }
     DefWindowProcW(h, m, w_, l)
 }
@@ -1410,6 +1504,22 @@ mod gestos_tests {
         assert!(tr.vel_y > 0.0);
         let (_, _, ended2) = tr.update(0, 0.0, 3, 140.0);
         assert!(ended2);
+    }
+
+    #[test]
+    fn expose_does_not_consume_a_fast_upward_swipe() {
+        let mut swipe = SwipeDetector::default();
+        for n in [3, 4] {
+            assert!(!swipe.feed_down(n, n, (0.50, 0.50), 100.0));
+            assert!(!swipe.feed_down(n, n, (0.50, 0.46), 108.0));
+            assert!(!swipe.vert_done);
+            assert!(!swipe.feed_down(0, n, (0.0, 0.0), 116.0));
+            assert!(!swipe.feed_down(n, n, (0.50, 0.50), 124.0));
+            assert!(swipe.feed_down(n, n, (0.50, 0.54), 132.0));
+            assert!(!swipe.feed_down(n, n, (0.50, 0.62), 140.0));
+            assert!(!swipe.feed_down(0, n, (0.0, 0.0), 148.0));
+            assert!(!swipe.vert_done);
+        }
     }
 
     #[test]

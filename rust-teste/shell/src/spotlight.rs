@@ -5172,6 +5172,10 @@ pub fn clicked_desktop() {
 pub fn is_open() -> bool {
     s().open
 }
+pub(crate) fn apps_open() -> bool {
+    let st = s();
+    st.open && st.mode == 1
+}
 pub fn toggle() {
     let st = s();
     if st.open {

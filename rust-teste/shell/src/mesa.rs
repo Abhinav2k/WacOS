@@ -4923,8 +4923,14 @@ unsafe extern "system" fn ctl_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LR
     }
     DefWindowProcW(h, m, wp, l)
 }
+
+/// Tanto a animação para as bordas quanto o modo de minimizar do Win+D.
+pub(crate) fn desktop_shown() -> bool {
+    crate::revelar::active() || s().shown.iter().any(|&h| unsafe { IsWindow(h).as_bool() && IsIconic(h).as_bool() })
+}
+
 /// Win+D sem o Explorador: minimiza as janelas dos apps; de novo, devolve
-fn show_desktop_toggle() {
+pub(crate) fn show_desktop_toggle() {
     let st = s();
     unsafe {
         if !st.shown.iter().any(|h| IsWindow(*h).as_bool() && IsIconic(*h).as_bool()) {
