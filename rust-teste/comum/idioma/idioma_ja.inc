@@ -1320,3 +1320,7 @@
 { L"Últimos dias", L"過去の日" },
 { L"Um .txt com o uso de cada dia", L"毎日の使用時間をまとめた.txt" },
 { L"Você atingiu o tempo definido em Ajustes > Tempo de Uso.", L"設定 > 使用時間で決めた時間に達しました。" },
+{ L"Ocultar o app ao clicar no ícone dele", L"アイコンをクリックしてアプリを隠す" },
+{ L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"すでに前面にあるアプリのみ。オフのときは、Mac と同じくクリックしても何も起きません。" },
+{ L"Fechar o app com o botão do meio", L"中央ボタンでアプリを終了" },
+{ L"Desligado, o botão do meio abre uma janela nova do app.", L"オフのときは、中央ボタンでアプリの新しいウインドウが開きます。" },

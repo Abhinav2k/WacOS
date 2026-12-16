@@ -1322,3 +1322,7 @@
 { L"Últimos dias", L"Последние дни" },
 { L"Um .txt com o uso de cada dia", L"Файл .txt с использованием за каждый день" },
 { L"Você atingiu o tempo definido em Ajustes > Tempo de Uso.", L"Вы достигли времени, заданного в Настройки > Время использования." },
+{ L"Ocultar o app ao clicar no ícone dele", L"Скрывать приложение при нажатии на его значок" },
+{ L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Только для приложения, которое уже на переднем плане. Если выключено, нажатие ничего не делает, как на Mac." },
+{ L"Fechar o app com o botão do meio", L"Закрывать приложение средней кнопкой" },
+{ L"Desligado, o botão do meio abre uma janela nova do app.", L"Если выключено, средняя кнопка открывает новое окно приложения." },

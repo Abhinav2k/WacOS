@@ -1320,3 +1320,7 @@
 { L"Últimos dias", L"Últimos días" },
 { L"Um .txt com o uso de cada dia", L"Un .txt con el uso de cada día" },
 { L"Você atingiu o tempo definido em Ajustes > Tempo de Uso.", L"Has alcanzado el tiempo definido en Ajustes > Tiempo de uso." },
+{ L"Ocultar o app ao clicar no ícone dele", L"Ocultar la app al hacer clic en su icono" },
+{ L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Solo para la app que ya está al frente. Desactivado, el clic no hace nada, como en el Mac." },
+{ L"Fechar o app com o botão do meio", L"Cerrar la app con el botón central" },
+{ L"Desligado, o botão do meio abre uma janela nova do app.", L"Desactivado, el botón central abre una nueva ventana de la app." },

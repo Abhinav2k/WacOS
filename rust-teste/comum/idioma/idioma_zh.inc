@@ -1462,3 +1462,7 @@
 { L"Últimos dias", L"最近几天" },
 { L"Um .txt com o uso de cada dia", L"包含每天使用情况的 .txt" },
 { L"Você atingiu o tempo definido em Ajustes > Tempo de Uso.", L"你已达到“设置 > 使用时间”中设定的时间。" },
+{ L"Ocultar o app ao clicar no ícone dele", L"点按图标时隐藏应用" },
+{ L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"仅适用于已在最前面的应用。关闭时，点按不会有任何反应，与 Mac 相同。" },
+{ L"Fechar o app com o botão do meio", L"用中键退出应用" },
+{ L"Desligado, o botão do meio abre uma janela nova do app.", L"关闭时，中键会打开应用的新窗口。" },

@@ -3066,3 +3066,7 @@
 { L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"Platí pre náhľad aj uzamknutú obrazovku WacOS. Náhľad sa otvorí naživo, bez zamknutia či odhlásenia (Esc ho zavrie)." },
 { L"Visual da Tela Bloqueada do WacOS", L"Vzhľad uzamknutej obrazovky WacOS" },
 { L"Voltar ao papel de parede da mesa", L"Vrátiť sa k tapete plochy" },
+{ L"Ocultar o app ao clicar no ícone dele", L"Skryť aplikáciu po kliknutí na jej ikonu" },
+{ L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Iba pre aplikáciu, ktorá je už vpredu. Ak je vypnuté, kliknutie nič nerobí, ako na Macu." },
+{ L"Fechar o app com o botão do meio", L"Ukončiť aplikáciu stredným tlačidlom" },
+{ L"Desligado, o botão do meio abre uma janela nova do app.", L"Ak je vypnuté, stredné tlačidlo otvorí nové okno aplikácie." },

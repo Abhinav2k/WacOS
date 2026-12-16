@@ -1478,3 +1478,7 @@
 { L"Últimos dias", L"Son günler" },
 { L"Um .txt com o uso de cada dia", L"Her günün kullanımını içeren bir .txt" },
 { L"Você atingiu o tempo definido em Ajustes > Tempo de Uso.", L"Ayarlar > Kullanım Süresi'nde belirlenen süreye ulaştınız." },
+{ L"Ocultar o app ao clicar no ícone dele", L"Simgesine tıklayınca uygulamayı gizle" },
+{ L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Yalnızca zaten önde olan uygulama için. Kapalıyken tıklama Mac’teki gibi hiçbir şey yapmaz." },
+{ L"Fechar o app com o botão do meio", L"Orta düğmeyle uygulamadan çık" },
+{ L"Desligado, o botão do meio abre uma janela nova do app.", L"Kapalıyken orta düğme uygulamanın yeni bir penceresini açar." },

@@ -1363,3 +1363,7 @@
 { L"Últimos dias", L"Những ngày gần đây" },
 { L"Um .txt com o uso de cada dia", L"Một tệp .txt với mức sử dụng của mỗi ngày" },
 { L"Você atingiu o tempo definido em Ajustes > Tempo de Uso.", L"Bạn đã đạt thời gian đặt trong Cài đặt > Thời gian sử dụng." },
+{ L"Ocultar o app ao clicar no ícone dele", L"Ẩn ứng dụng khi bấm vào biểu tượng của nó" },
+{ L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Chỉ áp dụng cho ứng dụng đang ở phía trước. Khi tắt, bấm không làm gì cả, giống như trên Mac." },
+{ L"Fechar o app com o botão do meio", L"Thoát ứng dụng bằng nút giữa" },
+{ L"Desligado, o botão do meio abre uma janela nova do app.", L"Khi tắt, nút giữa mở một cửa sổ mới của ứng dụng." },

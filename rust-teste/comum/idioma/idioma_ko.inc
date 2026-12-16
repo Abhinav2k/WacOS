@@ -1320,3 +1320,7 @@
 { L"Últimos dias", L"최근 날짜" },
 { L"Um .txt com o uso de cada dia", L"매일의 사용 시간이 담긴 .txt" },
 { L"Você atingiu o tempo definido em Ajustes > Tempo de Uso.", L"설정 > 사용 시간에서 정한 시간에 도달했습니다." },
+{ L"Ocultar o app ao clicar no ícone dele", L"아이콘을 클릭하면 앱 가리기" },
+{ L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"이미 앞에 있는 앱에만 적용됩니다. 끄면 Mac처럼 클릭해도 아무 일도 일어나지 않습니다." },
+{ L"Fechar o app com o botão do meio", L"가운데 버튼으로 앱 종료" },
+{ L"Desligado, o botão do meio abre uma janela nova do app.", L"끄면 가운데 버튼이 앱의 새 윈도우를 엽니다." },
