@@ -840,6 +840,13 @@ fn sombra_com(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k:
 }
 fn close() {
     let st = g();
+    // escondido já transparente: senão, na próxima abertura, o último quadro (inteiro) aparecia por um instante antes
+    // do esmaecimento começar do zero, e o alerta parecia abrir, sumir e abrir de novo
+    ui::gpu_motion(&st.s, 1.0, 0.0, 0.0, 0.0);
+    if st.glass {
+        backdrop::fade(st.back, 0.0, 1.0, 0.0, 0.0);
+    }
+    sombra_alfa(st.shadow, 0.0);
     unsafe {
         if !st.shadow.0.is_null() {
             let _ = ShowWindow(st.shadow, SW_HIDE);
