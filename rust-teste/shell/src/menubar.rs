@@ -4191,13 +4191,13 @@ fn tique_ocultar() {
         }
     }
 }
-/// app em tela cheia na frente: some (só no monitor dele; None = todos). issue #53: fora de jogos, aparece com o
-/// ponteiro encostado no topo (barra_tela_cheia=1)
 /// antes do set_fullscreen, que mostra e esconde as barras
 pub fn set_outras_cheias(cheias: Vec<(HMONITOR, HWND)>) {
     let pode = shell::setting("barra_tela_cheia", "1") == "1";
     s().fs_outras = cheias.into_iter().map(|(m, h)| (m, pode && !janela_de_jogo(h))).collect();
 }
+/// app em tela cheia na frente: some (só no monitor dele; None = todos). issue #53: fora de jogos, aparece com o
+/// ponteiro encostado no topo (barra_tela_cheia=1)
 pub fn set_fullscreen(on: bool, mon: HMONITOR, janela: HWND) {
     if s().bar.0.is_null() {
         return;
