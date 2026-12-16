@@ -1023,6 +1023,61 @@ fn projetos_dinamicos() -> Vec<(String, String, String)> {
     }
     out
 }
+/// as pastas adicionadas (pasta do Wallpaper Engine, do Lively ou de vídeos): uma seção cada na grade
+fn pastas_dinamicas() -> Vec<String> {
+    setting("papel_dinamico_pastas", "").split('|').map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && std::path::Path::new(s).is_dir()).collect()
+}
+fn grava_pastas_dinamicas(v: &[String]) {
+    set_setting("papel_dinamico_pastas", &v.join("|"));
+}
+fn e_projeto(dir: &str) -> bool {
+    std::path::Path::new(&format!("{dir}\\project.json")).exists() || std::path::Path::new(&format!("{dir}\\LivelyInfo.json")).exists()
+}
+const EXT_DINAMICO: [&str; 9] = ["mp4", "m4v", "webm", "mov", "mkv", "wmv", "avi", "gif", "heic"];
+/// o que uma pasta adicionada oferece: (caminho para o papel dinâmico, nome, prévia). Os projetos do Wallpaper Engine /
+/// Lively dentro dela (aceita a pasta da Steam, a do Wallpaper Engine, a do Workshop 431960 ou a de um projeto) e os
+/// vídeos e GIFs soltos nela (a miniatura do vídeo vem do Windows)
+fn itens_da_pasta(dir: &str) -> Vec<(String, String, String)> {
+    let junta = |d: &str, f: &str| format!("{d}\\{}", f.replace('/', "\\"));
+    let base = dir.trim_end_matches(['\\', '/']);
+    let mut raizes = vec![base.to_string()];
+    for sub in ["steamapps\\workshop\\content\\431960", "workshop\\content\\431960", "content\\431960", "431960", "projects\\myprojects", "Library\\wallpapers", "wallpapers", "..\\..\\workshop\\content\\431960"] {
+        let p = format!("{base}\\{sub}");
+        if std::path::Path::new(&p).is_dir() {
+            raizes.push(p);
+        }
+    }
+    let mut out = Vec::new();
+    for r in &raizes {
+        let Ok(rd) = std::fs::read_dir(r) else { continue };
+        let mut nomes: Vec<std::path::PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        nomes.sort();
+        for p in nomes {
+            if out.len() >= 300 {
+                break;
+            }
+            let ps = p.to_string_lossy().into_owned();
+            if p.is_dir() {
+                let (titulo, previa) = if let Some(v) = ler_json(&format!("{ps}\\project.json")) {
+                    (v["title"].as_str().unwrap_or("").to_string(), v["preview"].as_str().map(|f| junta(&ps, f)).unwrap_or_default())
+                } else if let Some(v) = ler_json(&format!("{ps}\\LivelyInfo.json")) {
+                    let c = |k: &str| v[k].as_str().unwrap_or("").to_string();
+                    (c("Title"), [c("Thumbnail"), c("Preview")].into_iter().filter(|f| !f.is_empty()).map(|f| if f.contains(':') { f } else { junta(&ps, &f) }).find(|f| std::path::Path::new(f).exists()).unwrap_or_default())
+                } else {
+                    continue;
+                };
+                let titulo = if titulo.is_empty() { p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default() } else { titulo };
+                out.push((ps, titulo, previa));
+            } else if r == &raizes[0] {
+                let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                if EXT_DINAMICO.contains(&ext.as_str()) {
+                    out.push((ps.clone(), file_stem(&ps), ps));
+                }
+            }
+        }
+    }
+    out
+}
 fn dinamico_arquivo() {
     unsafe {
         if let Ok(d) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_ALL) {
@@ -1046,13 +1101,25 @@ fn dinamico_pasta() {
         if let Ok(d) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_ALL) {
             let o = d.GetOptions().unwrap_or_default();
             let _ = d.SetOptions(o | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-            let t = wz(&tr("Escolher Pasta…"));
+            let t = wz(&tr("Adicionar Pasta…"));
             let _ = d.SetTitle(pc(&t));
             if d.Show(window()).is_ok() {
                 if let Ok(it) = d.GetResult() {
                     if let Ok(p) = it.GetDisplayName(SIGDN_FILESYSPATH) {
-                        set_setting("papel_dinamico", &from_w(p.as_wide()));
+                        let dir = from_w(p.as_wide());
                         CoTaskMemFree(Some(p.0 as *const c_void));
+                        if e_projeto(&dir) || itens_da_pasta(&dir).is_empty() {
+                            // um projeto só (ou nada para listar): vira o papel dinâmico na hora
+                            set_setting("papel_dinamico", &dir);
+                        } else {
+                            // a pasta do Wallpaper Engine ou de vídeos: uma seção na grade para escolher
+                            let mut v = pastas_dinamicas();
+                            if !v.iter().any(|x| x.eq_ignore_ascii_case(&dir)) {
+                                v.push(dir.clone());
+                                grava_pastas_dinamicas(&v);
+                            }
+                            *SECS.get() = None;
+                        }
                     }
                 }
             }
@@ -1073,7 +1140,8 @@ fn dinamico_grupos() -> Vec<Group> {
         rows.push(flag("Pausar o papel de parede dinâmico", "papel_dinamico_pausado", "0", ""));
     }
     rows.push(note("Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa."));
-    let mut bs: Vec<(&str, F0)> = vec![("Escolher Arquivo…", f0(dinamico_arquivo)), ("Escolher Pasta…", f0(dinamico_pasta))];
+    rows.push(note("Escolher Arquivo… usa um vídeo avulso. Adicionar Pasta… aceita a pasta do Wallpaper Engine (a da Steam ou a do Workshop) ou uma pasta de vídeos: os papéis dela aparecem embaixo, cada pasta numa seção, para escolher com um clique."));
+    let mut bs: Vec<(&str, F0)> = vec![("Escolher Arquivo…", f0(dinamico_arquivo)), ("Adicionar Pasta…", f0(dinamico_pasta))];
     if !atual.is_empty() {
         bs.push((
             "Remover",
@@ -1442,6 +1510,11 @@ fn build_secs() -> Vec<Sec> {
         }
         secs.push(Sec { title: folder_display_name(&dir), folder: Some(dir), items: Rc::new(items) });
     }
+    // as pastas adicionadas no papel dinâmico (Wallpaper Engine, Lively, vídeos): uma seção cada, com Remover
+    for dir in pastas_dinamicas() {
+        let it: Vec<Item> = itens_da_pasta(&dir).into_iter().map(|(p, t, pv)| Item { path: format!("*dinamico*{p}"), label: t, dark: None, collage: if pv.is_empty() { Vec::new() } else { vec![pv] } }).collect();
+        secs.push(Sec { title: folder_display_name(&dir), folder: Some(format!("*dinamica*{dir}")), items: Rc::new(it) });
+    }
     // os projetos do Wallpaper Engine e do Lively instalados: um clique vira o papel de parede dinâmico
     let proj: Vec<Item> = projetos_dinamicos().into_iter().map(|(p, t, pv)| Item { path: format!("*dinamico*{p}"), label: t, dark: None, collage: if pv.is_empty() { Vec::new() } else { vec![pv] } }).collect();
     if !proj.is_empty() {
@@ -1697,7 +1770,13 @@ pub fn fundo() -> Page {
                 if let Some(ref dir) = folder {
                     let rem_w = crate::text_width("Remover", &crate::body_font()) + 12.0;
                     if p.x >= right_edge - rem_w && p.x <= right_edge {
-                        remove_slide_folder(dir);
+                        if let Some(d) = dir.strip_prefix("*dinamica*") {
+                            let v: Vec<String> = pastas_dinamicas().into_iter().filter(|x| !x.eq_ignore_ascii_case(d)).collect();
+                            grava_pastas_dinamicas(&v);
+                            *SECS.get() = None;
+                        } else {
+                            remove_slide_folder(dir);
+                        }
                         rebuild();
                         return;
                     }

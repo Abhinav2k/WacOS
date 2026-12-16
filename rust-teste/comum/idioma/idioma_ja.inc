@@ -1334,3 +1334,5 @@
 { L"Vídeos (MP4, WebM, MOV, MKV, WMV), GIF, WebP e PNG animados, HEIC dinâmico do macOS, páginas web e pastas do Wallpaper Engine e do Lively (as cenas do Wallpaper Engine mostram só a prévia). Ele pausa sozinho quando um app ou jogo cobre a mesa.", L"ビデオ(MP4、WebM、MOV、MKV、WMV)、アニメーションGIF・WebP・PNG、macOSのダイナミックHEIC、Webページ、Wallpaper EngineとLivelyのフォルダ(Wallpaper Engineのシーンはプレビューのみ表示)。アプリやゲームがデスクトップを覆うと自動的に一時停止します。" },
 { L"Wallpaper Engine e Lively", L"Wallpaper EngineとLively" },
 { L"Papéis de parede dinâmicos", L"ダイナミック壁紙" },
+{ L"Adicionar Pasta…", L"フォルダを追加…" },
+{ L"Escolher Arquivo… usa um vídeo avulso. Adicionar Pasta… aceita a pasta do Wallpaper Engine (a da Steam ou a do Workshop) ou uma pasta de vídeos: os papéis dela aparecem embaixo, cada pasta numa seção, para escolher com um clique.", L"「ファイルを選択…」は1本のビデオを使います。「フォルダを追加…」にはWallpaper Engineのフォルダ(SteamまたはWorkshopのもの)やビデオのフォルダを指定できます。中の壁紙がフォルダごとのセクションとして下に表示され、クリックで選べます。" },
