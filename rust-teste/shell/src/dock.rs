@@ -3197,6 +3197,7 @@ fn context_menu(i: usize) {
             return;
         }
         Kind::Trash => {
+            ctxmenu::sem_piscar_next();
             let id = show_menu(i, &[mi(&tr("Abrir"), 1), MItem::sep(), mi(&tr("Esvaziar Lixeira…"), 2).disabled(!d().trash_full)]);
             if id == 1 {
                 open_finder("shell:RecycleBinFolder");
