@@ -354,10 +354,17 @@ pub fn clamp_agora() {
         }
         TRUE
     }
+    // a conferência geral passa também pelas que têm a barra do Mac (ver TODAS)
+    TODAS.store(true, std::sync::atomic::Ordering::Relaxed);
     unsafe {
         let _ = EnumWindows(Some(enum_snap), LPARAM(0));
     }
+    TODAS.store(false, std::sync::atomic::Ordering::Relaxed);
 }
+/// Chrome/Claude/Discord maximizados antes de o WacOS abrir ficavam no tamanho da área do Windows (até a barra de
+/// tarefas, por baixo da barra de menus e do Dock): as com a barra do Mac só eram ajustadas pelo ampliar, ao maximizar.
+/// Na conferência geral (arranque, área de trabalho mudou) elas também voltam para a área do WacOS.
+static TODAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// confere todas as janelas de novo daqui a pouco (ao acordar e quando a área de trabalho volta a ter a barra de menus):
 /// o Windows reposiciona as janelas contra a tela inteira nessa hora e elas ficavam debaixo da barra (Huli_Reece, #Discord)
 pub fn reconferir_todas() {
@@ -449,8 +456,8 @@ pub fn maximizada(h: HWND) {
         if palco::estacionada(h) || crate::janelas::fora_de_tudo(h) || crate::jogo::e_do_jogo(h) {
             return;
         }
-        if !GetPropW(h, w!("MacJanela")).is_invalid() {
-            return; // a da DLL usa o ampliar
+        if !GetPropW(h, w!("MacJanela")).is_invalid() && !TODAS.load(std::sync::atomic::Ordering::Relaxed) {
+            return; // a da DLL usa o ampliar (menos na conferência geral, ver TODAS)
         }
         // moldura própria (Electron sem moldura e afins): maximizada, ela pinta também a borda de 8 px que o Windows deixa
         // para fora da área de trabalho, e essa faixa escura aparecia através da barra de menus (a barra parecia cortada)
