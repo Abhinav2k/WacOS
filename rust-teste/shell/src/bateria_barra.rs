@@ -646,7 +646,7 @@ fn apps_com_energia() -> Vec<(String, u32, u32, Vec<u8>)> {
         return Vec::new();
     }
     let mut lista: Vec<(f64, String, u32, u32, Vec<u8>)> = Vec::new();
-    for a in apps::list().iter() {
+    for a in apps::list().iter_mut() {
         if a.wins.is_empty() || a.finder || a.exe.is_empty() {
             continue;
         }
@@ -654,6 +654,7 @@ fn apps_com_energia() -> Vec<(String, u32, u32, Vec<u8>)> {
         let (Some(t1), Some(t0)) = (agora.cpu.get(&nome), antes.cpu.get(&nome)) else { continue };
         let nucleos = t1.saturating_sub(*t0) as f64 / (ms as f64 * 10_000.0);
         if nucleos >= ENERGIA_MIN && !lista.iter().any(|x| x.1 == a.name) {
+            apps::ensure_icon(a, 32); // o ícone de 16 pt (32 px a 200%)
             lista.push((nucleos, a.name.clone(), a.iw, a.ih, a.icon.clone()));
         }
     }
