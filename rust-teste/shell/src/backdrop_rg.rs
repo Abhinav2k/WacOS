@@ -1133,6 +1133,13 @@ pub mod rg {
                 want = cx.out;
             }
             want.reverse();
+            // Mostrar Mesa: as janelas estacionadas fora da tela seguem capturadas (não entram na montagem, estão longe das
+            // peças); antes a captura fechava e, ao voltar para uma janela (Alt+Tab na mesa), o vidro mostrava o papel de
+            // parede até a captura nova chegar (Discord, 16/12)
+            let estacionadas: Vec<isize> = r.caps.iter().map(|c| c.h).filter(|h| !want.contains(h) && crate::revelar::parked(HWND(*h as *mut _))).collect();
+            for h in estacionadas.into_iter().rev() {
+                want.insert(0, h);
+            }
         }
         let mut changed = false;
         let mut next: Vec<Arc<WinCap>> = Vec::new();
