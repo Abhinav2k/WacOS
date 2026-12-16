@@ -30,6 +30,7 @@ pub struct Fab {
     pub d2d: ID2D1Factory,
     pub dw: IDWriteFactory,
     pub tf: Option<IDWriteTextFormat>,
+    pub tf_integrada: Option<IDWriteTextFormat>,
     /// Leopard: o título em Lucida 13 normal
     pub tf_leo: Option<IDWriteTextFormat>,
     /// título das janelas de plug-in (menor, normal)
@@ -94,6 +95,8 @@ pub struct Info {
     pub shadow: sombra::Sombra,
     // modo "barra própria" (Chrome, Discord, VS Code...): o app desenha a barra e os botões dele
     pub custom: bool,
+    /// A janela aceita a barra integrada. O lado continua sendo um ajuste ao vivo.
+    pub aceita_integrada: bool,
     /// largura dos botões do app (pt); 0 = ainda não medida (PATCH_R)
     pub patch_r: f32,
     pub cor_canto_at: u32,
@@ -290,6 +293,7 @@ impl Info {
             last_start: RECT::default(),
             shadow: sombra::Sombra::default(),
             custom: false,
+            aceita_integrada: false,
             patch_r: 0.0,
             cor_canto_at: 0,
             capas: false,
@@ -1019,6 +1023,9 @@ pub fn win_app_inset(i: &Info) -> f32 {
 }
 /// posição dos três botões (pt): centro do 1º, passo entre centros e raio; o desenho e o clique usam esta
 pub fn lights_layout(i: &Info) -> (f32, f32, f32) {
+    if barra_integrada(i) {
+        return (16.0, 20.0, 6.0);
+    }
     let (mut lx0, mut lpitch, mut lr) = if i.tool { (14.0, 20.0, 6.0) } else { (19.0, 23.0, 7.0) };
     // Tahoe (guia, seção 9.1): só título = 14×14 com centro em 16, 23 entre eles; utilitário = 10×10, centro 13, 17
     if tema_tahoe() {
@@ -1791,7 +1798,17 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
     // título centralizado
     let t = window_text(owner);
     let tw = w(&t);
-    if i.tool && !t.is_empty() {
+    if barra_integrada(i) {
+        let left = patch_l(i) + 4.0;
+        let right = ww - 12.0;
+        if !t.is_empty() && right > left {
+            if let Some(tf) = f.tf_integrada.as_ref().or(f.tf.as_ref()) {
+                let v = if i.dark { 1.0 } else { 0.0 };
+                b.SetColor(&col(v, v, v, if i.active { 0.88 } else { 0.52 }));
+                rt.DrawText(&tw, tf, &rf(left, 0.0, right, hh), b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            }
+        }
+    } else if i.tool && !t.is_empty() {
         if let Some(tf) = &f.tf_tool {
             // plug-in: título cinza, menor, no meio
             b.SetColor(&col(1.0, 1.0, 1.0, if i.active { 0.62 } else { 0.38 }));
@@ -2061,6 +2078,24 @@ pub fn barra_propria() -> bool {
     tema_tahoe();
     G_PROPRIA.load(Ordering::SeqCst) || prova_abas()
 }
+static G_INTEGRADA: AtomicBool = AtomicBool::new(false);
+fn opcoes_barra(texto: &str) -> (bool, bool) {
+    let ajustes = comum::ajustes::interpretar(texto);
+    let ligada = |k: &str| ajustes.get(k).is_some_and(|v| v == "1");
+    let direita = ligada("semaforos_direita");
+    (direita, !direita && ligada("barra_integrada"))
+}
+#[test]
+fn integrada_exige_opcao_explicita() {
+    for texto in ["", "barra_integrada=0", "barra_integrada=10", "outra=barra_integrada=1", "barra_integrada=1\nbarra_integrada=0"] {
+        assert!(!opcoes_barra(texto).1);
+    }
+    assert_eq!(opcoes_barra("barra_integrada=1"), (false, true));
+    assert_eq!(opcoes_barra("barra_integrada=1\nsemaforos_direita=1"), (true, false));
+}
+fn barra_integrada(i: &Info) -> bool {
+    i.aceita_integrada && !lights_right(i) && G_INTEGRADA.load(Ordering::SeqCst)
+}
 pub fn tema_golden() -> bool {
     tema_tahoe() && G_GOLDEN.load(Ordering::SeqCst)
 }
@@ -2087,12 +2122,14 @@ fn ler_tema() {
     if buf.is_empty() {
         return; // o Shell está gravando (arquivo vazio por um instante): fica o que valia
     }
+    let (direita, integrada) = opcoes_barra(&String::from_utf8_lossy(&buf));
+    G_INTEGRADA.store(integrada, Ordering::SeqCst);
     let n = buf.len().min(8191);
     let s = String::from_utf8_lossy(&buf[..n]);
     G_TAHOE.store(s.contains("liquid_glass=1"), Ordering::SeqCst);
     G_GOLDEN.store(s.contains("golden_gate=1"), Ordering::SeqCst);
     G_PROPRIA.store(s.contains("barra_mac_propria=1"), Ordering::SeqCst);
-    G_DIREITA.store(s.contains("semaforos_direita=1"), Ordering::SeqCst);
+    G_DIREITA.store(direita, Ordering::SeqCst);
     G_CANTOS_DWM.store(s.contains("cantos_dwm=1"), Ordering::SeqCst);
     // o tema dos botões (semaforo.h com SEMAFORO_SEM_ESPERA): lido aqui, fora da thread da janela
     semaforo::definir_externo(semaforo::ler_do_arquivo());
