@@ -31,6 +31,8 @@ const T_TESTE: usize = 9;
 const PAD: f32 = 20.0;
 const ORB: f32 = 30.0;
 const R: f32 = 22.0;
+/// o raio dos cantos do painel quando vira o corpo preto da Siri (siri_ondas.rs)
+const R_PRETO: f32 = 34.0;
 /// folga em volta do painel para o brilho (os cliques nela atravessam)
 const M: f32 = 28.0;
 
@@ -471,6 +473,8 @@ struct S {
     /// o corpo de vidro da Siri (siri_ondas.rs): aberto agora e desde quando
     onda_on: bool,
     onda_ini: f64,
+    /// o raio dos cantos que o vidro (backdrop) recebeu por último, em pixels
+    pecas_r: i32,
     tf: Option<(IDWriteTextFormat, IDWriteTextFormat)>,
     round: Option<ID2D1StrokeStyle>,
 }
@@ -665,13 +669,14 @@ fn corpo_aberto(now: f64) -> bool {
     st.onda_on = a;
     a
 }
-/// o efeito da Siri neste quadro: o corpo de vidro com as ondas (siri_ondas.rs) ou, com siri_efeito=classico, o brilho
-/// colorido da borda
+/// o efeito da Siri neste quadro: as ondas no corpo preto (siri_ondas.rs) ou, com siri_efeito=classico, o brilho colorido
+/// da borda
 unsafe fn efeito(dc: &ID2D1DeviceContext, bx: RectF, rad: f32, now: f64) {
     let st = s();
     if siri_ondas::ativo() {
         let aberto = corpo_aberto(now); // antes do tempo: é ela que marca quando abriu (onda_ini)
-        siri_ondas::desenha(dc, bx, now - st.onda_ini, aberto, sc(), ui::dark());
+        let p = siri_ondas::passo(aberto, now);
+        siri_ondas::desenha(dc, bx, now - st.onda_ini, p, sc());
     } else {
         brilho(dc, bx, rad, now - st.open_at, forca_brilho(now));
     }
@@ -689,7 +694,7 @@ fn animando(now: f64) -> bool {
         || st.busy
         || !anim::panel_in(now - st.open_at).done
         || now - st.answer_at < 950.0f64.max(digitar_ms() + 50.0)
-        || (siri_ondas::ativo() && siri_ondas::mexendo(st.onda_on)) // o corpo de vidro abrindo, fechando ou com as ondas
+        || (siri_ondas::ativo() && (st.onda_on || siri_ondas::andando(false))) // o corpo preto abrindo, fechando ou com as ondas
 }
 fn tfs() -> (IDWriteTextFormat, IDWriteTextFormat) {
     s().tf
@@ -718,6 +723,14 @@ fn paint() {
     let k = sc();
     let dark = ui::dark();
     let (tf_q, tf_a) = tfs();
+    let ondas = siri_ondas::ativo();
+    // pensando, escutando ou com uma pergunta sendo digitada, o painel vira o corpo preto do demo: a mola (pz) o deixa mais
+    // alto (a faixa das ondas embaixo), mais redondo e preto, e o texto vira claro por cima
+    let aberto = ondas && corpo_aberto(now);
+    let pz = if ondas { siri_ondas::passo(aberto, now).clamp(0.0, 1.1) } else { 0.0 };
+    let zona = siri_ondas::ZONA * pz;
+    let rb = R + (R_PRETO - R) * pz.min(1.0);
+    let tdark = dark || pz > 0.4;
     let ww = st.w;
     let mut text_w = ww - PAD * 2.0 - ORB - 14.0;
     let mut a = if st.busy { format!("{}{}", tr("Pensando"), ".".repeat((st.pontos % 3 + 1) as usize)) } else { st.a.clone() };
@@ -738,6 +751,7 @@ fn paint() {
         ah = altura_texto(if st.texto.is_empty() { "M" } else { &st.texto }, &tf_a, text_w).max(20.0);
         st.content_h = (ORB + PAD * 2.0).max(PAD + ah + PAD + 4.0);
     }
+    st.content_h += zona;
     let _ = qh;
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
@@ -761,9 +775,10 @@ fn paint() {
     st.wpx = wpx;
     st.hpx = hpx;
     st.hh = h;
-    if st.glass && (wpx != st.pecas.0 || hpx != st.pecas.1 || dark != st.pecas.2 || now - st.pecas.3 > 250.0) {
+    if st.glass && (wpx != st.pecas.0 || hpx != st.pecas.1 || dark != st.pecas.2 || now - st.pecas.3 > 250.0 || (rb * k).round() as i32 != st.pecas_r) {
         st.pecas = (wpx, hpx, dark, now);
-        backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(mpx, mpx, wpx as f32 - mpx, hpx as f32 - mpx), radius: R * k, ..Default::default() }], if dark { col(0.13, 0.13, 0.14, 0.55) } else { col(0.96, 0.96, 0.97, 0.50) }, 24.0);
+        st.pecas_r = (rb * k).round() as i32;
+        backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(mpx, mpx, wpx as f32 - mpx, hpx as f32 - mpx), radius: rb * k, ..Default::default() }], if dark { col(0.13, 0.13, 0.14, 0.55) } else { col(0.96, 0.96, 0.97, 0.50) }, 24.0);
     }
     let gdc = if st.glass { backdrop::content_begin(st.back, wpx, hpx, k) } else { None };
     st.in_glass = gdc.is_some();
@@ -781,7 +796,6 @@ fn paint() {
         if let Ok(br) = dc.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 1.0), None) {
             let rt: ID2D1RenderTarget = dc.cast().unwrap();
             let bx = rf(0.0, 0.0, ww, h);
-            let ondas = siri_ondas::ativo();
             if !st.in_glass && !ondas {
                 brilho(&dc, rf(-1.0, -1.0, ww + 1.0, h + 1.0), R + 1.0, now - st.open_at, forca_brilho(now));
             }
@@ -789,11 +803,16 @@ fn paint() {
                 br.SetColor(&if dark { col(0.16, 0.16, 0.17, 0.95) } else { col(0.96, 0.96, 0.97, 0.95) });
                 dc.FillRoundedRectangle(&rr(bx, R, R), &br);
             }
+            if pz > 0.002 {
+                // o corpo preto do demo, por cima do vidro
+                br.SetColor(&col(0.0, 0.0, 0.0, 0.96 * pz.min(1.0)));
+                dc.FillRoundedRectangle(&rr(bx, rb, rb), &br);
+            }
             if liquid::on() {
-                liquid::rim0(&rt, bx, R, dark);
+                liquid::rim0(&rt, bx, rb, dark || pz > 0.5);
             } else {
-                br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.14) } else { col(0.0, 0.0, 0.0, 0.12) });
-                dc.DrawRoundedRectangle(&rr(rf(0.5, 0.5, ww - 0.5, h - 0.5), R, R), &br, 1.0, None);
+                br.SetColor(&if tdark { col(1.0, 1.0, 1.0, 0.14) } else { col(0.0, 0.0, 0.0, 0.12) });
+                dc.DrawRoundedRectangle(&rr(rf(0.5, 0.5, ww - 0.5, h - 0.5), rb, rb), &br, 1.0, None);
             }
             if !st.in_glass && ondas {
                 efeito(&dc, rf(-1.0, -1.0, ww + 1.0, h + 1.0), R + 1.0, now); // sem vidro, as ondas vão depois do fundo
@@ -804,11 +823,11 @@ fn paint() {
             let x = PAD + ORB + 14.0;
             if st.entrada {
                 // o campo: o texto digitado (ou o convite em cinza), o cursor piscando e o microfone à direita
-                let y0 = (h - ah) / 2.0;
+                let y0 = (h - zona - ah) / 2.0;
                 let ouvindo = voz::ouvindo();
                 let vazio = st.texto.is_empty();
                 let t = if vazio { tr(if ouvindo { "Ouvindo…" } else { "Pergunte à Siri…" }) } else { st.texto.clone() };
-                let (mx, my) = (ww - PAD - 14.0, h / 2.0);
+                let (mx, my) = (ww - PAD - 14.0, (h - zona) / 2.0);
                 st.mic = rf(mx - 16.0, my - 16.0, mx + 16.0, my + 16.0);
                 if ouvindo {
                     let kk = 0.5 + 0.5 * (now / 220.0).sin() as f32;
@@ -817,7 +836,7 @@ fn paint() {
                 }
                 br.SetColor(&if ouvindo {
                     col(1.0, 0.27, 0.23, 1.0)
-                } else if dark {
+                } else if tdark {
                     col(1.0, 1.0, 1.0, 0.75)
                 } else {
                     col(0.0, 0.0, 0.0, 0.6)
@@ -839,7 +858,7 @@ fn paint() {
                     br.SetColor(&col(0.40, 0.52, 1.0, 0.35));
                     dc.FillRoundedRectangle(&rr(rf(x - 2.0, y0 - 1.0, x + wsel + 2.0, y0 + ah + 1.0), 3.0, 3.0), &br);
                 }
-                br.SetColor(&match (vazio, dark) {
+                br.SetColor(&match (vazio, tdark) {
                     (true, true) => col(1.0, 1.0, 1.0, 0.38),
                     (true, false) => col(0.0, 0.0, 0.0, 0.35),
                     (false, true) => col(1.0, 1.0, 1.0, 0.95),
@@ -868,7 +887,7 @@ fn paint() {
                 dc.PushAxisAlignedClip(&rf(x - 2.0, 8.0, ww - PAD + 2.0, h - 8.0), D2D1_ANTIALIAS_MODE_ALIASED);
                 let mut y = PAD - st.scroll;
                 let qh = altura_texto(&st.q, &tf_q, text_w);
-                br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.55) } else { col(0.0, 0.0, 0.0, 0.5) });
+                br.SetColor(&if tdark { col(1.0, 1.0, 1.0, 0.55) } else { col(0.0, 0.0, 0.0, 0.5) });
                 txt(&dc, &br, &st.q, &tf_q, rf(x, y, x + text_w, y + qh + 4.0));
                 y += qh + 8.0;
                 // a resposta entra subindo um pouco e aparecendo (0,35 s)
@@ -876,7 +895,7 @@ fn paint() {
                 let e = 1.0 - (1.0 - kk).powi(3);
                 let mut tc = if st.erro {
                     col(1.0, 0.42, 0.38, 1.0)
-                } else if dark {
+                } else if tdark {
                     col(1.0, 1.0, 1.0, 0.95)
                 } else {
                     col(0.0, 0.0, 0.0, 0.88)
@@ -890,7 +909,7 @@ fn paint() {
                     // barrinha de rolagem fina
                     let bh = 24.0f32.max(h * h / st.content_h);
                     let by = 6.0 + (h - 12.0 - bh) * (st.scroll / (st.content_h - h));
-                    br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.3) } else { col(0.0, 0.0, 0.0, 0.25) });
+                    br.SetColor(&if tdark { col(1.0, 1.0, 1.0, 0.3) } else { col(0.0, 0.0, 0.0, 0.25) });
                     dc.FillRoundedRectangle(&rr(rf(ww - 8.0, by, ww - 4.0, by + bh), 2.0, 2.0), &br);
                 }
             }
@@ -927,6 +946,9 @@ fn conteudo_mexe(now: f64) -> bool {
     let st = s();
     if !st.in_glass {
         return true;
+    }
+    if siri_ondas::ativo() && siri_ondas::andando(st.onda_on) {
+        return true; // o painel está mudando de altura e de cor (a mola)
     }
     if st.entrada {
         return voz::ouvindo(); // o microfone pulsando
@@ -1318,7 +1340,8 @@ fn mostra_painel(teste: bool) {
     st.closing = false;
     st.open_at = anim::now();
     st.answer_at = 0.0;
-    st.onda_on = false; // o corpo recomeça fechado (pílula)
+    st.onda_on = false; // o painel recomeça de vidro
+    siri_ondas::reinicia();
     st.pecas.0 = -1;
     if st.glass {
         backdrop::fade(st.back, 0.0, 0.94, wpx as f32 / 2.0, hpx as f32 / 2.0); // nasce invisível e um pouco menor
@@ -1483,9 +1506,6 @@ fn foto_conteudo(h: f32) {
         }
         if liquid::on() {
             liquid::rim0(&rt, rf(0.0, 0.0, st.w, h), R, dark);
-        }
-        if ondas {
-            siri_ondas::desenha_aberto(&dc, rf(-1.0, -1.0, st.w + 1.0, h + 1.0), 2600.0, k, dark); // a foto: as ondas já abertas
         }
         orbe(&dc, pt(PAD + ORB / 2.0, PAD + ORB / 2.0), ORB / 2.0, 1800.0);
         if let Ok(br) = dc.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 1.0), None) {
