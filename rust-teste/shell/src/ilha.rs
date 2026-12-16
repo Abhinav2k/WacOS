@@ -3060,6 +3060,14 @@ fn timer_start(minutes: f64) {
     crate::isla_bridge::push_timer(&tr("Timer"), &clock(st.t_total / 1000.0), 1.0, false);
     update();
 }
+/// o Spotlight ("timer 10 min"): false = Ilha desligada, quem chamou usa o Relógio
+pub fn timer_de_fora(segundos: u32) -> bool {
+    if !on() {
+        return false;
+    }
+    px_timer_inicia(segundos);
+    true
+}
 fn timer_stop() {
     let st = s();
     st.t_run = false;

@@ -1466,3 +1466,7 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"仅适用于已在最前面的应用。关闭时，点按不会有任何反应，与 Mac 相同。" },
 { L"Fechar o app com o botão do meio", L"用中键退出应用" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"关闭时，中键会打开应用的新窗口。" },
+{ L"Converter unidades", L"换算单位" },
+{ L"\"5 ft in cm\" mostra o resultado, sem internet", L"输入 \"5 ft in cm\" 即可显示结果，无需联网" },
+{ L"Iniciar timers", L"启动计时器" },
+{ L"\"timer 10 min\" começa um timer", L"输入 \"timer 10 min\" 即可启动计时器" },

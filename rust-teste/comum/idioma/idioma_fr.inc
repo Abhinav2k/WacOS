@@ -1324,3 +1324,7 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Uniquement pour l’app déjà au premier plan. Désactivé, le clic ne fait rien, comme sur Mac." },
 { L"Fechar o app com o botão do meio", L"Quitter l’app avec le bouton du milieu" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Désactivé, le bouton du milieu ouvre une nouvelle fenêtre de l’app." },
+{ L"Converter unidades", L"Convertir les unités" },
+{ L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" affiche le résultat, sans internet" },
+{ L"Iniciar timers", L"Lancer des minuteurs" },
+{ L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" lance un minuteur" },

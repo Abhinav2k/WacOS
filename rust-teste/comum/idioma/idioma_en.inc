@@ -1370,3 +1370,7 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Only for the app that is already in front. When off, the click does nothing, like on the Mac." },
 { L"Fechar o app com o botão do meio", L"Quit the app with the middle button" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"When off, the middle button opens a new window of the app." },
+{ L"Converter unidades", L"Convert units" },
+{ L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" shows the result, without internet" },
+{ L"Iniciar timers", L"Start timers" },
+{ L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" starts a timer" },

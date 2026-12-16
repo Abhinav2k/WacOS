@@ -759,6 +759,10 @@ pub fn spotlight() -> Page {
         _ => "win",
     }));
     p.groups.push(g(vec![atalho], "Teclado", "Com Alt+Espaço ou Ctrl+Espaço, o Win+Espaço volta a trocar o idioma do teclado no Windows."));
+    p.groups.push(g0(vec![
+        toggle("Converter unidades", || setting("spotlight_conversoes", "0") == "1", |on| set_setting("spotlight_conversoes", if on { "1" } else { "0" }), "\"5 ft in cm\" mostra o resultado, sem internet"),
+        toggle("Iniciar timers", || setting("spotlight_timer", "0") == "1", |on| set_setting("spotlight_timer", if on { "1" } else { "0" }), "\"timer 10 min\" começa um timer"),
+    ]));
     // o Spotlight do Mac tem "Ajudar a melhorar a busca" e as sugestões da web; no WacOS, as do Google (spotlight_google)
     p.groups.push(g0(vec![toggle("Sugestões da web", || setting("spotlight_google", "1") == "1", |on| set_setting("spotlight_google", if on { "1" } else { "0" }), "O que você digita vai para o Google para sugerir pesquisas")]));
     p.groups.push(g(

@@ -1324,3 +1324,7 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"すでに前面にあるアプリのみ。オフのときは、Mac と同じくクリックしても何も起きません。" },
 { L"Fechar o app com o botão do meio", L"中央ボタンでアプリを終了" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"オフのときは、中央ボタンでアプリの新しいウインドウが開きます。" },
+{ L"Converter unidades", L"単位を変換" },
+{ L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" の結果をインターネットなしで表示します" },
+{ L"Iniciar timers", L"タイマーを開始" },
+{ L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" でタイマーを開始します" },

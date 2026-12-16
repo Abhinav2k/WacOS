@@ -1482,3 +1482,7 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Yalnızca zaten önde olan uygulama için. Kapalıyken tıklama Mac’teki gibi hiçbir şey yapmaz." },
 { L"Fechar o app com o botão do meio", L"Orta düğmeyle uygulamadan çık" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Kapalıyken orta düğme uygulamanın yeni bir penceresini açar." },
+{ L"Converter unidades", L"Birimleri dönüştür" },
+{ L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" sonucu internetsiz gösterir" },
+{ L"Iniciar timers", L"Sayaç başlat" },
+{ L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" bir sayaç başlatır" },

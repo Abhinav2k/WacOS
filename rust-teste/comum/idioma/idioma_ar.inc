@@ -1529,3 +1529,7 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"فقط للتطبيق الموجود في المقدمة. عند الإيقاف، لا تفعل النقرة شيئًا، كما في Mac." },
 { L"Fechar o app com o botão do meio", L"إنهاء التطبيق بالزر الأوسط" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"عند الإيقاف، يفتح الزر الأوسط نافذة جديدة للتطبيق." },
+{ L"Converter unidades", L"تحويل الوحدات" },
+{ L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" يعرض النتيجة دون إنترنت" },
+{ L"Iniciar timers", L"بدء المؤقتات" },
+{ L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" يبدأ مؤقتًا" },

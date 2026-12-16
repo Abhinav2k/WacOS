@@ -1367,3 +1367,7 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Chỉ áp dụng cho ứng dụng đang ở phía trước. Khi tắt, bấm không làm gì cả, giống như trên Mac." },
 { L"Fechar o app com o botão do meio", L"Thoát ứng dụng bằng nút giữa" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Khi tắt, nút giữa mở một cửa sổ mới của ứng dụng." },
+{ L"Converter unidades", L"Chuyển đổi đơn vị" },
+{ L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" hiện kết quả, không cần internet" },
+{ L"Iniciar timers", L"Bắt đầu hẹn giờ" },
+{ L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" bắt đầu hẹn giờ" },

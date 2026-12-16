@@ -133,8 +133,9 @@ enum Kind {
     Calc = 7,
     Web = 8,
     Ai = 9,
+    Timer = 10,
 }
-const KINDS: [Kind; 10] = [Kind::App, Kind::Setting, Kind::Doc, Kind::Folder, Kind::Image, Kind::Media, Kind::Other, Kind::Calc, Kind::Web, Kind::Ai];
+const KINDS: [Kind; 11] = [Kind::App, Kind::Setting, Kind::Doc, Kind::Folder, Kind::Image, Kind::Media, Kind::Other, Kind::Calc, Kind::Web, Kind::Ai, Kind::Timer];
 #[derive(Clone)]
 struct Res {
     kind: Kind,
@@ -1323,6 +1324,7 @@ fn icon_key(r: &Res) -> String {
         Kind::Calc => "calc".into(),
         Kind::Web => "web".into(),
         Kind::Ai => "siri".into(),
+        Kind::Timer => "timer".into(),
         _ => format!("file:{}", r.target),
     }
 }
@@ -1566,6 +1568,7 @@ fn section(k: Kind) -> String {
         Kind::Calc => tr("Calculadora"),
         Kind::Web => tr("Web"),
         Kind::Ai => "Siri".into(),
+        Kind::Timer => tr("Timer"),
         Kind::Other => tr("Outros"),
     }
 }
@@ -1722,7 +1725,7 @@ fn chip_allows(k: Kind, name: &str) -> bool {
 }
 fn mode_allows(k: Kind) -> bool {
     match s().mode {
-        1 => k == Kind::App || k == Kind::Calc,
+        1 => matches!(k, Kind::App | Kind::Calc | Kind::Timer),
         2 => matches!(k, Kind::Doc | Kind::Folder | Kind::Image | Kind::Media | Kind::Other),
         3 => k == Kind::Setting,
         _ => true,
@@ -2228,9 +2231,12 @@ fn rebuild() {
     // melhor resultado: a conta; senão o de maior nota (o app ganha no empate e de pasta/arquivo com nota parecida)
     let mut groups: Vec<(String, Vec<Res>)> = Vec::new();
     let mut top: Option<Res> = None;
-    if let Some(c) = calculate(&st.query) {
+    let conta = calculate(&st.query).or_else(|| (shell::setting("spotlight_conversoes", "0") == "1").then(|| comum::unidades::converte_frase(&st.query)).flatten());
+    if let Some(c) = conta {
         st.calc = c.clone();
         top = Some(res(Kind::Calc, &c, &c, &st.query.clone(), 0));
+    } else if let Some(seg) = (shell::setting("spotlight_timer", "0") == "1").then(|| comum::unidades::timer_frase(&st.query)).flatten() {
+        top = Some(res(Kind::Timer, &format!("{} {}", tr("Timer de"), crate::ilha::dur_txt(seg)), &seg.to_string(), "", 0));
     } else {
         let mut best: Option<&Res> = None;
         let mut best_score = 0;
@@ -2504,11 +2510,15 @@ unsafe fn draw_icon(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, r: &Res, 
         sym(rt, "apple.intelligence", rf(bx.left + k, bx.top + k, bx.right - k, bx.bottom - k), br);
         return;
     }
-    if r.kind == Kind::Calc || r.kind == Kind::Web {
+    if matches!(r.kind, Kind::Calc | Kind::Web | Kind::Timer) {
         br.SetColor(&p.text2);
         let k = (bx.right - bx.left) * 0.12;
         let inn = rf(bx.left + k, bx.top + k, bx.right - k, bx.bottom - k);
-        if !sym(rt, if r.kind == Kind::Web { "globe" } else { "plus.magnifyingglass" }, inn, br) {
+        if !sym(rt, match r.kind {
+            Kind::Web => "globe",
+            Kind::Timer => "timer",
+            _ => "plus.magnifyingglass",
+        }, inn, br) {
             rt.DrawEllipse(&ell(pt((inn.left + inn.right) / 2.0, (inn.top + inn.bottom) / 2.0), (inn.right - inn.left) / 2.0, (inn.bottom - inn.top) / 2.0), br, 1.0, None);
         }
         return;
@@ -2592,6 +2602,7 @@ fn accessory(r: &Res) -> String {
         }
         Kind::Web => "\u{2197}".into(),
         Kind::Calc => tr("Calculadora"),
+        Kind::Timer => tr("Relógio"),
         _ => r.detail.rsplit('\\').next().unwrap_or(&r.detail).to_string(),
     }
 }
@@ -3152,7 +3163,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, in_glass: bool, fade: f32, scale: f3
         if !dica && st.kw.is_none() && selecao.is_none() && no_fim && st.sel >= 0 && st.rows[st.sel as usize].res >= 0 {
             let r = &st.res[st.rows[st.sel as usize].res as usize];
             let (ln, lq) = (r.name.to_lowercase(), st.query.to_lowercase());
-            if !matches!(r.kind, Kind::Web | Kind::Calc | Kind::Ai) && ln.starts_with(&lq) && r.name.chars().count() > st.query.chars().count() {
+            if !matches!(r.kind, Kind::Web | Kind::Calc | Kind::Ai | Kind::Timer) && ln.starts_with(&lq) && r.name.chars().count() > st.query.chars().count() {
                 let resto: String = r.name.chars().skip(st.query.chars().count()).collect();
                 text(&rt, &resto, &tf_f, rf(field.left + tw, 0.0, field.right, fh), &br, pf.place);
                 completou = true;
@@ -3904,6 +3915,13 @@ fn open_row(rowi: i32, reveal: bool) {
             }
         }
         Kind::Calc => copy_text(&r.name),
+        Kind::Timer => {
+            // na Ilha, se ela estiver ligada; senão, no app Relógio
+            let seg = r.target.parse::<u32>().unwrap_or(0);
+            if !crate::ilha::timer_de_fora(seg) {
+                crate::widgets::abrir_relogio(&format!("temporizador={seg}"));
+            }
+        }
         Kind::Ai => siri::perguntar(&r.target),
         Kind::Web => shell::abrir(Some("open"), &format!("https://www.google.com/search?q={}", url_encode(&r.target)), "", "", SW_SHOWNORMAL),
         _ => {

@@ -1324,3 +1324,7 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"이미 앞에 있는 앱에만 적용됩니다. 끄면 Mac처럼 클릭해도 아무 일도 일어나지 않습니다." },
 { L"Fechar o app com o botão do meio", L"가운데 버튼으로 앱 종료" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"끄면 가운데 버튼이 앱의 새 윈도우를 엽니다." },
+{ L"Converter unidades", L"단위 변환" },
+{ L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\"의 결과를 인터넷 없이 표시합니다" },
+{ L"Iniciar timers", L"타이머 시작" },
+{ L"\"timer 10 min\" começa um timer", L"\"timer 10 min\"을 입력하면 타이머가 시작됩니다" },

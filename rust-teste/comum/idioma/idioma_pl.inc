@@ -1324,3 +1324,7 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Tylko dla aplikacji, która jest już na wierzchu. Po wyłączeniu kliknięcie nic nie robi, jak na Macu." },
 { L"Fechar o app com o botão do meio", L"Zamknij aplikację środkowym przyciskiem" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Po wyłączeniu środkowy przycisk otwiera nowe okno aplikacji." },
+{ L"Converter unidades", L"Przeliczaj jednostki" },
+{ L"\"5 ft in cm\" mostra o resultado, sem internet", L"\"5 ft in cm\" pokazuje wynik bez internetu" },
+{ L"Iniciar timers", L"Uruchamiaj minutniki" },
+{ L"\"timer 10 min\" começa um timer", L"\"timer 10 min\" uruchamia minutnik" },
