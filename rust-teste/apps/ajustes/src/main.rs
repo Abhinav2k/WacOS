@@ -33,6 +33,7 @@ mod w_priv;
 mod w_rede;
 mod w_som;
 mod w_tela;
+mod w_tempo;
 mod w_teste;
 mod w_update;
 
@@ -935,6 +936,22 @@ pub fn bitmap_from_file(path: &str, max_px: u32) -> Option<ID2D1Bitmap> {
     let key = format!("{path}|{max_px}");
     let path = path.to_owned();
     bitmap_cached(key, move || load_pixels(&path, max_px))
+}
+
+/// como bitmap_from_file, mas carrega na hora (para desenhar dentro do paint, sem esperar a thread)
+pub fn bitmap_from_file_sync(path: &str, max_px: u32) -> Option<ID2D1Bitmap> {
+    if path.is_empty() {
+        return None;
+    }
+    let key = format!("{path}|{max_px}");
+    if let Some(b) = BMP_D2D.get().get_or_insert_with(HashMap::new).get(&key) {
+        return Some(b.clone());
+    }
+    let rt = a().rt.clone()?;
+    let (w_, h, px) = load_pixels(path, max_px)?;
+    let b = unsafe { bitmap_bgra(&rt, w_, h, &px) }?;
+    BMP_D2D.get().get_or_insert_with(HashMap::new).insert(key, b.clone());
+    Some(b)
 }
 
 fn bitmap_cached(

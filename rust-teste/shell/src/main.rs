@@ -105,6 +105,7 @@ mod sombras;
 mod spot_cursor;
 mod spotlight;
 mod tempo;
+mod tempo_tela; // Tempo de Tela: mede o uso dos apps em segundo plano
 mod ui;
 mod vidro;
 mod voz;
@@ -193,6 +194,7 @@ fn main() {
         }
     }
     // o Shell de verdade (barras, ganchos, janelas); os módulos que faltam portar estão em pendente.rs (sem efeito)
+    tempo_tela::iniciar();
     std::process::exit(principal::rodar(&args));
 }
 
