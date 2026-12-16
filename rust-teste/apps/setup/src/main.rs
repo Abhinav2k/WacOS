@@ -939,66 +939,14 @@ fn close_everything() -> bool {
 fn programs() -> String {
     known(&FOLDERID_Programs)
 }
-struct Assoc {
-    exe_name: &'static str,
-    prog: &'static str,
-    type_name: &'static str,
-    app: &'static str,
-    cap_key: &'static str,
-    reg_name: &'static str,
-    exts: &'static [&'static str],
-}
-// nomes em inglês (aparecem em Configurações > Aplicativos padrão e no "Abrir com"; issue #2)
-const ASSOC: [Assoc; 3] = [
-    Assoc { exe_name: "WacOSMusic.exe", prog: comum::edicao::PROG_MUSICA, type_name: "Audio File", app: "Music", cap_key: comum::edicao::CAP_MUSICA, reg_name: comum::edicao::REG_MUSICA, exts: &[".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".aif", ".aiff", ".opus"] },
-    // issue #442: a Pré-Visualização também se oferece para imagens (e PDF), como no Mac; o padrão quem escolhe é o usuário
-    Assoc { exe_name: "WacOSPreview.exe", prog: comum::edicao::PROG_PREVIEW, type_name: "Image", app: "Preview", cap_key: comum::edicao::CAP_PREVIEW, reg_name: comum::edicao::REG_PREVIEW, exts: &[".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".ico", ".pdf"] },
-    Assoc { exe_name: "WacOSQuickTime.exe", prog: comum::edicao::PROG_QUICKTIME, type_name: "Movie", app: "QuickTime Player", cap_key: comum::edicao::CAP_QUICKTIME, reg_name: comum::edicao::REG_QUICKTIME, exts: &[".mp4", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".webm", ".mpg", ".mpeg", ".3gp"] },
-];
-const ANTIGOS_REG: [&str; 2] = ["Música (Sequoia)", "QuickTime Player (Sequoia)"];
-/// o mesmo que tools\musica-registrar.ps1 / quicktime-registrar.ps1 (HKCU; o padrão quem escolhe é o usuário)
+// os apps do WacOS em "Abrir com" (o mesmo registro dos Ajustes > Geral > Apps Padrão; o padrão quem escolhe é o usuário)
+use comum::associacoes::{Assoc, ASSOC};
 fn assoc_register(a_: &Assoc) {
-    let hk = HKEY_CURRENT_USER;
-    let exe = format!("{}\\bin\\{}", p().dest, a_.exe_name);
-    let cmd = format!("\"{exe}\" \"%1\"");
-    let cls = format!("Software\\Classes\\{}", a_.prog);
-    reg_set_str(hk, &cls, None, a_.type_name);
-    reg_set_str(hk, &cls, Some("FriendlyTypeName"), a_.type_name);
-    reg_set_str(hk, &format!("{cls}\\DefaultIcon"), None, &format!("\"{exe}\",0"));
-    reg_set_str(hk, &format!("{cls}\\shell\\open\\command"), None, &cmd);
-    let ap = format!("Software\\Classes\\Applications\\{}", a_.exe_name);
-    reg_set_str(hk, &ap, Some("FriendlyAppName"), a_.app);
-    reg_set_str(hk, &format!("{ap}\\shell\\open\\command"), None, &cmd);
-    reg_set_str(hk, a_.cap_key, Some("ApplicationName"), a_.app);
-    reg_set_str(hk, a_.cap_key, Some("ApplicationDescription"), &format!("{} (WacOS)", a_.app));
-    reg_set_str(hk, a_.cap_key, Some("ApplicationIcon"), &format!("\"{exe}\",0"));
-    for e in a_.exts {
-        reg_set_none(hk, &format!("Software\\Classes\\{e}\\OpenWithProgids"), a_.prog);
-        reg_set_str(hk, &format!("{ap}\\SupportedTypes"), Some(e), "");
-        reg_set_str(hk, &format!("{}\\FileAssociations", a_.cap_key), Some(e), a_.prog);
-    }
-    for antigo in ANTIGOS_REG {
-        reg_del_value(hk, "Software\\RegisteredApplications", antigo);
-    }
-    reg_set_str(hk, "Software\\RegisteredApplications", Some(a_.reg_name), a_.cap_key);
+    comum::associacoes::registrar(&format!("{}\\bin", p().dest), a_);
     anota(&format!("{} registrado em Abrir com (HKCU\\Software\\Classes\\{}; o desinstalar remove)", a_.app, a_.prog));
 }
 fn assoc_undo(a_: &Assoc) {
-    let hk = HKEY_CURRENT_USER;
-    for e in a_.exts {
-        reg_del_value(hk, &format!("Software\\Classes\\{e}\\OpenWithProgids"), a_.prog);
-    }
-    reg_del_tree(hk, &format!("Software\\Classes\\{}", a_.prog));
-    // Applications\<exe> tem o mesmo nome no WacOS do C++: só sai se aponta para esta instalação
-    let ap = format!("Software\\Classes\\Applications\\{}", a_.exe_name);
-    if reg_get_str(hk, &format!("{ap}\\shell\\open\\command"), None).to_lowercase().contains(&format!("{}\\bin\\", p().dest).to_lowercase()) {
-        reg_del_tree(hk, &ap);
-    }
-    reg_del_value(hk, "Software\\RegisteredApplications", a_.reg_name);
-    for antigo in ANTIGOS_REG {
-        reg_del_value(hk, "Software\\RegisteredApplications", antigo);
-    }
-    reg_del_tree(hk, &parent(a_.cap_key));
+    comum::associacoes::desfazer(&format!("{}\\bin", p().dest), a_);
 }
 const UNINST_KEY: &str = if comum::edicao::UNICA { "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WacOS" } else { "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WacOS-Rust" }; // comum::edicao::CHAVE_DESINSTALAR
 fn register_uninstall() {
@@ -1292,7 +1240,7 @@ fn do_install_impl(update: bool, defer_done: bool) -> bool {
         anota(&format!("menu iniciar: {menu}"));
     }
     set_prog(0.94);
-    // 7. Música e QuickTime em "Abrir com"
+    // 7. Pré-Visualização, QuickTime, Música e TextEdit em "Abrir com"
     if ch.assoc {
         for a_ in &ASSOC {
             let want = (full && !excluded.iter().any(|e| e.eq_ignore_ascii_case(a_.exe_name))) || (apps && a().apps.iter().any(|x| x.on && format!("{}.exe", x.exe).eq_ignore_ascii_case(a_.exe_name)));
@@ -2752,7 +2700,7 @@ fn paint() {
                 yy += step;
             }
             if mode != Mode::Bars {
-                check_box(l, yy, &t("Pôr o Música e o QuickTime em \"Abrir com\"", "Add Music and QuickTime to \"Open with\""), as_, B_CHK0 + 3, 400.0);
+                check_box(l, yy, &t("Pôr os apps do WacOS em \"Abrir com\"", "Add WacOS apps to \"Open with\""), as_, B_CHK0 + 3, 400.0);
                 yy += step;
             }
             if full {
