@@ -39,6 +39,8 @@ pub struct Style {
     pub golden: bool,
     /// leopard (sem liquid_glass): tema Mac OS X Leopard
     pub leopard: bool,
+    /// system1 (sem liquid_glass): tema System 1, o Mac de 1984 em preto e branco (sem vidro nenhum)
+    pub system1: bool,
     /// liquid_estilo: "nitido" ou "tingido"
     pub tinted: bool,
     /// liquid_refracao 0..1: força da lente nas bordas
@@ -54,7 +56,7 @@ pub struct Style {
 }
 impl Default for Style {
     fn default() -> Self {
-        Style { liquid: false, golden: false, leopard: false, tinted: false, refraction: 0.6, reduce: false, tint_k: 0.5, real: false, gpu: false }
+        Style { liquid: false, golden: false, leopard: false, system1: false, tinted: false, refraction: 0.6, reduce: false, tint_k: 0.5, real: false, gpu: false }
     }
 }
 /// peça de vidro (px, nas coordenadas da janela); goo: a cápsula `cap` unida aos círculos `circ` (o Spotlight)
@@ -71,7 +73,7 @@ pub struct Piece {
     /// deles apaga o que está atrás; com a transparência no mínimo eles ficavam quase invisíveis). 0 = só o ajuste
     pub piso: f32,
 }
-static STYLE: Global<Style> = Global::new(Style { liquid: false, golden: false, leopard: false, tinted: false, refraction: 0.6, reduce: false, tint_k: 0.5, real: false, gpu: false });
+static STYLE: Global<Style> = Global::new(Style { liquid: false, golden: false, leopard: false, system1: false, tinted: false, refraction: 0.6, reduce: false, tint_k: 0.5, real: false, gpu: false });
 /// a opacidade da tinta dos menus de contexto conforme Ajustes > Transparência e Efeitos (backdrop.cpp, mg.alpha)
 fn menu_alpha(a: f32) -> f32 {
     let st = *STYLE.get();
@@ -615,7 +617,8 @@ pub fn reload() {
     s.liquid = set("liquid_glass", "0") == "1";
     s.tinted = set("liquid_estilo", "nitido") == "tingido";
     s.golden = s.liquid && set("golden_gate", "0") == "1";
-    s.leopard = !s.liquid && set("leopard", "0") == "1";
+    s.system1 = !s.liquid && set("system1", "0") == "1";
+    s.leopard = !s.liquid && !s.system1 && set("leopard", "0") == "1";
     s.refraction = set("liquid_refracao", "0.6").parse::<f32>().unwrap_or(0.6).clamp(0.0, 1.0);
     s.reduce = set("reduzir_transparencia", "0") == "1";
     s.tint_k = set("vidro_tinta", "0.5").parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0);
@@ -684,7 +687,7 @@ pub fn reload() {
         rg::set_active(s.real);
     }
     // menus (barra de menus, Dock, Central): o vidro dos menus de contexto
-    ctxmenu::set_glass(ctxmenu::Glass { liquid: s.liquid && !s.reduce, golden: s.golden, leopard: s.leopard, alpha: Some(menu_alpha) });
+    ctxmenu::set_glass(ctxmenu::Glass { liquid: s.liquid && !s.reduce, golden: s.golden, leopard: s.leopard, system1: s.system1, alpha: Some(menu_alpha) });
     for e in st().entries.values_mut() {
         e.ws_glass_cache.clear();
         if let Err(x) = apply(e) {
@@ -969,6 +972,8 @@ pub fn fade_out_anim(h: HWND, ms_: i32) {
 }
 /// px
 pub fn set(h: HWND, w: f32, hgt: f32, radius: f32, tint: Cor) {
+    // System 1: nenhum vidro — o painel vira uma caixa branca opaca de canto reto
+    let (radius, tint) = if STYLE.get().system1 { (0.0, col(1.0, 1.0, 1.0, 1.0)) } else { (radius, tint) };
     let Some(e) = entry(h) else { return };
     let same_tint = e.tint_in.r == tint.r && e.tint_in.g == tint.g && e.tint_in.b == tint.b && e.tint_in.a == tint.a;
     if e.has_set && e.w == w && e.h == hgt && e.radius == radius && same_tint && e.pieces.is_empty() {
@@ -1007,6 +1012,14 @@ pub fn set_menu(h: HWND, w: f32, hgt: f32, pieces: &[Piece], tint: Cor, min_fros
 }
 /// várias peças de vidro soltas numa janela só (módulos da Central): cada uma com a tinta; o contorno é de quem desenha
 pub fn set_pieces(h: HWND, w: f32, hgt: f32, pieces: &[Piece], tint: Cor, min_frost: f32) {
+    // System 1: as peças de vidro viram caixas brancas opacas de canto reto
+    let retas: Vec<Piece>;
+    let (pieces, tint) = if STYLE.get().system1 {
+        retas = pieces.iter().map(|p| Piece { radius: 0.0, goo: false, cap_r: 0.0, circ: Vec::new(), ..p.clone() }).collect();
+        (&retas[..], col(1.0, 1.0, 1.0, 1.0))
+    } else {
+        (pieces, tint)
+    };
     let Some(e) = entry(h) else { return };
     let same = e.has_set
         && e.w == w
@@ -1095,6 +1108,10 @@ pub fn foto_fundo(dc: &ID2D1DeviceContext, papel: &ID2D1Bitmap) {
 }
 /// desenha o vidro de uma peça (coordenadas DIP da janela, com a transformação já posta pelo ui::gpu_begin)
 pub unsafe fn foto_vidro(dc: &ID2D1DeviceContext, r: RectF, radius: f32, tint: Cor) {
+    if STYLE.get().system1 {
+        fill_tint(dc, r, 0.0, col(1.0, 1.0, 1.0, 1.0)); // System 1: caixa branca opaca, sem vidro
+        return;
+    }
     let Some(img) = FOTO_FUNDO.get().clone() else {
         fill_tint(dc, r, radius, tint);
         return;

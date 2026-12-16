@@ -229,7 +229,7 @@ pub fn load_settings() {
     *SETTINGS.write().unwrap() = novo;
     GERACAO.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     crate::backdrop::reload();
-    crate::anim::REDUCE_MOTION.store(setting("reduzir_movimento", "0") == "1", Ordering::Relaxed);
+    crate::anim::REDUCE_MOTION.store(setting("reduzir_movimento", "0") == "1" || crate::liquid::system1_ajuste(), Ordering::Relaxed); // System 1: sem animação
 }
 /// modo foto: os ajustes da pessoa lidos uma vez, com trocas só na memória
 pub fn settings_foto(trocas: &[(&str, &str)]) {

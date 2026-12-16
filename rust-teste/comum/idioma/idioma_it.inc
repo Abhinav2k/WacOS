@@ -1324,3 +1324,8 @@
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"Solo per l’app già in primo piano. Se disattivato, il clic non fa nulla, come sul Mac." },
 { L"Fechar o app com o botão do meio", L"Chiudi l’app con il tasto centrale" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"Se disattivato, il tasto centrale apre una nuova finestra dell’app." },
+{ L"Mesa pontilhada", L"Scrivania puntinata" },
+{ L"O cinza pontilhado do Macintosh de 1984 no lugar do papel de parede. Desligado, o seu papel de parede volta; ele nunca é trocado.", L"Il grigio puntinato del Macintosh del 1984 al posto dello sfondo. Disattivato, torna il tuo sfondo; non viene mai cambiato." },
+{ L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: bianco e nero, senza vetro e senza animazioni." },
+{ L"Mostrar o Dock", L"Mostra il Dock" },
+{ L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"Il Mac del 1984 non aveva il Dock: i dischi restano sulla scrivania e il Finder si apre da lì. Attivato, il Dock torna in bianco e nero." },

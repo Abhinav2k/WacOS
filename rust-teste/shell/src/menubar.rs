@@ -98,6 +98,8 @@ fn bar_extra() -> f32 {
 pub fn bar_pt() -> f32 {
     (if liquid::on() {
         30.0
+    } else if liquid::system1() {
+        20.0 // System 1: a barra de 20 pixels do Mac de 1984
     } else if liquid::leopard() {
         22.0
     } else {
@@ -1284,8 +1286,8 @@ unsafe fn draw_cc(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, cx: f32, cy
 }
 /// Ajustes > Transparência > "Mostrar fundo da barra de menus" (no Tahoe não tem fundo)
 fn bar_background() -> bool {
-    if backdrop::current().reduce || liquid::leopard() {
-        return true; // Leopard: a barra translúcida clara sempre tem fundo
+    if backdrop::current().reduce || liquid::leopard() || liquid::system1() {
+        return true; // Leopard: a barra translúcida clara sempre tem fundo; System 1: branco chapado
     }
     if embaixo() || backdrop::liquid() {
         return false;
@@ -1294,6 +1296,10 @@ fn bar_background() -> bool {
 }
 fn bar_glass(bar: HWND) {
     if bar.0.is_null() {
+        return;
+    }
+    if liquid::system1() {
+        ui::acrylic(bar, 0xFFFF_FFFF); // System 1: branco opaco, sem desfoque nenhum aparecendo
         return;
     }
     let leo_clear = liquid::leopard() && shell::setting("barra_translucida", "1") == "1";
@@ -1760,7 +1766,9 @@ pub fn render() {
     let (rw, rh, sc) = bar_size(bar);
     let Some(rt) = ui::begin(&mut bs().s, rw as i32, rh as i32, sc) else { return };
     unsafe {
+        let aa = rt.GetTextAntialiasMode();
         render_on(&rt, bar, rw / sc, rh / sc, sc);
+        rt.SetTextAntialiasMode(aa); // o System 1 desenha o texto sem suavização
     }
     ui::end(&mut bs().s, false, POINT::default());
 }
@@ -1780,14 +1788,31 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     thread_local! {
         static TF_LEO: (IDWriteTextFormat, IDWriteTextFormat) = (ui::format_face("Lucida Sans Unicode", 14.0, DWRITE_FONT_WEIGHT_NORMAL), ui::format_face("Lucida Sans Unicode", 14.0, DWRITE_FONT_WEIGHT_BOLD));
     }
-    let (tf_n, tf_b) = if leo { TF_LEO.with(|t| (t.0.clone(), t.1.clone())) } else { (s().tf.clone().unwrap(), s().tf_bold.clone().unwrap()) };
-    if leo {
-        dark = false; // Leopard: a barra é sempre clara, com texto preto
+    // System 1: tudo em negrito (o nome do app e os menus iguais), sem suavização: 1 bit
+    let s1 = liquid::system1();
+    thread_local! {
+        static TF_S1: IDWriteTextFormat = ui::format_face(comum::tema::FONTE_SYSTEM1, 12.0, DWRITE_FONT_WEIGHT_BOLD);
+    }
+    let (tf_n, tf_b) = if s1 {
+        TF_S1.with(|t| (t.clone(), t.clone()))
+    } else if leo {
+        TF_LEO.with(|t| (t.0.clone(), t.1.clone()))
+    } else {
+        (s().tf.clone().unwrap(), s().tf_bold.clone().unwrap())
+    };
+    if leo || s1 {
+        dark = false; // Leopard: a barra é sempre clara, com texto preto (System 1 também)
+    }
+    if s1 {
+        rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_ALIASED);
     }
     // Menubar Image do macOS 26: branco 90 % no escuro, preto 85 % no claro
     let mut fgc = if dark { col(1.0, 1.0, 1.0, if liquid::on() { 0.90 } else { 0.92 }) } else { col(0.0, 0.0, 0.0, 0.85) };
     if liquid::on() && !bg_on0 {
         fgc = if dark { col(1.0, 1.0, 1.0, 0.96) } else { col(0.0, 0.0, 0.0, 0.90) };
+    }
+    if s1 {
+        fgc = col(0.0, 0.0, 0.0, 1.0);
     }
     *COR_TEXTO.get() = fgc;
     let liq = backdrop::liquid();
@@ -1799,9 +1824,12 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     if !bg_on || leo {
         veil.a = 0.0;
     }
+    if s1 {
+        veil = col(1.0, 1.0, 1.0, 1.0); // System 1: branco chapado
+    }
     let Ok(br) = rt.CreateSolidColorBrush(&veil, None) else { return };
     // na foto, o fundo da barra é o acrílico do DWM: uma faixa do papel de parede desfocado com a tinta
-    if ui::em_foto() && bg_on && !leo {
+    if ui::em_foto() && bg_on && !leo && !s1 {
         if let Ok(dc) = rt.cast::<ID2D1DeviceContext>() {
             crate::backdrop::foto_vidro(&dc, rf(0.0, 0.0, ww, hh), 0.0, if ui::dark() { col(0.08, 0.08, 0.08, 0.25) } else { col(0.96, 0.96, 0.96, 0.33) });
         }
@@ -1820,6 +1848,12 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         br.SetColor(&col(0.0, 0.0, 0.0, 0.62));
         rt.FillRectangle(&rf(0.0, hh - px, ww, hh), &br);
     }
+    if s1 {
+        // System 1: a linha preta de 1 pixel embaixo
+        let px = (1.0 / sc).max(1.0 / sc);
+        br.SetColor(&col(0.0, 0.0, 0.0, 1.0));
+        rt.FillRectangle(&rf(0.0, hh - px, ww, hh), &br);
+    }
     if liq && bg_on {
         // Liquid Glass: só um fio fraco embaixo, como no Tahoe
         br.SetColor(&col(1.0, 1.0, 1.0, if dark { 0.08 } else { 0.18 }));
@@ -1834,6 +1868,13 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     }
     let lit_now = std::cell::Cell::new(false);
     let highlight = |r: RectF| {
+        if s1 {
+            // System 1: o título aberto invertido (preto, texto branco), sem cantos, até a linha de baixo
+            lit_now.set(true);
+            br.SetColor(&col(0.0, 0.0, 0.0, 1.0));
+            rt.FillRectangle(&rf(r.left, 0.0, r.right, hh - 1.0 / sc), &br);
+            return;
+        }
         if leo {
             // Leopard: o destaque azul do Aqua de ponta a ponta na altura da barra
             lit_now.set(true);
@@ -1897,6 +1938,9 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             let qy = cy - sq - gp / 2.0 + (i / 2) as f32 * (sq + gp);
             rt.FillRectangle(&rf(qx, qy, qx + sq, qy + sq), &br);
         }
+    } else if s1 {
+        // System 1: o logo do WacOS (quatro quadradinhos, desenho próprio) em preto chapado, nunca a maçã
+        draw_logo(rt, &br, x + logo_w / 2.0, hh / 2.0);
     } else if leo && !lit_now.get() {
         // Leopard: a maçã grafite brilhante do 10.5
         let ok = gradient(rt, &[(0.0, col(0.62, 0.62, 0.63, 1.0)), (0.45, col(0.36, 0.36, 0.37, 1.0)), (1.0, col(0.16, 0.16, 0.17, 1.0))], pt(0.0, hh / 2.0 - 7.5), pt(0.0, hh / 2.0 + 6.5)).map(|lb| simbolo::draw(rt, "apple.logo", maca, &lb.cast().unwrap())).unwrap_or(false);
@@ -1966,6 +2010,12 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         br.SetColor(&fg_or_lit());
         txt(rt, &t, &tf_n, rf(r - w_ + padd, 0.0, r, hh), &br);
         r -= w_;
+    }
+    // System 1: à direita só o relógio. Os símbolos modernos (rede, bateria, Central, bandeja...) são medidos como
+    // sempre, mas ficam fora do recorte e saem da lista de cliques logo abaixo, antes dos menus do app
+    let (s1_hits, s1_r) = (bs().hits.len(), r);
+    if s1 {
+        rt.PushAxisAlignedClip(&rf(r, 0.0, ww, hh), D2D1_ANTIALIAS_MODE_ALIASED);
     }
     // #342: a letra da música à esquerda do relógio (a linha que está tocando, cortada se for longa). Sem faixa ou sem
     // letra nada ocupa o lugar; barra_letra=0 tira
@@ -2404,6 +2454,11 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             let (cx, cy) = ((bx.left + bx.right) / 2.0, hh / 2.0);
             draw_polyline(rt, &br, &[pt(cx + 2.0, cy - 5.0), pt(cx - 2.5, cy), pt(cx + 2.0, cy + 5.0)], 1.6, false, None);
         }
+    }
+    if s1 {
+        rt.PopAxisAlignedClip();
+        bs().hits.truncate(s1_hits);
+        r = s1_r; // os menus do app podem ir até o relógio
     }
     // menus do app (entre o nome e os ícones)
     for (i, t) in s().titles.clone().iter().enumerate() {

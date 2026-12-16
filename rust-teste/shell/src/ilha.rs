@@ -10114,7 +10114,7 @@ pub fn reload() {
         return;
     }
     let was = st.on;
-    st.on = shell::setting("ilha", "0") == "1";
+    st.on = shell::setting("ilha", "0") == "1" && !crate::liquid::system1_ajuste(); // System 1: sem a Ilha (nada moderno)
     vidro().on = shell::setting("ilha_vidro", "0") == "1"; // issue #468
     if vidro().on {
         if let Ok(hi) = unsafe { comum::windows::Win32::System::LibraryLoader::GetModuleHandleW(None) } {

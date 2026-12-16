@@ -230,8 +230,8 @@ pub fn is_drive_hidden(drive_letter: char) -> bool {
     r == ERROR_SUCCESS && v & (1u32 << bit) != 0
 }
 pub fn is_dark_mode() -> bool {
-    if crate::leopard_theme() {
-        return false; // Leopard: o 10.5 não tinha modo escuro
+    if crate::leopard_theme() || crate::system1_theme() {
+        return false; // Leopard: o 10.5 não tinha modo escuro; System 1: preto no branco
     }
     if let Some(d) = crate::foto_escuro() {
         return d;

@@ -672,8 +672,24 @@ fn wall_for(r: &RECT, base: &Wall, lista: &[(String, RECT, String)]) -> Wall {
 fn papel_monitores_key() -> String {
     std::fs::metadata(comum::data_path("papel-monitores.txt")).and_then(|m| m.modified()).map(|t| format!("{t:?}")).unwrap_or_default()
 }
+/// o "caminho" do papel do System 1 (não é arquivo): o xadrez de 1 pixel no lugar do papel de parede do Windows
+const PONTILHADO_S1: &str = "*system1-pontilhado*";
+/// System 1: o cinza de 50 % da mesa do Mac de 1984, pixels pretos e brancos alternados (BGRA)
+pub fn pontilhado_s1(ww: i32, hh: i32) -> Vec<u32> {
+    let (ww, hh) = (ww.max(0) as usize, hh.max(0) as usize);
+    let mut px = vec![0xFFFF_FFFFu32; ww * hh];
+    for y in 0..hh {
+        for x in ((y & 1)..ww).step_by(2) {
+            px[y * ww + x] = 0xFF00_0000;
+        }
+    }
+    px
+}
 /// o papel de parede montado na tela W × H (BGRA), no estilo do Windows (preencher, ajustar, esticar, centralizar, lado a lado)
 fn build_wall_px(ww: i32, hh: i32, wl: &Wall) -> Vec<u32> {
+    if wl.path == PONTILHADO_S1 {
+        return pontilhado_s1(ww, hh);
+    }
     let mut px = vec![wl.bg; (ww * hh) as usize];
     if wl.path.is_empty() {
         return px;
@@ -1467,7 +1483,10 @@ fn load_wallpapers() {
             continue;
         }
         let (ww, hh) = (m.r.right - m.r.left, m.r.bottom - m.r.top);
-        let wm = wall_for(&m.r, &wl, &lista);
+        let mut wm = wall_for(&m.r, &wl, &lista);
+        if liquid::system1_pontilhado() {
+            wm.path = PONTILHADO_S1.into(); // System 1: a mesa pontilhada (o papel do Windows continua o mesmo)
+        }
         let modified = std::fs::metadata(&wm.path).and_then(|m| m.modified()).ok();
         let key = normalize_wall_key(&wm.path, wm.style, wm.tile, wm.bg, modified);
         if m.reveal.as_ref().is_some_and(|r| r.target_id == key) {
@@ -1864,7 +1883,9 @@ static DISCOS_MASCARA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 static DISCOS_AJ: AtomicI32 = AtomicI32::new(-1);
 /// bit 1: discos internos, bit 2: externos
 fn discos_aj() -> i32 {
-    (shell::setting("mesa_discos_internos", "0") == "1") as i32 | ((shell::setting("mesa_discos_externos", "0") == "1") as i32) << 1
+    // System 1 sem Dock: o disco do sistema na mesa, como o disquete do Mac de 1984 (é por ele que se abre o Finder)
+    let s1 = liquid::system1_ajuste() && shell::setting("system1_dock", "0") != "1";
+    (shell::setting("mesa_discos_internos", "0") == "1" || s1) as i32 | ((shell::setting("mesa_discos_externos", "0") == "1") as i32) << 1
 }
 /// disco "fixo" que na verdade está na USB, no Thunderbolt/1394 ou num cartão (o HD externo aparece como DRIVE_FIXED)
 fn disco_na_usb(raiz: &str) -> bool {
@@ -2378,6 +2399,20 @@ unsafe fn draw_icons(rt: &ID2D1RenderTarget) {
         let Ok(lay) = ui::dw().CreateTextLayout(&w(&it.name), &tf, lb.right - lb.left, lb.bottom - lb.top) else { continue };
         let claro = !it.sel && nome_escuro() && label_on_light(&lb);
         let la = if it.hidden { if it.sel { 0.85 } else { 0.55 } } else { 1.0 };
+        if liquid::system1() {
+            // System 1: o nome em preto numa faixa branca sobre o pontilhado; selecionado, invertido
+            let mut tm = DWRITE_TEXT_METRICS::default();
+            let _ = lay.GetMetrics(&mut tm);
+            let h = tm.height.min(lb.bottom - lb.top);
+            br.SetColor(&if it.sel { col(0.0, 0.0, 0.0, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) });
+            rt.FillRectangle(&rf((lb.left + tm.left - 2.0 * k).round(), lb.top.round(), (lb.left + tm.left + tm.width + 2.0 * k).round(), (lb.top + h).round()), &br);
+            let aa = rt.GetTextAntialiasMode();
+            rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_ALIASED);
+            br.SetColor(&if it.sel { col(1.0, 1.0, 1.0, 1.0) } else { col(0.0, 0.0, 0.0, 1.0) });
+            rt.DrawTextLayout(pt(lb.left, lb.top), &lay, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            rt.SetTextAntialiasMode(aa);
+            continue;
+        }
         if it.sel {
             let mut tm = DWRITE_TEXT_METRICS::default();
             let _ = lay.GetMetrics(&mut tm);
@@ -5187,6 +5222,12 @@ pub fn settings_changed() {
         forget_icons();
         queue_icons();
         redraw();
+    }
+    // System 1: a mesa pontilhada ligou ou desligou (tema ou ajuste): o papel é montado de novo
+    static PONT_S1: AtomicI32 = AtomicI32::new(-1);
+    let pont = liquid::system1_pontilhado() as i32;
+    if PONT_S1.swap(pont, Ordering::Relaxed) != pont && primary().is_some() {
+        load_wallpapers();
     }
     // issue #48: trocou o tema: as pastas da mesa trocam junto
     let tema = if liquid::leopard() { 2 } else { liquid::on() as i32 };

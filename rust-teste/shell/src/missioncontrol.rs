@@ -2831,6 +2831,9 @@ static L_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 static MC_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MC_BLOCKING_REVEAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn toggle() {
+    if crate::liquid::system1() {
+        return; // System 1: o Mac de 1984 não tinha este painel (nada moderno no tema)
+    }
     let _m = crate::desempenho::Abrir::new("missioncontrol");
     let st = s();
     if st.open {

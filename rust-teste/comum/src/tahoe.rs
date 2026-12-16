@@ -65,6 +65,8 @@ pub struct Gfx {
     visual: IDCompositionVisual,
     backbuffer: Option<ID2D1Bitmap1>,
     janela: HWND,
+    /// System 1: o alvo de verdade enquanto o quadro é desenhado à parte (tema::um_bit_comeca)
+    alvo_1bit: std::cell::RefCell<Option<ID2D1Image>>,
 }
 impl Gfx {
     /// D3D11 (com suporte a vídeo: o Quick Look toca vídeo neste dispositivo) na placa que liga a tela, D2D e a swap
@@ -119,7 +121,7 @@ impl Gfx {
             visual.SetContent(&swap).ok()?;
             target.SetRoot(&visual).ok()?;
             dcomp.Commit().ok()?;
-            let mut g = Gfx { d3d, d2d, dc, swap, dcomp, target, visual, backbuffer: None, janela: hwnd };
+            let mut g = Gfx { d3d, d2d, dc, swap, dcomp, target, visual, backbuffer: None, janela: hwnd, alvo_1bit: Default::default() };
             g.bind();
             Some(g)
         }
@@ -185,6 +187,7 @@ impl Gfx {
         unsafe {
             self.dc.SetDpi(dpi, dpi);
             self.dc.BeginDraw();
+            *self.alvo_1bit.borrow_mut() = crate::tema::um_bit_comeca(&self.dc);
         }
         Some(self.dc.clone())
     }
@@ -196,6 +199,9 @@ impl Gfx {
     /// EndDraw + Present
     pub fn end(&self) -> Result<()> {
         unsafe {
+            if let Some(v) = self.alvo_1bit.borrow_mut().take() {
+                crate::tema::um_bit_termina(&self.dc, v);
+            }
             let r = self.dc.EndDraw(None, None);
             let _ = self.swap.Present(1, DXGI_PRESENT(0));
             r

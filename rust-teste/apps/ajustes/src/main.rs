@@ -5,7 +5,7 @@
 //! desfocada por baixo da busca e da barra de ferramentas no Tahoe, a sombra própria e o acrílico do DWM atrás da
 //! lateral do Sequoia); aqui a lateral e o painel de vidro do Tahoe levam a cor do vidro, chapada, e a barra de cima é
 //! opaca. A rolagem anda num temporizador (o C++ espera cada quadro do compositor com o DwmFlush numa thread).
-//!   WacOSSettings.exe [--pagina=<id>|ms-settings:...] [--nova-janela] [--foto <pasta> [--tema=sequoia|tahoe|golden|leopard] [--escuro]]
+//!   WacOSSettings.exe [--pagina=<id>|ms-settings:...] [--nova-janela] [--foto <pasta> [--tema=sequoia|tahoe|golden|leopard|system1] [--escuro]]
 #![windows_subsystem = "windows"]
 
 mod acessibilidade;
@@ -450,13 +450,13 @@ pub fn set_setting(k: &str, v: &str) {
             }
         }
     }
-    if k == "tema" || k == "destaque" {
+    if k == "tema" || k == "destaque" || k == "system1" || k == "leopard" || k == "liquid_glass" {
         a().dark = read_dark();
     }
 }
 fn read_dark() -> bool {
-    if leo_theme() {
-        return false; // Leopard: sempre claro (o 10.5 não tinha modo escuro)
+    if leo_theme() || (!tahoe_on() && setting("system1", "0") == "1") {
+        return false; // Leopard: sempre claro (o 10.5 não tinha modo escuro); System 1: preto no branco
     }
     match setting("tema", "auto").as_str() {
         "claro" => false,
@@ -480,13 +480,19 @@ pub fn tahoe_on() -> bool {
     setting("liquid_glass", "0") == "1"
 }
 fn leo_theme() -> bool {
-    !tahoe_on() && setting("leopard", "0") == "1"
+    !tahoe_on() && !s1_theme() && setting("leopard", "0") == "1"
+}
+/// System 1: a janela em 1 bit (branco, preto e o destaque invertido), sem vidro e sem cantos
+pub(crate) fn s1_theme() -> bool {
+    !tahoe_on() && setting("system1", "0") == "1"
 }
 pub(crate) fn golden() -> bool {
     a().tahoe && setting("golden_gate", "0") == "1"
 }
+/// o layout das Preferências do 10.5 (sem barra lateral, "Mostrar Todos" em faixas): Leopard e, desenhado em 1 bit,
+/// o System 1 (o usuário pediu a base do Leopard nele)
 fn leo() -> bool {
-    !a().tahoe && leo_theme()
+    !a().tahoe && (leo_theme() || s1_theme())
 }
 pub fn rebuild() {
     let h = HWND_ATOM.load(Ordering::Relaxed);
@@ -518,6 +524,9 @@ pub fn dark() -> bool {
     a().dark
 }
 pub fn accent() -> Cor {
+    if s1_theme() {
+        return col(0.0, 0.0, 0.0, 1.0); // System 1: o destaque é o preto da inversão
+    }
     const COLS: [(&str, u32); 9] = [("azul", 0x007AFF), ("roxo", 0x953D96), ("rosa", 0xF74F9E), ("vermelho", 0xE0383E), ("laranja", 0xF7821B), ("amarelo", 0xFCB827), ("verde", 0x62BA46), ("grafite", 0x8C8C8C), ("lavanda", 0x98A8D9)];
     let d = setting("destaque", "azul");
     COLS.iter().find(|(n, _)| *n == d).map(|(_, c)| gg_rgb(*c)).unwrap_or(gg_rgb(if a().dark { 0x0A84FF } else { 0x007AFF }))
@@ -1098,13 +1107,16 @@ fn pick_family(names: &[&str]) -> String {
 }
 fn create_formats() -> Fonts {
     // SF Pro só se estiver instalada neste PC (a licença não permite distribuir); senão a Inter
-    let ui = pick_family(&["SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI"]);
-    let disp = pick_family(&["SF Pro Display", "SF Pro Text", "Inter", "Segoe UI"]);
-    let body = if ui == "SF Pro Text" { DWRITE_FONT_WEIGHT_NORMAL } else { DWRITE_FONT_WEIGHT_MEDIUM };
+    // System 1: a fonte do tema em negrito em tudo (comum::tema::FONTE_SYSTEM1)
+    let s1 = s1_theme() && app2d::has_font(comum::tema::FONTE_SYSTEM1);
+    let ui = if s1 { comum::tema::FONTE_SYSTEM1.to_string() } else { pick_family(&["SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI"]) };
+    let disp = if s1 { ui.clone() } else { pick_family(&["SF Pro Display", "SF Pro Text", "Inter", "Segoe UI"]) };
+    let body = if s1 { DWRITE_FONT_WEIGHT_BOLD } else if ui == "SF Pro Text" { DWRITE_FONT_WEIGHT_NORMAL } else { DWRITE_FONT_WEIGHT_MEDIUM };
     let icons = pick_family(&["Segoe Fluent Icons", "Segoe MDL2 Assets"]);
     let (l, c) = (DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_CENTER);
     let leo = |size: f32, bold: bool, al: DWRITE_TEXT_ALIGNMENT, wrap: bool| {
-        let f = format("Lucida Sans Unicode", size, if bold { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL }, al, false);
+        // System 1: as mesmas medidas do Leopard, na fonte do tema e sempre em negrito
+        let f = if s1 { format(comum::tema::FONTE_SYSTEM1, size, DWRITE_FONT_WEIGHT_BOLD, al, false) } else { format("Lucida Sans Unicode", size, if bold { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL }, al, false) };
         if wrap {
             unsafe {
                 let _ = comum::cjk::quebrar(&f, DWRITE_WORD_WRAPPING_WRAP);
@@ -1178,6 +1190,11 @@ fn colors() -> Pal {
         p.line = col(0.0, 0.0, 0.0, 0.1);
         p.side_sel_text = col(1.0, 1.0, 1.0, 1.0);
     }
+    if !a().tahoe && s1_theme() {
+        // System 1: só preto e branco; o item escolhido da lateral invertido
+        let (pr, br_) = (col(0.0, 0.0, 0.0, 1.0), col(1.0, 1.0, 1.0, 1.0));
+        return Pal { side: br_, content: br_, text: pr, text2: pr, text3: col(0.0, 0.0, 0.0, 0.5), line: pr, group: br_, group_line: pr, control: br_, side_sel: pr, side_sel_text: br_, divider: pr };
+    }
     if !a().tahoe && !leo_theme() && !dark {
         // Sequoia claro (medido numa captura 2x): caixa 232 no fundo 236, divisória 221, borda mais leve
         p.group = col(0.0, 0.0, 0.0, 0.017);
@@ -1215,6 +1232,14 @@ fn strokes(c: &Ctx, segs: &[(Ponto, Ponto)], w_: f32) {
 }
 /// degradê vertical com cantos (rad) — usado pelos controles Aqua
 fn leo_fill(c: &Ctx, r: RectF, rad: f32, st: &[(f32, Cor)]) {
+    if s1_theme() {
+        // System 1: sem degradê nem gel; o branco chapado (o contorno preto vem de quem chama)
+        unsafe {
+            c.br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+            c.rt.FillRoundedRectangle(&rr(r, rad, rad), &c.br);
+        }
+        return;
+    }
     unsafe {
         if let Some(lb) = gradient(c, st, pt(0.0, r.top), pt(0.0, r.bottom)) {
             c.rt.FillRoundedRectangle(&rr(r, rad, rad), &lb);
@@ -1910,6 +1935,14 @@ fn faixa_x(p: Ponto, x0: f32, x1: f32) -> bool {
     }
 }
 fn draw_lights(c: &Ctx) {
+    if semaforo::system1() {
+        // System 1: só a caixa de fechar quadrada
+        let (cw, _) = client_dip();
+        let p = pt(semaforo::luz_x(0, cw, 23.0, 23.0), 25.0);
+        unsafe { semaforo::caixa_system1(&c.rt, p, a().win_active || a().hover_lights, a().hover_lights, &c.br) };
+        a().hits.push(hit(H::Light, rf(p.x - 9.0, p.y - 9.0, p.x + 9.0, p.y + 9.0), 0, -1));
+        return;
+    }
     let on = semaforo::pick([col(1.0, 0.373, 0.341, 1.0), col(0.996, 0.737, 0.18, 1.0), col(0.157, 0.784, 0.251, 1.0)], semaforo::Kind::Fill);
     let lit = a().win_active || a().hover_lights;
     let dark = a().dark;
@@ -2207,7 +2240,8 @@ fn leo_icon_path(id: &str) -> String {
 }
 /// texto com relevo branco 1 px abaixo (os textos sobre o metal e o cinza do 10.5)
 fn leo_text(c: &Ctx, s: &str, r: RectF, f: &IDWriteTextFormat, cl: Cor, emboss: bool) {
-    if emboss {
+    let cl = if s1_theme() { col(0.0, 0.0, 0.0, 1.0) } else { cl };
+    if emboss && !s1_theme() {
         text(c, s, rf(r.left, r.top + 1.0, r.right, r.bottom + 1.0), f, col(1.0, 1.0, 1.0, 0.55));
     }
     text(c, s, r, f, cl);
@@ -2358,6 +2392,26 @@ fn leo_row(c: &Ctx, r: &Row, rr_: RectF, x0: f32, col_x: f32, gi: usize, ri: usi
         }
     }
 }
+/// System 1: o ícone do painel desenhado em 1 bit — a caixa branca de borda preta com a sombra seca de 1 pixel e o
+/// símbolo do painel em preto no meio (desenho próprio, nada das imagens do Leopard)
+fn icone_s1(c: &Ctx, r: RectF, nome: &str) {
+    unsafe {
+        let (x0, y0, x1, y1) = (r.left.round(), r.top.round(), r.right.round(), r.bottom.round());
+        c.rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+        c.br.SetColor(&col(0.0, 0.0, 0.0, 1.0));
+        c.rt.FillRectangle(&rf(x0 + 2.0, y0 + 2.0, x1 + 2.0, y1 + 2.0), &c.br);
+        c.br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+        c.rt.FillRectangle(&rf(x0, y0, x1, y1), &c.br);
+        c.br.SetColor(&col(0.0, 0.0, 0.0, 1.0));
+        c.rt.DrawRectangle(&rf(x0 + 1.0, y0 + 1.0, x1 - 1.0, y1 - 1.0), &c.br, 2.0, None);
+        let sym = paginas::symbol_for(nome);
+        let m = 8.0;
+        if sym.is_empty() || !simbolo::draw(&c.rt, &sym, rf(x0 + m, y0 + m, x1 - m, y1 - m), &c.br.cast::<ID2D1Brush>().unwrap()) {
+            c.rt.FillRectangle(&rf(x0 + 12.0, y0 + 12.0, x1 - 12.0, y1 - 12.0), &c.br);
+        }
+        c.rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    }
+}
 fn leo_show_all(c: &Ctx, sw: f32, top: f32) {
     let items = sidebar_items();
     let q = !a().search.is_empty();
@@ -2386,16 +2440,19 @@ fn leo_show_all(c: &Ctx, sw: f32, top: f32) {
         let h = 24.0 + rows as f32 * ROWH + 6.0;
         unsafe {
             // faixas alternadas (cinza claro / cinza do 10.5) com a linha fina entre elas
-            c.br.SetColor(&if band % 2 == 0 { col(0.93, 0.93, 0.93, 1.0) } else { col(0.87, 0.87, 0.87, 1.0) });
+            let s1 = s1_theme();
+            c.br.SetColor(&if s1 { col(1.0, 1.0, 1.0, 1.0) } else if band % 2 == 0 { col(0.93, 0.93, 0.93, 1.0) } else { col(0.87, 0.87, 0.87, 1.0) });
             c.rt.FillRectangle(&rf(0.0, y, sw, y + h), &c.br);
-            c.br.SetColor(&col(0.0, 0.0, 0.0, 0.12));
+            c.br.SetColor(&col(0.0, 0.0, 0.0, if s1 { 1.0 } else { 0.12 }));
             c.rt.FillRectangle(&rf(0.0, y + h - 1.0, sw, y + h), &c.br);
         }
         leo_text(c, &tr(name), rf(12.0, y + 4.0, sw, y + 22.0), &lf_b, col(0.0, 0.0, 0.0, 0.75), true);
         for (k, &i) in ids.iter().enumerate() {
             let x = 14.0 + (k % per_row) as f32 * PITCH;
             let iy = y + 24.0 + (k / per_row) as f32 * ROWH;
-            if let Some(b) = bitmap_from_file(&leo_icon_path(&items[i].id), 64) {
+            if s1_theme() {
+                icone_s1(c, rf(x + PITCH / 2.0 - 18.0, iy + 2.0, x + PITCH / 2.0 + 18.0, iy + 38.0), &items[i].name);
+            } else if let Some(b) = bitmap_from_file(&leo_icon_path(&items[i].id), 64) {
                 unsafe {
                     c.rt.DrawBitmap(&b, Some(&rf(x + PITCH / 2.0 - 20.0, iy, x + PITCH / 2.0 + 20.0, iy + 40.0)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                 }
@@ -2452,6 +2509,10 @@ fn leo_page(c: &Ctx, sw: f32, sh: f32, top: f32) {
 fn make_ctx(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, pal: &Pal) -> Ctx {
     let f = &a().f;
     if leo() {
+        if s1_theme() {
+            // System 1: preto no branco, sem cinzas
+            return Ctx { rt: rt.clone(), br: br.clone(), dark: false, text: col(0.0, 0.0, 0.0, 1.0), text2: col(0.0, 0.0, 0.0, 1.0), text3: col(0.0, 0.0, 0.0, 0.5), accent: accent(), line: col(0.0, 0.0, 0.0, 1.0), group: col(1.0, 1.0, 1.0, 1.0), control: col(1.0, 1.0, 1.0, 1.0), body: f.lf.clone(), note: f.lf_s.clone(), bold: f.lf_b.clone(), title: f.lf_b.clone(), glyph: f.glyph.clone(), glyph_small: f.glyph_small.clone(), center: f.lf_t.clone(), note_center: f.lf_sc.clone(), note_bold_center: f.lf_sc.clone() };
+        }
         return Ctx { rt: rt.clone(), br: br.clone(), dark: false, text: col(0.0, 0.0, 0.0, 0.88), text2: col(0.0, 0.0, 0.0, 0.55), text3: col(0.0, 0.0, 0.0, 0.3), accent: accent(), line: col(0.0, 0.0, 0.0, 0.12), group: col(0.0, 0.0, 0.0, 0.04), control: col(1.0, 1.0, 1.0, 1.0), body: f.lf.clone(), note: f.lf_s.clone(), bold: f.lf_b.clone(), title: f.lf_b.clone(), glyph: f.glyph.clone(), glyph_small: f.glyph_small.clone(), center: f.lf_t.clone(), note_center: f.lf_sc.clone(), note_bold_center: f.lf_sc.clone() };
     }
     Ctx { rt: rt.clone(), br: br.clone(), dark: a().dark, text: pal.text, text2: pal.text2, text3: pal.text3, accent: accent(), line: pal.line, group: pal.group, control: pal.control, body: f.body.clone(), note: f.small.clone(), bold: f.bold.clone(), title: f.title.clone(), glyph: f.glyph.clone(), glyph_small: f.glyph_small.clone(), center: f.center.clone(), note_center: f.small_center.clone(), note_bold_center: f.small_bold_center.clone() }
@@ -2465,7 +2526,7 @@ fn render_leopard(rt: &ID2D1RenderTarget) {
     a().hits.clear();
     let all = a().leo_all || !a().search.is_empty();
     unsafe {
-        rt.Clear(Some(&rgb(232, 232, 232, 1.0)));
+        rt.Clear(Some(&if s1_theme() { col(1.0, 1.0, 1.0, 1.0) } else { rgb(232, 232, 232, 1.0) }));
         rt.PushAxisAlignedClip(&rf(0.0, tool_h, sw, sh), D2D1_ANTIALIAS_MODE_ALIASED);
         if all {
             leo_show_all(&c, sw, tool_h);
@@ -2474,14 +2535,44 @@ fn render_leopard(rt: &ID2D1RenderTarget) {
         }
         rt.PopAxisAlignedClip();
         // barra "unified": metal, título, botões da janela e a linha de ferramentas
-        leopard::metal(rt, rf(0.0, 0.0, sw, tool_h), a().win_active, false, true, 0.0);
+        if s1_theme() {
+            // System 1: branco, as listras do título (janela ativa) e a linha preta embaixo da barra
+            br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+            rt.FillRectangle(&rf(0.0, 0.0, sw, tool_h), &br);
+            br.SetColor(&col(0.0, 0.0, 0.0, 1.0));
+            if a().win_active {
+                for k in 0..6 {
+                    let y = 5.0 + 2.0 * k as f32;
+                    rt.FillRectangle(&rf(2.0, y, sw - 2.0, y + 1.0), &br);
+                }
+            }
+            rt.FillRectangle(&rf(0.0, 21.0, sw, 22.0), &br);
+            rt.FillRectangle(&rf(0.0, tool_h - 1.0, sw, tool_h), &br);
+        } else {
+            leopard::metal(rt, rf(0.0, 0.0, sw, tool_h), a().win_active, false, true, 0.0);
+        }
     }
     let lf_t = a().f.lf_t.clone();
     let title = if all { tr("Preferências do Sistema") } else { tr(&a().page.title) };
+    if s1_theme() {
+        // System 1: o título numa faixa branca que corta as listras, e só a caixa de fechar
+        let tw = text_width(&title, &lf_t).min(sw - 160.0);
+        unsafe {
+            br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+            rt.FillRectangle(&rf(((sw - tw) / 2.0 - 8.0).round(), 0.0, ((sw + tw) / 2.0 + 8.0).round(), 21.0), &br);
+        }
+    }
     leo_text(&c, &title, rf(80.0, 0.0, sw - 80.0, 22.0), &lf_t, col(0.0, 0.0, 0.0, if a().win_active { 0.85 } else { 0.45 }), true);
     let on = semaforo::pick([col(1.0, 0.373, 0.341, 1.0), col(0.996, 0.737, 0.18, 1.0), col(0.157, 0.784, 0.251, 1.0)], semaforo::Kind::Fill);
     for k in 0..3 {
         let p = pt(semaforo::luz_x(k as i32, sw, 14.5, 21.0), 11.0);
+        if s1_theme() {
+            if k == 0 {
+                unsafe { semaforo::caixa_system1(rt, p, a().win_active || a().hover_lights, a().hover_lights, &br) };
+                a().hits.push(hit(H::Light, rf(p.x - 9.0, p.y - 9.0, p.x + 9.0, p.y + 9.0), 0, -1));
+            }
+            continue;
+        }
         unsafe {
             fill_ellipse(&c, p, 7.0, if a().win_active || a().hover_lights { on[k] } else { col(0.75, 0.75, 0.75, 1.0) });
             semaforo::gloss(rt, p, 7.0, &br);
@@ -2593,6 +2684,8 @@ fn prende_rolo() {
     }
 }
 fn render(rt: &ID2D1RenderTarget) {
+    // System 1: o texto sem suavização (1 bit)
+    unsafe { rt.SetTextAntialiasMode(if s1_theme() { D2D1_TEXT_ANTIALIAS_MODE_ALIASED } else { D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE }) };
     render_pagina(rt);
     prende_rolo();
 }
@@ -3310,7 +3403,8 @@ fn apply_window_theme() {
                 sh.set_radius(0.0);
             }
         }
-        let border = if a().dark { app2d::colorref(88, 88, 92) } else { app2d::colorref(196, 196, 200) };
+        let s1 = s1_theme();
+        let border = if s1 { app2d::colorref(0, 0, 0) } else if a().dark { app2d::colorref(88, 88, 92) } else { app2d::colorref(196, 196, 200) };
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(34), &border as *const _ as *const c_void, 4);
         // issue #235: sem a cor de destaque do Windows no topo da barra lateral (ver o mesmo trecho no Finder)
         let sem_barra = 0xFFFF_FFFEu32; // DWMWA_COLOR_NONE
@@ -3318,10 +3412,10 @@ fn apply_window_theme() {
             let lateral = if a().dark { app2d::colorref(0x2D, 0x2D, 0x2F) } else { app2d::colorref(0xE9, 0xE9, 0xEA) };
             let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(35), &lateral as *const _ as *const c_void, 4);
         }
-        let corner: u32 = 2; // DWMWCP_ROUND
+        let corner: u32 = if s1 { 1 } else { 2 }; // DWMWCP_ROUND (System 1: DONOTROUND)
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const c_void, 4);
         if com_gfx {
-            let backdrop = 3i32; // DWMSBT_TRANSIENTWINDOW: acrílico do sistema na barra lateral
+            let backdrop = if s1 { 1i32 } else { 3i32 }; // DWMSBT_TRANSIENTWINDOW: acrílico do sistema na barra lateral (System 1: nenhum)
             let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(38), &backdrop as *const _ as *const c_void, 4);
         }
     }
@@ -4044,6 +4138,9 @@ fn main() {
             s.insert("liquid_glass".into(), lg.into());
             s.insert("golden_gate".into(), gg.into());
             s.insert("leopard".into(), leo_.into());
+            s.insert("system1".into(), if t == "system1" { "1" } else { "0" }.into());
+            // os botões da janela (semaforo) leem o tema do arquivo: na foto ele fica fixo na memória também
+            semaforo::forcar(semaforo::Estado { liquid: lg == "1", aqua: lg == "1" && gg == "1", leopard: leo_ == "1", system1: t == "system1", ..Default::default() });
         }
         let esc = args.iter().any(|x| x == "--escuro");
         FOTO_ESCURO.store(esc, Ordering::Relaxed);

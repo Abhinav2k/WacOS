@@ -2317,7 +2317,9 @@ fn copydata_text(cd: &COPYDATASTRUCT, max: u32) -> Option<String> {
     Some(String::from_utf16_lossy(s).trim_end_matches('\0').to_string())
 }
 fn theme_now() -> i32 {
-    if liquid::leopard() {
+    if liquid::system1() {
+        4
+    } else if liquid::leopard() {
         3
     } else if liquid::golden() {
         2
@@ -2373,7 +2375,7 @@ fn ajustes_mudaram() {
     refresh_keyboard_flags(shell::so_dock());
     janelas::sincronizar_zen();
     backdrop::reload();
-    anim::REDUCE_MOTION.store(shell::setting("reduzir_movimento", "0") == "1", Ordering::Relaxed);
+    anim::REDUCE_MOTION.store(shell::setting("reduzir_movimento", "0") == "1" || liquid::system1_ajuste(), Ordering::Relaxed); // System 1: sem animação
     anim::WORKSPACE_ANIMS.store(shell::setting("animar_espacos", "1").trim() != "0", Ordering::Relaxed);
     ilha::reload();
     crate::bloqueio_midia::reload();
@@ -3211,7 +3213,7 @@ pub fn rodar(args: &[String]) -> i32 {
         }
         shell::load_settings();
         backdrop::reload();
-        anim::REDUCE_MOTION.store(shell::setting("reduzir_movimento", "0") == "1", Ordering::Relaxed);
+        anim::REDUCE_MOTION.store(shell::setting("reduzir_movimento", "0") == "1" || liquid::system1_ajuste(), Ordering::Relaxed); // System 1: sem animação
         anim::WORKSPACE_ANIMS.store(shell::setting("animar_espacos", "1").trim() != "0", Ordering::Relaxed);
         migrar::registro();
         if shell::setting("finder_volta", "") == "1" {
