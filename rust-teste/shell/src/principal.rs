@@ -1410,7 +1410,11 @@ fn hide_taskbars() {
 }
 /// a barra que o Explorador mostra de novo some na hora (issue #40)
 unsafe extern "system" fn on_barra_windows(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
-    if obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || QUITTING.load(Ordering::Relaxed) || h.0.is_null() || !esconder_barra(h) {
+    if obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || QUITTING.load(Ordering::Relaxed) || h.0.is_null() {
+        return;
+    }
+    if !esconder_barra(h) {
+        som::osd_mostrado(h);
         return;
     }
     let mut pid = 0;

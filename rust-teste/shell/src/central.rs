@@ -998,7 +998,7 @@ fn wmi_primeiro(sv: &IWbemServices, q: &str) -> Option<IWbemClassObject> {
         o[0].take()
     }
 }
-fn wmi_brilho_le(sv: &IWbemServices) -> f32 {
+pub(crate) fn wmi_brilho_le(sv: &IWbemServices) -> f32 {
     let Some(o) = wmi_primeiro(sv, "SELECT CurrentBrightness FROM WmiMonitorBrightness WHERE Active=TRUE") else { return -1.0 };
     unsafe {
         let mut v = VARIANT::default();
