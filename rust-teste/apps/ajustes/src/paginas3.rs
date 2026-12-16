@@ -748,17 +748,36 @@ pub fn protetor() -> Page {
 // ================= Spotlight
 pub fn spotlight() -> Page {
     let mut p = Page::default();
-    // issue #50: o atalho que abre o Spotlight
-    let atalho = popup("Atalho do Spotlight", &["Win+Espaço", "Alt+Espaço", "Ctrl+Espaço"], || match setting("atalho_spotlight", "win").as_str() {
-        "alt" => 1,
-        "ctrl" => 2,
-        _ => 0,
-    }, |i| set_setting("atalho_spotlight", match i {
-        1 => "alt",
-        2 => "ctrl",
-        _ => "win",
-    }));
-    p.groups.push(g(vec![atalho], "Teclado", "Com Alt+Espaço ou Ctrl+Espaço, o Win+Espaço volta a trocar o idioma do teclado no Windows."));
+    // issue #50: o atalho que abre o Spotlight. "Só a tecla Windows" usa o mesmo ajuste de Ajustes > Teclado
+    // (tecla_win_sozinha): a tecla Windows abre o Spotlight no lugar do Launchpad.
+    let atalho = popup("Atalho do Spotlight", &["Win+Espaço", "Alt+Espaço", "Ctrl+Espaço", "Só a tecla Windows"], || {
+        if setting("tecla_windows_launchpad", "1") != "0" && setting("tecla_win_sozinha", "launchpad") == "spotlight" {
+            3
+        } else {
+            match setting("atalho_spotlight", "win").as_str() {
+                "alt" => 1,
+                "ctrl" => 2,
+                _ => 0,
+            }
+        }
+    }, |i| {
+        if i == 3 {
+            if setting("tecla_windows_launchpad", "1") == "0" {
+                set_setting("tecla_windows_launchpad", "1");
+            }
+            set_setting("tecla_win_sozinha", "spotlight");
+        } else {
+            if setting("tecla_win_sozinha", "launchpad") == "spotlight" {
+                set_setting("tecla_win_sozinha", "launchpad");
+            }
+            set_setting("atalho_spotlight", match i {
+                1 => "alt",
+                2 => "ctrl",
+                _ => "win",
+            });
+        }
+    });
+    p.groups.push(g(vec![atalho], "Teclado", "Com Alt+Espaço ou Ctrl+Espaço, o Win+Espaço volta a trocar o idioma do teclado no Windows. Com Só a tecla Windows, apertar a tecla Windows abre o Spotlight no lugar do Launchpad."));
     // o Spotlight do Mac tem "Ajudar a melhorar a busca" e as sugestões da web; no WacOS, as do Google (spotlight_google)
     p.groups.push(g0(vec![toggle("Sugestões da web", || setting("spotlight_google", "1") == "1", |on| set_setting("spotlight_google", if on { "1" } else { "0" }), "O que você digita vai para o Google para sugerir pesquisas")]));
     p.groups.push(g(

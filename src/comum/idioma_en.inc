@@ -1755,6 +1755,8 @@
 { L"Alt+Espaço", L"Alt+Space" },
 { L"Ctrl+Espaço", L"Ctrl+Space" },
 { L"Com Alt+Espaço ou Ctrl+Espaço, o Win+Espaço volta a trocar o idioma do teclado no Windows.", L"With Alt+Space or Ctrl+Space, Win+Space switches the keyboard language in Windows again." },
+{ L"Só a tecla Windows", L"Windows key only" },
+{ L"Com Alt+Espaço ou Ctrl+Espaço, o Win+Espaço volta a trocar o idioma do teclado no Windows. Com Só a tecla Windows, apertar a tecla Windows abre o Spotlight no lugar do Launchpad.", L"With Alt+Space or Ctrl+Space, Win+Space switches the keyboard language in Windows again. With Windows key only, pressing the Windows key opens Spotlight instead of Launchpad." },
 { L"Uso do Sistema", L"System Usage" },
 { L"Mostra o uso em porcentagem na barra de menus, atualizado a cada segundo. O disco é o espaço ocupado no disco do Windows. Clique para abrir o Monitor de Atividade.", L"Shows usage as a percentage in the menu bar, updated every second. Disk is the space used on the Windows drive. Click it to open Activity Monitor." },
 { L"Mostrar a barra de menus em tela cheia", L"Show the menu bar in full screen" },
