@@ -11,7 +11,7 @@ use comum::windows::Win32::Graphics::Direct2D::*;
 use comum::windows::Win32::Graphics::DirectWrite::*;
 use comum::windows::Win32::Graphics::Dwm::*;
 use comum::windows::Win32::Devices::DeviceAndDriverInstallation::*;
-use comum::windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
+use comum::windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT};
 use comum::windows::Win32::Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
 use comum::windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use comum::windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
@@ -329,6 +329,8 @@ fn abrir_ajustes() {
     shell::open_settings("energia");
 }
 
+/// releitura da energia com o painel aberto (o win_painel usa outros números)
+const TIMER_LEITURA: usize = 0x4241;
 unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
     let st = s();
     let k = ui::scale(h);
@@ -369,6 +371,23 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             if st.hover {
                 st.hover = false;
                 paint();
+            }
+            LRESULT(0)
+        }
+        WM_TIMER if w_.0 == TIMER_LEITURA => {
+            // aberto: o carregador ligado/desligado e a porcentagem mudam na hora (issue #558), não só na próxima abertura
+            if !st.open {
+                let _ = KillTimer(h, TIMER_LEITURA);
+            } else {
+                let mut ps = SYSTEM_POWER_STATUS::default();
+                if GetSystemPowerStatus(&mut ps).is_ok() {
+                    let (pct, car) = ((ps.BatteryLifePercent as i32).min(100), ps.ACLineStatus == 1);
+                    if pct != st.pct || car != st.carregador {
+                        st.pct = pct;
+                        st.carregador = car;
+                        paint();
+                    }
+                }
             }
             LRESULT(0)
         }
@@ -480,9 +499,9 @@ pub fn toggle(item: RECT) {
     st.hover = false;
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
-        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: item.left, y: item.bottom }, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: item.left, y: item.bottom }, MONITOR_DEFAULTTONEAREST), &mut mi);
     }
-    let k = ui::scale(menubar::hwnd());
+    let k = ui::scale_mon(unsafe { MonitorFromPoint(POINT { x: item.left, y: item.bottom }, MONITOR_DEFAULTTONEAREST) });
     let (w_, h) = ((larg() * k).round() as i32, (altura() * k).round() as i32);
     // Sequoia (print do Mac): sem lugar à direita, o menu fica com a borda direita na do fundo do item; e começa logo
     // embaixo da barra
@@ -510,6 +529,9 @@ pub fn toggle(item: RECT) {
         let _ = SetFocus(st.wnd);
     }
     ui::frame_clock(st.wnd, WM_BAT_FRAME, true);
+    unsafe {
+        SetTimer(st.wnd, TIMER_LEITURA, 1000, None);
+    }
     menubar::sound_changed(false); // redesenha a barra: o destaque do item
 }
 
