@@ -27,6 +27,7 @@ mod desenho;
 mod drop;
 mod escolher;
 mod estado;
+mod fileops;
 mod info;
 mod lateral;
 mod media;
@@ -1026,6 +1027,10 @@ fn handle_key(mut vk: u16, lparam: isize) -> bool {
         invalidate();
         return true;
     }
+    if ctrl && shift && ch(b'Z') || (ctrl && !shift && ch(b'Y')) {
+        vistas::redo();
+        return true;
+    }
     if ctrl && ch(b'Z') {
         vistas::undo();
         return true;
@@ -1168,6 +1173,10 @@ fn handle_key(mut vk: u16, lparam: isize) -> bool {
         return true;
     }
     if v == VK_ESCAPE {
+        if fileops::is_busy() {
+            fileops::cancel_active();
+            return true;
+        }
         clear_sel();
         s().focus = -1;
         invalidate();
@@ -1583,6 +1592,10 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         acoes::WM_APP_ZIPDONE => {
             let z = Box::from_raw(l.0 as *mut String);
             acoes::on_zip_done(w.0, *z);
+            return LRESULT(0);
+        }
+        fileops::WM_APP_FILEOP => {
+            fileops::on_fileop_msg(h, w, l);
             return LRESULT(0);
         }
         WM_APP_WARMUP => {

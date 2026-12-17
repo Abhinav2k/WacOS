@@ -362,6 +362,11 @@ pub fn on_zip_done(code: usize, z: String) {
 }
 /// Duplicar: "nome cópia.ext" na mesma pasta, como no Finder
 fn duplicate_items(paths: &[String]) {
+    if s().async_file_ops && !paths.is_empty() {
+        let dest = parent(&paths[0]);
+        crate::fileops::enqueue_batch(s().hwnd, paths.to_vec(), dest, crate::fileops::OpKind::Duplicate, crate::conflito::Escolha::ManterAmbos);
+        return;
+    }
     unsafe {
         let Ok(op) = CoCreateInstance::<_, IFileOperation>(&FileOperation, None, CLSCTX_ALL) else { return };
         let _ = op.SetOwnerWindow(s().hwnd);
