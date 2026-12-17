@@ -320,6 +320,10 @@ pub fn open(i: i32) {
     if crate::abrircom::abrir(s().hwnd, &e.path, &ext) {
         return;
     }
+    if ext == ".zip" && s().browse_zip {
+        crate::archive_browser::open(s().hwnd, &e.path);
+        return;
+    }
     if crate::acoes::is_archive(&e.path) && crate::acoes::launch_archive("--open", std::slice::from_ref(&e.path)) {
         return;
     }

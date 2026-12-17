@@ -19,6 +19,7 @@
 
 use comum::abrircom; // Escolha compartilhada com as pilhas do Dock (issue #478)
 mod acoes;
+mod archive_browser;
 mod base;
 mod busca;
 mod conflito; // GitLab #6: o alerta de nome repetido do Finder
@@ -43,6 +44,7 @@ mod tags;
 mod thumbs;
 mod vistas;
 mod zipar; // GitLab #11: Comprimir/Expandir sem o tar.exe
+mod zip_vfs;
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -3158,6 +3160,9 @@ fn main() {
         }
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            if archive_browser::translate_message(&msg) {
+                continue;
+            }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
