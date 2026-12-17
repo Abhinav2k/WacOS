@@ -638,8 +638,66 @@ pub fn start() {
     st.enum_active_guid = crate::espacos::active_id().map(guid_from_bytes);
     unsafe {
         let _ = EnumWindows(Some(enum_cb), LPARAM(0));
+        if CONFERE.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+            CONFERE.store(SetTimer(None, 0, 2000, Some(confere_proc)), std::sync::atomic::Ordering::Relaxed);
+        }
     }
     s().enum_active_guid = None;
+}
+/// a conferência periódica das sombras (o relógio de conferir)
+static CONFERE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// a cada 2 s: os eventos da dona podem se perder (troca de mesa, modo jogo, eventos fora de ordem) e a sombra ficava na
+/// mesa sozinha, sem janela em cima. Apaga a sombra de quem não deve mais ter, reposiciona a que ficou fora do lugar e
+/// esconde a sombra de outro programa cuja dona sumiu
+unsafe extern "system" fn confere_proc(_: HWND, _: u32, _: usize, _: u32) {
+    let st = s();
+    if st.hooks[0].is_invalid() || st.switching_until.is_some_and(|u| Instant::now() < u) {
+        return;
+    }
+    let active_guid = crate::espacos::active_id().map(guid_from_bytes);
+    ensure_vdm(st);
+    let vdm = st.vdm.as_ref();
+    st.sombras.retain(|&k, x| {
+        let h = HWND(k as *mut _);
+        if !IsWindow(h).as_bool() || !eligible_on_desktop(h, vdm, active_guid) {
+            x.destroy();
+            return false;
+        }
+        if x.wnd.0.is_null() || !IsWindowVisible(x.wnd).as_bool() {
+            if IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() {
+                x.update(active(h)); // a dona voltou sem avisar: a sombra volta junto
+            }
+            return true;
+        }
+        // visível: confere se ainda está embaixo da dona, no lugar certo
+        let mut vis = RECT::default();
+        if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut vis as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32).is_err() {
+            let _ = GetWindowRect(h, &mut vis);
+        }
+        let mut sr = RECT::default();
+        let _ = GetWindowRect(x.wnd, &mut sr);
+        let mut scale = GetDpiForWindow(h) as f32 / 96.0;
+        if scale <= 0.0 {
+            scale = 1.0;
+        }
+        let m = (64.0 * scale) as i32;
+        if sr.left != vis.left - m || sr.top != vis.top - m || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || IsZoomed(h).as_bool() {
+            x.update(active(h));
+        }
+        true
+    });
+    for (w, cls) in collect_external_shadows(true) {
+        match resolve_external_shadow_owner(w, cls, &st.hidden_ext_sombras) {
+            None => {
+                let _ = ShowWindowAsync(w, SW_HIDE); // a dona sumiu: a sombra não tem mais a quem seguir
+            }
+            Some(owner) if !owner_should_have_ext_shadow(owner, st.vdm.as_ref(), active_guid) => {
+                let _ = ShowWindowAsync(w, SW_HIDE);
+                st.hidden_ext_sombras.insert(w.0 as isize, owner.0 as isize);
+            }
+            _ => {}
+        }
+    }
 }
 fn should_keep_shadow_on_switch(eligible: bool, on_current_desktop: Option<bool>) -> bool {
     eligible && on_current_desktop.unwrap_or(true)
@@ -740,6 +798,12 @@ pub fn stop() {
             let _ = KillTimer(None, st.resync_timer);
         }
         st.resync_timer = 0;
+    }
+    let t = CONFERE.swap(0, std::sync::atomic::Ordering::Relaxed);
+    if t != 0 {
+        unsafe {
+            let _ = KillTimer(None, t);
+        }
     }
     st.switching_until = None;
     st.enum_active_guid = None;
