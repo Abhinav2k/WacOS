@@ -2618,7 +2618,7 @@ fn logo_menu() -> Vec<Item> {
         it(&tr("Desligar…"), 106),
         sep(),
         it(&tr("Bloquear Tela"), 107).shortcut("Win+L"),
-        it(&format!("{}{}…", tr("Encerrar Sessão de "), from_w(&user)), 108),
+        it(&format!("{}{}{}", tr("Encerrar Sessão de "), from_w(&user), if idioma::current() == idioma::ZHTW { "⋯" } else { "…" }), 108), // zh-TW: 登出 - User⋯
         sep(),
         // reinicia só o WacOS (barra, Dock, mesa, vidro), não o PC: o mesmo "ShellReiniciar" do Ajustes e da atualização
         it(&tr("Reiniciar o WacOS"), 111),
