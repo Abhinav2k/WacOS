@@ -82,10 +82,23 @@ const WM_SP_FORA: u32 = WM_APP + 65;
 const WM_SP_VOZ: u32 = WM_APP + 66; // voz.rs: o texto falado (ditado pelo microfone do campo)
 const WM_SP_COMMIT: u32 = WM_APP + 67; // backdrop::after_commit: o quadro no vidro já foi entregue ao compositor
 
+#[derive(Clone, PartialEq, Eq)]
+struct BackdropKey {
+    mode: u8,
+    w: u32,
+    h: u32,
+    pw: u32,
+    tint: [u32; 4],
+    reveal: bool,
+    broken: u32,
+    fg: [u32; 2],
+}
+
 static COMMIT_PENDENTE: AtomicBool = AtomicBool::new(false);
 static COMMIT_AT: Global<f64> = Global::new(0.0);
 static LAST_GLASS_PAINT: Global<f64> = Global::new(0.0);
 static LAST_FADE: Global<(f32, f32, f32, f32)> = Global::new((-1.0, -1.0, -1.0, -1.0));
+static LAST_BACKDROP: Global<Option<BackdropKey>> = Global::new(None);
 static MON_CACHE: Global<(isize, f64)> = Global::new((0, 16.0));
 
 /// período real (ms) do monitor onde o painel está aberto (evita inundar o CompositionDrawingSurface a 240 Hz num monitor de 60–75 Hz)
@@ -450,6 +463,13 @@ struct S {
     kill: Vec<(u32, String)>,
     /// resultado armado pelo primeiro Enter (o segundo encerra); -1 = nenhum
     kill_armed: i32,
+    /// cache curto da lista de processos enquanto o usuário digita no modo `kl`
+    kill_procs: Vec<Proc>,
+    kill_procs_at: f64,
+    /// histórico recente de buscas nesta sessão (Alt+↑/↓)
+    history: Vec<String>,
+    hist_idx: Option<usize>,
+    hist_draft: String,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
@@ -537,6 +557,11 @@ fn s() -> &'static mut S {
         kw: None,
         kill: Vec::new(),
         kill_armed: -1,
+        kill_procs: Vec::new(),
+        kill_procs_at: 0.0,
+        history: Vec::new(),
+        hist_idx: None,
+        hist_draft: String::new(),
     })
 }
 static GEN: AtomicI32 = AtomicI32::new(0);
@@ -1916,6 +1941,8 @@ fn enter_keyword(k: palavras::Atalho) {
     let st = s();
     st.query.clear();
     st.sel_all = false;
+    st.hist_idx = None;
+    st.kill_procs_at = 0.0;
     st.cur.fim();
     match k.acao {
         palavras::Acao::Apps | palavras::Acao::Files | palavras::Acao::Settings => {
@@ -1964,9 +1991,14 @@ fn run_target(q: &str) -> (String, String) {
     }
 }
 fn run_keyword(k: &palavras::Atalho, q: &str) {
+    run_keyword_ex(k, q, false);
+}
+fn run_keyword_ex(k: &palavras::Atalho, q: &str, admin: bool) {
     if q.is_empty() {
         return;
     }
+    let st = s();
+    history_push(&mut st.history, &mut st.hist_idx, &mut st.hist_draft, q);
     unsafe {
         let _ = AllowSetForegroundWindow(ASFW_ANY);
     }
@@ -1976,7 +2008,7 @@ fn run_keyword(k: &palavras::Atalho, q: &str) {
         palavras::Acao::Run => {
             // como o Executar do Windows: programa, pasta, documento ou endereço, com argumentos depois do espaço
             let (f, a) = run_target(q);
-            shell::abrir(Some("open"), &f, &a, "", SW_SHOWNORMAL);
+            shell::abrir(Some(if admin { "runas" } else { "open" }), &f, &a, "", SW_SHOWNORMAL);
         }
         _ => {
             if let Some(u) = palavras::url_para(k, &url_encode(q)) {
@@ -2065,16 +2097,23 @@ fn build_kill(q: &str) {
     let st = s();
     st.kill.clear();
     st.kill_armed = -1;
-    let procs = list_processes();
-    let order = kill_order(&procs, q);
+    let now = anim::now();
+    if st.kill_procs.is_empty() || now - st.kill_procs_at > 2000.0 {
+        st.kill_procs = list_processes();
+        st.kill_procs_at = now;
+    }
+    let order = kill_order(&st.kill_procs, q);
     if !liquid::golden() {
         st.rows.push(row(&tr_pick("Processos", "Processes"), -1, RowType::Head));
     }
     for i in order.into_iter().take(300) {
-        let p = &procs[i];
+        let p = &st.kill_procs[i];
         let d = kill_detail(p);
-        push_res(res(Kind::Other, &p.exe, &p.path, &d, 0), RowType::Row);
-        st.kill.push((p.pid, d));
+        let name = p.exe.clone();
+        let path = p.path.clone();
+        let pid = p.pid;
+        push_res(res(Kind::Other, &name, &path, &d, 0), RowType::Row);
+        s().kill.push((pid, d));
     }
 }
 fn kill_disarm() {
@@ -2117,6 +2156,7 @@ fn kill_enter(rowi: i32) {
     let (pid, name) = (st.kill[ri as usize].0, st.res[ri as usize].name.clone());
     if terminate(pid) {
         log!("spotlight: encerrou {name} (pid {pid})");
+        s().kill_procs_at = 0.0;
         refresh();
         // a seleção fica perto de onde estava
         let st = s();
@@ -2898,45 +2938,60 @@ pub fn paint() {
     let pw = if liquid::on() { pill_w().max(st.w.min(st.pill)) } else { st.w };
     let compact_ = liquid::on() && morph_t() < 0.995;
     let real = backdrop::real();
-    if compact_ && real {
-        let cw = cap_end(pw);
-        let ca = 1.0 - morph_t();
-        let cdx = pw - pill_w();
-        let mut pcs = Vec::new();
-        if goo_animating() && ca > 0.04 {
-            let mut g = backdrop::Piece { r: rf(0.0, 0.0, st.w * k, h * k), radius: h / 2.0 * k, goo: true, cap: rf(0.0, 0.0, cw * k, h * k), cap_r: h / 2.0 * k, broken: st.broken, ..Default::default() };
-            for i in 0..4 {
-                let c = circle_now(i, cdx);
-                g.circ.push(ell(pt((c.left + c.right) / 2.0 * k, (c.top + c.bottom) / 2.0 * k), (c.right - c.left) / 2.0 * ca * k, (c.bottom - c.top) / 2.0 * ca * k));
-            }
-            pcs.push(g);
-        } else {
-            pcs.push(backdrop::Piece { r: rf(0.0, 0.0, cw * k, h * k), radius: spot_r(h).min(h / 2.0) * k, ..Default::default() });
-            // Discord (3mk, Tahoe): parados, os quatro círculos não tinham vidro nem fundo (o liquid::tile só sai sem o
-            // vidro real) e sumiam sobre um fundo branco; agora cada um é uma peça de vidro como a cápsula
-            if st.reveal && ca > 0.04 {
+    let goo = compact_ && real && goo_animating() && (1.0 - morph_t()) > 0.04;
+    let fpw_key = if liquid::golden() && (real || !compact_) { st.w.min(GG_BAR_W) } else { pw };
+    let bkey = BackdropKey {
+        mode: if compact_ && real { 1 } else if liquid::golden() && (real || !compact_) { 2 } else if liquid::on() && real { 3 } else { 4 },
+        w: (st.w * k).to_bits(),
+        h: (h * k).to_bits(),
+        pw: (pw * k).to_bits(),
+        tint: [tint.r.to_bits(), tint.g.to_bits(), tint.b.to_bits(), tint.a.to_bits()],
+        reveal: st.reveal,
+        broken: st.broken,
+        fg: [fpw_key.to_bits(), st.field_h.to_bits()],
+    };
+    if goo || LAST_BACKDROP.get().as_ref() != Some(&bkey) {
+        *LAST_BACKDROP.get() = if goo { None } else { Some(bkey) };
+        if compact_ && real {
+            let cw = cap_end(pw);
+            let ca = 1.0 - morph_t();
+            let cdx = pw - pill_w();
+            let mut pcs = Vec::new();
+            if goo_animating() && ca > 0.04 {
+                let mut g = backdrop::Piece { r: rf(0.0, 0.0, st.w * k, h * k), radius: h / 2.0 * k, goo: true, cap: rf(0.0, 0.0, cw * k, h * k), cap_r: h / 2.0 * k, broken: st.broken, ..Default::default() };
                 for i in 0..4 {
                     let c = circle_now(i, cdx);
-                    let cr = (c.bottom - c.top) / 2.0;
-                    pcs.push(backdrop::Piece { r: rf(c.left * k, c.top * k, c.right * k, c.bottom * k), radius: cr * k, ..Default::default() });
+                    g.circ.push(ell(pt((c.left + c.right) / 2.0 * k, (c.top + c.bottom) / 2.0 * k), (c.right - c.left) / 2.0 * ca * k, (c.bottom - c.top) / 2.0 * ca * k));
+                }
+                pcs.push(g);
+            } else {
+                pcs.push(backdrop::Piece { r: rf(0.0, 0.0, cw * k, h * k), radius: spot_r(h).min(h / 2.0) * k, ..Default::default() });
+                // Discord (3mk, Tahoe): parados, os quatro círculos não tinham vidro nem fundo (o liquid::tile só sai sem o
+                // vidro real) e sumiam sobre um fundo branco; agora cada um é uma peça de vidro como a cápsula
+                if st.reveal && ca > 0.04 {
+                    for i in 0..4 {
+                        let c = circle_now(i, cdx);
+                        let cr = (c.bottom - c.top) / 2.0;
+                        pcs.push(backdrop::Piece { r: rf(c.left * k, c.top * k, c.right * k, c.bottom * k), radius: cr * k, ..Default::default() });
+                    }
                 }
             }
+            backdrop::set_pieces(st.back, st.w * k, h * k, &pcs, tint, 10.0);
+        } else if liquid::golden() && (real || !compact_) {
+            // o campo e o painel de baixo são duas peças, com ou sem o vidro real (GitLab #16: sem ele o vidro era um
+            // retângulo só, da largura do painel, e ficava um desfoque largo dos dois lados do campo, mais estreito)
+            let fpw = st.w.min(GG_BAR_W);
+            let fx = (st.w - fpw) / 2.0;
+            let mut pcs = vec![backdrop::Piece { r: rf(fx * k, 0.0, (fx + fpw) * k, st.field_h * k), radius: st.field_h / 2.0 * k, ..Default::default() }];
+            if h > st.field_h + 1.5 {
+                pcs.push(backdrop::Piece { r: rf(0.0, (st.field_h + st.gg_gap) * k, st.w * k, h * k), radius: 30.0 * k, ..Default::default() });
+            }
+            backdrop::set_pieces(st.back, st.w * k, h * k, &pcs, tint, 10.0);
+        } else if liquid::on() && real {
+            backdrop::set_pieces(st.back, st.w * k, h * k, &[backdrop::Piece { r: rf(0.0, 0.0, pw * k, h * k), radius: spot_r(h) * k, ..Default::default() }], tint, 10.0);
+        } else {
+            backdrop::set(st.back, pw * k, h * k, spot_r(h) * k, tint);
         }
-        backdrop::set_pieces(st.back, st.w * k, h * k, &pcs, tint, 10.0);
-    } else if liquid::golden() && (real || !compact_) {
-        // o campo e o painel de baixo são duas peças, com ou sem o vidro real (GitLab #16: sem ele o vidro era um
-        // retângulo só, da largura do painel, e ficava um desfoque largo dos dois lados do campo, mais estreito)
-        let fpw = st.w.min(GG_BAR_W);
-        let fx = (st.w - fpw) / 2.0;
-        let mut pcs = vec![backdrop::Piece { r: rf(fx * k, 0.0, (fx + fpw) * k, st.field_h * k), radius: st.field_h / 2.0 * k, ..Default::default() }];
-        if h > st.field_h + 1.5 {
-            pcs.push(backdrop::Piece { r: rf(0.0, (st.field_h + st.gg_gap) * k, st.w * k, h * k), radius: 30.0 * k, ..Default::default() });
-        }
-        backdrop::set_pieces(st.back, st.w * k, h * k, &pcs, tint, 10.0);
-    } else if liquid::on() && real {
-        backdrop::set_pieces(st.back, st.w * k, h * k, &[backdrop::Piece { r: rf(0.0, 0.0, pw * k, h * k), radius: spot_r(h) * k, ..Default::default() }], tint, 10.0);
-    } else {
-        backdrop::set(st.back, pw * k, h * k, spot_r(h) * k, tint);
     }
     let _ = pieces;
     let fkey = (fade, scale, st.w * k / 2.0, st.field_h * k / 2.0);
@@ -3750,7 +3805,8 @@ fn query_changed() {
     unsafe {
         let _ = KillTimer(st.wnd, T_SEARCH);
         if st.kw.is_none() && fold(&st.query).chars().count() >= 2 {
-            SetTimer(st.wnd, T_SEARCH, 140, None);
+            let delay = if indice::ready() { 35 } else { 140 };
+            SetTimer(st.wnd, T_SEARCH, delay, None);
         }
         st.caret_on = true;
         SetTimer(st.wnd, T_CARET, 530, None);
@@ -3785,6 +3841,10 @@ fn close(restore: bool) {
     st.open = false;
     st.kw = None;
     st.kill_armed = -1;
+    st.kill_procs.clear();
+    st.kill_procs_at = 0.0;
+    st.hist_idx = None;
+    st.hist_draft.clear();
     menubar::sound_changed(false);
     st.edit = false;
     st.dragging = false;
@@ -3793,6 +3853,7 @@ fn close(restore: bool) {
     st.falta.clear();
     COMMIT_PENDENTE.store(false, Ordering::Release);
     *LAST_FADE.get() = (-1.0, -1.0, -1.0, -1.0);
+    *LAST_BACKDROP.get() = None;
     unsafe {
         let _ = KillTimer(st.wnd, T_REGRAB);
         let _ = KillTimer(st.wnd, T_FRENTE);
@@ -3832,7 +3893,106 @@ fn copy_text(t: &str) {
         }
     }
 }
+fn history_push(hist: &mut Vec<String>, idx: &mut Option<usize>, draft: &mut String, q: &str) {
+    let t = q.trim();
+    *idx = None;
+    draft.clear();
+    if t.is_empty() {
+        return;
+    }
+    if let Some(pos) = hist.iter().position(|x| x == t) {
+        hist.remove(pos);
+    }
+    hist.push(t.to_string());
+    if hist.len() > 25 {
+        let extra = hist.len() - 25;
+        hist.drain(0..extra);
+    }
+}
+fn history_step(hist: &[String], idx: &mut Option<usize>, draft: &mut String, cur_query: &str, dir: i32) -> Option<String> {
+    if hist.is_empty() {
+        return None;
+    }
+    match *idx {
+        None => {
+            if dir >= 0 {
+                return None;
+            }
+            *draft = cur_query.to_string();
+            let i = hist.len() - 1;
+            *idx = Some(i);
+            Some(hist[i].clone())
+        }
+        Some(i) => {
+            if dir < 0 {
+                let ni = i.saturating_sub(1);
+                *idx = Some(ni);
+                Some(hist[ni].clone())
+            } else if i + 1 < hist.len() {
+                let ni = i + 1;
+                *idx = Some(ni);
+                Some(hist[ni].clone())
+            } else {
+                *idx = None;
+                Some(std::mem::take(draft))
+            }
+        }
+    }
+}
+fn smart_copy_value(r: &Res) -> String {
+    match r.kind {
+        Kind::Calc => r.name.clone(),
+        Kind::Web => r.target.clone(),
+        _ if !r.target.is_empty() && (r.target.contains(":\\") || r.target.starts_with(r"\\")) => r.target.clone(),
+        _ => r.name.clone(),
+    }
+}
+fn tab_autocomplete_text(r: &Res, query: &str) -> Option<String> {
+    match r.kind {
+        Kind::Folder if r.target.contains(":\\") => Some(format!("{}\\", r.target.trim_end_matches('\\'))),
+        Kind::App | Kind::Setting | Kind::Doc | Kind::Folder | Kind::Image | Kind::Media | Kind::Other if !r.name.is_empty() && !r.name.eq_ignore_ascii_case(query.trim()) => Some(r.name.clone()),
+        _ => None,
+    }
+}
+fn next_selectable_row(selectable: &[bool], cur: i32, dir: i32) -> i32 {
+    if selectable.is_empty() || dir == 0 {
+        return cur;
+    }
+    let n = selectable.len() as isize;
+    let step = if dir > 0 { 1isize } else { -1isize };
+    let mut i = if cur < 0 { if step > 0 { -1 } else { n } } else { cur as isize };
+    for _ in 0..n {
+        i = (i + step).rem_euclid(n);
+        if selectable[i as usize] {
+            return i as i32;
+        }
+    }
+    cur
+}
+fn page_selectable_row(selectable: &[bool], cur: i32, delta: i32) -> i32 {
+    if selectable.is_empty() || delta == 0 {
+        return cur;
+    }
+    let step = if delta > 0 { 1isize } else { -1isize };
+    let mut remaining = delta.abs();
+    let mut i = if cur < 0 { if step > 0 { -1 } else { selectable.len() as isize } } else { cur as isize };
+    let mut last_valid = if cur >= 0 && (cur as usize) < selectable.len() && selectable[cur as usize] { cur } else { -1 };
+    while remaining > 0 {
+        i += step;
+        if i < 0 || i >= selectable.len() as isize {
+            break;
+        }
+        if selectable[i as usize] {
+            last_valid = i as i32;
+            remaining -= 1;
+        }
+    }
+    last_valid
+}
 fn open_row(rowi: i32, reveal: bool) {
+    open_row_ex(rowi, reveal, false);
+}
+fn open_row_ex(rowi: i32, reveal: bool, admin: bool) {
     let st = s();
     if rowi < 0 || rowi as usize >= st.rows.len() || st.rows[rowi as usize].res < 0 {
         return;
@@ -3842,10 +4002,12 @@ fn open_row(rowi: i32, reveal: bool) {
             kill_enter(rowi);
         } else {
             let q = st.query.trim().to_string();
-            run_keyword(&k, &q);
+            run_keyword_ex(&k, &q, admin);
         }
         return;
     }
+    let q_snapshot = st.query.trim().to_string();
+    history_push(&mut st.history, &mut st.hist_idx, &mut st.hist_draft, &q_snapshot);
     let r = st.res[st.rows[rowi as usize].res as usize].clone();
     if r.kind == Kind::App && !reveal {
         // aprende: este texto leva a este app
@@ -3868,18 +4030,19 @@ fn open_row(rowi: i32, reveal: bool) {
         shell::siri_sound("spotlight_enter", Some("Pop"));
     }
     crate::apps::espera_abrir(); // o app aberto fica na frente quando o Spotlight some (issue #268)
+    let verb = if admin { "runas" } else { "open" };
     match r.kind {
         Kind::App => {
             let target = format!("shell:AppsFolder\\{}", r.target);
             if !reveal && r.target.contains(":\\") && r.target.to_lowercase().ends_with(".exe") {
-                if r.target.to_lowercase().ends_with(&nomes::EXE_SETTINGS.to_lowercase()) {
+                if !admin && r.target.to_lowercase().ends_with(&nomes::EXE_SETTINGS.to_lowercase()) {
                     shell::open_settings("");
                 } else {
-                    shell::abrir(Some("open"), &r.target, "", "", SW_SHOWNORMAL);
+                    shell::abrir(Some(verb), &r.target, "", "", SW_SHOWNORMAL);
                 }
             } else if reveal && r.target.contains(":\\") {
                 show_in_finder(&r.target);
-            } else if shell::open_calculator(&target) || apps::launch_no_occlusion(&target, "", "") || apps::activate_packaged(&target, "") {
+            } else if !admin && (shell::open_calculator(&target) || apps::launch_no_occlusion(&target, "", "") || apps::activate_packaged(&target, "")) {
             } else {
                 unsafe {
                     let tw = wz(&target);
@@ -3887,6 +4050,10 @@ fn open_row(rowi: i32, reveal: bool) {
                     if SHParseDisplayName(pc(&tw), None, &mut pidl, 0, None).is_ok() {
                         let pasta = wz(&shell::pasta_do_app(&target)); // jogos que só abrem a partir da pasta deles (issue #38)
                         let mut se = SHELLEXECUTEINFOW { cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_IDLIST, lpIDList: pidl as *mut c_void, nShow: SW_SHOWNORMAL.0, ..Default::default() };
+                        let vw = if admin { Some(wz("runas")) } else { None };
+                        if let Some(ref vw_) = vw {
+                            se.lpVerb = pc(vw_);
+                        }
                         if pasta.len() > 1 {
                             se.lpDirectory = pc(&pasta);
                         }
@@ -3909,8 +4076,8 @@ fn open_row(rowi: i32, reveal: bool) {
         _ => {
             if reveal {
                 show_in_finder(&r.target);
-            } else if !nomes::abrir_no_app_mac(&r.target) {
-                shell::abrir(Some("open"), &r.target, "", &r.detail, SW_SHOWNORMAL);
+            } else if admin || !nomes::abrir_no_app_mac(&r.target) {
+                shell::abrir(Some(verb), &r.target, "", &r.detail, SW_SHOWNORMAL);
             }
         }
     }
@@ -3983,22 +4150,17 @@ fn move_sel(dir: i32) {
         return;
     }
     kill_disarm();
-    let mut i = st.sel;
-    for _ in 0..st.rows.len() {
-        i += dir;
-        if i < 0 || i as usize >= st.rows.len() {
-            return;
-        }
-        if st.rows[i as usize].res >= 0 {
-            st.sel = i;
-            animate();
-            paint();
-            return;
-        }
+    let flags: Vec<bool> = st.rows.iter().map(|r| r.res >= 0).collect();
+    let next = next_selectable_row(&flags, st.sel, dir);
+    if next != st.sel && next >= 0 {
+        st.sel = next;
+        animate();
+        paint();
     }
 }
 fn paste() {
     let st = s();
+    st.hist_idx = None;
     if let Some(t) = clipboard_get_text(st.wnd) {
         let t: String = t.chars().map(|c| if matches!(c, '\r' | '\n' | '\t') { ' ' } else { c }).take(200).collect();
         escreve(&t);
@@ -4008,6 +4170,7 @@ fn paste() {
 /// escreve no lugar do que está selecionado (ou no cursor)
 fn escreve(t: &str) {
     let st = s();
+    st.hist_idx = None;
     if st.sel_all {
         st.query.clear();
         st.sel_all = false;
@@ -4511,6 +4674,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
         }
         WM_KEYDOWN => {
             let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
+            let shift = GetKeyState(VK_SHIFT.0 as i32) < 0;
+            let alt = GetKeyState(VK_MENU.0 as i32) < 0;
             let vk = w.0 as u16;
             if shell::win_no_painel(vk) {
                 close(false); // a tecla Windows com o Spotlight aberto: fecha (o Iniciar não abre)
@@ -4523,10 +4688,12 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                     } else if !st.query.is_empty() {
                         st.query.clear();
                         st.sel_all = false;
+                        st.hist_idx = None;
                         st.cur.fim();
                         query_changed();
                     } else if st.kw.is_some() {
                         st.kw = None;
+                        st.hist_idx = None;
                         query_changed();
                     } else if st.mode != 0 {
                         st.mode = 0;
@@ -4536,13 +4703,44 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                         close(true);
                     }
                 }
-                VK_RETURN => open_row(st.sel, ctrl),
+                VK_RETURN => open_row_ex(st.sel, ctrl && !shift, ctrl && shift),
                 VK_TAB => {
-                    // "kl" + Tab: entra no modo da palavra-chave, o campo fica livre para o nome
+                    // "kl" + Tab: entra no modo da palavra-chave; senão, autocompleta com o item selecionado
                     if st.kw.is_none() {
                         if let Some(k) = keyword(&st.query) {
                             enter_keyword(k);
+                        } else if st.sel >= 0 && st.rows[st.sel as usize].res >= 0 {
+                            let r = st.res[st.rows[st.sel as usize].res as usize].clone();
+                            if let Some(filled) = tab_autocomplete_text(&r, &st.query) {
+                                st.query = filled;
+                                st.sel_all = false;
+                                st.hist_idx = None;
+                                st.cur.fim();
+                                query_changed();
+                            }
                         }
+                    }
+                }
+                VK_UP | VK_DOWN if alt && st.kw.is_none() => {
+                    let dir = if VIRTUAL_KEY(vk) == VK_UP { -1 } else { 1 };
+                    let cur_q = st.query.clone();
+                    if let Some(next_q) = history_step(&st.history, &mut st.hist_idx, &mut st.hist_draft, &cur_q, dir) {
+                        st.query = next_q;
+                        st.sel_all = false;
+                        st.cur.fim();
+                        query_changed();
+                    }
+                }
+                VK_PRIOR | VK_NEXT => {
+                    st.key_nav = true;
+                    kill_disarm();
+                    let flags: Vec<bool> = st.rows.iter().map(|r| r.res >= 0).collect();
+                    let delta = if VIRTUAL_KEY(vk) == VK_PRIOR { -6 } else { 6 };
+                    let next = page_selectable_row(&flags, st.sel, delta);
+                    if next != st.sel && next >= 0 {
+                        st.sel = next;
+                        animate();
+                        paint();
                     }
                 }
                 VK_UP | VK_DOWN => {
@@ -4633,6 +4831,12 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
                     0x43 if ctrl => {
                         if let Some(t) = st.cur.texto_selecionado(&st.query) {
                             copy_text(&t);
+                        } else if st.sel >= 0 && st.rows[st.sel as usize].res >= 0 {
+                            let val = smart_copy_value(&st.res[st.rows[st.sel as usize].res as usize]);
+                            if !val.is_empty() {
+                                copy_text(&val);
+                                shell::siri_sound("spotlight_copy", Some("Pop"));
+                            }
                         }
                     }
                     0x58 if ctrl => {
@@ -5159,6 +5363,7 @@ pub fn icons_changed() {
     with_icons(|i| i.map.retain(|k, ic| !de_app(k) || ic.loading));
     let st = s();
     st.bmps.retain(|k, _| !de_app(k));
+    *LAST_BACKDROP.get() = None;
     if st.open {
         post(WM_SP_ICON, 0, 0);
     }
@@ -5210,6 +5415,8 @@ fn open_with(mode: i32) {
     let _m = crate::desempenho::Abrir::new("spotlight");
     let st = s();
     st.open = true;
+    st.hist_idx = None;
+    *LAST_BACKDROP.get() = None;
     menubar::sound_changed(false);
     let at = APPS_AT.load(Ordering::Relaxed);
     if at != 0 && unsafe { GetTickCount64() } - at > 5 * 60 * 1000 {
@@ -5374,5 +5581,64 @@ mod kill_tests {
     fn kill_detail_has_no_backslash() {
         assert_eq!(kill_detail(&p(7, "a.exe", r"C:\dir\f.txt")), "C:/dir/f.txt · PID 7");
         assert_eq!(kill_detail(&p(7, "a.exe", "")), "PID 7");
+    }
+}
+
+#[cfg(test)]
+mod qol_tests {
+    use super::*;
+
+    #[test]
+    fn selection_wraps_and_pages_cleanly() {
+        let flags = [false, true, true, false, true];
+        assert_eq!(next_selectable_row(&flags, 1, 1), 2);
+        assert_eq!(next_selectable_row(&flags, 2, 1), 4);
+        assert_eq!(next_selectable_row(&flags, 4, 1), 1);
+        assert_eq!(next_selectable_row(&flags, 1, -1), 4);
+        assert_eq!(page_selectable_row(&flags, 1, 6), 4);
+        assert_eq!(page_selectable_row(&flags, 4, -6), 1);
+    }
+
+    #[test]
+    fn history_push_dedups_caps_and_restores_draft() {
+        let mut h = Vec::new();
+        let mut idx = None;
+        let mut draft = String::new();
+        for i in 0..30 {
+            history_push(&mut h, &mut idx, &mut draft, &format!("q{i}"));
+        }
+        assert_eq!(h.len(), 25);
+        assert_eq!(h.first().map(String::as_str), Some("q5"));
+        history_push(&mut h, &mut idx, &mut draft, "q10");
+        assert_eq!(h.last().map(String::as_str), Some("q10"));
+
+        assert_eq!(history_step(&h, &mut idx, &mut draft, "typing", -1).as_deref(), Some("q10"));
+        assert_eq!(history_step(&h, &mut idx, &mut draft, "q10", -1).as_deref(), Some("q29"));
+        assert_eq!(history_step(&h, &mut idx, &mut draft, "q29", 1).as_deref(), Some("q10"));
+        assert_eq!(history_step(&h, &mut idx, &mut draft, "q10", 1).as_deref(), Some("typing"));
+        assert_eq!(idx, None);
+    }
+
+    #[test]
+    fn smart_copy_and_tab_autocomplete() {
+        let calc = res(Kind::Calc, "42", "42", "40+2", 0);
+        assert_eq!(smart_copy_value(&calc), "42");
+        assert_eq!(tab_autocomplete_text(&calc, "40+2"), None);
+
+        let folder = res(Kind::Folder, "Projects", r"C:\Projects", r"C:\", 90);
+        assert_eq!(smart_copy_value(&folder), r"C:\Projects");
+        assert_eq!(tab_autocomplete_text(&folder, "proj").as_deref(), Some(r"C:\Projects\"));
+
+        let app = res(Kind::App, "Visual Studio Code", "vscode.exe", "", 95);
+        assert_eq!(tab_autocomplete_text(&app, "vs").as_deref(), Some("Visual Studio Code"));
+    }
+
+    #[test]
+    fn backdrop_key_detects_scroll_invariance_and_layout_changes() {
+        let a = BackdropKey { mode: 3, w: 720f32.to_bits(), h: 300f32.to_bits(), pw: 720f32.to_bits(), tint: [0; 4], reveal: false, broken: 0, fg: [0; 2] };
+        let b = a.clone();
+        assert!(a == b);
+        let c = BackdropKey { h: 340f32.to_bits(), ..a };
+        assert!(a != c);
     }
 }
