@@ -169,6 +169,8 @@ pub fn save_options() {
     }
     l.push(format!("ocultos={}", b(s.show_hidden)));
     l.push(format!("enterAbre={}", b(s.enter_abre)));
+    l.push(format!("calcFolderSizes={}", b(s.calc_folder_sizes)));
+    l.push(format!("gitBadges={}", b(s.git_badges)));
     l.push(format!("lateralNuvem={}\nlateralLocais={}\nlateralEtiquetas={}", b(s.side_cloud), b(s.side_drives), b(s.side_tags)));
     if s.group_dl >= 0 {
         l.push(format!("grupoDownloads={}", s.group_dl));
@@ -237,6 +239,8 @@ pub fn load_options() {
             "previa" => s.show_thumbs = v != 0.0,
             "ocultos" => s.show_hidden = v != 0.0,
             "enterAbre" => s.enter_abre = v != 0.0,
+            "calcFolderSizes" => s.calc_folder_sizes = v != 0.0,
+            "gitBadges" => s.git_badges = v != 0.0,
             "lateralNuvem" => s.side_cloud = v != 0.0,
             "lateralLocais" => s.side_drives = v != 0.0,
             "lateralEtiquetas" => s.side_tags = v != 0.0,

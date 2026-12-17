@@ -35,6 +35,7 @@ mod padrao;
 mod painel;
 mod pasta;
 mod pastacor;
+mod power;
 mod quicklook;
 mod rodape;
 mod search;
@@ -576,6 +577,7 @@ unsafe fn render_gfx(dc: &ID2D1DeviceContext) {
         quicklook::draw_quick_look(&rt, &pal, &b);
     }
     painel::draw_go_to(&rt, &pal, &b);
+    power::draw_overlay(&rt, &pal, &b);
     if win_clip {
         dc.PopLayer();
         if tahoe {
@@ -690,6 +692,7 @@ unsafe fn render(rt: &ID2D1RenderTarget) {
         quicklook::draw_quick_look(rt, &pal, &b);
     }
     painel::draw_go_to(rt, &pal, &b);
+    power::draw_overlay(rt, &pal, &b);
 }
 /// o alvo onde os bitmaps são criados: o contexto da Composição (gfx) ou o HwndRenderTarget
 fn target_rt() -> Option<ID2D1RenderTarget> {
@@ -906,6 +909,13 @@ fn handle_key(mut vk: u16, lparam: isize) -> bool {
                 return false;
             }
         }
+        return true;
+    }
+    if power::overlay_key(vk, shift, ctrl) {
+        return true;
+    }
+    if ctrl && shift && vk == b'P' as u16 {
+        power::palette_open(true);
         return true;
     }
     if painel::go_key(vk, shift, ctrl) {
@@ -1151,7 +1161,10 @@ fn handle_key(mut vk: u16, lparam: isize) -> bool {
         return true;
     }
     if v == VK_RETURN || v == VK_F2 {
-        if sel_count() == 1 {
+        let sc = sel_count();
+        if sc >= 2 {
+            power::bulk_rename_open();
+        } else if sc == 1 {
             // renomeia o item selecionado, mesmo se o foco ficou para trás (-1 ou outro item depois de reler a pasta)
             let f = s().focus;
             let i = if f >= 0 && (f as usize) < s().items.len() && s().items[f as usize].sel { f } else { s().items.iter().position(|e| e.sel).map(|k| k as i32).unwrap_or(-1) };
@@ -1533,6 +1546,9 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             if c < 32 {
                 return LRESULT(0);
             }
+            if power::overlay_char(c) {
+                return LRESULT(0);
+            }
             if s().go_open {
                 painel::go_char(c);
             } else if s().rename_idx >= 0 {
@@ -1583,6 +1599,14 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         acoes::WM_APP_ZIPDONE => {
             let z = Box::from_raw(l.0 as *mut String);
             acoes::on_zip_done(w.0, *z);
+            return LRESULT(0);
+        }
+        power::WM_APP_FOLDERSIZE => {
+            power::on_foldersize_msg(l);
+            return LRESULT(0);
+        }
+        power::WM_APP_GITSTATUS => {
+            power::on_gitstatus_msg(l);
             return LRESULT(0);
         }
         WM_APP_WARMUP => {
@@ -1851,7 +1875,7 @@ fn clique_outra_coluna(p: Ponto, so_item: bool) -> bool {
 }
 unsafe fn on_lbutton_down(h: HWND, w: WPARAM, l: LPARAM) {
     let p = to_dip(l);
-    if painel::go_click(p) || quicklook::ql_click(p) || cover::cover_flow_click(p) || opcoes::view_opts_click(p) || escolher::picker_click(p) {
+    if power::overlay_click(p) || painel::go_click(p) || quicklook::ql_click(p) || cover::cover_flow_click(p) || opcoes::view_opts_click(p) || escolher::picker_click(p) {
         return;
     }
     if !s().ql && s().view == View::Columns {

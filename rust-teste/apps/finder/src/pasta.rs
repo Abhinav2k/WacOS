@@ -583,6 +583,7 @@ pub fn reload() {
         s().select_after_reload.clear();
         s().rename_after_reload = false;
     }
+    crate::power::on_folder_loaded();
     crate::invalidate();
 }
 pub fn known_folder(id: &GUID) -> String {
@@ -724,6 +725,7 @@ pub fn navigate(path: &str, push: bool, select_name: &str, keep_columns: bool) {
         select_only(0); // a galeria sempre mostra um item
     }
     watch_folder();
+    crate::power::on_folder_loaded();
     crate::set_title();
     crate::invalidate();
 }

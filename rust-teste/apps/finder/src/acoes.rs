@@ -189,6 +189,10 @@ pub(crate) fn free_name(folder: &str, stem: &str, ext: &str) -> String {
     }
     n
 }
+pub fn compress_selected() {
+    let paths = selected_paths();
+    compress_items(&paths);
+}
 /// Comprimir, como no Finder: um item vira "nome completo.zip" ao lado; vários, "Arquivo.zip". Montado numa thread
 /// (zipar.rs, GitLab #11: sem o tar.exe); no fim o Finder seleciona o .zip.
 fn compress_items(paths: &[String]) {
