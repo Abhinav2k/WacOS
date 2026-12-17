@@ -844,7 +844,7 @@ pub static G_LP_H9: AtomicU32 = AtomicU32::new(0);
 pub fn gancho_vivo() -> bool {
     G_LP_SLOT.load(Ordering::SeqCst) != 0 && G_LP_CHAMADO.load(Ordering::SeqCst)
 }
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 type LayoutParamsFn = unsafe extern "system" fn(*mut core::ffi::c_void, *mut core::ffi::c_void) -> *mut core::ffi::c_void;
 #[cfg(target_arch = "x86")]
 type LayoutParamsFn = unsafe extern "fastcall" fn(*mut core::ffi::c_void, *mut core::ffi::c_void) -> *mut core::ffi::c_void;
@@ -875,7 +875,7 @@ unsafe fn layout_params_corpo(self_: *mut core::ffi::c_void, out: *mut core::ffi
     }
     r
 }
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 unsafe extern "system" fn layout_params_hook(self_: *mut core::ffi::c_void, out: *mut core::ffi::c_void) -> *mut core::ffi::c_void {
     layout_params_corpo(self_, out)
 }
