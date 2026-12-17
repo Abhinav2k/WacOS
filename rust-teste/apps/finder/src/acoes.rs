@@ -242,7 +242,7 @@ fn archive_utility() -> std::path::PathBuf {
 }
 
 /// o Utilitário de Arquivamento é opcional (pedido de 07/12/2026): Ajustes > Geral > Apps Padrão, desligado de
-/// fábrica. Desligado, o Finder comprime e expande .zip sozinho e o duplo clique abre o arquivo no app do Windows
+/// fábrica. Desligado, o Finder comprime e expande .zip sozinho; os demais formatos usam o app do Windows.
 pub fn utility_on() -> bool {
     comum::ajustes::setting("arquivador_padrao", "0") == "1" && archive_utility().is_file()
 }
@@ -257,31 +257,49 @@ pub fn launch_archive(mode: &str, paths: &[String]) -> bool {
 pub fn is_zip(p: &str) -> bool {
     ext_lower(p) == ".zip" && !is_dir(p)
 }
-/// expande um .zip ao lado (pasta "x", ou o item único do topo); devolve o caminho criado. Bloqueia (tar.exe)
+/// O menu "Expandir aqui" e a abertura pela linha de comando mantêm o item único.
 pub fn expand_one(z: &str) -> Option<String> {
+    extract_next_to(z, false)
+}
+
+fn extract_next_to(z: &str, always_folder: bool) -> Option<String> {
     unsafe {
         let sys = std::env::var("SystemRoot").unwrap_or("C:\\Windows".into()) + "\\System32";
         let folder = parent(z);
         let (stem, _) = stem_of(&file_name(z));
-        let tmp = join(&folder, &format!(".{stem}.expandindo-{}", GetCurrentProcessId()));
-        let _ = std::fs::remove_dir_all(&tmp);
+        // Nunca apagar uma pasta preexistente. Outra janela pode estar extraindo o mesmo ZIP.
+        let id = CoCreateGuid().ok()?;
+        // O Dropbox trata o prefixo .~ como temporário. Assim só começa a
+        // sincronizar os arquivos após a troca para o nome definitivo.
+        let tmp = join(&folder, &format!(".~expandindo-{id:?}"));
         std::fs::create_dir(&tmp).ok()?;
         // GitLab #11: pelo zip do próprio Finder (o tar.exe caía com emoji no nome); o tar fica de reserva
         let code = match crate::zipar::extrai(z, &tmp) {
             Ok(()) => 0,
-            Err(_) if crate::zipar::cancelado() => {
+            Err(_) if always_folder || crate::zipar::cancelado() => {
                 let _ = std::fs::remove_dir_all(&tmp);
-                return None; // a pessoa cancelou: não tenta de novo pelo tar.exe
+                return None;
             }
             Err(e) => {
                 eprintln!("finder: expandir pelo zip falhou ({e}); tenta o tar.exe");
                 let _ = std::fs::remove_dir_all(&tmp);
-                let _ = std::fs::create_dir(&tmp);
+                std::fs::create_dir(&tmp).ok()?;
                 run_hidden(&format!("\"{sys}\\tar.exe\" -x -f \"{z}\" -C \"{tmp}\""))
             }
         };
         let itens: Vec<std::fs::DirEntry> = std::fs::read_dir(&tmp).map(|r| r.flatten().collect()).unwrap_or_default();
         if code != 0 || itens.is_empty() {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return None;
+        }
+        if always_folder {
+            // Publicar só depois da extração completa, sem substituir um destino criado em paralelo.
+            let stem = stem.trim_end_matches([' ', '.']);
+            let stem = if stem.is_empty() { "ZIP" } else { stem };
+            let d = join(&folder, &free_name(&folder, stem, ""));
+            if rename_no_replace(&tmp, &d).is_ok() {
+                return Some(d);
+            }
             let _ = std::fs::remove_dir_all(&tmp);
             return None;
         }
@@ -299,7 +317,7 @@ pub fn expand_one(z: &str) -> Option<String> {
         };
         match destino {
             Ok(d) => Some(d),
-            Err(_) => {
+            Err(_e) => {
                 let _ = std::fs::remove_dir_all(&tmp);
                 None
             }
@@ -311,6 +329,87 @@ pub fn expand_one(z: &str) -> Option<String> {
 /// ao lado (nada pela metade fica com o nome final) e sem as janelas de progresso que travavam (WinRAR, Explorador).
 fn expand_items(paths: &[String]) {
     let zips: Vec<String> = paths.iter().filter(|p| is_zip(p)).cloned().collect();
+    expand_async(zips, false);
+}
+
+pub fn open_zip(path: String) {
+    expand_async(vec![path], true);
+}
+
+#[cfg(test)]
+mod tests_zip {
+    use super::*;
+    use std::{fs, io::Write, time::{Duration, Instant}};
+
+    #[test]
+    #[ignore = "requer área de trabalho do Windows e associação padrão do Finder"]
+    fn duplo_clique_extrai_e_seleciona_sem_substituir() {
+        let _guard = crate::estado::TEST_UI.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!utility_on() && crate::abrircom::escolhido(".zip").is_none());
+        assert!(app2d::init());
+        let (fonts, ui, icons, body) = crate::create_formats();
+        crate::estado::init(fonts, ui, icons, body);
+        let root = std::env::temp_dir().join(format!("finder-zip-{:?}", unsafe { CoCreateGuid().unwrap() }));
+        fs::create_dir(&root).unwrap();
+        let archive = root.join("Тест 1.0.ZIP");
+        let mut writer = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        let payload = vec![42u8; 512 * 1024];
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for i in 0..14 {
+            writer.start_file(format!("A/B/item{i}.bin"), options).unwrap();
+            writer.write_all(&payload).unwrap();
+        }
+        drop(writer.finish().unwrap());
+        let original = fs::read(&archive).unwrap();
+        let h = unsafe {
+            CreateWindowExW(Default::default(), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 900, 500, None, None, None, None).unwrap()
+        };
+        s().hwnd = h;
+        s().scale = 1.0;
+        s().foto = Some((900.0, 500.0));
+        s().view = View::List;
+        s().folder = root.to_string_lossy().into_owned();
+        reload();
+        for name in ["Тест 1.0", "Тест 1.0 2"] {
+            let idx = s().items.iter().position(|e| e.path == archive.to_string_lossy()).unwrap();
+            let icon = to_view(icon_doc(idx));
+            let pos = LPARAM(((icon.top as isize + 6) << 16) | (icon.left as isize + 6));
+            unsafe {
+                crate::wnd_proc(h, WM_LBUTTONDBLCLK, WPARAM(1), pos);
+                let mut msg = MSG::default();
+                let start = Instant::now();
+                while !PeekMessageW(&mut msg, h, WM_APP_ZIPDONE, WM_APP_ZIPDONE, PM_REMOVE).as_bool() {
+                    assert!(start.elapsed() < Duration::from_secs(10));
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                crate::wnd_proc(h, msg.message, msg.wParam, msg.lParam);
+            }
+            let dir = root.join(name);
+            assert!(s().items.iter().any(|e| e.sel && e.dir && e.path == dir.to_string_lossy()));
+            for i in 0..14 {
+                assert!(fs::read(dir.join(format!("A/B/item{i}.bin"))).unwrap() == payload);
+            }
+            assert_eq!(fs::read(&archive).unwrap(), original);
+        }
+        unsafe { DestroyWindow(h).unwrap() };
+        s().hwnd = HWND::default();
+        assert!(fs::read(root.join("Тест 1.0/A/B/item0.bin")).unwrap() == payload);
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let lock = fs::File::options().read(true).share_mode(0).open(&archive).unwrap();
+            assert!(extract_next_to(&archive.to_string_lossy(), true).is_none());
+            drop(lock);
+            assert_eq!(fs::read(&archive).unwrap(), original);
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
+        }
+        fs::write(&archive, b"invalid").unwrap();
+        assert!(extract_next_to(&archive.to_string_lossy(), true).is_none());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+fn expand_async(zips: Vec<String>, always_folder: bool) {
     if zips.is_empty() {
         return;
     }
@@ -321,7 +420,7 @@ fn expand_items(paths: &[String]) {
         let mut ultimo = String::new();
         let mut ok = true;
         for z in &zips {
-            match expand_one(z) {
+            match extract_next_to(z, always_folder) {
                 Some(d) => ultimo = d,
                 None => ok = false,
             }

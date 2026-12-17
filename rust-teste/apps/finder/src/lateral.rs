@@ -134,6 +134,7 @@ pub fn pastas_nuvem() -> Vec<(String, String, u8)> {
     if !od.is_empty() && std::path::Path::new(&od).exists() {
         v.push(("OneDrive".to_string(), od, 1));
     }
+    crate::nuvem::completar(&mut v);
     v
 }
 fn cloud_side(label: &str, path: &str, cloud: u8) -> SideEntry {

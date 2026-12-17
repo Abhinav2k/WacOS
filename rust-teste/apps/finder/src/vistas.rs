@@ -320,6 +320,12 @@ pub fn open(i: i32) {
     if crate::abrircom::abrir(s().hwnd, &e.path, &ext) {
         return;
     }
+    // O duplo clique usa o próprio Finder, inclusive para ZIPs sob demanda.
+    // Respeitar o Arquivador quando a pessoa o escolheu explicitamente.
+    if ext.eq_ignore_ascii_case(".zip") && !crate::acoes::utility_on() {
+        crate::acoes::open_zip(e.path);
+        return;
+    }
     if crate::acoes::is_archive(&e.path) && crate::acoes::launch_archive("--open", std::slice::from_ref(&e.path)) {
         return;
     }
@@ -405,7 +411,7 @@ pub fn push_undo(op: UndoOp) {
 /// renomear para o nome de outro arquivo da pasta apagava o outro sem aviso (relato no Discord, 04/12). Sem o
 /// REPLACE, o Windows recusa com ERROR_ALREADY_EXISTS/ERROR_FILE_EXISTS; trocar só maiúsculas/minúsculas do mesmo
 /// arquivo continua valendo (é o mesmo item). Err(true) = o nome já existe; Err(false) = outro erro (código no log).
-fn rename_no_replace(de: &str, para: &str) -> std::result::Result<(), (bool, u32)> {
+pub(crate) fn rename_no_replace(de: &str, para: &str) -> std::result::Result<(), (bool, u32)> {
     use comum::windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS};
     let a = HSTRING::from(de);
     let b = HSTRING::from(para);

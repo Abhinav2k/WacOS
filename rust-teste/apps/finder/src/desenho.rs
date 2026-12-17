@@ -678,7 +678,53 @@ pub fn side_panel_r() -> f32 {
     19.0
 }
 /// PR #343: os ícones do Google Drive e do OneDrive (traço fino, como os outros da barra lateral), em SVG
+pub unsafe fn draw_sync(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, status: crate::nuvem::Estado, x: f32, y: f32) {
+    use crate::nuvem::Estado::*;
+    let bb = br(b);
+    let white = rgb(255,255,255,1.0);
+    let green = rgb(20,163,86,1.0);
+    let bg = match status {
+        Nuvem => rgb(138,138,143,1.0),
+        Local | Fixo => green,
+        Erro => rgb(226,59,54,1.0),
+        Aviso | Pausa => rgb(225,144,14,1.0),
+        Transferindo => rgb(20,123,238,1.0),
+    };
+    b.SetColor(&bg);
+    rt.FillEllipse(&ell(pt(x,y),5.5,5.5),b);
+    b.SetColor(&white);
+    match status {
+        Nuvem => {
+            rt.FillEllipse(&ell(pt(x,y-0.6),2.1,2.1),b);
+            fill_rr(rt,b,rf(x-3.6,y-1.0,x+3.6,y+1.9),1.45,white);
+        }
+        Local | Fixo => {
+            if status == Local {
+                rt.FillEllipse(&ell(pt(x,y),4.6,4.6),b);
+                b.SetColor(&green);
+            }
+            polyline(rt,&bb,&[pt(x-2.6,y),pt(x-0.7,y+1.9),pt(x+2.7,y-1.8)],1.35,false);
+        }
+        Transferindo => for d in [-1.0,1.0] {
+            polyline(rt,&bb,&[pt(x-2.8*d,y-1.3*d),pt(x+2.7*d,y-1.3*d),pt(x+1.1*d,y-3.0*d)],1.1,false);
+        },
+        Pausa => for d in [-1.4,1.4] { line(rt,&bb,x+d,y-2.2,x+d,y+2.2,1.4); },
+        Erro | Aviso => {
+            line(rt,&bb,x,y-2.9,x,y+0.6,1.35);
+            rt.FillEllipse(&ell(pt(x,y+2.7),0.8,0.8),b);
+        }
+    }
+}
+
 unsafe fn draw_cloud_brand(rt: &ID2D1RenderTarget, cloud: u8, cx: f32, cy: f32, modern: bool) -> bool {
+    if cloud == 4 {
+        let Ok(b) = rt.CreateSolidColorBrush(&rgb(56,151,255,1.0),None) else {return false};
+        for (x,y) in [(-3.7,-4.5),(3.7,-4.5),(-3.7,0.4),(3.7,0.4),(0.0,5.3)] {
+            let (x,y) = (cx+x,cy+y);
+            fill_poly(rt,&br(&b),&[pt(x-3.5,y),pt(x,y-2.2),pt(x+3.5,y),pt(x,y+2.2)]);
+        }
+        return true;
+    }
     const GOOGLE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3897FF" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M 8.28,5.03 Q 8.90,3.95 10.15,3.95 L 13.85,3.95 Q 15.10,3.95 15.72,5.03 L 20.68,13.61 Q 21.30,14.69 20.68,15.77 L 18.82,18.98 Q 18.20,20.06 16.95,20.06 L 7.05,20.06 Q 5.80,20.06 5.18,18.98 L 3.32,15.77 Q 2.70,14.69 3.32,13.61 Z"/><path d="M 9.06,4.22 L 15.10,14.69"/><path d="M 5.96,19.79 L 12.00,9.32"/><path d="M 20.99,14.69 L 8.90,14.69"/></svg>"##;
     const ONEDRIVE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3897FF" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M 6.45,18.40 A 4.45,4.45 0 1,1 6.69,9.51 A 5.75,5.75 0 0,1 17.83,11.02 A 3.70,3.70 0 1,1 18.25,18.40 Z"/><path d="M 6.69,9.51 Q 8.19,9.59 21.32,16.77"/><path d="M 2.94,16.69 Q 16.34,11.19 17.83,11.02"/></svg>"##;
     if cloud != 1 && cloud != 3 {
