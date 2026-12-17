@@ -349,6 +349,9 @@ struct App {
     barra_pega: f32,
     tile_bare: bool,
     foto: Option<(f32, f32)>,
+    /// Fingerprint of the page as last painted by an idle refresh; None after any other paint.
+    shown_fp: Option<u64>,
+    pending_fp: Option<u64>,
 }
 static A: Global<Option<App>> = Global::new(None);
 fn a() -> &'static mut App {
@@ -3520,6 +3523,7 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
                 BeginPaint(h, &mut ps);
+                a().shown_fp = a().pending_fp.take();
                 let more = if IsIconic(h).as_bool() {
                     snap_anims();
                     false
@@ -3687,10 +3691,16 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                                 apply_window_theme();
                             }
                             // Armazenamento (!41) e as páginas com refresh_when_idle (!44) não se refazem a cada tique
-                            let idle_refresh = !storage::is_page(&a().page.title) && a().page.refresh_when_idle.as_ref().is_none_or(|refresh| refresh());
-                            if settings_changed || theme_changed || dark_changed || idle_refresh {
+                            let storage_page = storage::is_page(&a().page.title);
+                            let changed = settings_changed || theme_changed || dark_changed;
+                            if a().page.needs_rebuild(changed, storage_page) {
                                 show_page();
-                                invalidate();
+                                // Repaint only when what the page shows has changed.
+                                let fp = a().page.fingerprint();
+                                if changed || fp.is_none() || fp != a().shown_fp {
+                                    invalidate();
+                                    a().pending_fp = fp;
+                                }
                             } else if storage::sense_changed(&a().page.title) {
                                 invalidate();
                             }
@@ -4092,6 +4102,8 @@ fn main() {
         barra_pega: -1.0,
         tile_bare: false,
         foto: foto_dir.as_ref().map(|_| foto_size),
+        shown_fp: None,
+        pending_fp: None,
     });
     a().dark = read_dark();
     if let Some(l) = SETTINGS.get().get("idioma").cloned() {
