@@ -590,7 +590,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_SWITCH, if shift { usize::MAX } else { 1 }, 0);
         return LRESULT(1);
     }
-    if ALT_TAB.load(Ordering::Relaxed) && down && ['Q' as u32, 'H' as u32, VK_ESCAPE.0 as u32, VK_LEFT.0 as u32, VK_RIGHT.0 as u32].contains(&vk) {
+    if ALT_TAB.load(Ordering::Relaxed) && down && ['Q' as u32, 'H' as u32, VK_ESCAPE.0 as u32, VK_LEFT.0 as u32, VK_RIGHT.0 as u32, VK_UP.0 as u32, VK_DOWN.0 as u32].contains(&vk) {
         if is(VK_ESCAPE) {
             ALT_TAB.store(false, Ordering::Relaxed);
             ALT_TAB_CMD.store(false, Ordering::Relaxed);

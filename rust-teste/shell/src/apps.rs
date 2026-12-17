@@ -2440,6 +2440,24 @@ pub fn activate(a: &mut App) {
         }
     }
 }
+/// traz uma janela específica para frente (a escolhida na linha de janelas do seletor do Alt+Tab)
+pub fn activate_window(a: &mut App, h: HWND) {
+    if a.wins.is_empty() || !unsafe { IsWindow(h).as_bool() } {
+        activate(a);
+        return;
+    }
+    cancel_launch_focus();
+    unsafe {
+        s().hidden.remove(&(h.0 as isize)); // Ocultar: volta como no clique do Dock
+        if IsIconic(h).as_bool() {
+            shell::restaurar(h);
+        } else if !IsWindowVisible(h).as_bool() {
+            let _ = ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+        }
+        crate::jogo::minimizar_para(h);
+        force_foreground(h);
+    }
+}
 /// a janela da frente que o clique no ícone do Dock está ocultando (vai pelo gênio)
 pub fn oculta_com_genio(h: HWND) -> bool {
     !h.0.is_null() && h == s().oculta_genio
