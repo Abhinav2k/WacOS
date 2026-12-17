@@ -3407,6 +3407,8 @@ fn background_menu(x: f32) {
         mi(&tr("Ativar Ocultação"), 1).checked(st.autohide && !st.smart),
         mi(&tr("Ocultação Inteligente"), 7).checked(st.smart),
         mi(&tr("Ativar Ampliação"), 2).checked(st.magnify),
+        // o mesmo ajuste "Travar os ícones do Dock" dos Ajustes
+        mi(&tr("Travar Ícones"), 10).checked(shell::setting("dock_travar_icones", "0") == "1"),
         MItem::sep(),
         mi(&tr("Aparência Automática"), 4).checked(tema != "claro" && tema != "escuro"),
         mi(&tr("Aparência Clara"), 5).checked(tema == "claro"),
@@ -3450,6 +3452,10 @@ fn background_menu(x: f32) {
         st.magnify = !st.magnify;
         // como os outros itens deste menu: a escolha fica gravada, senão a próxima recarga dos ajustes a desfazia
         shell::set_setting("ampliacao", if st.magnify { "1" } else { "0" });
+    }
+    if id == 10 {
+        let on = shell::setting("dock_travar_icones", "0") == "1";
+        shell::set_setting("dock_travar_icones", if on { "0" } else { "1" });
     }
     if id == 3 {
         shell::open_settings("dock");
@@ -3857,7 +3863,11 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let mut c = POINT::default();
                 let _ = GetCursorPos(&mut c);
                 let it = st.items[st.press as usize];
-                if ((c.x - st.press_pt.x).abs() + (c.y - st.press_pt.y).abs()) as f32 > 6.0 * k && it.kind == Kind::App && !apps::list()[it.app as usize].finder {
+                if ((c.x - st.press_pt.x).abs() + (c.y - st.press_pt.y).abs()) as f32 > 6.0 * k
+                    && it.kind == Kind::App
+                    && !apps::list()[it.app as usize].finder
+                    && shell::setting("dock_travar_icones", "0") != "1"
+                {
                     st.dragging = true;
                     st.drag_bm = None;
                     ui::frame_clock(st.icons, WM_DOCKFRAME, true);
