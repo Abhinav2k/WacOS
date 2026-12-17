@@ -27,6 +27,10 @@ pub struct Info {
 }
 static MAP: Global<Option<BTreeMap<String, Info>>> = Global::new(None);
 static BMPS: Global<Option<(isize, HashMap<String, Option<ID2D1Bitmap>>)>> = Global::new(None);
+
+pub fn soltar_bitmaps() {
+    *BMPS.get() = None;
+}
 fn data_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("Shell")
 }

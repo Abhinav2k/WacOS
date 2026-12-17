@@ -638,6 +638,7 @@ mod sorting_tests {
 
     #[test]
     fn finder_sorting_keeps_windows_name_order_and_sort_preferences() {
+        let _guard = TEST_UI.lock().unwrap_or_else(|e| e.into_inner());
         assert!(app2d::init());
         let (fonts, ui, icons, body) = crate::create_formats();
         crate::estado::init(fonts, ui, icons, body);
