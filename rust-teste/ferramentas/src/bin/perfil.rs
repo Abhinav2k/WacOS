@@ -112,7 +112,7 @@ fn main() {
                                 #[cfg(target_arch = "aarch64")]
                                 {
                                     sf.AddrPC.Offset = ctx.0.Pc;
-                                    sf.AddrFrame.Offset = ctx.0.Fp;
+                                    sf.AddrFrame.Offset = ctx.0.Anonymous.Anonymous.Fp;
                                     sf.AddrStack.Offset = ctx.0.Sp;
                                 }
                                 sf.AddrPC.Mode = AddrModeFlat;
