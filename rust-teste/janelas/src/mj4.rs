@@ -220,6 +220,9 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         i.coluna_saindo = false;
     }
     let mudou_coluna = coluna_antes != i.coluna_pt;
+    if mudou_coluna {
+        i.cores_ok = [false; 2];
+    }
     // abas verticais (Chrome/Edge com o gancho): o conteúdo (Chrome_RenderWidgetHostHWND) começa depois da barra
     // lateral e logo abaixo da linha das ferramentas; nas abas horizontais ele começa na borda esquerda do quadro.
     // É a geometria da filha, sem depender de cor nenhuma (a aba ativa horizontal tem a cor das ferramentas e uma
@@ -372,7 +375,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         // das ferramentas) porque o vazio preto ficava fora da conta e a aba dominava o trecho; o fundo de verdade
         // é o escuro em volta do ˅ e da aba (161616 na janela real do Edge, 14/12/2026). As duas faixas e o vazio
         // pintado levam essa cor
-        let faixa = if gancho_vivo() && !i.vert {
+        let faixa = if gancho_vivo() && !i.vert && i.coluna_pt == 0 {
             let yy2 = (y0 + (2.0 * sc) as i32).clamp(0, hh - 1);
             let a = (x0 + (patch_left(i) * sc) as i32 + 1).clamp(0, ww - 1);
             let b = (a + (40.0 * sc) as i32).clamp(0, ww - 1);
@@ -384,7 +387,9 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         } else {
             None
         };
-        let esq = if i.vert && i.vert_x > (patch_left(i) * sc) as i32 + (28.0 * sc) as i32 {
+        let esq = if i.coluna_pt != 0 {
+            cor_coluna(at, x0, y0, ww, hh, sc)
+        } else if i.vert && i.vert_x > (patch_left(i) * sc) as i32 + (28.0 * sc) as i32 {
             comum_em(lx, x0 + i.vert_x - 4).or(if bg != 0 { Some(bg) } else { None })
         } else if faixa.is_some() {
             faixa
@@ -403,7 +408,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         };
         // o lado à mostra fica com a leitura da tela (sample_bar), que é a cor de agora
         let (ve, vd) = if i.phoenix { (false, false) } else { pontos_a_mostra(i) };
-        let lc = if ve { i.left_color } else { esq.map(bgr_to_cor).unwrap_or(i.left_color) };
+        let lc = if ve && !mudou_coluna { i.left_color } else { esq.map(bgr_to_cor).unwrap_or(i.left_color) };
         let rc = if vd { i.right_color } else { dir.map(bgr_to_cor).unwrap_or(i.right_color) };
         if lc != i.left_color || rc != i.right_color {
             i.left_color = lc;
@@ -1075,7 +1080,31 @@ pub fn ponteiro_na_barra(i: &mut Info) -> bool {
 
 #[cfg(test)]
 mod testes {
-    use super::{atualizar_coluna, largura_coluna, pe_da_barra, RECT};
+    use super::{atualizar_coluna, cor_coluna, largura_coluna, pe_da_barra, RECT};
+
+    #[test]
+    fn coluna_nao_usa_cor_das_ferramentas_nem_do_painel() {
+        for sc in [1.0, 1.25, 1.5, 2.0] {
+            for (x0, y0) in [(0, 0), (12, 16)] {
+                for lateral in [0x1f1f1f, 0xeff4fa] {
+                    for vizinha in [0x3c3c3c, 0x1f1f1f, 0xffffff] {
+                        let at = |x, y| {
+                            let (dx, dy) = ((x - x0) as f32 / sc, (y - y0) as f32 / sc);
+                            if dx >= 56.0 { vizinha } else if dy <= 48.0 || dx >= 12.0 { 0x0077cc } else { lateral }
+                        };
+                        assert_eq!(cor_coluna(&at, x0, y0, 800, y0 + (56.0 * sc) as i32, sc), Some(lateral));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn coluna_sem_amostra_preserva_cor_anterior() {
+        assert_eq!(cor_coluna(&|_, _| panic!(), 0, 0, 800, 100, 2.0), None);
+        assert_eq!(cor_coluna(&|_, _| 0, 0, 0, 800, 128, 2.0), None);
+        assert_eq!(cor_coluna(&|x, y| ((x + y) * 32) as u32, 0, 0, 800, 128, 2.0), None);
+    }
 
     #[test]
     fn chrome_coluna_recolhida_nao_cobre_voltar() {
