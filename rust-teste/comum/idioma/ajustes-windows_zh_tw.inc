@@ -433,4 +433,4 @@
 { L"Clássico", L"傳統" },
 { L"Aplicar na tela de login (AuthUX)", L"套用到登入畫面（AuthUX）" },
 { L"Aplicar…", L"套用⋯" },
-{ L"Grava o estilo, espessura e tamanho do relógio em HKLM\\SOFTWARE\\AuthUX para a tela de login/Win+L (pede administrador)", L"將時鐘樣式、粗細與大小寫入 HKLM\SOFTWARE\AuthUX，供登入畫面／Win+L 使用（需要系統管理員權限）" },
+{ L"Grava o estilo, espessura e tamanho do relógio em HKLM\\SOFTWARE\\AuthUX para a tela de login/Win+L (pede administrador)", L"將時鐘樣式、粗細與大小寫入 HKLM\\SOFTWARE\\AuthUX，供登入畫面／Win+L 使用（需要系統管理員權限）" },
