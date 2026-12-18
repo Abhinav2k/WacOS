@@ -393,6 +393,10 @@ pub fn glass_field(r: RectF, dark: bool) {
             return;
         }
         let rad = (r.bottom - r.top) / 2.0;
+        // "Animações líquidas": o campo é vidro do rust-glass (sem o toque: o campo recebe o texto)
+        if crate::liquido::ligado() && crate::kit::vidro_liquido(rt(), r, rad, dark, crate::liquido::Material::REGULAR, false) {
+            return;
+        }
         br().SetColor(&col(0.0, 0.0, 0.0, if dark { 0.12 } else { 0.03 }));
         rt().FillRoundedRectangle(&rr(rf(r.left, r.top + 1.0, r.right, r.bottom + 1.5), rad, rad), br());
         br().SetColor(&if dark { col(1.0, 1.0, 1.0, 0.08) } else { col(0.975, 0.98, 0.985, 1.0) });

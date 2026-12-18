@@ -121,6 +121,9 @@ unsafe fn contorno(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, r: RectF, 
 /// o botão redondo de vidro (sombra em três camadas, fundo claro/escuro, fio fino). Usado pelo `Botao` e por
 /// `app2d::glass_button`.
 pub unsafe fn vidro_botao(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, r: RectF, escuro: bool, hot: bool, rad: f32) {
+    if liquido_on() && vidro_liquido(rt, r, rad, escuro, crate::liquido::Material::REGULAR, true) {
+        return;
+    }
     for k in (1..=3).rev() {
         let k = k as f32;
         cheio(rt, br, rf(r.left - k * 0.5, r.top + k * 0.6, r.right + k * 0.5, r.bottom + k * 1.1), col(0.0, 0.0, 0.0, if escuro { 0.10 } else { 0.035 }), rad + k);
@@ -383,6 +386,9 @@ pub fn campo_busca(r: RectF, texto: &str, aviso: &str, foco: bool) {
 /// o cartão: um painel de cantos redondos (vidro claro no Tahoe, chapado nos outros temas)
 pub fn cartao(r: RectF, raio: f32) {
     let escuro = dark();
+    if liquido_on() && unsafe { vidro_liquido(rt(), r, raio, escuro, crate::liquido::Material::REGULAR, false) } {
+        return;
+    }
     if crate::tema::vidro() {
         app2d::glass_field(r, escuro);
         fill(r, if escuro { col(1.0, 1.0, 1.0, 0.04) } else { col(1.0, 1.0, 1.0, 0.5) }, raio);
@@ -719,4 +725,87 @@ pub fn girador(c: crate::Ponto, tamanho: f32) {
         app2d::line(pt(c.x + dx * k * 0.46, c.y + dy * k * 0.46), pt(c.x + dx * k * 0.86, c.y + dy * k * 0.86), Cor { a: 0.12 + 0.62 * (1.0 - age).powf(1.8), ..cor }, tamanho * 0.10);
     }
     pede_quadro(true);
+}
+
+// ---- o vidro do rust-glass nos botões, campos e cartões de todos os apps (Animações líquidas)
+
+#[derive(Default)]
+struct ToqueLiq {
+    toque: crate::liquido::Toque,
+    rel: crate::liquido::Relogio,
+    segurado: bool,
+    quadro: u64,
+}
+thread_local! {
+    static TOQUES: std::cell::RefCell<std::collections::HashMap<u64, ToqueLiq>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    static QUADRO_TOQUE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+/// o ponteiro nas coordenadas do alvo (a janela ativa desta thread, a transformação do alvo) e o botão esquerdo
+unsafe fn ponteiro_no(rt: &ID2D1RenderTarget) -> (crate::liquido::V2, bool, windows::Win32::Foundation::HWND) {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::ScreenToClient;
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetAsyncKeyState, VK_LBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let h = GetActiveWindow();
+    let mut p = POINT::default();
+    let _ = GetCursorPos(&mut p);
+    let _ = ScreenToClient(h, &mut p);
+    let k = (GetDpiForWindow(h) as f32 / 96.0).max(0.5);
+    let mut m = windows::Foundation::Numerics::Matrix3x2::default();
+    rt.GetTransform(&mut m);
+    let (x, y) = (p.x as f32 / k, p.y as f32 / k);
+    let v = crate::liquido::V2 { x: (x - m.M31) / m.M11.max(0.01), y: (y - m.M32) / m.M22.max(0.01) };
+    (v, GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000 != 0, h)
+}
+/// Um botão, campo ou cartão de vidro do rust-glass: o material `m`, o toque (cresce, estica para o dedo, acende onde
+/// tocou: PressEffect) quando `aperta`, e o claro/escuro do tema. No alvo do Direct3D lê o que já está desenhado; no
+/// HwndRenderTarget o vidro sobre a cor da janela (guardado enquanto não muda). false = não deu (o desenho de sempre)
+pub unsafe fn vidro_liquido(rt: &ID2D1RenderTarget, r: RectF, rad: f32, escuro: bool, m: crate::liquido::Material, aperta: bool) -> bool {
+    use crate::liquido::{Corner, Entrada, Vidro};
+    if crate::liquido_gpu::falhou() || r.right - r.left < 4.0 || r.bottom - r.top < 4.0 {
+        return false;
+    }
+    let canto = if rad >= (r.bottom - r.top).min(r.right - r.left) / 2.0 - 0.5 { Corner::Capsule } else { Corner::Radius(rad) };
+    let mut g = Vidro::new(r, canto, m).darkness(escuro as u32 as f32);
+    if aperta {
+        let (p, botao, janela) = ponteiro_no(rt);
+        let dentro = p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+        let q = QUADRO_TOQUE.with(|q| {
+            q.set(q.get() + 1);
+            q.get()
+        });
+        let a = TOQUES.with(|t| {
+            let mut t = t.borrow_mut();
+            let e = t.entry(chave_de(r, 9)).or_default();
+            e.quadro = q;
+            let held = botao && (dentro || e.segurado) && (e.segurado || dentro);
+            let pressed = held && !e.segurado;
+            e.segurado = held;
+            let dt = e.rel.dt();
+            let a = e.toque.update(&Entrada { rect: r, held, hovered: dentro, pressed, pointer: Some(p), press_origin: p }, 1.0, dt);
+            if !a.movendo {
+                e.rel.parar();
+            }
+            a
+        });
+        // os botões que sumiram não seguram memória
+        if q % 512 == 0 {
+            TOQUES.with(|t| t.borrow_mut().retain(|_, e| q - e.quadro < 512));
+        }
+        if a.movendo {
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(janela, None, false);
+        }
+        g.formas[0].rect = a.rect;
+        a.aplicar(&mut g);
+    }
+    if let Ok(dc) = windows::core::Interface::cast::<ID2D1DeviceContext>(rt) {
+        if crate::liquido_gpu::disponivel(&dc) {
+            return crate::liquido_gpu::desenhar(&dc, &g, crate::liquido_gpu::Fundo::Alvo, 0);
+        }
+    }
+    crate::liquido_gpu::base(if escuro { [30.0 / 255.0, 30.0 / 255.0, 32.0 / 255.0] } else { [246.0 / 255.0, 246.0 / 255.0, 247.0 / 255.0] });
+    let ok = crate::liquido_gpu::desenhar_sem_d3d_parado(rt, &g);
+    crate::liquido_gpu::base([0.0; 3]);
+    ok
 }
