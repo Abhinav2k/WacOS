@@ -74,10 +74,12 @@ struct S {
     desk_thumbs: Vec<isize>,
     win_thumbs: Vec<isize>,
     from_k: f32,
+    /// "Animações líquidas": a velocidade com que a volta começou (a ida interrompida passa a velocidade adiante)
+    vel0: f32,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
-    SS.get().get_or_insert_with(|| S { wnd: HWND::default(), ov: HWND::default(), revealed: false, anim_at: 0, moved: Vec::new(), uia: None, phase: Phase::Idle, t0: 0.0, dur: 0.45, ov_rect: RECT::default(), desk_thumbs: Vec::new(), win_thumbs: Vec::new(), from_k: 0.0 })
+    SS.get().get_or_insert_with(|| S { wnd: HWND::default(), ov: HWND::default(), revealed: false, anim_at: 0, moved: Vec::new(), uia: None, phase: Phase::Idle, t0: 0.0, dur: 0.45, ov_rect: RECT::default(), desk_thumbs: Vec::new(), win_thumbs: Vec::new(), from_k: 0.0, vel0: 0.0 })
 }
 static HOOK: AtomicIsize = AtomicIsize::new(0);
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
@@ -343,6 +345,9 @@ fn comp_slide(k0: f32, k1: f32) {
         let Some(Some(v)) = cp.win.get(i) else { continue };
         let x: Vec<f32> = (0..K)
             .map(|k| {
+                if liq() {
+                    return photo_x(m, if k == K - 1 { k1 } else { k_mola(st.dur * k as f32 / (K - 1) as f32).0 });
+                }
                 let sp = if k == K - 1 { 1.0 } else { anim::spring(st.dur * k as f32 / (K - 1) as f32, RESPONSE, amortecimento()).min(1.0) };
                 photo_x(m, lerp(k0, k1, sp))
             })
@@ -455,6 +460,19 @@ fn move_real(k: f32) {
         }
     }
 }
+/// "Animações líquidas": onde as janelas estão `t` s depois do começo, numa mola do rust-glass que parte de from_k com
+/// a velocidade vel0 (e a velocidade agora)
+fn k_mola(t: f32) -> (f32, f32) {
+    let st = s();
+    let alvo = if matches!(st.phase, Phase::Out) { 1.0 } else { 0.0 };
+    let mut m = comum::liquido::Spring::new(st.from_k);
+    m.velocity = st.vel0;
+    m.step_within(alvo, comum::liquido::Tuning::new(RESPONSE, comum::liquido::Tuning::SMOOTH.damping), t.max(0.0), 0.0005);
+    (m.value, m.velocity)
+}
+fn liq() -> bool {
+    comum::liquido::ligado() && !anim::reduce_motion()
+}
 fn progress() -> f32 {
     anim::spring(((anim::now() - s().t0) / 1000.0) as f32, RESPONSE, amortecimento()).min(1.0)
 }
@@ -463,7 +481,13 @@ fn step() {
     let t = ((anim::now() - st.t0) / 1000.0) as f32;
     if matches!(st.phase, Phase::Out | Phase::Back) {
         let sp = progress();
-        let k = if st.phase == Phase::Out { lerp(st.from_k, 1.0, sp) } else { lerp(st.from_k, 0.0, sp) };
+        let k = if liq() {
+            k_mola(t).0
+        } else if st.phase == Phase::Out {
+            lerp(st.from_k, 1.0, sp)
+        } else {
+            lerp(st.from_k, 0.0, sp)
+        };
         place_thumbs(k);
         if t >= st.dur {
             if st.phase == Phase::Out {
@@ -558,6 +582,7 @@ fn reveal() {
     st.revealed = true;
     mesa::settings_changed();
     st.from_k = 0.0;
+    st.vel0 = 0.0;
     show_overlay(0.0);
     st.phase = Phase::Out;
     st.t0 = anim::now();
@@ -575,7 +600,13 @@ fn restore() {
         return;
     }
     let mut k = 1.0;
-    if st.phase == Phase::Out {
+    st.vel0 = 0.0;
+    if st.phase == Phase::Out && liq() {
+        // ainda saindo: volta de onde está, com a velocidade que tinha (a mola do rust-glass leva adiante)
+        let (kk, v) = k_mola(((anim::now() - st.t0) / 1000.0) as f32);
+        k = kk;
+        st.vel0 = v;
+    } else if st.phase == Phase::Out {
         k = lerp(st.from_k, 1.0, progress()); // ainda saindo: volta de onde está
     } else if st.phase == Phase::Idle {
         show_overlay(1.0); // a camada aparece com elas na borda e as de verdade voltam escondidas
