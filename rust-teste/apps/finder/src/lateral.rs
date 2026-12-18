@@ -353,6 +353,8 @@ pub fn finder_settings() {
     items.push(Item::new(tr("Mostrar Barra de Caminho"), 51).checked(s().path_bar).shortcut("Ctrl+Alt+P"));
     items.push(Item::new(tr("Enter Abre o Item (F2 Renomeia)"), 52).checked(s().enter_abre));
     items.push(Item::new(tr("Cache de miniaturas"), 53).checked(s().thumbnail_cache));
+    items.push(Item::new("Calculate All Folder Sizes", 54).checked(s().calc_folder_sizes));
+    items.push(Item::new("Show Git Status Badges", 55).checked(s().git_badges));
     let mut wr = RECT::default();
     unsafe {
         let _ = GetWindowRect(s().hwnd, &mut wr);
@@ -402,6 +404,14 @@ pub fn finder_settings() {
         s().thumbnail_cache = !s().thumbnail_cache;
         crate::reset_thumbnails();
         crate::opcoes::save_options();
+    } else if id == 54 {
+        s().calc_folder_sizes = !s().calc_folder_sizes;
+        crate::opcoes::save_options();
+        crate::power::on_folder_loaded();
+    } else if id == 55 {
+        s().git_badges = !s().git_badges;
+        crate::opcoes::save_options();
+        crate::power::on_folder_loaded();
     }
     crate::invalidate();
 }

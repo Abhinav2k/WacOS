@@ -158,6 +158,10 @@ pub unsafe fn draw_list_rows(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Sol
         }, e.hidden, df);
         if i as i32 != s().rename_idx {
             let mut lr = to_view(label_doc(i));
+            let badge = if s().git_badges { s().git_map.get(&e.path.to_lowercase()).copied() } else { None };
+            if badge.is_some() {
+                lr.right -= 20.0;
+            }
             let dots = tag_dots_width(e.tags);
             if let Some(status) = crate::nuvem::estado(&e.path) {
                 if lr.right - lr.left > dots + 34.0 {
@@ -170,6 +174,13 @@ pub unsafe fn draw_list_rows(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Sol
             }
             b.SetColor(&main);
             name_text(rt, &e.label, &tf_row, lr, &bb);
+            if let Some(gb) = badge {
+                let bx = rf(lr.right + 2.0, (lr.top + lr.bottom) / 2.0 - 7.0, lr.right + 16.0, (lr.top + lr.bottom) / 2.0 + 7.0);
+                fill_rr(rt, b, bx, 3.5, gb.color());
+                b.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+                let gf = s().f.go_head.clone();
+                text(rt, gb.symbol(), &gf, rf(bx.left + 3.0, bx.top - 1.0, bx.right, bx.bottom), &bb);
+            }
             if dots > 0.0 {
                 // etiquetas logo depois do nome
                 draw_tag_dots(rt, b, (lr.left + text_width(&e.label, &tf_row) + 6.0).min(lr.right + 6.0), (lr.top + lr.bottom) / 2.0, e.tags, if e.sel { if active { pal.accent } else { pal.inactive_sel } } else { pal.content });

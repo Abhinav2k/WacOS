@@ -1632,7 +1632,15 @@ pub fn drive_info_k(path: &str, curto: bool) -> String {
 pub fn size_text(e: &Entry) -> String {
     if e.dir {
         let d = drive_info(&e.path);
-        return if d.is_empty() { "--".into() } else { d };
+        if !d.is_empty() {
+            return d;
+        }
+        if s().calc_folder_sizes {
+            if let Some(&sz) = s().folder_sizes.get(&e.path.to_lowercase()) {
+                return byte_size(sz);
+            }
+        }
+        return "--".into();
     }
     byte_size(e.size)
 }
