@@ -195,6 +195,8 @@ fn golden_menus() -> bool {
 fn menu_r() -> f32 {
     if golden_menus() {
         11.0
+    } else if !crate::liquid::on() && !crate::liquid::leopard() {
+        6.0 // Sequoia: o mesmo canto dos menus dos nossos apps (ctxmenu) e dos painéis da barra, como no Mac
     } else {
         MENU_R_TAHOE
     }
