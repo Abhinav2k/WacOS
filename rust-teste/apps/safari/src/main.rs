@@ -145,6 +145,8 @@ pub enum Acao {
     Pasta(usize),
     /// o campo de busca do Histórico
     BuscaHistorico,
+    /// Visão Geral das Abas > Buscar nas Abas
+    BuscaAbas,
     /// abrir a janela pop-up que foi bloqueada
     AbrirPopup,
     /// trocar para o grupo de abas (índice; usize::MAX = sem grupo)
@@ -518,6 +520,8 @@ pub mod cmd {
     pub const DOWNLOADS: u16 = 312;
     pub const LAYOUT_COMPACTO: u16 = 313;
     pub const CODIGO: u16 = 314;
+    pub const RECARREGAR_LIMPO: u16 = 315;
+    pub const TRADUZIR: u16 = 316;
     pub const VOLTAR: u16 = 401;
     pub const AVANCAR: u16 = 402;
     pub const INICIO: u16 = 403;
@@ -534,6 +538,7 @@ pub mod cmd {
     pub const EDITAR_FAVORITOS: u16 = 505;
     pub const IMPORTAR_HTML: u16 = 506;
     pub const EXPORTAR_HTML: u16 = 507;
+    pub const FAVORITAR_ABAS: u16 = 508;
     pub const ABA_ANT: u16 = 601;
     pub const ABA_PROX: u16 = 602;
     pub const ABA_N: u16 = 610; // 610..618 (Ctrl+1..9)
@@ -583,7 +588,18 @@ pub fn atalho(vk: u16) -> Option<u16> {
     use cmd::*;
     let (c, s, al) = (ctrl(), shift(), alt());
     if vk == VK_F5.0 {
-        return Some(RECARREGAR);
+        // Ctrl+F5 / Shift+F5: recarregar sem o cache (como no Chrome e no Edge)
+        return Some(if c || s { RECARREGAR_LIMPO } else { RECARREGAR });
+    }
+    // as teclas que todo navegador do Windows tem: F12 (Inspetor), F3 / Shift+F3 (buscar de novo), Alt+Home (início)
+    if vk == VK_F12.0 {
+        return Some(INSPETOR);
+    }
+    if vk == VK_F3.0 && a().busca.is_some() {
+        return Some(if s { BUSCAR_ANT } else { BUSCAR_PROX });
+    }
+    if al && !c && vk == VK_HOME.0 {
+        return Some(INICIO);
     }
     if vk == VK_F11.0 {
         return Some(TELA_CHEIA);
@@ -609,6 +625,16 @@ pub fn atalho(vk: u16) -> Option<u16> {
     if vk == VK_TAB.0 {
         return Some(if s { ABA_ANT } else { ABA_PROX });
     }
+    // Ctrl+PageUp / PageDown: aba anterior / seguinte; Ctrl+Shift+Delete: limpar o histórico
+    if vk == VK_PRIOR.0 {
+        return Some(ABA_ANT);
+    }
+    if vk == VK_NEXT.0 {
+        return Some(ABA_PROX);
+    }
+    if vk == VK_DELETE.0 && s {
+        return Some(LIMPAR_HIST);
+    }
     Some(match vk as u8 {
         b'T' if s => REABRIR,
         b'T' => NOVA_ABA,
@@ -620,10 +646,14 @@ pub fn atalho(vk: u16) -> Option<u16> {
         b'L' if al => DOWNLOADS,
         b'L' => ABRIR_LOCAL,
         b'R' if s => LEITOR,
+        b'R' if al => RECARREGAR_LIMPO, // ⌥⌘R: Recarregar a Página da Origem
         b'R' => RECARREGAR,
         b'F' if al => TELA_CHEIA, // ⌃⌘F
         b'F' => BUSCAR,
-        b'I' if al => INSPETOR,
+        // ⌥⌘I; Ctrl+Shift+I e Ctrl+Shift+J do Chrome. Ctrl+J/H/U/K/E sozinhos ficam com a página: os editores
+        // (Docs, Word online, e-mail) usam para sublinhado, link, justificar, substituir
+        b'I' if al || s => INSPETOR,
+        b'J' if s => INSPETOR,
         b'E' if al => LIMPAR_CACHE,
         b'M' if !s => MINIMIZAR,
         b'G' if s => BUSCAR_ANT,
@@ -668,6 +698,54 @@ fn exec(js: &str) {
     if let Some(wv) = wv_atual() {
         web::script(&wv, js, |_| {});
     }
+}
+
+/// a sessão desta janela fica gravada enquanto ela está aberta (a cada página carregada): se o Safari ou o Windows
+/// cair, a 1ª janela da próxima abertura acha o arquivo e "Reabrir Todas as Janelas da Última Sessão" traz as abas
+/// (fechar de propósito, com outras janelas abertas, continua apagando o arquivo no WM_DESTROY)
+fn guardar_sessao_viva() {
+    if a().privado || app2d::modo_foto() {
+        return;
+    }
+    let v: Vec<String> = a().abas.iter().filter(|t| !t.fixada && !t.inicio && !t.url.is_empty()).map(|t| t.url.clone()).collect();
+    dados::salvar_sessao_janela(std::process::id(), &v);
+}
+
+/// solta a aba numa outra janela do Safari do mesmo perfil (arrastar a aba para a barra de outra janela)
+fn janela_safari_em(c: POINT) -> Option<HWND> {
+    unsafe {
+        let w = WindowFromPoint(c);
+        if w.0.is_null() {
+            return None;
+        }
+        let raiz = GetAncestor(w, GA_ROOT);
+        if raiz.0.is_null() || raiz == a().hwnd {
+            return None;
+        }
+        let mut cls = [0u16; 32];
+        let n = GetClassNameW(raiz, &mut cls);
+        let p = wz("SafariPerfil");
+        let marca = GetPropW(raiz, pc(&p)).0 as isize;
+        (String::from_utf16_lossy(&cls[..n.max(0) as usize]) == "SafariJanela" && marca == marca_perfil()).then_some(raiz)
+    }
+}
+
+/// limpa o histórico (e os dados dos sites) a partir de `desde` (segundos; 0 = tudo)
+pub fn limpar_historico_desde(desde: i64) {
+    if desde <= 0 {
+        if message_box(&t("Clear all history? This also removes cookies and other website data."), "Safari", MB_OKCANCEL | MB_ICONQUESTION) != IDOK {
+            return;
+        }
+        dados::limpar_historico();
+        web::limpar_dados();
+    } else {
+        dados::limpar_historico_desde(desde);
+        web::limpar_dados_desde(desde);
+    }
+    HIST_MENU.get().take();
+    a().historico = dados::historico();
+    reconstruir_menu();
+    invalidar();
 }
 
 fn abrir_janela(args: &str) {
@@ -840,6 +918,7 @@ pub fn comando(c: u16) {
             } else {
                 capturar_todas();
                 ui::animar("vista", 220);
+                ui::limpar_busca_abas();
                 a().vista = Vista::VisaoAbas;
                 a().rolagem = 0.0;
             }
@@ -882,6 +961,40 @@ pub fn comando(c: u16) {
                 unsafe {
                     let _ = wv.Reload();
                 }
+            }
+        }
+        RECARREGAR_LIMPO => {
+            // Recarregar a Página da Origem: sem o cache
+            if let Some(wv) = wv_atual() {
+                web::cdp(&wv, "Page.reload", r#"{"ignoreCache":true}"#);
+            }
+        }
+        TRADUZIR => {
+            // Traduzir a página para o idioma do WacOS (o motor não traz tradutor: vai pelo Google Tradutor)
+            let u = a().cur().url.clone();
+            if u.starts_with("http") && !a().cur().inicio {
+                let codigo = comum::idioma::code();
+                let destino = if codigo.starts_with("zh") { comum::idioma::locale() } else { codigo };
+                ir_para(&format!("https://translate.google.com/translate?sl=auto&tl={destino}&u={}", dados::codifica(&u)));
+            }
+        }
+        FAVORITAR_ABAS => {
+            // Favoritos > Adicionar Favoritos para Estas Abas: uma pasta nova com todas as abas abertas
+            let abas: Vec<(String, String)> = a().abas.iter().filter(|t| !t.inicio && t.url.starts_with("http")).map(|t| (t.titulo.clone(), t.url.clone())).collect();
+            if !abas.is_empty() {
+                let pastas = dados::pastas(&a().favoritos);
+                let mut n = 1;
+                while pastas.contains(&format!("{} {n}", t("Tabs"))) {
+                    n += 1;
+                }
+                let pasta = format!("{} {n}", t("Tabs"));
+                for (tt, u) in abas {
+                    let titulo = if tt.is_empty() { dados::dominio(&u) } else { tt };
+                    a().favoritos.push(dados::Link { titulo, url: u, pasta: pasta.clone(), ..Default::default() });
+                }
+                dados::salvar_favoritos(&a().favoritos);
+                reconstruir_menu();
+                invalidar();
             }
         }
         PARAR => {
@@ -963,16 +1076,8 @@ pub fn comando(c: u16) {
             posicionar();
             invalidar();
         }
-        LIMPAR_HIST => {
-            if message_box(&t("Clear all history? This also removes cookies and other website data."), "Safari", MB_OKCANCEL | MB_ICONQUESTION) == IDOK {
-                dados::limpar_historico();
-                HIST_MENU.get().take();
-                web::limpar_dados();
-                a().historico.clear();
-                reconstruir_menu();
-                invalidar();
-            }
-        }
+        // como no Safari: escolhe o período (última hora, hoje, hoje e ontem, tudo)
+        LIMPAR_HIST => ui::menu_limpar_historico(),
         x if (HIST_ITEM..HIST_ITEM + 30).contains(&x) => {
             if let Some(l) = hist_menu().get((x - HIST_ITEM) as usize) {
                 ir_para(&l.url.clone());
@@ -1704,7 +1809,9 @@ pub fn reconstruir_menu() {
             sep(m);
             item(m, PARAR, &t("Stop"), "Ctrl+.");
             item(m, RECARREGAR, &t("Reload Page"), "Ctrl+R");
+            item(m, RECARREGAR_LIMPO, &t("Reload Page From Origin"), "Ctrl+Alt+R");
             sep(m);
+            item(m, TRADUZIR, &t("Translate Page"), "");
             item(m, LEITOR, &t("Show Reader"), "Ctrl+Shift+R");
             item(m, ZOOM_REAL, &t("Actual Size"), "Ctrl+0");
             item(m, ZOOM_MAIS, &t("Zoom In"), "Ctrl++");
@@ -1744,6 +1851,7 @@ pub fn reconstruir_menu() {
             item(m, ADD_FAVORITO, &t("Add Bookmark…"), "Ctrl+D");
             item(m, ADD_LEITURA, &t("Add to Reading List"), "Ctrl+Shift+D");
             item(m, EDITAR_FAVORITOS, &t("Edit Bookmarks"), "Ctrl+Alt+B");
+            item(m, FAVORITAR_ABAS, &t("Add Bookmarks for These Tabs…"), "");
             sep(m);
             // os soltos e uma subpasta por pasta
             for (k, f) in a().favoritos.iter().enumerate().take(1000) {
@@ -1863,6 +1971,7 @@ fn ao_evento(e: web::Ev) {
         }
         Ev::Concluido(id, _ok) => {
             medir("página carregada");
+            guardar_sessao_viva();
             // teste: --testar-sugestao abre o campo, escreve "git" e clica na 1ª sugestão (timer 7)
             if tem_arg("--testar-sugestao") {
                 static FEITO2: std::sync::Once = std::sync::Once::new();
@@ -2243,6 +2352,7 @@ fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
             Acao::Som(i) => alternar_mudo(i),
             Acao::Pasta(k) => ui::menu_pasta(k, r),
             Acao::BuscaHistorico => ui::editar_busca_historico(r),
+            Acao::BuscaAbas => ui::editar_busca_abas(),
             Acao::Grupo(k) => trocar_grupo(k),
             Acao::AbrirPopup => {
                 let u = std::mem::take(&mut a().popup_bloqueado);
@@ -2598,8 +2708,17 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     let longe = (60.0 * sc()) as i32;
                     let fora = c.y < wr.top - longe || c.y > wr.top + (ui::layout().abas.bottom * sc()) as i32 + longe * 2 || c.x < wr.left - longe || c.x > wr.right + longe;
                     if fora && a().abas.len() > 1 && i < a().abas.len() && !a().abas[i].inicio {
-                        a().atual = i;
-                        comando(cmd::MOVER_ABA);
+                        if let Some(alvo) = janela_safari_em(c).filter(|_| !a().abas[i].fixada) {
+                            // em cima de outra janela do mesmo perfil: a aba passa para ela (como no Safari)
+                            let w_: Vec<u16> = a().abas[i].url.encode_utf16().collect();
+                            let cd = COPYDATASTRUCT { dwData: COPIA_JUNTAR, cbData: (w_.len() * 2) as u32, lpData: w_.as_ptr() as *mut _ };
+                            SendMessageW(alvo, WM_COPYDATA, WPARAM(h.0 as usize), LPARAM(&cd as *const _ as isize));
+                            let _ = SetForegroundWindow(alvo);
+                            fechar_aba(i);
+                        } else {
+                            a().atual = i;
+                            comando(cmd::MOVER_ABA);
+                        }
                     }
                 }
                 return LRESULT(0);
@@ -2658,6 +2777,8 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                         nova_aba(Some(u), false);
                         a().atual = a().abas.len() - 1;
                     }
+                    // a última que chegou fica na frente (com o motor no lugar)
+                    mostrar_aba(a().abas.len() - 1);
                     reconstruir_menu();
                     invalidar();
                 }

@@ -395,16 +395,35 @@ fn sombra(r: RectF, rad: f32, forte: f32) {
         fill(rf(r.left - k * 0.3, r.top + k * 0.5, r.right + k * 0.3, r.bottom + k), col(0.0, 0.0, 0.0, 0.025 * forte), rad + k);
     }
 }
+/// o aro do Liquid Glass do WacOS (comum::vidro::borda, o mesmo da Central de Controle e dos menus): o fio claro
+/// em volta e o brilho especular nos cantos, que vira para o lado do ponteiro quando ele chega perto (como no macOS 26)
+fn aro_vidro(r: RectF, rad: f32, e: bool, forca: f32) {
+    if r.right - r.left < 4.0 || r.bottom - r.top < 4.0 {
+        return;
+    }
+    let (mx, my) = a().mouse;
+    // (-1, -1): o ponteiro saiu da janela
+    let (lx, ly) = if mx >= 0.0 && my >= 0.0 && in_rect(&inflate(r, 24.0), mx, my) {
+        (((mx - r.left) / (r.right - r.left)).clamp(0.0, 1.0), ((my - r.top) / (r.bottom - r.top)).clamp(0.0, 1.0))
+    } else {
+        (-1.0, -1.0)
+    };
+    let spec = if lx >= 0.0 { 1.25 } else { 1.0 };
+    unsafe {
+        comum::vidro::borda(rt(), r, rad, 1.0, e, forca, true, spec, lx, ly);
+    }
+}
 /// cápsula de vidro (Tahoe e Golden Gate) sobre a barra de cor `fundo`
 fn capsula(r: RectF, fundo: Cor) {
     let rad = (r.bottom - r.top) / 2.0;
     let e = luminancia(fundo) < 0.5;
     match a().tema {
         Tema::Tahoe => {
-            // vidro mais presente: corpo claro, sombra e o contorno especular
+            // Liquid Glass (Safari 26): sombra curta e difusa, corpo claro que deixa passar a cor da barra (a do site),
+            // o aro especular do WacOS e um fio escuro bem fino por fora para separar do fundo
             sombra(r, rad, if e { 2.5 } else { 1.4 });
             fill(r, if e { mistura(fundo, rgb(255, 255, 255, 1.0), 0.13) } else { mistura(fundo, rgb(255, 255, 255, 1.0), 0.85) }, rad);
-            stroke_rect(inflate(r, -0.5), if e { col(1.0, 1.0, 1.0, 0.18) } else { col(1.0, 1.0, 1.0, 0.9) }, rad - 0.5, 1.0);
+            aro_vidro(r, rad, e, 1.0);
             stroke_rect(r, if e { col(0.0, 0.0, 0.0, 0.35) } else { col(0.0, 0.0, 0.0, 0.07) }, rad, 0.5);
         }
         _ => {
@@ -789,6 +808,9 @@ fn campo_endereco(campo: RectF, fundo: Cor, golden: bool) {
             sombra(campo, rad, 1.0);
         }
         fill(campo, cor_fundo_campo, rad);
+        if a().tema == Tema::Tahoe {
+            aro_vidro(campo, rad, true, 0.8);
+        }
     } else if liquid() {
         capsula(campo, fundo);
         cor_fundo_campo = if a().tema == Tema::Tahoe {
@@ -986,7 +1008,8 @@ fn barra_abas_dentro(l: &Layout) {
                     sombra(ab, rr_, 1.0);
                     fill(ab, if e { mistura(fundo, rgb(255, 255, 255, 1.0), 0.16) } else { rgb(255, 255, 255, 1.0) }, rr_);
                     if a().tema == Tema::Tahoe {
-                        stroke_rect(inflate(ab, -0.5), col(1.0, 1.0, 1.0, if e { 0.15 } else { 0.9 }), rr_ - 0.5, 1.0);
+                        // a aba ativa é uma gota de vidro dentro da canaleta
+                        aro_vidro(ab, rr_, e, 0.9);
                     }
                 } else {
                     if quente(&ab) {
@@ -1250,7 +1273,8 @@ fn lateral(l: &Layout) {
         }
         stroke_rect(r, if e { col(1.0, 1.0, 1.0, 0.1) } else { col(0.0, 0.0, 0.0, 0.08) }, rad, 0.5);
         if a().tema == Tema::Tahoe {
-            stroke_rect(inflate(r, -0.75), col(1.0, 1.0, 1.0, if e { 0.12 } else { 0.85 }), rad - 0.75, 1.0);
+            // o painel flutuante de vidro: o mesmo aro especular das cápsulas (forte nos cantos, segue o ponteiro)
+            aro_vidro(r, rad, e, 1.0);
         }
         semaforos(25.75, 0.0);
     } else {
@@ -1586,20 +1610,34 @@ fn visao_abas(p: RectF) {
     fill(bf, if e { col(1.0, 1.0, 1.0, 0.08) } else { col(1.0, 1.0, 1.0, 0.9) }, 11.5);
     stroke_rect(bf, col(0.0, 0.0, 0.0, 0.12), 11.5, 0.5);
     icone_lupa(rf(bf.left + 4.0, bf.top, bf.left + 24.0, bf.bottom), cinza_c());
-    // só o texto de exemplo: o filtro é o da busca do Histórico (aparecia aqui o que foi buscado lá)
-    text(&t("Search Tabs"), tf("corpo"), rf(bf.left + 26.0, bf.top, bf.right - 8.0, bf.bottom), cinza_c());
+    // Buscar nas Abas: um filtro só desta vista (o do Histórico é outro)
+    *RET_BUSCA_ABAS.get() = bf;
+    let filtro = FILTRO_ABAS.get().clone();
+    if app2d::s().field.h.0.is_null() {
+        let (rot, cor) = if filtro.is_empty() { (t("Search Tabs"), cinza_c()) } else { (filtro.clone(), texto_c()) };
+        text(&rot, tf("corpo"), rf(bf.left + 26.0, bf.top, bf.right - 8.0, bf.bottom), cor);
+    }
+    hit(bf, Acao::BuscaAbas);
     let (cw, ch, gap, cab) = (238.0, 170.0, 19.0, 26.0);
     let area = rf(p.left + 48.0, p.top + 60.0, p.right - 48.0, p.bottom);
     let cols = (((area.right - area.left + gap) / (cw + gap)).floor() as usize).max(1);
     let total_w = cols as f32 * (cw + gap) - gap;
     let x0 = (area.left + area.right) / 2.0 - total_w / 2.0;
     push_clip(rf(p.left, p.top + 40.0, p.right, p.bottom));
-    let n = a().abas.len();
+    // as abas que batem com a busca (título ou endereço); os cartões ficam em ordem, sem buracos
+    let fl = filtro.to_lowercase();
+    let visiveis: Vec<usize> = (0..a().abas.len())
+        .filter(|&i| {
+            let tb = &a().abas[i];
+            fl.is_empty() || tb.titulo.to_lowercase().contains(&fl) || tb.url.to_lowercase().contains(&fl)
+        })
+        .collect();
+    let n = visiveis.len();
     let y0 = area.top - a().rolagem;
-    for i in 0..=n {
-        let (cx, ly) = ((i % cols) as f32, (i / cols) as f32);
+    for k in 0..=n {
+        let (cx, ly) = ((k % cols) as f32, (k / cols) as f32);
         let r = rf(x0 + cx * (cw + gap), y0 + ly * (ch + gap + 6.0), x0 + cx * (cw + gap) + cw, y0 + ly * (ch + gap + 6.0) + ch);
-        if i == n {
+        if k == n {
             // cartão de nova aba
             fill(r, if e { col(1.0, 1.0, 1.0, 0.08) } else { col(0.0, 0.0, 0.0, 0.07) }, 12.0);
             let pc_ = centro(&r);
@@ -1608,6 +1646,7 @@ fn visao_abas(p: RectF) {
             hit(r, Acao::NovaAba);
             break;
         }
+        let i = visiveis[k];
         let tb = &a().abas[i];
         let (id, url, inicio, mini) = (tb.id, tb.url.clone(), tb.inicio, tb.miniatura.clone());
         let titulo = if inicio { t("Start Page") } else if tb.titulo.is_empty() { dados::dominio(&tb.url) } else { tb.titulo.clone() };
@@ -2226,6 +2265,22 @@ pub fn mudar_ajuste(k: u16, r: RectF) {
 
 // ------------------------------------------------------------------ Histórico
 static RET_BUSCA_HIST: Global<RectF> = Global::new(rf(0.0, 0.0, 0.0, 0.0));
+static FILTRO_ABAS: Global<String> = Global::new(String::new());
+static RET_BUSCA_ABAS: Global<RectF> = Global::new(rf(0.0, 0.0, 0.0, 0.0));
+/// a Visão Geral das Abas abriu: a busca começa vazia
+pub fn limpar_busca_abas() {
+    FILTRO_ABAS.get().clear();
+}
+pub fn editar_busca_abas() {
+    let r = *RET_BUSCA_ABAS.get();
+    let ft = FILTRO_ABAS.get().clone();
+    field_open(rf(r.left + 26.0, r.top + 2.0, r.right - 6.0, r.bottom - 2.0), &ft, 13.0, false, |texto, _tecla| {
+        *FILTRO_ABAS.get() = texto;
+        a().rolagem = 0.0;
+        crate::invalidar();
+    });
+}
+
 pub fn editar_busca_historico(_r: RectF) {
     let r = *RET_BUSCA_HIST.get();
     let ft = a().filtro.clone();
@@ -3151,6 +3206,28 @@ pub fn editar_busca() {
 }
 
 // ------------------------------------------------------------------ menus (vidro do WacOS)
+/// History > Clear History…: o período, como no Safari
+pub fn menu_limpar_historico() {
+    let itens = [
+        Item::new(t("Clear the Last Hour"), 1),
+        Item::new(t("Clear Today"), 2),
+        Item::new(t("Clear Today and Yesterday"), 3),
+        Item::sep(),
+        Item::new(t("Clear All History"), 4),
+    ];
+    let agora = dados::agora();
+    let fuso = fuso_local();
+    let meia_noite = (agora + fuso).div_euclid(86400) * 86400 - fuso;
+    let desde = match menu_em(*RET_CAMPO.get(), &itens) {
+        1 => agora - 3600,
+        2 => meia_noite,
+        3 => meia_noite - 86400,
+        4 => 0,
+        _ => return,
+    };
+    crate::limpar_historico_desde(desde);
+}
+
 fn menu_em(r: RectF, itens: &[Item]) -> i32 {
     let s_ = sc();
     let p = to_screen(a().hwnd, (r.left * s_) as i32, ((r.bottom + 4.0) * s_) as i32);
