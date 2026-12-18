@@ -1401,7 +1401,35 @@ unsafe fn draw_bar(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, o: &Ov) {
     }
     // "Animações líquidas": a barra é vidro THICK do rust-glass
     let liq = comum::liquido::ligado() && comum::tema::vidro();
-    if !(liq && comum::kit::vidro_liquido(rt, bar, 12.0 * sc, true, comum::liquido::Material::THICK, false)) {
+    // o fundo de verdade da barra: o pedaço da tela congelada atrás dela (o alvo é um HwndRenderTarget: o vidro é
+    // montado à parte e precisa do que está atrás)
+    let mut fundo = |d: &ID2D1DeviceContext| {
+        let img = &s.shot.img;
+        if img.w <= 0 || img.px.is_empty() {
+            return;
+        }
+        let m = 60.0 * sc;
+        let (dx, dy) = (ox - s.shot.vr.left as f32, oy - s.shot.vr.top as f32);
+        let x0 = ((bar.left - m + dx).floor() as i32).clamp(0, img.w);
+        let y0 = ((bar.top - m + dy).floor() as i32).clamp(0, img.h);
+        let x1 = ((bar.right + m + dx).ceil() as i32).clamp(0, img.w);
+        let y1 = ((bar.bottom + m + dy).ceil() as i32).clamp(0, img.h);
+        if x1 - x0 < 1 || y1 - y0 < 1 {
+            return;
+        }
+        let (cw, ch) = ((x1 - x0) as usize, (y1 - y0) as usize);
+        let mut px = Vec::with_capacity(cw * ch * 4);
+        for y in y0 as usize..y1 as usize {
+            let i = (y * img.w as usize + x0 as usize) * 4;
+            px.extend_from_slice(&img.px[i..i + cw * 4]);
+        }
+        let bp = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_NONE, colorContext: std::mem::ManuallyDrop::new(None) };
+        if let Ok(b) = d.CreateBitmap(D2D_SIZE_U { width: cw as u32, height: ch as u32 }, Some(px.as_ptr() as *const c_void), (cw * 4) as u32, &bp) {
+            let dest = rf(x0 as f32 - dx, y0 as f32 - dy, x1 as f32 - dx, y1 as f32 - dy);
+            d.DrawBitmap(&b, Some(&dest), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
+        }
+    };
+    if !(liq && comum::kit::vidro_liquido_fundo(rt, bar, 12.0 * sc, true, comum::liquido::Material::THICK, false, Some(&mut fundo))) {
         br.SetColor(&col(0.15, 0.15, 0.16, 0.94));
         rt.FillRoundedRectangle(&rr(bar, 12.0 * sc, 12.0 * sc), br);
     }

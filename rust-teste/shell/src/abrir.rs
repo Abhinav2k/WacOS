@@ -159,6 +159,13 @@ fn worker() {
 }
 /// "Animações líquidas": a janela `h` fechou no meio da abertura. Tira a miniatura e devolve onde ela estava agora e
 /// de onde tinha saído (o ícone do Dock), para o fechar voltar até lá
+/// onde a janela `h` está crescendo agora e de onde saiu, sem mexer na miniatura
+pub fn agora(h: HWND) -> Option<(RECT, RECT)> {
+    let items = ITEMS.lock().unwrap();
+    let it = items.iter().find(|it| it.h == h.0 as isize && it.liq && !it.done)?;
+    let sh = it.surgir.shape.rect();
+    Some((RECT { left: sh.left.round() as i32, top: sh.top.round() as i32, right: sh.right.round() as i32, bottom: sh.bottom.round() as i32 }, it.origem))
+}
 pub fn interromper(h: HWND) -> Option<(RECT, RECT)> {
     let mut items = ITEMS.lock().unwrap();
     let i = items.iter().position(|it| it.h == h.0 as isize && it.liq && !it.done)?;

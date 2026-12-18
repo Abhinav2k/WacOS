@@ -792,6 +792,14 @@ fn ucol(t: Cor) -> Color {
 unsafe fn glass_rect(dc: &ID2D1DeviceContext, r: RectF, radius: f32, tint: Cor, alpha: f32, cut_top: f32) {
     let st = n();
     let k = sc();
+    // "Animações líquidas": o vidro do cartão apertado incha e estica para o dedo junto com a luz do cartão (o mesmo
+    // toque do draw_card: a mesma chave pelo retângulo)
+    let r = if comum::liquido::ligado() && st.foto.is_none() {
+        let rt_: ID2D1RenderTarget = dc.cast().unwrap();
+        comum::kit::aperto_em_vidro(&rt_, r).map(|x| x.0).unwrap_or(r)
+    } else {
+        r
+    };
     if st.foto.is_some() {
         // na foto: o fundo desfocado do papel de parede, com a mesma tinta
         let clip = cut_top > r.top;
