@@ -15,6 +15,7 @@ mod senhas;
 mod sincronia;
 mod texto;
 mod traducao;
+mod liq;
 mod ui;
 mod web;
 mod webapp;
@@ -942,6 +943,7 @@ pub fn comando(c: u16) {
                 capturar_todas();
                 ui::animar("vista", 220);
                 ui::limpar_busca_abas();
+                liq::cartoes_de_novo();
                 a().vista = Vista::VisaoAbas;
                 a().rolagem = 0.0;
             }
@@ -1531,6 +1533,12 @@ pub fn trocar_grupo(k: usize) {
 static TEMA_VISTO: Global<(Tema, bool, bool)> = Global::new((Tema::Sequoia, false, false));
 /// troca o visual na hora quando o WacOS muda de tema (os Ajustes nem sempre avisam as janelas)
 fn conferir_tema() {
+    // "Animações líquidas" e Reduzir movimento mudados nos Ajustes do WacOS valem na hora
+    let liq_antes = (comum::liquido::ligado(), comum::liquido::reduzir_movimento());
+    comum::liquido::recarregar();
+    if liq_antes != (comum::liquido::ligado(), comum::liquido::reduzir_movimento()) {
+        invalidar();
+    }
     let agora = (tema_atual(), semaforo::grafite(), escuro());
     let antes = *TEMA_VISTO.get();
     if agora == antes {

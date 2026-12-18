@@ -56,6 +56,10 @@ pub fn animar(nome: &'static str, dur: u32) {
         comum::windows::Win32::UI::WindowsAndMessaging::SetTimer(a().hwnd, 5, 15, None);
     }
 }
+/// a animação `nome` ainda está correndo
+pub fn anim_rodando(nome: &str) -> bool {
+    ANIM.get().iter().any(|x| x.0 == nome)
+}
 /// 0..1 com desaceleração (a curva "ease out" do macOS); 1 quando parada
 /// a mola (como a do SwiftUI: resposta ~0,4 s, amortecimento 0,72): passa um pouco do ponto e assenta; 1 parada
 pub fn anim(nome: &str) -> f32 {
@@ -422,6 +426,10 @@ fn aro_vidro(r: RectF, rad: f32, e: bool, forca: f32) {
 fn capsula(r: RectF, fundo: Cor) {
     let rad = (r.bottom - r.top) / 2.0;
     let e = luminancia(fundo) < 0.5;
+    // Animações líquidas: o vidro do rust-glass com o toque (cresce, estica para o dedo, acende onde tocou)
+    if crate::liq::capsula(r, e) {
+        return;
+    }
     match a().tema {
         Tema::Tahoe => {
             // Liquid Glass (Safari 26): sombra curta e difusa, corpo claro que deixa passar a cor da barra (a do site),
@@ -792,6 +800,21 @@ fn barra(l: &Layout) {
         cx = dir - larg / 2.0;
     }
     let campo = if liquid() { rf(cx - larg / 2.0, 8.0, cx + larg / 2.0, 44.0) } else { rf(cx - larg / 2.0, 11.0, cx + larg / 2.0, 41.0) };
+    // Animações líquidas: o campo cresce numa mola ao focar (até 80 pt, dentro do espaço livre) e volta ao sair
+    let campo = if a().editando && crate::liq::ligado() {
+        let extra = ((dir - esq) - larg).clamp(0.0, 80.0) / 2.0;
+        let mut c = rf(campo.left - extra, campo.top, campo.right + extra, campo.bottom);
+        if c.left < esq {
+            c = rf(esq, c.top, esq + (c.right - c.left), c.bottom);
+        }
+        if c.right > dir {
+            c = rf(dir - (c.right - c.left), c.top, dir, c.bottom);
+        }
+        c
+    } else {
+        campo
+    };
+    let campo = crate::liq::campo(campo);
     campo_endereco(campo, fundo, golden);
 }
 
@@ -1017,16 +1040,29 @@ fn barra_abas_dentro(l: &Layout) {
             let rad = (canal.bottom - canal.top) / 2.0;
             fill(canal, if e { col(0.0, 0.0, 0.0, 0.28) } else { col(0.0, 0.0, 0.0, 0.055) }, rad);
             let pos = posicoes_abas(canal.left + 2.0, canal.right - 2.0);
+            // Animações líquidas: as abas andam e abrem espaço numa mola; a ativa é a gota da TabBar do rust-glass
+            let dt = crate::liq::abas_inicio();
             for i in 0..n {
                 let (x, w_) = pos[i];
-                let ab = rf(x + 1.0, canal.top + 2.0, x + w_ - 1.0, canal.bottom - 2.0);
+                let alvo = rf(x + 1.0, canal.top + 2.0, x + w_ - 1.0, canal.bottom - 2.0);
+                let ab = crate::liq::aba(a().abas[i].id, alvo, dt);
                 let rr_ = (ab.bottom - ab.top) / 2.0;
                 if i == atual {
-                    sombra(ab, rr_, 1.0);
-                    fill(ab, if e { mistura(fundo, rgb(255, 255, 255, 1.0), 0.16) } else { rgb(255, 255, 255, 1.0) }, rr_);
-                    if a().tema == Tema::Tahoe {
-                        // a aba ativa é uma gota de vidro dentro da canaleta
-                        aro_vidro(ab, rr_, e, 0.9);
+                    let branco = if e { mistura(fundo, rgb(255, 255, 255, 1.0), 0.16) } else { rgb(255, 255, 255, 1.0) };
+                    if let Some((g, lift)) = crate::liq::gota(ab, a().arrastando == Some(i), dt) {
+                        // parada é a pílula clara; levantada (arrastando) some no vidro da lente, desenhada no fim
+                        let k = (1.0 - lift * 1.5).max(0.0);
+                        let gr = (g.bottom - g.top) / 2.0;
+                        sombra(g, gr, k);
+                        fill(g, Cor { a: branco.a * k, ..branco }, gr);
+                        aro_vidro(g, gr, e, 0.9 * k);
+                    } else {
+                        sombra(ab, rr_, 1.0);
+                        fill(ab, branco, rr_);
+                        if a().tema == Tema::Tahoe {
+                            // a aba ativa é uma gota de vidro dentro da canaleta
+                            aro_vidro(ab, rr_, e, 0.9);
+                        }
                     }
                 } else {
                     if quente(&ab) {
@@ -1038,6 +1074,10 @@ fn barra_abas_dentro(l: &Layout) {
                 }
                 conteudo_aba(i, ab, fundo, i == atual);
             }
+            let vivas: Vec<u32> = a().abas.iter().map(|t| t.id).collect();
+            crate::liq::abas_fim(&vivas);
+            // a gota levantada vira lente por cima dos títulos (o que está embaixo dobra dentro dela)
+            crate::liq::lente_da_gota(e);
         }
     }
 }
@@ -1250,7 +1290,10 @@ fn faixa_traducao(l: &Layout) {
     let tw = text_w(tf("corpoC"), &rot) + 28.0;
     let b = rf(fechar.left - 8.0 - tw, r.top + 7.0, fechar.left - 8.0, r.bottom - 7.0);
     let rad = if liquid() { (b.bottom - b.top) / 2.0 } else { 6.0 };
-    fill(b, if estado == crate::traducao::TRADUZIDA { if e { rgb(70, 70, 74, 1.0) } else { rgb(255, 255, 255, 1.0) } } else { azul() }, rad);
+    // "Mostrar Original" é vidro (com as animações líquidas); "Traduzir" fica na cor de destaque
+    if !(estado == crate::traducao::TRADUZIDA && crate::liq::botao(b, rad, e)) {
+        fill(b, if estado == crate::traducao::TRADUZIDA { if e { rgb(70, 70, 74, 1.0) } else { rgb(255, 255, 255, 1.0) } } else { azul() }, rad);
+    }
     text(&rot, tf("corpoC"), b, if estado == crate::traducao::TRADUZIDA { tc } else { rgb(255, 255, 255, 1.0) });
     hit(b, ac);
 }
@@ -1266,8 +1309,11 @@ fn barra_busca(l: &Layout) {
     fill(rf(r.left, r.bottom - 0.5, r.right, r.bottom), col(0.0, 0.0, 0.0, 0.14), 0.0);
     let tc = tinta(fundo);
     let fim = rf(r.right - 70.0, r.top + 5.0, r.right - 12.0, r.bottom - 5.0);
-    fill(fim, if e { col(1.0, 1.0, 1.0, 0.12) } else { col(1.0, 1.0, 1.0, 1.0) }, if liquid() { 12.0 } else { 5.0 });
-    stroke_rect(fim, col(0.0, 0.0, 0.0, 0.12), if liquid() { 12.0 } else { 5.0 }, 0.5);
+    // Animações líquidas: "OK" é um botão de vidro do rust-glass com o toque
+    if !crate::liq::botao(fim, (fim.bottom - fim.top) / 2.0, e) {
+        fill(fim, if e { col(1.0, 1.0, 1.0, 0.12) } else { col(1.0, 1.0, 1.0, 1.0) }, if liquid() { 12.0 } else { 5.0 });
+        stroke_rect(fim, col(0.0, 0.0, 0.0, 0.12), if liquid() { 12.0 } else { 5.0 }, 0.5);
+    }
     text(&t("Done"), tf("corpoC"), fim, tc);
     hit(fim, Acao::BuscaFim);
     let campo = rf(fim.left - 250.0, r.top + 5.0, fim.left - 10.0, r.bottom - 5.0);
@@ -1687,6 +1733,8 @@ fn visao_abas(p: RectF) {
         .collect();
     let n = visiveis.len();
     let y0 = area.top - a().rolagem;
+    // Animações líquidas: os cartões entram numa mola, em onda
+    let dt = crate::liq::cartoes_inicio();
     for k in 0..=n {
         let (cx, ly) = ((k % cols) as f32, (k / cols) as f32);
         let r = rf(x0 + cx * (cw + gap), y0 + ly * (ch + gap + 6.0), x0 + cx * (cw + gap) + cw, y0 + ly * (ch + gap + 6.0) + ch);
@@ -1700,6 +1748,8 @@ fn visao_abas(p: RectF) {
             break;
         }
         let i = visiveis[k];
+        let (r, entrada) = crate::liq::cartao(a().abas[i].id, k, r, dt);
+        crate::liq::camada_inicio(entrada);
         let tb = &a().abas[i];
         let (id, url, inicio, mini) = (tb.id, tb.url.clone(), tb.inicio, tb.miniatura.clone());
         let titulo = if inicio { t("Start Page") } else if tb.titulo.is_empty() { dados::dominio(&tb.url) } else { tb.titulo.clone() };
@@ -1737,6 +1787,7 @@ fn visao_abas(p: RectF) {
         glifo("\u{E711}", "i11", x, cinza_c());
         hit(r, Acao::Aba(i));
         hit(x, Acao::FecharAba(i));
+        crate::liq::camada_fim(entrada);
     }
     let linhas = (n + 1).div_ceil(cols) as f32;
     a().rolagem_total = (linhas * (ch + gap + 6.0) + 80.0 - (p.bottom - area.top)).max(0.0);
@@ -1836,9 +1887,14 @@ fn ajustes(p: RectF) {
                     let on = valor == "1";
                     let sw = rf(cx - 38.0, ctl_t + 1.0, cx, ctl_t + 23.0);
                     let sr = (sw.bottom - sw.top) / 2.0;
-                    fill(sw, if on { azul() } else if e { rgb(80, 80, 84, 1.0) } else { rgb(225, 225, 228, 1.0) }, sr);
-                    let ccx = if on { sw.right - sr } else { sw.left + sr };
-                    circle(pt(ccx, (sw.top + sw.bottom) / 2.0), sr - 2.0, rgb(255, 255, 255, 1.0), true, 0.0);
+                    if crate::liq::ligado() {
+                        // Animações líquidas: o interruptor do comum::kit (o Toggle do rust-glass, a bolinha vira lente)
+                        comum::kit::interruptor(sw, on, true);
+                    } else {
+                        fill(sw, if on { azul() } else if e { rgb(80, 80, 84, 1.0) } else { rgb(225, 225, 228, 1.0) }, sr);
+                        let ccx = if on { sw.right - sr } else { sw.left + sr };
+                        circle(pt(ccx, (sw.top + sw.bottom) / 2.0), sr - 2.0, rgb(255, 255, 255, 1.0), true, 0.0);
+                    }
                     hit(sw, Acao::Ajuste(*id));
                     cx = sw.left - 12.0;
                 } else {
@@ -1847,10 +1903,13 @@ fn ajustes(p: RectF) {
                     let tw = text_w(tf("corpo"), rot) + if simples { 24.0 } else { 34.0 };
                     let b = rf(cx - tw, ctl_t, cx, ctl_t + 24.0);
                     let rb = if liquid() { 12.0 } else { 6.0 };
-                    fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(244, 244, 246, 1.0) }, rb);
-                    stroke_rect(b, col(0.0, 0.0, 0.0, 0.1), rb, 0.5);
-                    if quente(&b) {
-                        fill(b, col(0.0, 0.0, 0.0, 0.05), rb);
+                    // Animações líquidas: os botões dos Ajustes são vidro do rust-glass com o toque
+                    if !crate::liq::botao(b, rb, e) {
+                        fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(244, 244, 246, 1.0) }, rb);
+                        stroke_rect(b, col(0.0, 0.0, 0.0, 0.1), rb, 0.5);
+                        if quente(&b) {
+                            fill(b, col(0.0, 0.0, 0.0, 0.05), rb);
+                        }
                     }
                     if simples {
                         text(rot, tf("corpoC"), b, texto_c());
@@ -3339,6 +3398,7 @@ pub fn endereco_mudou() {
 /// a lista de sugestões embaixo do campo (por cima da página, que fica como imagem enquanto se digita)
 fn lista_sugestoes() {
     if a().sugestoes.is_empty() || !a().editando {
+        crate::liq::esquecer("sug");
         return;
     }
     let campo = *RET_CAMPO.get();
@@ -3365,12 +3425,27 @@ fn lista_sugestoes() {
     }
     let altura: f32 = itens.iter().map(|x| if x.0.is_some() { cab_h } else { linha_h }).sum::<f32>() + 12.0;
     let caixa = rf(x0, campo.bottom + 6.0, x0 + larg, campo.bottom + 6.0 + altura);
-    let abre = anim("sug");
-    push_clip(rf(caixa.left - 30.0, caixa.top - 10.0, caixa.right + 30.0, caixa.top + (altura + 40.0) * abre));
     let rad = if a().tema == Tema::Sequoia { 10.0 } else { 16.0 };
-    sombra(caixa, rad, 2.0);
-    fill(caixa, if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) }, rad);
-    stroke_rect(inflate(caixa, -0.5), if e { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.1) }, rad - 0.5, 1.0);
+    // Animações líquidas: a lista sai do campo (o Surgir dos popups do rust-glass) num vidro grosso e as linhas
+    // aparecem depois que a forma se abre; senão a cortina de sempre
+    let (forma, rad_f, mostrar) = match crate::liq::surgir("sug", true, campo, caixa) {
+        Some(q) => {
+            if !crate::liq::corpo_popup(&q, e) {
+                fill(q.shape, if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) }, q.raio);
+            }
+            push_clip(q.shape);
+            (q.shape, q.raio, q.show)
+        }
+        None => {
+            let abre = anim("sug");
+            push_clip(rf(caixa.left - 30.0, caixa.top - 10.0, caixa.right + 30.0, caixa.top + (altura + 40.0) * abre));
+            sombra(caixa, rad, 2.0);
+            fill(caixa, if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) }, rad);
+            (caixa, rad, 1.0)
+        }
+    };
+    stroke_rect(inflate(forma, -0.5), if e { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.1) }, rad_f - 0.5, 1.0);
+    crate::liq::camada_inicio(mostrar);
     let mut y = caixa.top + 6.0;
     for (cab, k) in itens {
         if let Some(c) = cab {
@@ -3405,6 +3480,7 @@ fn lista_sugestoes() {
         hit(r, Acao::Sugestao(k));
         y += linha_h;
     }
+    crate::liq::camada_fim(mostrar);
     pop_clip();
 }
 
