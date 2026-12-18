@@ -898,6 +898,24 @@ pub fn start(h: HWND, from: RECT, to: RECT, flags: i32, bar: u32) -> bool {
         return false;
     }
     let t0 = anim::now();
+    // "Animações líquidas": maximizar/restaurar no meio da outra parte de onde a foto anterior está agora (interrompível)
+    let from = if comum::liquido::ligado() {
+        match s().anims.iter().rev().find(|x| x.h == h && x.end > tick()) {
+            Some(velha) => {
+                let d = move_s().max(0.05);
+                let t = (((t0 - velha.start) / 1000.0) as f32).max(0.0);
+                if t < d {
+                    let e = (anim::spring(t, d, 1.0) / anim::spring(d, d, 1.0).max(1e-3)).min(1.0);
+                    at(velha, e)
+                } else {
+                    from
+                }
+            }
+            None => from,
+        }
+    } else {
+        from
+    };
     // a cor da barra vem da DLL (lida da foto, às vezes vinha preta): as duas fotos são pintadas com ela
     let mut an = Anim { h, from, to, flags, start: t0, bar: col((bar & 0xFF) as f32 / 255.0, ((bar >> 8) & 0xFF) as f32 / 255.0, ((bar >> 16) & 0xFF) as f32 / 255.0, 1.0), ..Default::default() };
     let (mut w, mut hh) = (0, 0);
