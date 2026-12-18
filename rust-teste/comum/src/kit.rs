@@ -518,13 +518,16 @@ fn segmentos_liquido(id: u64, r: RectF, cells: &[RectF], sel: usize, escuro: boo
     let clear = crate::liquido::lerp(0.68, 0.92, crate::liquido::tinta_acima_do_padrao());
     let prato = Cor { a: crate::liquido::lerp(1.0, clear, lift), ..knob };
     let trilha = if escuro { col(1.0, 1.0, 1.0, 0.10) } else { col(0.0, 0.0, 0.0, 0.06) };
-    let fmt_ = fmt_wa(12.0, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER);
-    let cor_t = if escuro { rgb(255, 255, 255, 1.0) } else { rgb(0, 0, 0, 0.85) };
+    // os rótulos de fora (médio, cor secundária) e os de dentro do botão (semibold, na cor do texto, maiores
+    // com ele levantado), cada um na sua máscara, como no rust-glass
+    let quieto = fmt_wa(12.0, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER);
+    let forte = fmt_wa(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    let cor_q = if escuro { col(1.0, 1.0, 1.0, 0.55 * 0.78) } else { col(0.0, 0.0, 0.0, 0.5 * 0.78) };
+    let cor_t = if escuro { col(1.0, 1.0, 1.0, 1.0) } else { col(0.0, 0.0, 0.0, 1.0) };
     let rd = (thumb.bottom - thumb.top) / 2.0;
-    fill(thumb, prato, rd);
-    for (t, c) in rotulos.iter().zip(cells) {
-        text(t, &fmt_, *c, cor_t);
-    }
+    let grow = 1.0 + 0.15 * lift;
+    let pinta = |alvo: &ID2D1RenderTarget| unsafe { rotulos_mascarados(alvo, r, thumb, rd, rotulos, cells, prato, cor_q, cor_t, grow, &quieto, &forte) };
+    pinta(rt());
     let mut g = crate::liquido::thumb_glass(thumb, &f, crate::liquido::Cor4::de(knob), k, escuro);
     let m = &mut g.material;
     m.tint = None;
@@ -543,13 +546,50 @@ fn segmentos_liquido(id: u64, r: RectF, cells: &[RectF], sel: usize, escuro: boo
     m.dark_range.0 = 0.0;
     botao_liquido(&g, &mut |dc| unsafe {
         encher(dc, r, trilha, radius);
-        encher(dc, thumb, prato, rd);
-        if let Ok(b) = dc.CreateSolidColorBrush(&cor_t, None) {
-            for (t, c) in rotulos.iter().zip(cells) {
-                dc.DrawText(&crate::util::w(t), &fmt_, c, &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
-            }
+        if let Ok(alvo) = windows::core::Interface::cast::<ID2D1RenderTarget>(dc) {
+            pinta(&alvo);
         }
     });
+}
+/// os rótulos fora do botão (máscara invertida), o prato do botão e os rótulos dentro dele (segmented.rs)
+#[allow(clippy::too_many_arguments)]
+unsafe fn rotulos_mascarados(rt: &ID2D1RenderTarget, r: RectF, thumb: RectF, rd: f32, rotulos: &[&str], cells: &[RectF], prato: Cor, cor_q: Cor, cor_t: Cor, grow: f32, quieto: &IDWriteTextFormat, forte: &IDWriteTextFormat) {
+    let Ok(f) = rt.GetFactory() else { return };
+    let Ok(dentro) = f.CreateRoundedRectangleGeometry(&rr(thumb, rd, rd)) else { return };
+    let Ok(tudo) = f.CreateRectangleGeometry(&inflate(r, 40.0)) else { return };
+    let Ok(fora) = f.CreatePathGeometry() else { return };
+    if let Ok(sink) = fora.Open() {
+        let _ = tudo.CombineWithGeometry(&dentro, D2D1_COMBINE_MODE_EXCLUDE, None, 0.25, &sink);
+        let _ = sink.Close();
+    }
+    let Ok(b) = rt.CreateSolidColorBrush(&cor_q, None) else { return };
+    let camada = |g: ID2D1Geometry| D2D1_LAYER_PARAMETERS { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(Some(g)), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: crate::util::mat::ident(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
+    if let Ok(g) = windows::core::Interface::cast::<ID2D1Geometry>(&fora) {
+        let lp = camada(g);
+        rt.PushLayer(&lp, None);
+        let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
+        for (t, c) in rotulos.iter().zip(cells) {
+            rt.DrawText(&crate::util::w(t), quieto, c, &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        }
+        rt.PopLayer();
+    }
+    b.SetColor(&prato);
+    rt.FillRoundedRectangle(&rr(thumb, rd, rd), &b);
+    if let Ok(g) = windows::core::Interface::cast::<ID2D1Geometry>(&dentro) {
+        let lp = camada(g);
+        rt.PushLayer(&lp, None);
+        let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
+        b.SetColor(&cor_t);
+        let mut old = crate::util::mat::ident();
+        rt.GetTransform(&mut old);
+        for (t, c) in rotulos.iter().zip(cells) {
+            let (cx, cy) = ((c.left + c.right) / 2.0, (c.top + c.bottom) / 2.0);
+            rt.SetTransform(&crate::util::mat::mul(&crate::util::mat::scale(grow, grow, cx, cy), &old));
+            rt.DrawText(&crate::util::w(t), forte, c, &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        }
+        rt.SetTransform(&old);
+        rt.PopLayer();
+    }
 }
 
 fn interruptor_liquido(r: RectF, ligado: bool, ativo: bool, escuro: bool) {
