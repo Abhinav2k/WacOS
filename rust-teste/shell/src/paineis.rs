@@ -1,5 +1,5 @@
 //! Painel de Cores e Painel de Fontes do Mac no lugar das janelas "Cor" (ChooseColor) e "Fonte" (ChooseFont) do
-//! Windows, por fora, como a Executar (executar.rs). `cores_mac=1` e `fontes_mac=1` ligam; desligados por padrão;
+//! Windows, por fora, como a Executar (executar.rs). `cores_mac=0` e `fontes_mac=0` desligam; ligados por padrão;
 //! de fora no Leopard. As duas são diálogos clássicos com controles de id fixo (sem depender do idioma):
 //!  - Cor: campos Matiz/Sat./Lum./Vermelho/Verde/Azul (703..708) e "Definir cores personalizadas >>" (719);
 //!  - Fonte: listas Fonte (1136), Estilo (1137) e Tamanho (1138).
@@ -118,8 +118,8 @@ fn ligado(m: Modo) -> bool {
         return false;
     }
     match m {
-        Modo::Cor => shell::setting("cores_mac", "0") == "1",
-        Modo::Fonte => shell::setting("fontes_mac", "0") == "1",
+        Modo::Cor => shell::setting("cores_mac", "1") == "1",
+        Modo::Fonte => shell::setting("fontes_mac", "1") == "1",
         Modo::Nada => false,
     }
 }

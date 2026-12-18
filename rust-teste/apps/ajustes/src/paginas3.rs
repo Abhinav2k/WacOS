@@ -2127,7 +2127,7 @@ pub fn teclado() -> Page {
     ], "Atalhos", ""));
     // pedido do Discord (JovanPlayzz): o histórico da área de transferência no Win+V, no visual do Spotlight
     p.groups.push(g(vec![
-        flag1("Win+V abre o histórico do WacOS", "historico_copiar", "0"),
+        flag1("Win+V abre o histórico do WacOS", "historico_copiar", "1"),
         note("Guarda os textos e as imagens que você copia (até 100) e mostra no Win+V, no visual do Spotlight. Enter cola no app da frente, Ctrl+Enter só copia e Del apaga. Desligar apaga o histórico."),
     ], "Histórico da Área de Transferência", ""));
     // issue #568: qualquer tecla para o Launchpad, o Spotlight e os outros recursos (pedido de 02/12/2026)
@@ -2554,7 +2554,7 @@ pub fn experimental() -> Page {
     linhas.push(link("Compatibilidade por app", || push_page("Compatibilidade por app", crate::excluidas::compatibility), 0xE8BB, C_GRAY));
     p.groups.push(g(linhas, "Janelas", ""));
     // o Configurações do Windows trazido para cá (w_*.rs): os links ms-settings: e a janela dele viram este Ajustes
-    let mut no_lugar = flag1("Abrir este Ajustes no lugar das Configurações do Windows", "ajustes_no_lugar_windows", "0");
+    let mut no_lugar = flag1("Abrir este Ajustes no lugar das Configurações do Windows", "ajustes_no_lugar_windows", "1");
     no_lugar.detail = "Os links para as Configurações do Windows (de apps, do Spotlight, do menu da área de trabalho) abrem a página equivalente daqui. O que só o Windows muda continua abrindo nele pelo botão \"Abrir no Windows…\".".into();
     p.groups.push(g(vec![no_lugar], "Configurações do Windows", ""));
     p.groups.push(crate::w_mac::janelas_windows_mac());
