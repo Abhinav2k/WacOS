@@ -1034,7 +1034,8 @@ fn fechar_pasta() {
         if !anim::reduce_motion() && st.open && !st.closing {
             let nome = dados().pastas.get(k).map(|x| x.nome.clone()).unwrap_or_default();
             let membros = dados().membros.get(k).cloned().unwrap_or_default();
-            let de_e = anim::ease(((now - p.at) / 200.0).clamp(0.0, 1.0) as f32);
+            // "Animações líquidas": fecha de onde a mola de abrir está agora (pode ter passado de 1)
+            let de_e = if comum::liquido::ligado() { anim::spring(((now - p.at) / 1000.0) as f32, 0.36, 0.80) } else { anim::ease(((now - p.at) / 200.0).clamp(0.0, 1.0) as f32) };
             if de_e > 0.05 {
                 p.fechando = Some(FechandoPasta { nome, membros, at: now, de_e });
                 ui::frame_clock(st.wnd, WM_LP_FRAME, true);
