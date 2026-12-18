@@ -111,6 +111,13 @@ struct MenuVidro {
     born: u32,
     fade_t0: u32,
     fade_ms: i32,
+    /// "Animações líquidas": o vidro cresce de 18 × 18 em volta do ponteiro com as molas do popup do rust-glass (o
+    /// menu, no outro processo, faz o conteúdo com as mesmas molas)
+    liq: bool,
+    surgir: comum::liquido::Surgir,
+    rel: comum::liquido::Relogio,
+    origem: RectF,
+    k: f32,
 }
 #[derive(Default)]
 struct S {
@@ -136,6 +143,7 @@ struct S {
     mv: HashMap<isize, MenuVidro>,
     mv_timer: usize,
     mv_reg: bool,
+    mv_liq_timer: usize,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
@@ -1536,6 +1544,32 @@ unsafe extern "system" fn mv_tick(_: HWND, _: u32, _: usize, _: u32) {
         st.mv_timer = 0;
     }
 }
+/// um quadro do vidro de um menu de contexto crescendo; false = parou
+fn mv_liq_quadro(v: &mut MenuVidro) -> bool {
+    let dt = v.rel.dt();
+    let (fw, fh) = (v.w as f32 / v.k, v.h as f32 / v.k);
+    let q = v.surgir.passo(true, v.origem, rf(0.0, 0.0, fw, fh), 22.0, dt);
+    let g = comum::liquido::Vidro::new(q.shape, comum::liquido::Corner::Radius(q.raio), comum::liquido::material_popup(q.t)).presence(q.presence).darkness(v.dark as u32 as f32);
+    let pcs = [backdrop::Piece { r: rf(0.0, 0.0, v.w as f32, v.h as f32), radius: v.radius as f32, camadas: vec![backdrop::Camada::Vidro(g, 0)], ..Default::default() }];
+    backdrop::set_menu(v.back, v.w as f32, v.h as f32, &pcs, clear_menu_tint(v.dark, 0.5), 4.0);
+    if !q.movendo {
+        v.rel.parar();
+    }
+    q.movendo
+}
+unsafe extern "system" fn mv_liq_tick(_: HWND, _: u32, _: usize, _: u32) {
+    let st = s();
+    let mut algum = false;
+    for v in st.mv.values_mut() {
+        if v.liq && v.fade_t0 == 0 && v.surgir.vivo && mv_liq_quadro(v) {
+            algum = true;
+        }
+    }
+    if !algum && st.mv_liq_timer != 0 {
+        let _ = KillTimer(None, st.mv_liq_timer);
+        st.mv_liq_timer = 0;
+    }
+}
 /// o pedido "WacOSMenuVidro" de um menu de contexto nosso; None: não é essa mensagem
 pub fn vidro_msg(m: u32, w_: WPARAM, l: LPARAM) -> Option<LRESULT> {
     static MSG_ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
@@ -1605,7 +1639,21 @@ pub fn vidro_msg(m: u32, w_: WPARAM, l: LPARAM) -> Option<LRESULT> {
         let nc: u32 = 1;
         let _ = DwmSetWindowAttribute(v.back, DWMWINDOWATTRIBUTE(33), &nc as *const _ as *const _, 4); // sem o canto do DWM
         let lum = lum_atras(&r);
-        backdrop::set_menu(v.back, v.w as f32, v.h as f32, &[backdrop::Piece { r: rf(0.0, 0.0, v.w as f32, v.h as f32), radius: v.radius as f32, ..Default::default() }], clear_menu_tint(v.dark, lum), 4.0);
+        v.liq = comum::liquido::ligado();
+        if v.liq {
+            v.k = (comum::windows::Win32::UI::HiDpi::GetDpiForWindow(menu) as f32 / 96.0).max(0.5);
+            let mut c = POINT::default();
+            let _ = GetCursorPos(&mut c);
+            let (fw, fh) = (v.w as f32 / v.k, v.h as f32 / v.k);
+            let (cx, cy) = (((c.x - r.left) as f32 / v.k).clamp(9.0, (fw - 9.0).max(9.0)), ((c.y - r.top) as f32 / v.k).clamp(9.0, (fh - 9.0).max(9.0)));
+            v.origem = rf(cx - 9.0, cy - 9.0, cx + 9.0, cy + 9.0);
+            mv_liq_quadro(&mut v);
+            if st.mv_liq_timer == 0 {
+                st.mv_liq_timer = SetTimer(None, 0, 16, Some(mv_liq_tick));
+            }
+        } else {
+            backdrop::set_menu(v.back, v.w as f32, v.h as f32, &[backdrop::Piece { r: rf(0.0, 0.0, v.w as f32, v.h as f32), radius: v.radius as f32, ..Default::default() }], clear_menu_tint(v.dark, lum), 4.0);
+        }
         let _ = SetWindowPos(v.back, menu, r.left, r.top, v.w, v.h, SWP_NOACTIVATE | SWP_SHOWWINDOW); // logo atrás do menu
         st.mv.insert(k, v);
         if st.mv_timer == 0 {
