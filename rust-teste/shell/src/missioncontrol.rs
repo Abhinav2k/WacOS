@@ -1431,6 +1431,12 @@ fn snap_win(w: &mut Win) -> bool {
     });
     attach_snap(w, surf, sw, sh)
 }
+// Se a captura atrasar, continue a animação com as miniaturas vivas.
+// Verifique antes de cada foto: o tempo da anterior também entra na conta.
+fn should_try_cpu_fallback(elapsed_ms: f64, total_wins: usize) -> bool {
+    elapsed_ms < 16.0 && total_wins <= 4
+}
+
 fn snap_all() -> bool {
     let st = s();
     let t0 = anim::now();
@@ -1441,7 +1447,7 @@ fn snap_all() -> bool {
         st.live = fotojanela::start(&hs, &srcs);
         st.live_hs = hs.clone();
     }
-    let got = fotojanela::grab(st.live.as_ref(), 120);
+    let got = fotojanela::grab(st.live.as_ref(), 24);
     // na ordem de agora (a escolhida pode ter ido para cima)
     let mut gpu: Vec<Option<fotojanela::Gpu>> = (0..st.wins.len()).map(|_| None).collect();
     for (kk, g) in got.into_iter().enumerate() {
@@ -1460,7 +1466,7 @@ fn snap_all() -> bool {
                 continue;
             }
         }
-        if !snap_win(&mut st.wins[i]) {
+        if !should_try_cpu_fallback(anim::now() - t0, st.wins.len()) || !snap_win(&mut st.wins[i]) {
             log!("mission control: sem foto de \"{}\"; quadro a quadro", st.wins[i].title);
             return false;
         }
@@ -2989,6 +2995,13 @@ pub fn foto_repinta() {
 #[cfg(test)]
 mod missioncontrol_tests {
     use super::*;
+
+    #[test]
+    fn snap_cpu_fallback_respects_budget_and_window_count() {
+        assert!(should_try_cpu_fallback(15.9, 4));
+        assert!(!should_try_cpu_fallback(16.0, 4));
+        assert!(!should_try_cpu_fallback(0.0, 5));
+    }
 
     #[test]
     fn guid_from_reg_bytes_matches_espacos_guid_string() {
