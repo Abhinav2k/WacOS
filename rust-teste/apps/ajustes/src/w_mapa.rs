@@ -98,6 +98,7 @@ pub fn tabela() -> Vec<(&'static str, &'static str, Sub)> {
         ("ms-settings:mousetouchpad", "mouse", Nada),
         ("ms-settings:devices-touchpad", "trackpad", Nada),
         ("ms-settings:typing", "teclado", Nada),
+        ("substituicoes", "teclado", Pagina("Substituições de Texto", crate::w_subst::pagina)),
         ("ms-settings:devicestyping", "teclado", Nada),
         // Rede e internet
         ("ms-settings:network", "rede", Nada),

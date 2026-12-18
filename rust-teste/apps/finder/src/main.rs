@@ -19,6 +19,7 @@
 
 use comum::abrircom; // Escolha compartilhada com as pilhas do Dock (issue #478)
 mod acoes;
+mod archive_browser;
 mod base;
 mod busca;
 mod conflito; // GitLab #6: o alerta de nome repetido do Finder
@@ -27,14 +28,21 @@ mod desenho;
 mod drop;
 mod escolher;
 mod estado;
+mod nuvem;
+mod fileops;
+mod everything;
+mod graficos;
 mod info;
 mod lateral;
+mod listing;
 mod media;
 mod opcoes;
 mod padrao;
 mod painel;
 mod pasta;
 mod pastacor;
+mod personalizar; // Personalizar Pasta… em painel, como no macOS 26/27
+mod power;
 mod quicklook;
 mod rodape;
 mod search;
@@ -42,7 +50,9 @@ mod shellmenu;
 mod tags;
 mod thumbs;
 mod vistas;
+mod watch;
 mod zipar; // GitLab #11: Comprimir/Expandir sem o tar.exe
+mod zip_vfs;
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -84,6 +94,7 @@ pub const T_CARET: usize = 1;
 pub const T_SEARCH: usize = 2;
 pub const T_SCROLLBAR: usize = 3;
 pub const T_RELOAD: usize = 4;
+pub const T_REWATCH: usize = 14;
 pub const T_AUTOSCROLL: usize = 5;
 pub const T_QL: usize = 6;
 pub const T_SLOWRENAME: usize = 7;
@@ -101,6 +112,13 @@ pub const WM_APP_MEDIA: u32 = WM_APP + 5;
 pub const WM_APP_WARMUP: u32 = WM_APP + 6;
 pub const WM_APP_INFO: u32 = WM_APP + 7;
 const WM_RELEASE_RESERVE: u32 = WM_APP + 8;
+pub const WM_APP_LIST: u32 = WM_APP + 9;
+pub const WM_APP_WATCH: u32 = WM_APP + 10;
+pub const WM_APP_TAGVIEW: u32 = WM_APP + 11;
+pub const WM_APP_SIDEBAR: u32 = WM_APP + 12;
+pub const WM_APP_CHILD: u32 = WM_APP + 13;
+pub const WM_APP_DRIVE: u32 = WM_APP + 14;
+pub const WM_APP_WATCH_PIDL: u32 = WM_APP + 15;
 
 // ---------------------------------------------------------------------------
 // tema (ajustes.txt, como o tahoe.cpp): Liquid Glass, Golden Gate, Leopard, cor das pastas e de destaque
@@ -218,11 +236,19 @@ pub fn set_title() {
 }
 /// imagem pronta para a chave: Some(Some(bmp)); ainda não chegou: None
 pub fn image_for(key: &str) -> Option<Option<ID2D1Bitmap>> {
-    s().images.get(key).map(|b| Some(b.clone()))
+    s().images.get(key).map(Some)
 }
 /// modo foto: as miniaturas são feitas na hora e entram no próximo desenho
 static FOTO_THUMBS: Global<Vec<thumbs::Resultado>> = Global::new(Vec::new());
-pub fn request_thumb(path: &str, key: &str, px: i32) {
+pub fn request_thumb(path: &str, key: &str, px: i32, priority: bool) {
+    let st = s();
+    if let Some(requests) = &mut st.thumb_frame {
+        requests.push(thumbs::Request { gen: st.gen, path: path.into(), key: key.into(), px, priority, cached: true });
+        return;
+    }
+    if !st.requested.insert(key.into()) {
+        return;
+    }
     if modo_foto() {
         if let Some(r) = thumbs::render(s().gen, path, key, px) {
             FOTO_THUMBS.get().push(r);
@@ -235,6 +261,12 @@ fn take_thumb(rt: &ID2D1RenderTarget, r: thumbs::Resultado) {
     if r.gen != s().gen {
         return;
     }
+    let bytes = r.bgra.len();
+    let bounded = s().thumbnail_cache && !modo_foto();
+    if bounded && !thumbs::GpuCache::fits(bytes) {
+        s().kinds.insert(r.key, thumbs::Kind::Document);
+        return;
+    }
     if r.kind != thumbs::Kind::Image {
         s().kinds.insert(r.key.clone(), r.kind);
         if r.kind != thumbs::Kind::Associated { return; }
@@ -243,14 +275,32 @@ fn take_thumb(rt: &ID2D1RenderTarget, r: thumbs::Resultado) {
         if !modo_foto() && !s().images.contains_key(&r.key) {
             s().img_born.insert(r.key.clone(), now_ms()); // primeira vez: entra com fade
         }
-        s().images.insert(r.key, b);
+        if bounded {
+            s().images.remove(&r.key);
+            for key in s().images.evict_to_fit(bytes) {
+                s().img_born.remove(&key);
+                s().kinds.remove(&key);
+                s().requested.remove(&key);
+            }
+        }
+        s().images.insert(r.key, b, bytes);
+    } else if bounded {
+        s().kinds.insert(r.key, thumbs::Kind::Document);
     }
+}
+
+pub fn reset_thumbnails() {
+    s().gen = s().gen.wrapping_add(1);
+    thumbs::set_generation(s().gen);
+    s().thumb_frame = None;
+    pasta::release_images();
 }
 /// recorte arredondado (camada); false se não deu
 pub unsafe fn push_round_clip(rt: &ID2D1RenderTarget, r: RectF, rad: f32) -> bool {
     let Ok(g) = app2d::d2d().CreateRoundedRectangleGeometry(&rr(r, rad, rad)) else { return false };
     let lp = D2D1_LAYER_PARAMETERS { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(Some(g.into())), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
     rt.PushLayer(&lp, None);
+    drop(std::mem::ManuallyDrop::into_inner(lp.geometricMask));
     true
 }
 // ---------------------------------------------------------------------------
@@ -449,14 +499,14 @@ pub fn sombra_update() {
     }
 }
 /// o desenho com a Composição (o vidro da janela, a borda de rolagem e o canto contínuo do Tahoe), como no C++
-unsafe fn render_gfx(dc: &ID2D1DeviceContext) {
+unsafe fn render_gfx(dc: &ID2D1DeviceContext) -> Result<()> {
     let rt: ID2D1RenderTarget = dc.cast().unwrap();
     rt.SetTextAntialiasMode(if system1_theme() { D2D1_TEXT_ANTIALIAS_MODE_ALIASED } else { D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE });
     quicklook::ql_sync_media();
     media::update_frame(&rt);
     let mut pal = colors();
     let (w_, h) = client_dip();
-    let Ok(b) = rt.CreateSolidColorBrush(&pal.text, None) else { return };
+    let b = rt.CreateSolidColorBrush(&pal.text, None)?;
     let bb = br(&b);
     let sw = s().lay.sidebar_w;
     let dark = s().dark;
@@ -591,6 +641,7 @@ unsafe fn render_gfx(dc: &ID2D1DeviceContext) {
         quicklook::draw_quick_look(&rt, &pal, &b);
     }
     painel::draw_go_to(&rt, &pal, &b);
+    power::draw_overlay(&rt, &pal, &b);
     if win_clip {
         dc.PopLayer();
         if tahoe {
@@ -599,6 +650,7 @@ unsafe fn render_gfx(dc: &ID2D1DeviceContext) {
             comum::tahoe::sequoia_rim(&rt, &b, w_, h, win_r, dark);
         }
     }
+    Ok(())
 }
 /// PR #345: divisas finas, alinhadas ao pixel, embaixo da barra de ferramentas (Tahoe e Leopard) e em cima do rodapé
 unsafe fn draw_separators(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, w_: f32, h: f32, topo: bool) {
@@ -706,9 +758,13 @@ unsafe fn render(rt: &ID2D1RenderTarget) {
         quicklook::draw_quick_look(rt, &pal, &b);
     }
     painel::draw_go_to(rt, &pal, &b);
+    power::draw_overlay(rt, &pal, &b);
 }
 /// o alvo onde os bitmaps são criados: o contexto da Composição (gfx) ou o HwndRenderTarget
 fn target_rt() -> Option<ID2D1RenderTarget> {
+    if s().graficos != graficos::Estado::Normal {
+        return None;
+    }
     if let Some(g) = GFX.get().as_ref() {
         return g.dc.cast().ok();
     }
@@ -740,16 +796,18 @@ pub fn render_now() {
     }
 }
 fn paint() {
-    if let Some(g) = GFX.get().as_ref() {
-        let Some(dc) = g.begin(s().scale * 96.0) else { return };
-        unsafe {
-            render_gfx(&dc);
-        }
-        if g.end().is_err() {
-            s().images.clear();
-            s().requested.clear();
-            s().pack_bmps.clear();
-        }
+    if s().thumbnail_cache && !modo_foto() {
+        s().thumb_frame = Some(Vec::new());
+    }
+    paint_window();
+    if let Some(requests) = s().thumb_frame.take() {
+        thumbs::set_viewport(requests);
+    }
+}
+
+fn paint_window() {
+    if GFX.get().is_some() || s().graficos != graficos::Estado::Normal {
+        graficos::pintar();
         return;
     }
     let Some(rt) = ensure_target() else { return };
@@ -759,8 +817,7 @@ fn paint() {
         if rt.EndDraw(None, None).is_err() {
             // dispositivo perdido: tudo que é do alvo de desenho é refeito
             s().rt = None;
-            s().images.clear();
-            s().requested.clear();
+            reset_thumbnails();
             s().pack_bmps.clear();
         }
     }
@@ -924,6 +981,13 @@ fn handle_key(mut vk: u16, lparam: isize) -> bool {
         }
         return true;
     }
+    if power::overlay_key(vk, shift, ctrl) {
+        return true;
+    }
+    if ctrl && shift && vk == b'P' as u16 {
+        power::palette_open(true);
+        return true;
+    }
     if painel::go_key(vk, shift, ctrl) {
         return true; // Ir para a Pasta aberto
     }
@@ -1040,6 +1104,10 @@ fn handle_key(mut vk: u16, lparam: isize) -> bool {
     if ctrl && ch(b'A') {
         s().items.iter_mut().for_each(|e| e.sel = true);
         invalidate();
+        return true;
+    }
+    if ctrl && shift && ch(b'Z') || (ctrl && !shift && ch(b'Y')) {
+        vistas::redo();
         return true;
     }
     if ctrl && ch(b'Z') {
@@ -1167,7 +1235,10 @@ fn handle_key(mut vk: u16, lparam: isize) -> bool {
         return true;
     }
     if v == VK_RETURN || v == VK_F2 {
-        if sel_count() == 1 {
+        let sc = sel_count();
+        if sc >= 2 {
+            power::bulk_rename_open();
+        } else if sc == 1 {
             // renomeia o item selecionado, mesmo se o foco ficou para trás (-1 ou outro item depois de reler a pasta)
             let f = s().focus;
             let i = if f >= 0 && (f as usize) < s().items.len() && s().items[f as usize].sel { f } else { s().items.iter().position(|e| e.sel).map(|k| k as i32).unwrap_or(-1) };
@@ -1184,6 +1255,10 @@ fn handle_key(mut vk: u16, lparam: isize) -> bool {
         return true;
     }
     if v == VK_ESCAPE {
+        if fileops::is_busy() {
+            fileops::cancel_active();
+            return true;
+        }
         clear_sel();
         s().focus = -1;
         invalidate();
@@ -1204,6 +1279,14 @@ fn over_title(p: Ponto) -> bool {
     p.x >= tx - 4.0 && p.x <= tx + 25.0 + w_ + 4.0
 }
 unsafe fn hit_test_nc(h: HWND, l: LPARAM) -> LRESULT {
+    // Sem o conteúdo da Composição o DWM pode mostrar seu próprio X.
+    // Só aceitar a área de fechar que o próprio Windows reconhece.
+    if s().graficos != graficos::Estado::Normal {
+        let mut hit = LRESULT(0);
+        if DwmDefWindowProc(h, WM_NCHITTEST, WPARAM(0), l, &mut hit).as_bool() && hit.0 == HTCLOSE as isize {
+            return hit;
+        }
+    }
     let p = app2d::screen_to_client(h, l);
     let mut rc = RECT::default();
     let _ = GetClientRect(h, &mut rc);
@@ -1333,11 +1416,9 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                 return LRESULT(0);
             }
             if w.0 != SIZE_MINIMIZED as usize {
-                if let Some(g) = GFX.get().as_mut() {
-                    g.resize(loword(l.0 as usize), hiword(l.0 as usize));
-                    if s().tahoe {
-                        comum::tahoe::size(h, s().dark, reduzir_transparencia());
-                    }
+                graficos::redimensionar(loword(l.0 as usize), hiword(l.0 as usize));
+                if s().tahoe && GFX.get().is_some() {
+                    comum::tahoe::size(h, s().dark, reduzir_transparencia());
                 }
                 if let Some(rt) = &s().rt {
                     let _ = rt.Resize(&D2D_SIZE_U { width: loword(l.0 as usize), height: hiword(l.0 as usize) });
@@ -1349,11 +1430,16 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             }
             return LRESULT(0);
         }
+        WM_DISPLAYCHANGE => {
+            if !em_reserva() {
+                graficos::retomar();
+                invalidate();
+            }
+        }
         WM_DPICHANGED => {
             s().scale = hiword(w.0) as f32 / 96.0;
             s().rt = None;
-            s().images.clear();
-            s().requested.clear();
+            reset_thumbnails();
             s().pack_bmps.clear();
             let r = &*(l.0 as *const RECT);
             let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1375,6 +1461,9 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_ERASEBKGND => return LRESULT(1),
         WM_ACTIVATE => {
             s().win_active = loword(w.0) != WA_INACTIVE;
+            if s().win_active {
+                graficos::retomar();
+            }
             if !s().win_active {
                 rodape::alt_path_up();
             }
@@ -1517,15 +1606,23 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             acoes::show_context_menu(sp, kb, false);
             return LRESULT(0);
         }
+        WM_CAPTURECHANGED | WM_CANCELMODE if COL_SCROLL_DRAG.get().is_some() => {
+            *COL_SCROLL_DRAG.get() = None;
+            if m == WM_CANCELMODE && GetCapture() == h {
+                let _ = ReleaseCapture();
+            }
+            invalidate();
+            return LRESULT(0);
+        }
         WM_MOUSEHWHEEL => {
             let mp = app2d::screen_to_client(h, l);
             let p = pt(mp.x as f32 / s().scale, mp.y as f32 / s().scale);
-            if s().view == View::Columns && !s().ql && inr(&content_rect(), p) {
+            if s().view == View::Columns && !s().ql && inr(&content_rect(), p) && col_max_x() > 0.0 {
                 let delta = hiword(w.0) as u16 as i16 as f32;
-                col_scroll_to(col_scroll_x() + delta / WHEEL_DELTA as f32 * 80.0);
+                col_scroll_to(col_scroll_x() + col_wheel_delta(delta));
                 invalidate();
+                return LRESULT(0);
             }
-            return LRESULT(0);
         }
         WM_MOUSEWHEEL => {
             on_wheel(h, w, l);
@@ -1547,6 +1644,9 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_CHAR => {
             let c = w.0 as u16;
             if c < 32 {
+                return LRESULT(0);
+            }
+            if power::overlay_char(c) {
                 return LRESULT(0);
             }
             if s().go_open {
@@ -1585,9 +1685,11 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         WM_APP_THUMB => {
             let r = Box::from_raw(l.0 as *mut thumbs::Resultado);
-            if let Some(rt) = target_rt() {
-                take_thumb(&rt, *r);
-                invalidate();
+            if w.0 == 0 || thumbs::finish(r.gen, &r.key) {
+                if let Some(rt) = target_rt() {
+                    take_thumb(&rt, *r);
+                    invalidate();
+                }
             }
             return LRESULT(0);
         }
@@ -1601,14 +1703,25 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             acoes::on_zip_done(w.0, *z);
             return LRESULT(0);
         }
+        power::WM_APP_FOLDERSIZE => {
+            power::on_foldersize_msg(l);
+            return LRESULT(0);
+        }
+        power::WM_APP_GITSTATUS => {
+            power::on_gitstatus_msg(l);
+            return LRESULT(0);
+        }
+        fileops::WM_APP_FILEOP => {
+            fileops::on_fileop_msg(h, w, l);
+            return LRESULT(0);
+        }
         WM_APP_WARMUP => {
             let file = s().items.iter().find(|e| !e.dir).map(|e| e.path.clone()).unwrap_or_default();
             shellmenu::warmup_async(profile_or_folder(), file); // sem travar a janela
             return LRESULT(0);
         }
         WM_APP_SEARCH => {
-            let b = Box::from_raw(l.0 as *mut busca::SearchBatch);
-            busca::on_search_batch(w.0 as i32, *b);
+            busca::on_search_ready(w.0 as i32);
             return LRESULT(0);
         }
         WM_DEVICECHANGE => {
@@ -1620,7 +1733,9 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         }
         WM_APP_TAGS => {
             let r = Box::from_raw(l.0 as *mut Vec<(String, u32)>);
-            apply_tags(&r);
+            if w.0 as u32 == listing::current_gen() {
+                apply_tags(&r);
+            }
             return LRESULT(0);
         }
         WM_APP_CHANGE => {
@@ -1649,6 +1764,41 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             }
             return LRESULT(0);
         }
+        WM_APP_LIST => {
+            let r = Box::from_raw(l.0 as *mut listing::ListResult);
+            pasta::on_list_result(*r);
+            return LRESULT(0);
+        }
+        WM_APP_WATCH => {
+            let m = Box::from_raw(l.0 as *mut watch::WatchMsg);
+            pasta::on_watch_msg(*m);
+            return LRESULT(0);
+        }
+        WM_APP_TAGVIEW => {
+            let r = Box::from_raw(l.0 as *mut listing::TagViewResult);
+            vistas::on_tag_view_result(*r);
+            return LRESULT(0);
+        }
+        WM_APP_SIDEBAR => {
+            let r = Box::from_raw(l.0 as *mut listing::SidebarResult);
+            lateral::on_sidebar_result(*r);
+            return LRESULT(0);
+        }
+        WM_APP_CHILD => {
+            let r = Box::from_raw(l.0 as *mut listing::ChildResult);
+            vistas::on_child_result(*r);
+            return LRESULT(0);
+        }
+        WM_APP_DRIVE => {
+            let r = Box::from_raw(l.0 as *mut listing::DriveProbeResult);
+            vistas::on_drive_probe(*r);
+            return LRESULT(0);
+        }
+        WM_APP_WATCH_PIDL => {
+            let r = Box::from_raw(l.0 as *mut pasta::WatchPidlResult);
+            pasta::on_watch_pidl(*r);
+            return LRESULT(0);
+        }
         WM_COPYDATA => {
             if l.0 != 0 {
                 return on_launch_request(&*(l.0 as *const COPYDATASTRUCT));
@@ -1665,11 +1815,14 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             return LRESULT(0);
         }
         WM_DESTROY => {
+            busca::bump_search_gen();
+            listing::cancel();
+            listing::cancel_tag_view();
+            listing::cancel_sidebar();
+            listing::cancel_child();
+            pasta::stop_watching();
             if let Some(sh) = SOMBRA.get().as_mut() {
                 sh.destroy();
-            }
-            if s().notify_id != 0 {
-                let _ = SHChangeNotifyDeregister(s().notify_id);
             }
             let _ = RevokeDragDrop(h);
             media::close();
@@ -1689,8 +1842,19 @@ fn apply_tags(r: &[(String, u32)]) {
     }
     invalidate();
 }
-/// arrastando a divisória das colunas (issue #60): (arrastando, x de onde começou, largura de quando começou)
+fn col_wheel_delta(delta: f32) -> f32 {
+    delta / WHEEL_DELTA as f32 * 80.0
+}
+
+#[test]
+fn horizontal_scroll_preserves_small_touchpad_deltas() {
+    assert_eq!(col_wheel_delta(30.0), 20.0);
+    assert_eq!(col_wheel_delta(-30.0), -20.0);
+    assert_eq!(col_wheel_delta(120.0), 80.0);
+}
+
 static COL_SCROLL_DRAG: Global<Option<f32>> = Global::new(None);
+/// arrastando a divisória das colunas (issue #60): (arrastando, x de onde começou, largura de quando começou)
 static COL_DRAG: Global<(bool, f32, f32)> = Global::new((false, 0.0, 0.0));
 /// lista: o botão desceu no espaço vazio de uma linha (fora do ícone e do nome); arrastando, vira retângulo de seleção
 static PRESS_BAND: Global<bool> = Global::new(false);
@@ -1852,14 +2016,11 @@ fn clique_outra_coluna(p: Ponto, so_item: bool) -> bool {
         // coluna da direita (pasta aberta)
         let j = ((p.y - c.top - 4.0) / col_lay::ROW_H) as i32;
         let kids = vistas::child_items(&s().items[si as usize].path.clone());
-        let pick = if j >= 0 && (j as usize) < kids.len() { kids[j as usize].path.clone() } else { String::new() };
+        let pick = if j >= 0 && (j as usize) < kids.len() { kids[j as usize].name.clone() } else { String::new() };
         if so_item && pick.is_empty() {
             return false;
         }
-        vistas::column_enter(si, false);
-        if let Some(i) = s().items.iter().position(|e| !pick.is_empty() && same_path(&e.path, &pick)) {
-            select_only(i as i32);
-        }
+        vistas::column_enter_select(si, false, &pick);
         invalidate();
         return true;
     }
@@ -1867,7 +2028,7 @@ fn clique_outra_coluna(p: Ponto, so_item: bool) -> bool {
 }
 unsafe fn on_lbutton_down(h: HWND, w: WPARAM, l: LPARAM) {
     let p = to_dip(l);
-    if painel::go_click(p) || quicklook::ql_click(p) || cover::cover_flow_click(p) || opcoes::view_opts_click(p) || escolher::picker_click(p) {
+    if power::overlay_click(p) || painel::go_click(p) || quicklook::ql_click(p) || cover::cover_flow_click(p) || opcoes::view_opts_click(p) || escolher::picker_click(p) {
         return;
     }
     if !s().ql && s().view == View::Columns {
@@ -2143,7 +2304,7 @@ unsafe fn on_lbutton_up(h: HWND, w: WPARAM, l: LPARAM) {
             let e = s().side[row as usize].clone();
             if e.tag >= 0 {
                 vistas::navigate_tag(e.tag);
-            } else {
+            } else if !e.path.is_empty() {
                 navigate(&e.path, true, "", false);
             }
         }
@@ -2186,8 +2347,8 @@ unsafe fn on_wheel(h: HWND, w: WPARAM, l: LPARAM) {
         return; // foto do Quick Look: zoom
     }
     let notches = delta as f32 / WHEEL_DELTA as f32;
-    if s().view == View::Columns && !s().ql && inr(&content_rect(), p) && key(VK_SHIFT) {
-        col_scroll_to(col_scroll_x() - notches * 80.0);
+    if s().view == View::Columns && !s().ql && inr(&content_rect(), p) && key(VK_SHIFT) && col_max_x() > 0.0 {
+        col_scroll_to(col_scroll_x() - col_wheel_delta(delta as f32));
         invalidate();
         return;
     }
@@ -2234,10 +2395,11 @@ unsafe fn on_wheel(h: HWND, w: WPARAM, l: LPARAM) {
 }
 unsafe fn on_timer(h: HWND, id: usize) {
     match id {
+        nuvem::TIMER => nuvem::tick(),
+        graficos::T_GRAFICOS => graficos::temporizador(),
         T_ZIP => {
-            if zipar::progresso().is_none() {
-                let _ = KillTimer(h, T_ZIP);
-            }
+            // Uma pasta na nuvem pode demorar a responder antes do primeiro byte.
+            // WM_APP_ZIPDONE encerra o timer ao terminar a tarefa.
             invalidate();
         }
         T_DRIVES => {
@@ -2247,8 +2409,17 @@ unsafe fn on_timer(h: HWND, id: usize) {
                 vistas::refresh_tag_view();
             }
             // a pasta aberta era da unidade tirada: vai para "Este Computador"
-            if s().tag_view < 0 && !s().folder.is_empty() && !std::path::Path::new(&s().folder).exists() {
-                vistas::navigate_tag(VIEW_COMPUTER);
+            if s().tag_view < 0 && !s().folder.is_empty() {
+                if let Some(root) = crate::listing::drive_prefix_root(&s().folder) {
+                    let letter = root.as_bytes()[0];
+                    let bit = 1u32 << (letter - b'A');
+                    let mask = comum::windows::Win32::Storage::FileSystem::GetLogicalDrives();
+                    if mask & bit == 0 {
+                        vistas::navigate_tag(VIEW_COMPUTER);
+                    } else {
+                        crate::listing::request_drive_probe(h, &root, true);
+                    }
+                }
             }
             invalidate();
         }
@@ -2291,6 +2462,13 @@ unsafe fn on_timer(h: HWND, id: usize) {
                 scroll_by(14.0, false);
             }
             update_band(p);
+        }
+        T_REWATCH => {
+            kill_timer(T_REWATCH);
+            if !s().searching && s().tag_view < 0 && !s().folder.is_empty() {
+                pasta::watch_folder();
+                reload();
+            }
         }
         T_RELOAD => {
             let _ = KillTimer(h, T_RELOAD);
@@ -2486,6 +2664,7 @@ unsafe fn on_launch_request(cd: &COPYDATASTRUCT) -> LRESULT {
     // Desenha a pasta pedida antes de aparecer.
     paint();
     let _ = ShowWindow(h, SW_SHOWNORMAL);
+    garante_aberta(h);
     bring_to_front(h);
     let _ = UpdateWindow(h);
     sombra_update();
@@ -2497,6 +2676,15 @@ unsafe fn on_launch_request(cd: &COPYDATASTRUCT) -> LRESULT {
     }
     eprintln!("reserva usada: {cmd} (janela na tela em {} ms)", t0.elapsed().as_millis());
     LRESULT(comum::windows::Win32::System::Threading::GetCurrentProcessId() as isize)
+}
+/// Issue #505: o 1º ShowWindow de um processo troca o pedido pelo do STARTUPINFO de quem abriu (STARTF_USESHOWWINDOW);
+/// aberto por um lançador que pede minimizado (ShellExecute com SW_SHOWMINNOACTIVE, o Finder como gerenciador de
+/// arquivos padrão), o Finder abria sempre minimizado. O 2º pedido é respeitado: volta ao normal.
+unsafe fn garante_aberta(h: HWND) {
+    if IsIconic(h).as_bool() || !IsWindowVisible(h).as_bool() {
+        let _ = ShowWindow(h, SW_RESTORE);
+        let _ = ShowWindow(h, SW_SHOWNORMAL);
+    }
 }
 /// Antes de tudo: se há uma reserva pronta, entrega o pedido a ela e (no modo escolher) espera ela terminar para
 /// devolver o mesmo código de saída. Custa só abrir e fechar este processo. None: sem reserva (segue normal)
@@ -2778,9 +2966,10 @@ fn resolve_start(l: &mut Launch) -> bool {
     true
 }
 fn apply_launch(l: &Launch) {
-    navigate(&l.start, false, &l.select_arg, false);
     if l.start_tag >= 0 {
-        vistas::navigate_tag(l.start_tag);
+        vistas::navigate_tag_ex(l.start_tag, false);
+    } else {
+        navigate(&l.start, false, &l.select_arg, false);
     }
     for t in &l.extra_tabs {
         painel::new_tab(t);
@@ -2819,11 +3008,10 @@ fn apply_launch(l: &Launch) {
             s().caret_on = true;
             set_timer(T_CARET, 530);
         }
-        reload(); // aplica o filtro de tipo
     }
     if !l.ql_arg.is_empty() {
         let k = l.ql_arg.rfind('\\').unwrap_or(0);
-        navigate(&l.ql_arg[..k], false, &l.ql_arg[k + 1..], false);
+        pasta::navigate_sync(&l.ql_arg[..k], false, &l.ql_arg[k + 1..], false);
         quicklook::ql_toggle();
     }
     if !l.search_arg.is_empty() {
@@ -2964,11 +3152,12 @@ unsafe fn foto_gfx(out: &str, fw: f32, fh: f32) -> Result<()> {
     for passo in 0..5 {
         off.dc.BeginDraw();
         let alvo = comum::tema::um_bit_comeca(&off.dc); // System 1: o mesmo filtro da janela (na GPU)
-        render_gfx(&off.dc);
+        let desenho = render_gfx(&off.dc);
         if let Some(v) = alvo {
             comum::tema::um_bit_termina(&off.dc, v);
         }
         off.dc.EndDraw(None, None)?;
+        desenho?;
         let pend: Vec<thumbs::Resultado> = std::mem::take(FOTO_THUMBS.get());
         if pend.is_empty() && passo > 0 {
             break;
@@ -2987,7 +3176,40 @@ unsafe fn foto_gfx(out: &str, fw: f32, fh: f32) -> Result<()> {
     let bmp = wic.CreateBitmapFromMemory(w_, h_, &GUID_WICPixelFormat32bppPBGRA, w_ * 4, &px)?;
     app2d::salvar_png(&bmp, out)
 }
+fn instala_panico() {
+    std::panic::set_hook(Box::new(|info| {
+        use std::io::Write;
+        let st = unsafe { comum::windows::Win32::System::SystemInformation::GetLocalTime() };
+        let quando = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        let thread = std::thread::current().name().unwrap_or("?").to_string();
+        let pilha = std::backtrace::Backtrace::force_capture();
+        let versao = std::env::current_exe().ok().and_then(|e| std::fs::read_to_string(e.with_file_name("versao.txt")).ok()).unwrap_or_default();
+        let base = unsafe { GetModuleHandleW(None).map(|m| m.0 as usize).unwrap_or(0) };
+        let txt = format!("=== {quando} pânico na thread {thread}\n{info}\nversão: {}\nbase do WacOSFinder.exe: {base:#x}\n{pilha}\n\n", versao.trim().replace('\n', " / "));
+        let write_log = |p: &std::path::Path| -> bool {
+            if std::fs::metadata(p).map(|m| m.len() > 1024 * 1024).unwrap_or(false) {
+                let _ = std::fs::remove_file(p);
+            }
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+                let _ = f.write_all(txt.as_bytes());
+                let _ = f.flush();
+                return true;
+            }
+            false
+        };
+        let wrote_exe = std::env::current_exe().ok().map(|e| write_log(&e.with_file_name("finder-panico.log"))).unwrap_or(false);
+        if !wrote_exe {
+            if let Ok(ap) = std::env::var("APPDATA") {
+                let d = std::path::PathBuf::from(ap).join("Arquivos");
+                let _ = std::fs::create_dir_all(&d);
+                let _ = write_log(&d.join("finder-panico.log"));
+            }
+        }
+        eprintln!("PÂNICO: {info}");
+    }));
+}
 fn main() {
+    instala_panico();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let standalone = args.iter().any(|arg| arg == "--new-instance");
     STANDALONE.store(standalone, Ordering::Relaxed);
@@ -3003,9 +3225,7 @@ fn main() {
     if !app2d::init() {
         std::process::exit(1);
     }
-    unsafe {
-        let _ = OleInitialize(None);
-    }
+    let ole_iniciado = unsafe { OleInitialize(None).is_ok() };
     // comandos que fazem uma coisa e saem
     if let Some(i) = args.iter().position(|a| a == "--info-admin") {
         // Obter Informações como administrador (cadeado das permissões): só essa janela
@@ -3169,11 +3389,11 @@ fn main() {
             // Don't enumerate the profile, watch it or decode thumbnails before the first request.
             let _ = SetWindowTextW(h, pc(&wz(RESERVA_TITLE)));
             let _ = PostMessageW(h, WM_APP_WARMUP, WPARAM(0), LPARAM(0));
-            let _ = PostMessageW(h, WM_APP_WARMUP, WPARAM(0), LPARAM(0));
             eprintln!("reserva pronta");
         } else {
             apply_launch(&l);
             let _ = ShowWindow(h, SW_SHOWNORMAL);
+            garante_aberta(h);
             bring_to_front(h);
             let _ = UpdateWindow(h);
             marcar_pedido(&args);
@@ -3187,11 +3407,17 @@ fn main() {
         }
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            if archive_browser::translate_message(&msg) {
+                continue;
+            }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
         drop_ole(drop);
-        OleUninitialize();
+        comum::modernos::encerrar();
+        if ole_iniciado {
+            OleUninitialize();
+        }
     }
     std::process::exit(if s().pick.on { s().exit_code } else { 0 });
 }

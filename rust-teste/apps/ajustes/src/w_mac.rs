@@ -389,7 +389,7 @@ pub fn tela_bloqueada() -> Page {
         rebuild();
     }));
     p.groups.push(g0(topo));
-    p.groups.push(g(visual_wacos(), "Visual da Tela Bloqueada do WacOS", "Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha)."));
+    p.groups.push(g(visual_wacos(), "Visual da Tela Bloqueada do WacOS", "Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções."));
     let msg = mensagem();
     let tem_msg = !msg.is_empty();
     let mut m = button("Mostrar mensagem quando bloqueado", "Definir…", move || {
@@ -571,9 +571,9 @@ pub fn janelas_windows_mac() -> Group {
 // ================= Geral: as linhas novas
 pub fn linhas_geral() -> Vec<Row> {
     vec![
-        link("AirDrop e Continuidade", || push_page("AirDrop e Continuidade", airdrop), 0xE72D, C_BLUE),
-        link("Preenchimento Automático e Senhas", || push_page("Preenchimento Automático e Senhas", senhas), 0xE8D7, C_GRAY),
-        link("Compartilhamento", || push_page("Compartilhamento", compartilhamento), 0xE72D, C_GRAY),
+        link_subpagina("AirDrop e Continuidade", "AirDrop e Continuidade", airdrop, 0xE72D, C_BLUE),
+        link_subpagina("Preenchimento Automático e Senhas", "Preenchimento Automático e Senhas", senhas, 0xE8D7, C_GRAY),
+        link_subpagina("Compartilhamento", "Compartilhamento", compartilhamento, 0xE72D, C_GRAY),
         link("Time Machine", || {
             let exe = format!("{}\\{}", bin_dir(), comum::nomes::EXE_TIMEMACHINE);
             shell_open(&exe, None);

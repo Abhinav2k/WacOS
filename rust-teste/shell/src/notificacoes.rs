@@ -1812,7 +1812,7 @@ fn paint_clock(dc: &ID2D1DeviceContext, w_: f32, h: f32, dark: bool) {
             let (x, y) = (c.x + a.sin() * r_ * 0.78, c.y - a.cos() * r_ * 0.78);
             text(dc, &br, &i.to_string(), &num, rf(x - 12.0, y - 10.0, x + 12.0, y + 10.0), ink, CENTER, false);
         }
-        let t = GetLocalTime();
+        let (t, _) = widgets::hora_do_widget("relogio");
         let sec = t.wSecond as f32 + t.wMilliseconds as f32 / 1000.0;
         let mn = t.wMinute as f32 + sec / 60.0;
         let hr = (t.wHour % 12) as f32 + mn / 60.0;
@@ -1875,7 +1875,7 @@ fn paint_clock_leo(dc: &ID2D1DeviceContext, w_: f32, h: f32, _: bool) {
             let (x, y) = (c.x + a.sin() * r2 * 0.76, c.y - a.cos() * r2 * 0.76);
             text(dc, &br, &i.to_string(), &num, rf(x - 14.0, y - 10.0, x + 14.0, y + 10.0), ink, CENTER, false);
         }
-        let t = GetLocalTime();
+        let (t, _) = widgets::hora_do_widget("relogio");
         let mn = t.wMinute as f32 + t.wSecond as f32 / 60.0;
         let hr = (t.wHour % 12) as f32 + mn / 60.0;
         let pi = std::f32::consts::PI;
@@ -2562,6 +2562,38 @@ fn widgets_menu(r: RectF, widget: i32) {
     }
     animate();
 }
+/// o deslize para o lado em andamento: (grupo, notificação, soma da roda, quando chegou o último pedaço)
+static DESLIZE: Global<(i32, i32, f32, u32)> = Global::new((-1, -1, 0.0, 0));
+/// issue #135: antes o deslize não fazia nada na Central (e às vezes o gesto do Windows a fechava). Agora, somando uns
+/// três dentes de roda para qualquer lado em cima do mesmo cartão (num gesto só), ele é limpo; numa pilha fechada,
+/// o grupo todo, como o ✕
+fn deslize(p: Ponto, d: f32) {
+    let st = n();
+    let agora = unsafe { GetTickCount() };
+    let inside = |h: &&Hit| p.x >= h.r.left && p.x < h.r.right && p.y >= h.r.top && p.y < h.r.bottom;
+    let Some(card) = st.hits.iter().rev().filter(inside).find(|h| h.group >= 0 && h.note >= 0 && matches!(h.act, Act::Card | Act::Stack)).cloned() else {
+        *DESLIZE.get() = (-1, -1, 0.0, 0);
+        return;
+    };
+    let ds = DESLIZE.get();
+    if ds.0 != card.group || ds.1 != card.note || agora.wrapping_sub(ds.3) > 400 {
+        *ds = (card.group, card.note, 0.0, agora);
+    }
+    ds.2 += d;
+    ds.3 = agora;
+    if ds.2.abs() < 360.0 {
+        return;
+    }
+    *ds = (-1, -1, 0.0, agora);
+    let Some(g) = st.groups.get(card.group as usize).cloned() else { return };
+    if g.notes.len() > 1 && !st.expanded.contains(&g.aumid) {
+        clear_group(card.group);
+    } else if let Some(nt) = g.notes.get(card.note as usize) {
+        remove_ids(&[nt.id]);
+    }
+    st.hover.clear();
+    animate();
+}
 fn hit_at(p: Ponto) -> Option<Hit> {
     let inside = |h: &&Hit| p.x >= h.r.left && p.x < h.r.right && p.y >= h.r.top && p.y < h.r.bottom;
     let hits = &n().hits;
@@ -2719,6 +2751,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
         }
         WM_TIMER => {
             if w.0 == T_TICK && st.open {
+                let t = GetLocalTime();
+                SetTimer(h, T_TICK, 1000 - u32::from(t.wMilliseconds) + 5, None);
                 paint();
             }
             if w.0 == T_ANIM {
@@ -2788,6 +2822,16 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
         WM_MOUSEWHEEL => {
             st.scroll_target -= ((w.0 >> 16) as u16 as i16) as f32 / 120.0 * 60.0;
             animate();
+            return LRESULT(0);
+        }
+        WM_MOUSEHWHEEL => {
+            // issue #135: deslizar para o lado (dois dedos no touchpad) em cima de uma notificação a limpa, como no Mac
+            if st.open {
+                let mut sp = POINT { x: get_x_lparam(l), y: get_y_lparam(l) }; // a roda manda o ponto da tela
+                let _ = comum::windows::Win32::Graphics::Gdi::ScreenToClient(h, &mut sp);
+                let k = ui::scale(h);
+                deslize(pt(sp.x as f32 / k, sp.y as f32 / k), ((w.0 >> 16) as u16 as i16) as f32);
+            }
             return LRESULT(0);
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
@@ -3624,7 +3668,7 @@ pub fn toggle() {
         WIN_ANTES.store(GetForegroundWindow().0 as isize, Ordering::Relaxed);
         let _ = SetForegroundWindow(st.wnd);
         let _ = SetFocus(st.wnd);
-        SetTimer(st.wnd, T_TICK, 1000, None);
+        SetTimer(st.wnd, T_TICK, 1000 - u32::from(GetLocalTime().wMilliseconds) + 5, None);
     }
     animate();
 }

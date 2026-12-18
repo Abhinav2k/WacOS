@@ -28,6 +28,18 @@ const AICON: f32 = 64.0;
 const ABTN: f32 = 28.0;
 const AGAP: f32 = 8.0;
 const RADIUS: f32 = 12.0;
+// Sequoia: medidas do alerta de Esvaziar Lixeira num print do macOS Sequoia a 2x (pt)
+/// da base do ícone (20 + 64) à 1ª linha de base do título; de uma linha do título à outra
+const S_TITULO: f32 = 33.0;
+const S_LINHA_TITULO: f32 = 16.0;
+/// da última linha de base do título à da mensagem; de uma linha da mensagem à outra
+const S_ATE_INFO: f32 = 24.0;
+const S_LINHA_INFO: f32 = 14.0;
+/// da última linha de base do texto ao topo dos botões; botões a 16 das bordas e de baixo
+const S_ATE_BTN: f32 = 19.0;
+const S_BORDA: f32 = 16.0;
+const S_RAIO: f32 = 10.0;
+const S_RAIO_BTN: f32 = 6.0;
 const WM_AL_CHECK: u32 = WM_APP + 70;
 const WM_AL_FRAME: u32 = WM_APP + 71;
 // Tahoe (guia macOS26-Theme-Reference, seções 14 e 31): 260 de largura, ícone de 32 no meio em cima, título 13 em negrito
@@ -86,6 +98,10 @@ struct S {
     third: String,
     title_h: f32,
     info_h: f32,
+    /// issue #629: a altura do texto inteiro da mensagem (info_h fica menor quando ele não cabe na tela) e quanto ele
+    /// já rolou para cima
+    info_total: f32,
+    info_rola: f32,
     hover: i32,
     press: i32,
     /// botões: 0 = cancelar, 1 = confirmar (padrão), 2 = o terceiro
@@ -134,7 +150,7 @@ fn empilha2() -> bool {
     if st.single || st.id_third != 0 || leo() || golden_wide() || (tahoe() && !golden()) {
         return false;
     }
-    let (pad, gap) = if golden() { (G_BM, G_GAP) } else { (APAD, AGAP) };
+    let (pad, gap) = if golden() { (G_BM, G_GAP) } else { (S_BORDA, AGAP) };
     let bw = (aw() - 2.0 * pad - gap) / 2.0;
     let f = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     [0usize, 1].iter().any(|&i| ui::text_width(&f, &label(i)) + 16.0 > bw)
@@ -163,7 +179,7 @@ fn alert_r() -> f32 {
     } else if tahoe() {
         26.0
     } else {
-        RADIUS
+        S_RAIO
     }
 }
 fn panel_h() -> f32 {
@@ -189,13 +205,49 @@ fn panel_h() -> f32 {
         let n = buttons() as f32;
         return T_TOP + T_ICON + 12.0 + st.title_h + info(6.0) + 18.0 + n * T_BTN + (n - 1.0) * T_GAP + T_BM;
     }
-    APAD + AICON + 12.0 + st.title_h + info(6.0) + 16.0 + ABTN + if st.id_third != 0 {
+    let _ = info;
+    seq_y().2 + ABTN + if st.id_third != 0 {
         2.0 * (ABTN + AGAP)
     } else if empilha2() {
         ABTN + AGAP
     } else {
         0.0
-    } + APAD
+    } + S_BORDA
+}
+/// Sequoia: quantas linhas o texto ocupa na largura do alerta
+fn linhas(t: &str, negrito: bool, size: f32) -> f32 {
+    if t.is_empty() {
+        return 0.0;
+    }
+    let f = fmt(size, if negrito { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL }, DWRITE_TEXT_ALIGNMENT_CENTER, true);
+    unsafe {
+        ui::dw().CreateTextLayout(&w(t), &f, aw() - 2.0 * APAD, 4000.0).ok().and_then(|l| {
+            let mut m = DWRITE_TEXT_METRICS::default();
+            l.GetMetrics(&mut m).ok().map(|_| m.lineCount.max(1) as f32)
+        })
+    }
+    .unwrap_or(1.0)
+}
+/// Sequoia: a 1ª linha de base do título, a 1ª da mensagem (0 sem mensagem) e o topo dos botões
+fn seq_y() -> (f32, f32, f32) {
+    let st = g();
+    let t0 = APAD + AICON + S_TITULO;
+    let ultima = t0 + (linhas(&st.title, true, 13.0) - 1.0).max(0.0) * S_LINHA_TITULO;
+    if st.info.is_empty() {
+        return (t0, 0.0, ultima + S_ATE_BTN);
+    }
+    let i0 = ultima + S_ATE_INFO;
+    // issue #605/#629: a mensagem que não cabe na tela fica numa caixa mais baixa (limitar_info) e rola dentro dela
+    let corte = (st.info_total - st.info_h).max(0.0);
+    let resto = ((linhas(&st.info, false, 11.0) - 1.0).max(0.0) * S_LINHA_INFO - corte).max(0.0);
+    (t0, i0, i0 + resto + S_ATE_BTN)
+}
+/// texto centrado em linhas de altura fixa `passo`, com a 1ª linha de base em `base`
+unsafe fn txt_base(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: &IDWriteTextFormat, x0: f32, x1: f32, base: f32, passo: f32) {
+    let Ok(l) = ui::dw().CreateTextLayout(&w(t), tf, x1 - x0, 4000.0) else { return };
+    let _ = l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, passo, passo * 0.8);
+    dc.DrawTextLayout(pt(x0, base - passo * 0.8), &l, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
 }
 fn sc() -> f32 {
     if g().foto {
@@ -298,6 +350,41 @@ fn text_h(s_: &str, tf: &IDWriteTextFormat, width: f32) -> f32 {
 unsafe fn txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: &IDWriteTextFormat, r: RectF) {
     dc.DrawText(&w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
+fn info_rolavel() -> bool {
+    let st = g();
+    st.info_total > st.info_h + 0.5
+}
+fn info_rola_max() -> f32 {
+    (g().info_total - g().info_h).max(0.0)
+}
+/// a mensagem na caixa r. Se ela não coube (issue #629), o texto inteiro rola dentro da caixa, com uma barrinha à
+/// direita, como no Mac (roda do mouse, Page Up/Down, Home/End)
+unsafe fn info_txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, tf: &IDWriteTextFormat, r: RectF) {
+    let st = g();
+    if !info_rolavel() {
+        txt(dc, br, &st.info, tf, r);
+        return;
+    }
+    dc.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_ALIASED);
+    let topo = r.top - st.info_rola;
+    txt(dc, br, &st.info, tf, rf(r.left, topo, r.right, topo + st.info_total + 4.0));
+    dc.PopAxisAlignedClip();
+    let c = br.GetColor();
+    let alto = r.bottom - r.top;
+    let th = (alto * alto / (alto + info_rola_max())).max(18.0f32.min(alto));
+    let ty = r.top + (alto - th) * (st.info_rola / info_rola_max()).clamp(0.0, 1.0);
+    br.SetColor(&col(c.r, c.g, c.b, c.a * 0.35));
+    dc.FillRoundedRectangle(&rr(rf(r.right + 3.0, ty, r.right + 6.0, ty + th), 1.5, 1.5), br);
+    br.SetColor(&c);
+}
+fn rolar_info(dy: f32) {
+    let st = g();
+    let v = (st.info_rola + dy).clamp(0.0, info_rola_max());
+    if v != st.info_rola {
+        st.info_rola = v;
+        paint();
+    }
+}
 /// o ícone no lugar r ("sym:pc": o computador em alumínio do Sobre Este Mac)
 unsafe fn draw_icone(dc: &ID2D1DeviceContext, r: RectF) {
     let st = g();
@@ -373,7 +460,7 @@ unsafe fn paint_leopard(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
     txt(dc, br, &st.title, &tb, rf(L_TX, y, w_ - 20.0, y + st.title_h + 4.0));
     y += st.title_h + 8.0;
     if st.info_h > 0.0 {
-        txt(dc, br, &st.info, &ti, rf(L_TX, y, w_ - 20.0, y + st.info_h + 4.0));
+        info_txt(dc, br, &ti, rf(L_TX, y, w_ - 20.0, y + st.info_h + 4.0));
     }
     let tbtn = ui::format_face("Lucida Sans Unicode", 13.0, DWRITE_FONT_WEIGHT_NORMAL);
     let _ = comum::cjk::alinhar(&tbtn, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -442,7 +529,7 @@ unsafe fn paint_golden_wide(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
     txt(dc, br, &st.title, &ti, rf(62.0, y, w_ - 14.0, y + st.title_h));
     y += st.title_h + 2.0;
     if st.info_h > 0.0 {
-        txt(dc, br, &st.info, &ti, rf(62.0, y, w_ - 14.0, y + st.info_h));
+        info_txt(dc, br, &ti, rf(62.0, y, w_ - 14.0, y + st.info_h));
     }
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     let order = [2usize, 0, 1]; // da esquerda: o terceiro, Cancelar, o de confirmar
@@ -494,7 +581,7 @@ unsafe fn paint_golden(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f3
     txt(dc, br, &st.title, &tb, rf(G_PAD, y, w_ - G_PAD, y + st.title_h));
     y += st.title_h + 10.0;
     if st.info_h > 0.0 {
-        txt(dc, br, &st.info, &ti, rf(G_PAD, y, w_ - G_PAD, y + st.info_h));
+        info_txt(dc, br, &ti, rf(G_PAD, y, w_ - G_PAD, y + st.info_h));
     }
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     st.btn = [rf(0.0, 0.0, 0.0, 0.0); 3];
@@ -533,7 +620,7 @@ unsafe fn paint_tahoe(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f32
     txt(dc, br, &st.title, &tb, rf(T_PAD, y, w_ - T_PAD, y + st.title_h));
     y += st.title_h + 6.0;
     if st.info_h > 0.0 {
-        txt(dc, br, &st.info, &ti, rf(T_PAD, y, w_ - T_PAD, y + st.info_h));
+        info_txt(dc, br, &ti, rf(T_PAD, y, w_ - T_PAD, y + st.info_h));
     }
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     let n = buttons() as f32;
@@ -558,27 +645,33 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
     let cx = w_ / 2.0;
     draw_icone(dc, rf(cx - AICON / 2.0, APAD, cx + AICON / 2.0, APAD + AICON));
     let text = if dark { col(1.0, 1.0, 1.0, 0.92) } else { col(0.0, 0.0, 0.0, 0.86) };
-    let mut y = APAD + AICON + 12.0;
+    // Sequoia (print do Mac a 2x): título de 13 em negrito em linhas de 16, mensagem de 11 em linhas de 14
+    let (b_titulo, b_info, y) = seq_y();
     let (tb, ti) = (fmt(13.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, true), fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, true));
     br.SetColor(&text);
-    txt(dc, br, &st.title, &tb, rf(APAD, y, w_ - APAD, y + st.title_h));
-    y += st.title_h + 6.0;
-    if st.info_h > 0.0 {
-        txt(dc, br, &st.info, &ti, rf(APAD, y, w_ - APAD, y + st.info_h));
+    txt_base(dc, br, &st.title, &tb, APAD, w_ - APAD, b_titulo, S_LINHA_TITULO);
+    if !st.info.is_empty() {
+        if info_rolavel() {
+            // mensagem longa (#696): a caixa que rola, do topo da 1ª linha ao pé da última visível
+            let topo = b_info - S_LINHA_INFO * 0.8;
+            info_txt(dc, br, &ti, rf(APAD, topo, w_ - APAD, y - S_ATE_BTN + S_LINHA_INFO * 0.2));
+        } else {
+            txt_base(dc, br, &st.info, &ti, APAD, w_ - APAD, b_info, S_LINHA_INFO);
+        }
     }
-    let y = h - APAD - ABTN;
-    let bw = (w_ - 2.0 * APAD - AGAP) / 2.0;
+    let _ = h;
+    let bw = (w_ - 2.0 * S_BORDA - AGAP) / 2.0;
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
-    let brr = 7.0;
+    let brr = S_RAIO_BTN;
     let n = if st.id_third != 0 { 3 } else { 2 };
     let pilha2 = empilha2();
     for i in 0..n {
-        let mut r = rf(APAD + i as f32 * (bw + AGAP), y, APAD + i as f32 * (bw + AGAP) + bw, y + ABTN);
+        let mut r = rf(S_BORDA + i as f32 * (bw + AGAP), y, S_BORDA + i as f32 * (bw + AGAP) + bw, y + ABTN);
         if pilha2 {
             // rótulo comprido (GitLab #20): confirmar em cima, cancelar embaixo, de borda a borda
             let row = if i == 1 { 0.0 } else { 1.0 };
-            let y0 = h - APAD - 2.0 * ABTN - AGAP + row * (ABTN + AGAP);
-            r = rf(APAD, y0, w_ - APAD, y0 + ABTN);
+            let y0 = y + row * (ABTN + AGAP);
+            r = rf(S_BORDA, y0, w_ - S_BORDA, y0 + ABTN);
         }
         if st.id_third != 0 {
             // três botões: empilhados (confirmar, o terceiro, cancelar), como no Mac
@@ -587,8 +680,8 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
                 2 => 1.0,
                 _ => 2.0,
             };
-            let y0 = h - APAD - 3.0 * ABTN - 2.0 * AGAP + row * (ABTN + AGAP);
-            r = rf(APAD, y0, w_ - APAD, y0 + ABTN);
+            let y0 = y + row * (ABTN + AGAP);
+            r = rf(S_BORDA, y0, w_ - S_BORDA, y0 + ABTN);
         }
         if st.single {
             // um botão só: ocupa a largura toda
@@ -596,7 +689,7 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
                 st.btn[0] = rf(0.0, 0.0, 0.0, 0.0);
                 continue;
             }
-            r = rf(APAD, y, w_ - APAD, y + ABTN);
+            r = rf(S_BORDA, y, w_ - S_BORDA, y + ABTN);
         }
         st.btn[i] = r;
         let (def, down) = (i == 1, st.press == i as i32 && st.hover == i as i32);
@@ -605,19 +698,27 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
         } else if dark {
             col(1.0, 1.0, 1.0, 0.20)
         } else {
-            col(1.0, 1.0, 1.0, 1.0)
+            col(0.0, 0.0, 0.0, 0.12) // claro: o botão comum é cinza (12 % de preto sobre o fundo), sem sombra, como no Mac
         };
         if down {
             fill.r *= 0.85;
             fill.g *= 0.85;
             fill.b *= 0.85;
+            if !dark && !def {
+                fill.a = 0.20;
+            }
         }
-        if !dark && !def {
-            br.SetColor(&col(0.0, 0.0, 0.0, 0.12));
-            dc.FillRoundedRectangle(&rr(rf(r.left, r.top + 0.5, r.right, r.bottom + 0.8), brr, brr), br);
+        let rt: ID2D1RenderTarget = dc.cast().unwrap();
+        // claro: o azul do botão padrão desce de #488EF7 a #3478F7 (print do Mac)
+        let grad = (def && !dark && !down)
+            .then(|| linear(&rt, &[(0.0, col(72.0 / 255.0, 142.0 / 255.0, 247.0 / 255.0, 1.0)), (1.0, col(52.0 / 255.0, 120.0 / 255.0, 247.0 / 255.0, 1.0))], pt(0.0, r.top), pt(0.0, r.bottom)))
+            .flatten();
+        if let Some(lb) = &grad {
+            dc.FillRoundedRectangle(&rr(r, brr, brr), lb);
+        } else {
+            br.SetColor(&fill);
+            dc.FillRoundedRectangle(&rr(r, brr, brr), br);
         }
-        br.SetColor(&fill);
-        dc.FillRoundedRectangle(&rr(r, brr, brr), br);
         if st.focus == i as i32 && !def {
             focus_ring(dc, br, r, brr); // anel de foco do Mac (Tab muda o foco)
         }
@@ -688,10 +789,30 @@ fn paint() {
     if st.glass {
         backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: if golden_wide() { 16.0 } else { r_ } * k, piso: tn.a, ..Default::default() }], tn, frost);
     }
-    let mo = anim::panel_in(anim::now() - st.open_at); // aparece com a mola comum, em volta do centro
+    let mo = abertura(anim::now() - st.open_at);
     ui::gpu_motion(&st.s, mo.scale, wpx as f32 / 2.0, hpx as f32 / 2.0, mo.fade);
     if st.glass {
         backdrop::fade(st.back, mo.fade, mo.scale, wpx as f32 / 2.0, hpx as f32 / 2.0);
+    }
+    sombra_alfa(st.shadow, mo.fade);
+}
+/// como o alerta aparece: no Sequoia, como no Mac, só um esmaecimento curto (60 ms), sem crescer; com a mola comum o
+/// vidro de trás surgia maior, com a borda clara, e a sombra já vinha inteira, e o alerta parecia abrir em duas etapas
+fn abertura(ms: f64) -> anim::Panel {
+    if golden_wide() || golden() || tahoe() {
+        return anim::panel_in(ms);
+    }
+    let u = (ms / 60.0).clamp(0.0, 1.0) as f32;
+    anim::Panel { fade: 1.0 - (1.0 - u).powi(3), scale: 1.0, done: ms >= 60.0 }
+}
+/// opacidade da janela da sombra, acompanhando a do cartão
+fn sombra_alfa(h: HWND, a: f32) {
+    if h.0.is_null() {
+        return;
+    }
+    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (a.clamp(0.0, 1.0) * 255.0).round() as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
+    unsafe {
+        let _ = UpdateLayeredWindow(h, None, None, None, None, None, COLORREF(0), Some(&bf), ULW_ALPHA);
     }
 }
 unsafe extern "system" fn def_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
@@ -701,10 +822,15 @@ unsafe extern "system" fn def_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
 /// seguindo o canto arredondado do cartão
 fn shadow_show(x: i32, y: i32, w_: i32, h: i32, k: f32, radius: f32) {
     let st = g();
-    sombra(&mut st.shadow, st.back, x, y, w_, h, k, radius);
+    let a = abertura(anim::now() - st.open_at).fade;
+    sombra_com(&mut st.shadow, st.back, x, y, w_, h, k, radius, a);
 }
 /// a mesma sombra para outro painel (a Executar do Mac): `slot` guarda a janela da sombra, que fica logo abaixo de `abaixo`
 pub fn sombra(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k: f32, radius: f32) {
+    sombra_com(slot, abaixo, x, y, w_, h, k, radius, 1.0);
+}
+#[allow(clippy::too_many_arguments)]
+fn sombra_com(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k: f32, radius: f32, alfa: f32) {
     unsafe {
         if slot.0.is_null() {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(def_proc), hInstance: shell::inst(), lpszClassName: w!("ShellAlertaSombra"), ..Default::default() });
@@ -752,7 +878,7 @@ pub fn sombra(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k:
         let pos = POINT { x: x - m, y: y - m };
         let zero = POINT::default();
         let size = SIZE { cx: ww, cy: hh };
-        let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (alfa.clamp(0.0, 1.0) * 255.0).round() as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
         let _ = UpdateLayeredWindow(*slot, None, Some(&pos), Some(&size), mem, Some(&zero), COLORREF(0), Some(&bf), ULW_ALPHA);
         let _ = SetWindowPos(*slot, abaixo, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         SelectObject(mem, old);
@@ -762,6 +888,13 @@ pub fn sombra(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k:
 }
 fn close() {
     let st = g();
+    // escondido já transparente: senão, na próxima abertura, o último quadro (inteiro) aparecia por um instante antes
+    // do esmaecimento começar do zero, e o alerta parecia abrir, sumir e abrir de novo
+    ui::gpu_motion(&st.s, 1.0, 0.0, 0.0, 0.0);
+    if st.glass {
+        backdrop::fade(st.back, 0.0, 1.0, 0.0, 0.0);
+    }
+    sombra_alfa(st.shadow, 0.0);
     unsafe {
         if !st.shadow.0.is_null() {
             let _ = ShowWindow(st.shadow, SW_HIDE);
@@ -885,6 +1018,15 @@ fn wnd_text(h: HWND, max: usize) -> String {
         let _ = SendMessageTimeoutW(h, WM_GETTEXT, WPARAM(max), LPARAM(b.as_mut_ptr() as isize), SMTO_ABORTIFHUNG, 200, None);
     }
     from_w(&b)
+}
+/// o texto inteiro do controle (issue #629: com 2048 fixos, uma mensagem maior chegava cortada no meio da palavra),
+/// até `teto` caracteres
+fn wnd_text_inteiro(h: HWND, teto: usize) -> String {
+    let mut n = 0usize;
+    unsafe {
+        let _ = SendMessageTimeoutW(h, WM_GETTEXTLENGTH, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut n));
+    }
+    wnd_text(h, (n + 1).clamp(2048, teto))
 }
 fn caption(h: HWND) -> String {
     let mut c = [0u16; 256];
@@ -1095,7 +1237,7 @@ fn take_message(dlg: HWND) {
     if text_w.0.is_null() || outro || btns.is_empty() || btns.len() > 3 {
         return; // não é uma caixa de mensagem simples: fica a do Windows
     }
-    let texto = wnd_text(text_w, 2048).trim_end().to_string();
+    let texto = wnd_text_inteiro(text_w, 1 << 16).trim_end().to_string();
     if texto.is_empty() {
         return; // programa elevado (não deixa ler) ou caixa vazia
     }
@@ -1173,6 +1315,8 @@ fn medir() {
     let (inner, tt, ti) = formatos();
     st.title_h = text_h(&st.title, &tt, inner);
     st.info_h = text_h(&st.info, &ti, inner);
+    st.info_total = st.info_h;
+    st.info_rola = 0.0;
     st.hover = -1;
     st.press = -1;
     st.focus = 1;
@@ -1183,20 +1327,13 @@ fn medir() {
     }
 }
 /// issue #605: uma mensagem enorme (a pilha de um erro do .NET) deixava o alerta mais alto que a tela, com o botão fora
-/// dela. O texto da mensagem é cortado (com "…") até o alerta caber em max_h
-fn cortar_info(max_h: f32) {
+/// dela. A caixa da mensagem fica da altura que cabe em max_h e o texto rola dentro dela (issue #629: antes ele era
+/// cortado com "…" e o resto da mensagem não tinha como ser lido)
+fn limitar_info(max_h: f32) {
     let st = g();
-    let mut n = 0;
-    while panel_h() > max_h && n < 40 {
-        let chars: Vec<char> = st.info.trim_end_matches('…').chars().collect();
-        if chars.len() < 20 {
-            break;
-        }
-        let keep = chars.len() * 4 / 5;
-        st.info = format!("{}…", chars[..keep].iter().collect::<String>().trim_end());
-        let (inner, _, ti) = formatos();
-        st.info_h = text_h(&st.info, &ti, inner);
-        n += 1;
+    let sobra = panel_h() - max_h;
+    if sobra > 0.0 && st.info_h > 0.0 {
+        st.info_h = (st.info_h - sobra).max(48.0f32.min(st.info_total)).floor();
     }
 }
 fn show(mut cx: i32, mut cy: i32) {
@@ -1223,7 +1360,7 @@ fn show(mut cx: i32, mut cy: i32) {
         let mut mw = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         let tem_mon = GetMonitorInfoW(MonitorFromPoint(POINT { x: cx, y: cy }, MONITOR_DEFAULTTOPRIMARY), &mut mw).as_bool() && !g().foto;
         if tem_mon {
-            cortar_info((mw.rcWork.bottom - mw.rcWork.top) as f32 / k * 0.9);
+            limitar_info((mw.rcWork.bottom - mw.rcWork.top) as f32 / k * 0.9);
         }
         let (wpx, hpx) = ((aw() * k).round() as i32, (panel_h() * k).round() as i32);
         let (x, mut y) = (cx - wpx / 2, cy - hpx / 2);
@@ -1232,10 +1369,14 @@ fn show(mut cx: i32, mut cy: i32) {
             y = y.min(mw.rcWork.bottom - hpx).max(mw.rcWork.top);
         }
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
-        let _ = SetWindowPos(st.back, st.wnd, x, y, wpx, hpx, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        shadow_show(x, y, wpx, hpx, k, alert_r());
+        // posicionar sem mostrar -> desenhar -> mostrar: mostrado antes do desenho, o vidro de trás aparecia por um
+        // instante como ficou na última vez (inteiro) e só depois a animação começava do zero; o alerta parecia abrir,
+        // fechar e abrir de novo
+        let _ = SetWindowPos(st.back, st.wnd, x, y, wpx, hpx, SWP_NOACTIVATE);
         st.open_at = anim::now();
         paint();
+        let _ = SetWindowPos(st.back, st.wnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        shadow_show(x, y, wpx, hpx, k, alert_r());
         let _ = ShowWindow(st.wnd, SW_SHOW);
         ui::frame_clock(st.wnd, WM_AL_FRAME, true);
         let fg = GetForegroundWindow();
@@ -1488,7 +1629,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             if aberto() {
                 paint();
             }
-            if !aberto() || anim::panel_in(anim::now() - st.open_at).done {
+            if !aberto() || abertura(anim::now() - st.open_at).done {
                 ui::frame_clock(h, WM_AL_FRAME, false);
             }
             LRESULT(0)
@@ -1540,6 +1681,22 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                 } else {
                     answer(st.focus == 1, false);
                 }
+            } else if [VK_PRIOR, VK_NEXT, VK_HOME, VK_END].contains(&vk) && info_rolavel() {
+                // a mensagem que não coube (issue #629): uma página por vez, ou até o começo e o fim
+                let pagina = (st.info_h - 16.0).max(16.0);
+                rolar_info(if vk == VK_PRIOR {
+                    -pagina
+                } else if vk == VK_NEXT {
+                    pagina
+                } else if vk == VK_HOME {
+                    -f32::MAX
+                } else {
+                    f32::MAX
+                });
+            } else if vk == VIRTUAL_KEY(b'C' as u16) && GetKeyState(VK_CONTROL.0 as i32) < 0 {
+                // Ctrl+C copia o alerta inteiro (título e mensagem), como na caixa de mensagem do Windows (issue #629)
+                let t = if st.info.is_empty() { st.title.clone() } else { format!("{}\r\n\r\n{}", st.title, st.info) };
+                let _ = comum::util::clipboard_set_text(h, &t);
             } else if [VK_TAB, VK_LEFT, VK_RIGHT, VK_DOWN, VK_UP].contains(&vk) && !st.single {
                 st.focus = if st.id_third != 0 {
                     match st.focus {
@@ -1551,6 +1708,14 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                     1 - st.focus
                 };
                 paint();
+            }
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            // issue #629: a roda rola a mensagem que não coube no alerta (3 linhas por dente, como o Windows)
+            if info_rolavel() {
+                let dentes = ((w_.0 >> 16) as u16 as i16) as f32 / WHEEL_DELTA as f32;
+                rolar_info(-dentes * 48.0);
             }
             LRESULT(0)
         }

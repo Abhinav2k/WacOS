@@ -5,6 +5,7 @@
 mod abrir;
 mod previa; // prévia das janelas no Dock (issue #467)
 mod ampliar;
+mod alerta_bateria; // avisos de bateria nos níveis escolhidos (bateria_aviso1, bateria_aviso2, bateria_cheia)
 mod bateria_barra; // o painel da Bateria na barra de menus
 mod clima_barra; // o painel do Tempo na barra de menus (barra_clima=1)
 mod foco_barra; // o menu do Foco na barra de menus (barra_foco)
@@ -39,6 +40,7 @@ mod espacos;
 mod foto;
 mod fotojanela;
 mod genio;
+mod genio_gpu;
 mod gestos; // três dedos no touchpad (pedido do Discord), gesto_tres_dedos
 mod icns; // .icns do macOS como ícone próprio do Dock
 mod iconpicker;
@@ -65,6 +67,7 @@ mod missioncontrol;
 mod mydockfinder;
 mod mouse_atalhos;
 mod notarapida;
+mod prateleira;
 mod notificacoes;
 mod palco;
 mod papel_din; // papel de parede dinâmico próprio: vídeo, GIF/WebP/APNG, HEIC do macOS, Wallpaper Engine e Lively
@@ -107,6 +110,7 @@ mod som;
 mod sombras;
 mod spot_cursor;
 mod spotlight;
+mod substituir; // Substituições de Texto do macOS (text_replacement=1)
 mod tempo;
 mod tempo_tela; // Tempo de Tela: mede o uso dos apps em segundo plano
 mod ui;

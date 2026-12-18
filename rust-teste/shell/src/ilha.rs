@@ -2272,6 +2272,27 @@ fn shelf_add(p: &str) {
     }
     shelf_save();
 }
+/// a Estante da borda (prateleira.rs) usa a mesma lista
+pub fn estante() -> Vec<String> {
+    s().shelf.clone()
+}
+pub fn estante_adiciona(p: &str) {
+    shelf_add(p);
+}
+pub fn estante_tira(p: &str) {
+    let st = s();
+    let n = st.shelf.len();
+    st.shelf.retain(|x| x != p);
+    if st.shelf.len() != n {
+        shelf_save();
+    }
+}
+/// arrastar um item da Estante da borda para fora (o mesmo do arrasto na Ilha)
+pub fn estante_arrasta(p: &str) {
+    if let Some(i) = s().shelf.iter().position(|x| x == p) {
+        shelf_drag_out(i);
+    }
+}
 fn shelf_icon(rt: &ID2D1RenderTarget, p: &str) -> Option<ID2D1Bitmap> {
     let st = s();
     if let Some(b) = st.shelf_icons.get(p) {
@@ -3059,6 +3080,14 @@ fn timer_start(minutes: f64) {
     log!("ilha: timer de {minutes:.0} min");
     crate::isla_bridge::push_timer(&tr("Timer"), &clock(st.t_total / 1000.0), 1.0, false);
     update();
+}
+/// o Spotlight ("timer 10 min"): false = Ilha desligada, quem chamou usa o Relógio
+pub fn timer_de_fora(segundos: u32) -> bool {
+    if !on() {
+        return false;
+    }
+    px_timer_inicia(segundos);
+    true
 }
 fn timer_stop() {
     let st = s();
@@ -10041,6 +10070,7 @@ fn vidro_pinta() {
     let st = s();
     let k = sc();
     let v = vidro();
+    let abrindo = v.peca.is_none();
     if st.vid.x <= 0.001 && st.vid.t == 0.0 {
         // preto de novo: a próxima abertura monta a peça do tamanho dela
         v.peca = None;
@@ -10060,7 +10090,7 @@ fn vidro_pinta() {
     }
     if let Some(r) = v.peca {
         let pc = crate::backdrop::Piece { r, radius: 0.0, ..Default::default() };
-        crate::backdrop::set_pieces(v.back, wmax() * k, hmax() * k, &[pc], vidro_tinta(), 12.0);
+        crate::backdrop::set_pieces_abrindo(v.back, wmax() * k, hmax() * k, &[pc], vidro_tinta(), 12.0, abrindo);
     }
     // o vidro fica inteiro embaixo do preto: quem faz a troca é o preto do corpo da ilha (que anda no mesmo quadro)
     crate::backdrop::fade(v.back, if st.vid.x > 0.001 { st.a.x.clamp(0.0, 1.0) } else { 0.0 }, 1.0, 0.0, 0.0);

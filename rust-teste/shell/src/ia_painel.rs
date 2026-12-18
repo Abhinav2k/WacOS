@@ -555,6 +555,11 @@ fn fechar() {
     }
     ui::frame_clock(st.g.wnd, WM_IA_QUADRO, false);
     som::glass_hide(&st.g);
+    // apaga a imagem velha enquanto a janela está escondida, como no painel do Wi-Fi: ela guardava o painel inteiro e o
+    // vidro com opacidade total, e o DWM podia mostrá-los por um quadro na próxima abertura (o painel "abre, fecha e abre
+    // de novo")
+    ui::gpu_limpa(&mut st.g.s);
+    crate::backdrop::fade(st.g.back, 0.0, 1.0, 0.0, 0.0);
     st.resumo = None;
     menubar::redesenhar(); // o destaque do item sai
 }

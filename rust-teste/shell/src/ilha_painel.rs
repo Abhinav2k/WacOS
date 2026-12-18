@@ -986,7 +986,7 @@ fn px_timer_inicia(secs: u32) {
     px_recente_add(secs);
     timer_start(secs as f64 / 60.0);
 }
-fn dur_txt(secs: u32) -> String {
+pub(crate) fn dur_txt(secs: u32) -> String {
     let (h, m, s_) = (secs / 3600, secs / 60 % 60, secs % 60);
     let mut v = Vec::new();
     if h > 0 {

@@ -27,6 +27,7 @@ pub mod cjk;
 pub mod ctxmenu;
 pub mod cursor;
 pub mod modernos; // comandos do menu moderno do Windows 11 (issue #559)
+pub mod movimento; // molas analíticas (duracao/bounce) no modelo do liquid-rust / SwiftUI
 pub mod gpu;
 pub mod icones_online;
 pub mod kit; // botão, interruptor, caixa, progresso e segmentos que todos os apps usam
@@ -34,6 +35,7 @@ pub mod idioma;
 pub mod leopard;
 pub mod nomes;
 pub mod palavras; // atalhos de palavra-chave do Spotlight
+pub mod atalhos_proprios; // atalhos próprios de Ajustes > Teclado (opcional)
 pub mod novoarq; // Novo Arquivo (issue #454)
 pub mod pressao;
 pub mod rede;
@@ -42,11 +44,13 @@ pub mod simbolo;
 pub mod siri;
 pub mod whisper;
 pub mod squircle;
+pub mod substituicoes; // a lista das Substituições de Texto
 pub mod tahoe;
 pub mod tema;
 pub mod temperatura;
 pub mod tempodetela;
 pub mod touch_keyboard;
+pub mod unidades; // a tabela do Converter, também usada pelo Spotlight
 pub mod url_busca; // URLs que o Shell aceita buscar (fontes da Ilha)
 pub mod util;
 pub mod vidro;

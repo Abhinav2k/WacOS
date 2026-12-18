@@ -1405,6 +1405,11 @@ unsafe fn layout(l: &mut Level, sc: f32, field_width: Option<i32>) -> (f32, f32)
             if !m.sep && !m.header && m.icon == 0 && m.img == 0 && m.swatch == 0 && m.dots.is_empty() && (!golden() || golden_icon(&m.label)) {
                 m.icon = auto_icon(&m.label);
             }
+            // macOS 27: os menus perderam quase todos os ícones que o Tahoe pôs (também os que o app escolheu, como os
+            // do menu do Finder); só ficam os mesmos poucos de golden_icon
+            if golden() && m.icon != 0 && !golden_icon(&m.label) {
+                m.icon = 0;
+            }
         }
     }
     let (mut has_check, mut has_sub_, mut has_icon) = (false, false, false);
@@ -2491,7 +2496,7 @@ fn run_menu(owner: HWND, items: &mut Vec<MItem>, p: POINT, t_show: u32, field: O
         Some(r) => format!("  menu fechado: escolheu \"{}\" id={}", r.label, r.cmd),
         None => format!("  menu fechado: {}", if s.done { "cancelado (Esc ou clique fora)" } else { "perdeu o foco" }),
     });
-    if res.is_some() {
+    if !SEM_PISCAR.swap(false, Ordering::SeqCst) && res.is_some() {
         blink();
     }
     if !SEM_FADE.swap(false, Ordering::SeqCst) && (demo || !fade_out_async()) {
@@ -2503,6 +2508,12 @@ fn run_menu(owner: HWND, items: &mut Vec<MItem>, p: POINT, t_show: u32, field: O
 }
 pub fn is_open() -> bool {
     ses().is_some()
+}
+/// o próximo menu não pisca o item escolhido: a ação abre na hora (o alerta de Esvaziar Lixeira no Dock, que pelo
+/// Finder já abria sem esperar)
+static SEM_PISCAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn sem_piscar_next() {
+    SEM_PISCAR.store(true, Ordering::SeqCst);
 }
 /// o próximo fechar não esmaece: outro menu abre no lugar
 static SEM_FADE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

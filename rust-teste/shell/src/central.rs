@@ -877,6 +877,22 @@ pub unsafe trait IPolicyConfig: IUnknown {
     fn SetDefaultEndpoint(&self, id: PCWSTR, role: ERole) -> HRESULT;
     fn SetEndpointVisibility(&self, id: PCWSTR, v: i32) -> HRESULT;
 }
+    /// troca a entrada de som (microfone) padrão, em todos os papéis, como nos ajustes de som do Windows
+    pub fn set_default_input(id: &str) {
+        if shell::foto() {
+            return;
+        }
+        unsafe {
+            let Ok(policy) = CoCreateInstance::<_, IPolicyConfig>(&super::CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL) else { return };
+            let requested = wz(id);
+            for role in [eConsole, eMultimedia, eCommunications] {
+                if let Err(e) = policy.SetDefaultEndpoint(pc(&requested), role).ok() {
+                    crate::log!("som: falha ao trocar a entrada: {e}");
+                    return;
+                }
+            }
+        }
+    }
     pub fn set_default_output(id: &str) {
         if shell::foto() {
             return;
@@ -927,7 +943,7 @@ pub unsafe trait IPolicyConfig: IUnknown {
     }
     
 }
-pub(crate) use policy::set_default_output;
+pub(crate) use policy::{set_default_input, set_default_output};
 const CLSID_POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 pub(crate) fn outputs() -> Vec<Out> {
     let mut r = Vec::new();
@@ -998,7 +1014,7 @@ fn wmi_primeiro(sv: &IWbemServices, q: &str) -> Option<IWbemClassObject> {
         o[0].take()
     }
 }
-fn wmi_brilho_le(sv: &IWbemServices) -> f32 {
+pub(crate) fn wmi_brilho_le(sv: &IWbemServices) -> f32 {
     let Some(o) = wmi_primeiro(sv, "SELECT CurrentBrightness FROM WmiMonitorBrightness WHERE Active=TRUE") else { return -1.0 };
     unsafe {
         let mut v = VARIANT::default();
@@ -1867,6 +1883,11 @@ unsafe fn slider(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, t:
     dc.FillEllipse(&ell(pt(x - rad, (t.top + t.bottom) / 2.0), rad, rad), br);
     let s = h * 0.30;
     sym(dc, br, sy, fb, rf(t.left + h * 0.5 - s, (t.top + t.bottom) / 2.0 - s, t.left + h * 0.5 + s, (t.top + t.bottom) / 2.0 + s), p.knob_icon);
+}
+/// o mesmo controle de volume do Sequoia da Central de Controle, para o menu Som da barra (as cores e o desenho iguais)
+pub(crate) unsafe fn slider_som(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: RectF, v: f32, sy: &str) {
+    let p = colors();
+    slider(dc, br, &p, t, v.clamp(0.0, 1.0), sy, 0xE767);
 }
 /// trilho #E8E8E8 (claro) / #232323 (escuro), lido do ControlCenter.car (guia, seção 21)
 fn track_color() -> Cor {

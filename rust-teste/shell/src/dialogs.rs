@@ -444,17 +444,40 @@ struct Request {
     name: String,
     folder: String,
 }
-fn read(dlg: HWND) -> Request {
-    let mut r = Request { dlg: hk(dlg), owner: hk(unsafe { GetWindow(dlg, GW_OWNER).unwrap_or_default() }), mode: 0, types: Vec::new(), ty: 0, name: String::new(), folder: String::new() };
-    let ok = text(dlg_item(dlg, IDOK_)).to_lowercase();
-    let combo = type_combo(dlg);
-    // o texto do OK no idioma do Windows (em coreano a janela de Salvar abria o Finder em modo Abrir)
+// A ausência do seletor de formatos também ocorre em Abrir, inclusive enquanto
+// o programa monta o diálogo. Sem um sinal positivo, a janela original decide.
+fn initial_mode(ok: &str, has_types: bool, folder_only: bool) -> Option<i32> {
+    if folder_only {
+        return Some(2);
+    }
     let has = |ws: &[&str]| ws.iter().any(|w_| ok.contains(w_));
     if has(&["salv", "save", "저장", "保存", "guard", "enregistr", "speicher", "сохран", "zapisz", "kaydet"]) {
-        r.mode = 1;
-    } else if has(&["pasta", "folder", "폴더", "フォルダー", "文件夹", "資料夾", "carpeta", "dossier", "ordner", "cartella", "папк", "klasör"]) || combo.0.is_null() {
-        r.mode = 2;
+        Some(1)
+    } else if has(&["pasta", "folder", "폴더", "フォルダー", "文件夹", "資料夾", "carpeta", "dossier", "ordner", "cartella", "папк", "klasör"]) {
+        Some(2)
+    } else {
+        has_types.then_some(0)
     }
+}
+
+#[test]
+fn missing_types_do_not_turn_open_into_a_folder_picker() {
+    assert_eq!(initial_mode("открыть", false, false), None);
+    assert_eq!(initial_mode("import", false, false), None);
+    assert_eq!(initial_mode("", false, false), None);
+    assert_eq!(initial_mode("открыть", true, false), Some(0));
+    assert_eq!(initial_mode("выбор папки", false, false), Some(2));
+    assert_eq!(initial_mode("select folder", true, false), Some(2));
+    assert_eq!(initial_mode("ok", false, true), Some(2));
+    assert_eq!(initial_mode("сохранить", false, false), Some(1));
+}
+
+fn read(dlg: HWND) -> Option<Request> {
+    let ok = text(dlg_item(dlg, IDOK_)).to_lowercase();
+    let combo = type_combo(dlg);
+    let ne = name_edit(dlg);
+    let mode = initial_mode(&ok, !combo.0.is_null(), ne.0.is_null() && !folder_edit(dlg).0.is_null())?;
+    let mut r = Request { dlg: hk(dlg), owner: hk(unsafe { GetWindow(dlg, GW_OWNER).unwrap_or_default() }), mode, types: Vec::new(), ty: 0, name: String::new(), folder: String::new() };
     if !combo.0.is_null() {
         // "Imagens (*.png;*.jpg)" → descrição + padrões; com tempo-limite (o combo é do programa que pediu a janela)
         let ms = TEXT_MS.with(|t| t.get());
@@ -491,15 +514,11 @@ fn read(dlg: HWND) -> Request {
     if r.mode == 0 && item(dlg, 1148).0.is_null() && item(dlg, 1152).0.is_null() && !float_combos(dlg).0 .0.is_null() {
         r.mode = 1;
     }
-    let ne = name_edit(dlg);
-    if ne.0.is_null() && !folder_edit(dlg).0.is_null() {
-        r.mode = 2;
-    }
     if !ne.0.is_null() {
         r.name = text(ne);
     }
     r.folder = current_folder(dlg, None);
-    r
+    Some(r)
 }
 fn file_name(p: &str) -> &str {
     p.rsplit('\\').next().unwrap_or(p)
@@ -520,6 +539,57 @@ fn send_ok(dlg: HWND) {
     unsafe {
         let _ = SendMessageTimeoutW(dlg, WM_COMMAND, WPARAM(IDOK_ as usize), LPARAM(dlg_item(dlg, IDOK_).0 as isize), SMTO_NORMAL, 10000, None);
     }
+}
+fn is_file_view_control_type(ct: i32) -> bool {
+    ct == UIA_ListControlTypeId.0 || ct == UIA_DataGridControlTypeId.0 || ct == UIA_TableControlTypeId.0
+}
+fn format_multi_names(paths: &[String], common_dir: bool) -> String {
+    if common_dir {
+        paths.iter().map(|p| format!("\"{}\"", file_name(p))).collect::<Vec<_>>().join(" ")
+    } else {
+        paths.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(" ")
+    }
+}
+fn all_same_dir(paths: &[String]) -> Option<String> {
+    let first = paths.first()?;
+    let dir = dir_of(first);
+    if dir.is_empty() {
+        return None;
+    }
+    if paths.iter().all(|p| same_folder(&dir_of(p), &dir)) {
+        Some(dir)
+    } else {
+        None
+    }
+}
+fn navigate_original_dir(dlg: HWND, edit: HWND, dir: &str) -> bool {
+    if dir.is_empty() {
+        return false;
+    }
+    let mut por_nome = false;
+    let atual = current_folder(dlg, Some(&mut por_nome));
+    let mut ja_nela = !por_nome && same_folder(&atual, dir);
+    log!("  original em '{atual}'{}; escolhida '{dir}'", if por_nome { " (pelo nome)" } else { "" });
+    if ja_nela {
+        return true;
+    }
+    if entra_pela_barra(dlg, dir) {
+        log!("  original na pasta escolhida pela barra de endereço");
+        return true;
+    }
+    poe_texto(dlg, edit, dir);
+    send_ok(dlg);
+    let mut entrou = false;
+    let ate = unsafe { GetTickCount64() } + 10000; // pasta do OneDrive/rede e programa ocupado podem demorar
+    while unsafe { IsWindow(dlg).as_bool() } && !entrou && unsafe { GetTickCount64() } < ate {
+        std::thread::sleep(Duration::from_millis(40));
+        if responde(dlg, 2000) {
+            entrou = same_folder(&current_folder(dlg, None), dir);
+        }
+    }
+    ja_nela = entrou;
+    log!("  original na pasta escolhida: {} (está em '{}')", if ja_nela { "sim" } else { "não (vai o caminho inteiro)" }, current_folder(dlg, None));
+    ja_nela
 }
 fn finish(r: &Request, paths: &[String], ty: i32) {
     let dlg = hw(r.dlg);
@@ -567,44 +637,25 @@ fn finish(r: &Request, paths: &[String], ty: i32) {
     }
     let mut value = paths[0].clone();
     if paths.len() > 1 {
-        // vários: entra na pasta e depois lista os nomes entre aspas
-        poe_texto(dlg, edit, paths[0].rsplit_once('\\').map(|x| x.0).unwrap_or(""));
-        send_ok(dlg);
-        value = paths.iter().map(|p| format!("\"{}\" ", file_name(p))).collect();
+        // vários: entra na pasta comum (quando todas são da mesma pasta) e lista os nomes entre aspas
+        if let Some(dir) = all_same_dir(paths) {
+            let entrou = navigate_original_dir(dlg, edit, &dir);
+            if !unsafe { IsWindow(dlg).as_bool() } {
+                return;
+            }
+            value = format_multi_names(paths, entrou);
+        } else {
+            value = format_multi_names(paths, false);
+        }
     } else if r.mode != 2 && edit == name_edit(dlg) {
         // um só: a original entra antes na pasta escolhida e recebe só o nome (Photoshop, Figma montam o destino com a
         // pasta da janela: issue #15). Já "na" pasta só vale com o caminho lido na barra (pelo nome pode ser outra)
         let dir = dir_of(&paths[0]);
-        let mut por_nome = false;
-        let atual = current_folder(dlg, Some(&mut por_nome));
-        let mut ja_nela = !por_nome && same_folder(&atual, &dir);
-        log!("  original em '{atual}'{}; escolhida '{dir}'", if por_nome { " (pelo nome)" } else { "" });
-        if ja_nela {
+        if navigate_original_dir(dlg, edit, &dir) {
             value = file_name(&paths[0]).to_string();
         }
-        if !dir.is_empty() && !ja_nela && entra_pela_barra(dlg, &dir) {
-            log!("  original na pasta escolhida pela barra de endereço");
-            value = file_name(&paths[0]).to_string();
-            ja_nela = true;
-        }
-        if !dir.is_empty() && !ja_nela {
-            poe_texto(dlg, edit, &dir);
-            send_ok(dlg);
-            let mut entrou = false;
-            let ate = unsafe { GetTickCount64() } + 10000; // pasta do OneDrive/rede e programa ocupado podem demorar
-            while unsafe { IsWindow(dlg).as_bool() } && !entrou && unsafe { GetTickCount64() } < ate {
-                std::thread::sleep(Duration::from_millis(40));
-                if responde(dlg, 2000) {
-                    entrou = same_folder(&current_folder(dlg, None), &dir);
-                }
-            }
-            if !unsafe { IsWindow(dlg).as_bool() } {
-                return;
-            }
-            if entrou {
-                value = file_name(&paths[0]).to_string(); // sem confirmar a pasta, segue com o caminho inteiro
-            }
-            log!("  original na pasta escolhida: {} (está em '{}')", if entrou { "sim" } else { "não (vai o caminho inteiro)" }, current_folder(dlg, None));
+        if !unsafe { IsWindow(dlg).as_bool() } {
+            return;
         }
     }
     // a janela pode refazer o campo do nome ao trocar de pasta: o de antes já não vale
@@ -708,26 +759,46 @@ fn finish(r: &Request, paths: &[String], ty: i32) {
         break;
     }
 }
-/// o programa aceita vários arquivos? A lista de itens da original diz (SelectionPattern)
+/// o programa aceita vários arquivos? A lista/grade de itens (Items View pode ser List, DataGrid ou Table) diz
 fn allows_multiple(dlg: HWND) -> bool {
+    const LVS_SINGLESEL: u32 = 0x0004;
     let mut multi = false;
+    let mut saw_view = false;
     unsafe {
         let co = CoInitializeEx(None, COINIT_MULTITHREADED);
         if let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) {
-            if let Ok(root) = uia.ElementFromHandle(dlg) {
-                let v = VARIANT::from(UIA_ListControlTypeId.0);
-                if let Ok(cond) = uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &v) {
-                    if let Ok(arr) = root.FindAll(TreeScope_Descendants, &cond) {
-                        for i in 0..arr.Length().unwrap_or(0) {
-                            let Ok(e) = arr.GetElement(i) else { continue };
-                            if let Ok(sp) = e.GetCurrentPatternAs::<IUIAutomationSelectionPattern>(UIA_SelectionPatternId) {
-                                if sp.CurrentCanSelectMultiple().is_ok_and(|b| b.as_bool()) {
-                                    multi = true;
-                                    break;
+            let v = VARIANT::from(true);
+            if let Ok(cond) = uia.CreatePropertyCondition(UIA_IsSelectionPatternAvailablePropertyId, &v) {
+                for tentativa in 0..5 {
+                    if let Ok(root) = uia.ElementFromHandle(dlg) {
+                        if let Ok(arr) = root.FindAll(TreeScope_Descendants, &cond) {
+                            for i in 0..arr.Length().unwrap_or(0) {
+                                let Ok(e) = arr.GetElement(i) else { continue };
+                                if !e.CurrentControlType().is_ok_and(|ct| is_file_view_control_type(ct.0)) {
+                                    continue;
+                                }
+                                saw_view = true;
+                                if let Ok(sp) = e.GetCurrentPatternAs::<IUIAutomationSelectionPattern>(UIA_SelectionPatternId) {
+                                    if sp.CurrentCanSelectMultiple().is_ok_and(|b| b.as_bool()) {
+                                        multi = true;
+                                        break;
+                                    }
                                 }
                             }
                         }
                     }
+                    if multi || saw_view || !IsWindow(dlg).as_bool() || tentativa == 4 {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+            }
+        }
+        if !saw_view && !multi {
+            for c in children(dlg) {
+                if class_of(c) == "SysListView32" && (GetWindowLongW(c, GWL_STYLE) as u32 & LVS_SINGLESEL) == 0 {
+                    multi = true;
+                    break;
                 }
             }
         }
@@ -1019,7 +1090,11 @@ unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: 
     if !shared(|s| s.busy.insert(k)) {
         return;
     }
-    let r = read(hwnd);
+    let Some(r) = read(hwnd) else {
+        shared(|s| s.busy.remove(&k));
+        unveil(hwnd);
+        return;
+    };
     mark(hwnd, true); // a barra do Mac do programa some com ela
     let mut orig = RECT::default();
     let _ = GetWindowRect(hwnd, &mut orig);
@@ -1112,4 +1187,40 @@ pub fn stop() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod dialogs_tests {
+    use super::*;
+
+    #[test]
+    fn file_view_control_types_accept_list_datagrid_and_table() {
+        assert!(is_file_view_control_type(UIA_ListControlTypeId.0));
+        assert!(is_file_view_control_type(UIA_DataGridControlTypeId.0));
+        assert!(is_file_view_control_type(UIA_TableControlTypeId.0));
+        assert!(!is_file_view_control_type(UIA_ComboBoxControlTypeId.0));
+        assert!(!is_file_view_control_type(UIA_TreeControlTypeId.0));
+        assert!(!is_file_view_control_type(UIA_EditControlTypeId.0));
+    }
+
+    #[test]
+    fn formats_multi_file_names_without_trailing_space() {
+        let same = vec![r"C:\Photos\a.png".to_string(), r"C:\Photos\b.jpg".to_string()];
+        assert_eq!(format_multi_names(&same, true), "\"a.png\" \"b.jpg\"");
+
+        let mixed = vec![r"C:\x\a.png".to_string(), r"D:\y\b.jpg".to_string()];
+        assert_eq!(format_multi_names(&mixed, false), "\"C:\\x\\a.png\" \"D:\\y\\b.jpg\"");
+    }
+
+    #[test]
+    fn detects_common_directory_across_selected_files() {
+        let same = vec![r"c:\Pics\one.png".to_string(), r"C:\pics\two.jpg".to_string()];
+        assert_eq!(all_same_dir(&same).as_deref(), Some(r"c:\Pics"));
+
+        let root_drive = vec![r"C:\one.txt".to_string(), r"C:\two.txt".to_string()];
+        assert_eq!(all_same_dir(&root_drive).as_deref(), Some(r"C:\"));
+
+        let mixed = vec![r"C:\a\one.txt".to_string(), r"C:\b\two.txt".to_string()];
+        assert_eq!(all_same_dir(&mixed), None);
+    }
 }

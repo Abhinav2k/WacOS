@@ -719,7 +719,53 @@ pub fn side_panel_r() -> f32 {
     19.0
 }
 /// PR #343: os ícones do Google Drive e do OneDrive (traço fino, como os outros da barra lateral), em SVG
+pub unsafe fn draw_sync(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, status: crate::nuvem::Estado, x: f32, y: f32) {
+    use crate::nuvem::Estado::*;
+    let bb = br(b);
+    let white = rgb(255,255,255,1.0);
+    let green = rgb(20,163,86,1.0);
+    let bg = match status {
+        Nuvem => rgb(138,138,143,1.0),
+        Local | Fixo => green,
+        Erro => rgb(226,59,54,1.0),
+        Aviso | Pausa => rgb(225,144,14,1.0),
+        Transferindo => rgb(20,123,238,1.0),
+    };
+    b.SetColor(&bg);
+    rt.FillEllipse(&ell(pt(x,y),5.5,5.5),b);
+    b.SetColor(&white);
+    match status {
+        Nuvem => {
+            rt.FillEllipse(&ell(pt(x,y-0.6),2.1,2.1),b);
+            fill_rr(rt,b,rf(x-3.6,y-1.0,x+3.6,y+1.9),1.45,white);
+        }
+        Local | Fixo => {
+            if status == Local {
+                rt.FillEllipse(&ell(pt(x,y),4.6,4.6),b);
+                b.SetColor(&green);
+            }
+            polyline(rt,&bb,&[pt(x-2.6,y),pt(x-0.7,y+1.9),pt(x+2.7,y-1.8)],1.35,false);
+        }
+        Transferindo => for d in [-1.0,1.0] {
+            polyline(rt,&bb,&[pt(x-2.8*d,y-1.3*d),pt(x+2.7*d,y-1.3*d),pt(x+1.1*d,y-3.0*d)],1.1,false);
+        },
+        Pausa => for d in [-1.4,1.4] { line(rt,&bb,x+d,y-2.2,x+d,y+2.2,1.4); },
+        Erro | Aviso => {
+            line(rt,&bb,x,y-2.9,x,y+0.6,1.35);
+            rt.FillEllipse(&ell(pt(x,y+2.7),0.8,0.8),b);
+        }
+    }
+}
+
 unsafe fn draw_cloud_brand(rt: &ID2D1RenderTarget, cloud: u8, cx: f32, cy: f32, modern: bool) -> bool {
+    if cloud == 4 {
+        let Ok(b) = rt.CreateSolidColorBrush(&rgb(56,151,255,1.0),None) else {return false};
+        for (x,y) in [(-3.7,-4.5),(3.7,-4.5),(-3.7,0.4),(3.7,0.4),(0.0,5.3)] {
+            let (x,y) = (cx+x,cy+y);
+            fill_poly(rt,&br(&b),&[pt(x-3.5,y),pt(x,y-2.2),pt(x+3.5,y),pt(x,y+2.2)]);
+        }
+        return true;
+    }
     const GOOGLE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3897FF" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M 8.28,5.03 Q 8.90,3.95 10.15,3.95 L 13.85,3.95 Q 15.10,3.95 15.72,5.03 L 20.68,13.61 Q 21.30,14.69 20.68,15.77 L 18.82,18.98 Q 18.20,20.06 16.95,20.06 L 7.05,20.06 Q 5.80,20.06 5.18,18.98 L 3.32,15.77 Q 2.70,14.69 3.32,13.61 Z"/><path d="M 9.06,4.22 L 15.10,14.69"/><path d="M 5.96,19.79 L 12.00,9.32"/><path d="M 20.99,14.69 L 8.90,14.69"/></svg>"##;
     const ONEDRIVE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3897FF" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M 6.45,18.40 A 4.45,4.45 0 1,1 6.69,9.51 A 5.75,5.75 0 0,1 17.83,11.02 A 3.70,3.70 0 1,1 18.25,18.40 Z"/><path d="M 6.69,9.51 Q 8.19,9.59 21.32,16.77"/><path d="M 2.94,16.69 Q 16.34,11.19 17.83,11.02"/></svg>"##;
     if cloud != 1 && cloud != 3 {
@@ -1365,6 +1411,14 @@ pub fn dim_color(mut c: D2D1_COLOR_F, hidden: bool, factor: f32) -> D2D1_COLOR_F
     }
     c
 }
+fn thumbnail_in_view(rect: RectF) -> bool {
+    if s().thumb_frame.is_none() {
+        return true;
+    }
+    let content = content_rect();
+    rect.right > content.left && rect.left < content.right && rect.bottom > content.top && rect.top < content.bottom
+}
+
 unsafe fn draw_entry_icon_raw(rt: &ID2D1RenderTarget, e: &Entry, ir: RectF, b: &ID2D1SolidColorBrush) {
     let tahoe = s().tahoe;
     if e.dir && is_drive_root(&e.path) {
@@ -1405,9 +1459,13 @@ unsafe fn draw_entry_icon_raw(rt: &ID2D1RenderTarget, e: &Entry, ir: RectF, b: &
             }
             draw_document(rt, ir, &e.name, b);
         }
-    } else if !s().requested.contains(&key) {
-        s().requested.insert(key.clone());
-        crate::request_thumb(&e.path, &key, (thumb_bucket() as f32 * s().scale).round() as i32);
+    } else {
+        if thumbnail_in_view(ir) {
+            crate::request_thumb(&e.path, &key, (thumb_bucket() as f32 * s().scale).round() as i32, false);
+        }
+        if s().thumbnail_cache {
+            draw_document(rt, ir, &e.name, b);
+        }
     }
 }
 pub unsafe fn draw_entry_icon(rt: &ID2D1RenderTarget, e: &Entry, ir: RectF, b: &ID2D1SolidColorBrush) {
@@ -1460,11 +1518,14 @@ pub unsafe fn draw_big_icon_raw(rt: &ID2D1RenderTarget, e: &Entry, bx: RectF, b:
             rt.DrawBitmap(&bmp, Some(&rf(cx - w_ / 2.0, cy - h / 2.0, cx + w_ / 2.0, cy + h / 2.0)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
             return;
         }
-        if !s().requested.contains(&q) {
-            s().images.retain(|k, _| !k.ends_with("|Q"));
+        if !s().requested.contains(&q) && !s().kinds.contains_key(&q) {
+            let old: Vec<_> = s().images.keys().filter(|k| k.ends_with("|Q")).cloned().collect();
+            for key in old {
+                s().images.remove(&key);
+                s().img_born.remove(&key);
+            }
             s().requested.retain(|k| !k.ends_with("|Q"));
-            s().requested.insert(q.clone());
-            crate::request_thumb(&e.path, &q, 2560);
+            crate::request_thumb(&e.path, &q, 2560, true);
         }
     }
     if let Some(Some(bmp)) = crate::image_for(&big) {
@@ -1481,9 +1542,8 @@ pub unsafe fn draw_big_icon_raw(rt: &ID2D1RenderTarget, e: &Entry, bx: RectF, b:
     }
     draw_entry_icon_raw(rt, e, bx, b); // enquanto não chega (ou se não houver miniatura)
     let doc = matches!(s().kinds.get(&e.key()), Some(thumbs::Kind::Document | thumbs::Kind::Folder)) || s().kinds.contains_key(&big);
-    if !doc && !s().requested.contains(&big) {
-        s().requested.insert(big.clone());
-        crate::request_thumb(&e.path, &big, (512.0 * s().scale).round() as i32);
+    if !doc && (s().ql || thumbnail_in_view(bx)) {
+        crate::request_thumb(&e.path, &big, (512.0 * s().scale).round() as i32, true);
     }
 }
 pub unsafe fn draw_big_icon(rt: &ID2D1RenderTarget, e: &Entry, bx: RectF, b: &ID2D1SolidColorBrush) {
@@ -1543,6 +1603,17 @@ pub fn free_size(n: u64) -> String {
     let dec = if k > 1 { from_w(&sep[..k as usize - 1]) } else { ".".into() };
     format!("{:.1} {uni}", num).replace('.', &dec)
 }
+/// Formata espaço livre/total já sondado (sem chamadas de disco na thread da UI).
+pub fn format_drive_info(drive_type: u32, free_bytes: u64, total_bytes: u64, curto: bool) -> String {
+    if (drive_type != 3 && drive_type != 2) || total_bytes == 0 {
+        return String::new();
+    }
+    if curto {
+        cf!(tr("%ls disponíveis"), free_size(free_bytes))
+    } else {
+        cf!(tr("%ls disponíveis de %ls"), free_size(free_bytes), byte_size(total_bytes))
+    }
+}
 /// issue #60: o espaço dos discos ("120 GB disponíveis de 476 GB"). Só discos locais.
 pub fn drive_info(path: &str) -> String {
     drive_info_k(path, false)
@@ -1550,6 +1621,21 @@ pub fn drive_info(path: &str) -> String {
 /// curto: só o livre (embaixo do ícone)
 pub fn drive_info_k(path: &str, curto: bool) -> String {
     if !is_drive_root(path) || !path.ends_with('\\') {
+        return String::new();
+    }
+    if !crate::modo_foto() && s_pronto() && !s().hwnd.0.is_null() {
+        let Some(root) = crate::listing::normalize_drive_root(path) else { return String::new() };
+        let now = unsafe { GetTickCount() };
+        if let Some(meta) = s().drive_cache.get(&root) {
+            if now.wrapping_sub(meta.probed_at_ms) > 15_000 {
+                crate::listing::request_drive_probe(s().hwnd, &root, false);
+            }
+            if !meta.exists {
+                return String::new();
+            }
+            return format_drive_info(meta.drive_type, meta.free_bytes, meta.total_bytes, curto);
+        }
+        crate::listing::request_drive_probe(s().hwnd, &root, false);
         return String::new();
     }
     let pw = wz(path);
@@ -1562,17 +1648,21 @@ pub fn drive_info_k(path: &str, curto: bool) -> String {
         if comum::windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(pc(&pw), Some(&mut fr), Some(&mut total), None).is_err() || total == 0 {
             return String::new();
         }
-        if curto {
-            cf!(tr("%ls disponíveis"), free_size(fr))
-        } else {
-            cf!(tr("%ls disponíveis de %ls"), free_size(fr), byte_size(total))
-        }
+        format_drive_info(t, fr, total, curto)
     }
 }
 pub fn size_text(e: &Entry) -> String {
     if e.dir {
         let d = drive_info(&e.path);
-        return if d.is_empty() { "--".into() } else { d };
+        if !d.is_empty() {
+            return d;
+        }
+        if s().calc_folder_sizes {
+            if let Some(&sz) = s().folder_sizes.get(&e.path.to_lowercase()) {
+                return byte_size(sz);
+            }
+        }
+        return "--".into();
     }
     byte_size(e.size)
 }
@@ -1686,5 +1776,14 @@ mod testes_nome {
     fn espaco_minusculo_nao_quebra() {
         assert_eq!(middle_trim("abcdefghij.txt", 3.0, w), "\u{2026}");
         assert!(w(&middle_trim("abcdefghij.txt", 30.0, w)) <= 30.0);
+    }
+    #[test]
+    fn format_drive_info_skips_remote_and_formats_local() {
+        assert_eq!(super::format_drive_info(4, 1024, 2048, false), "");
+        assert_eq!(super::format_drive_info(3, 0, 0, true), "");
+        let short = super::format_drive_info(3, 10 * 1024 * 1024 * 1024, 100 * 1024 * 1024 * 1024, true);
+        assert!(!short.is_empty());
+        let long = super::format_drive_info(2, 10 * 1024 * 1024 * 1024, 100 * 1024 * 1024 * 1024, false);
+        assert!(long.len() > short.len());
     }
 }

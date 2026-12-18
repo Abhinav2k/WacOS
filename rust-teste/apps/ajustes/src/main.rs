@@ -10,6 +10,7 @@
 
 mod acessibilidade;
 mod accessibility_keyboard;
+mod busca;
 mod excluidas;
 mod backup;
 mod impressoras;
@@ -33,6 +34,7 @@ mod w_notif;
 mod w_priv;
 mod w_rede;
 mod w_som;
+mod w_subst; // Substituições de Texto
 mod w_tela;
 mod w_tempo;
 mod w_teste;
@@ -68,6 +70,7 @@ use comum::windows::Win32::UI::Shell::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
 
+use busca::{Alvo, Consulta, IndicePainel, Resultado};
 use modelo::*;
 use paginas::*;
 use paginas3::{open_update_page, sidebar_index_for, sidebar_items, symbol_for};
@@ -110,6 +113,7 @@ const T_REFRESH: usize = 1;
 const T_CARET: usize = 3;
 const T_FRENTE: usize = 4;
 const T_BARRA: usize = 5;
+const T_BUSCA: usize = 6;
 const T_SLIDE: usize = 0x534C;
 
 /// Mola criticamente amortecida para rolagem suave (conteúdo e barra lateral), independente da taxa de atualização
@@ -289,6 +293,7 @@ struct Pal {
 struct Fonts {
     body: IDWriteTextFormat,
     side: IDWriteTextFormat,
+    busca_titulo: IDWriteTextFormat,
     small: IDWriteTextFormat,
     bold: IDWriteTextFormat,
     title: IDWriteTextFormat,
@@ -304,6 +309,7 @@ struct Fonts {
     lf_b: IDWriteTextFormat,
     lf_s: IDWriteTextFormat,
     lf_sc: IDWriteTextFormat,
+    lf_busca_titulo: IDWriteTextFormat,
     lf_t: IDWriteTextFormat,
 }
 /// as medidas que mudam com o tema (ApplyWindowTheme)
@@ -316,6 +322,12 @@ struct M {
     search_y: f32,
     account_y: f32,
 }
+struct FocoBusca {
+    alvo: Alvo,
+    revelar: bool,
+    area: Option<RectF>,
+}
+
 struct App {
     hwnd: HWND,
     rt: Option<ID2D1RenderTarget>,
@@ -342,13 +354,22 @@ struct App {
     hits: Vec<Hit>,
     drag: (i32, i32, RectF),
     slider_preview: Option<f32>,
-    toggle_anim: HashMap<String, (std::time::Instant, bool)>,
-    side_visible: Vec<usize>,
+    /// animações das chaves (posição do pino 0..1 dirigida por mola analítica) e o instante do último passo
+    toggle_anim: HashMap<String, (comum::movimento::Animado, std::time::Instant)>,
+    side_visible: ResultadosBusca,
+    side_desenhada: ResultadosBusca,
+    timer_busca: bool,
+    busca_controles: bool,
+    search_query: String,
+    foco_busca: Option<FocoBusca>,
     barra_ate: u32,
     barra_hover: bool,
     barra_pega: f32,
     tile_bare: bool,
     foto: Option<(f32, f32)>,
+    /// Fingerprint of the page as last painted by an idle refresh; None after any other paint.
+    shown_fp: Option<u64>,
+    pending_fp: Option<u64>,
 }
 static A: Global<Option<App>> = Global::new(None);
 fn a() -> &'static mut App {
@@ -364,12 +385,293 @@ pub fn modo_foto() -> bool {
 static SETTINGS: Global<BTreeMap<String, String>> = Global::new(BTreeMap::new());
 static SETTINGS_PATH: Global<String> = Global::new(String::new());
 static SLIDE: Global<(bool, u32, String)> = Global::new((false, 0, String::new())); // arrastando, último envio, chave pendente
+
+#[derive(Default)]
+struct SettingsWriterState {
+    pending: BTreeMap<String, String>,
+    in_flight: BTreeMap<String, String>,
+    failed: BTreeMap<String, String>,
+    generation: u64,
+    flushed_generation: u64,
+    writing: bool,
+    flush_seq: u64,
+    shutdown: bool,
+}
+
+impl SettingsWriterState {
+    fn enqueue(&mut self, k: String, v: String) {
+        self.pending.insert(k, v);
+        self.generation += 1;
+    }
+
+    fn take_batch(&mut self) -> Option<(BTreeMap<String, String>, u64)> {
+        if self.failed.is_empty() && self.pending.is_empty() {
+            return None;
+        }
+        let mut batch = std::mem::take(&mut self.failed);
+        for (k, v) in std::mem::take(&mut self.pending) {
+            batch.insert(k, v);
+        }
+        self.in_flight = batch.clone();
+        self.writing = true;
+        Some((batch, self.generation))
+    }
+
+    fn finish_ok(&mut self, batch_gen: u64) {
+        self.in_flight.clear();
+        self.writing = false;
+        self.flushed_generation = self.flushed_generation.max(batch_gen);
+    }
+
+    fn finish_err(&mut self, batch: BTreeMap<String, String>) {
+        self.failed = batch;
+        self.in_flight.clear();
+        self.writing = false;
+    }
+
+    fn overlay(&self, map: &mut BTreeMap<String, String>) {
+        for (k, v) in &self.failed {
+            map.insert(k.clone(), v.clone());
+        }
+        for (k, v) in &self.in_flight {
+            map.insert(k.clone(), v.clone());
+        }
+        for (k, v) in &self.pending {
+            map.insert(k.clone(), v.clone());
+        }
+    }
+
+    fn is_idle(&self) -> bool {
+        !self.writing && self.pending.is_empty() && self.failed.is_empty()
+    }
+}
+
+struct SettingsSaverInner {
+    state: std::sync::Mutex<SettingsWriterState>,
+    cv: std::sync::Condvar,
+}
+
+struct SettingsSaver {
+    inner: std::sync::Arc<SettingsSaverInner>,
+    thread: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl SettingsSaver {
+    fn with_hooks<W, N>(write_fn: W, notify_fn: N) -> Self
+    where
+        W: Fn(&BTreeMap<String, String>) -> std::io::Result<()> + Send + 'static,
+        N: Fn(&BTreeMap<String, String>) + Send + 'static,
+    {
+        let inner = std::sync::Arc::new(SettingsSaverInner {
+            state: std::sync::Mutex::new(SettingsWriterState::default()),
+            cv: std::sync::Condvar::new(),
+        });
+        let worker_inner = inner.clone();
+        let handle = std::thread::Builder::new()
+            .name("settings-saver".into())
+            .spawn(move || {
+                let mut backoff_ms = 250u64;
+                loop {
+                    let (batch, batch_gen) = {
+                        let mut st = worker_inner.state.lock().unwrap();
+                        loop {
+                            if let Some(next) = st.take_batch() {
+                                break next;
+                            }
+                            if st.shutdown {
+                                return;
+                            }
+                            st = worker_inner.cv.wait(st).unwrap();
+                        }
+                    };
+                    match write_fn(&batch) {
+                        Ok(()) => {
+                            backoff_ms = 250;
+                            {
+                                let mut st = worker_inner.state.lock().unwrap();
+                                st.finish_ok(batch_gen);
+                                worker_inner.cv.notify_all();
+                            }
+                            notify_fn(&batch);
+                        }
+                        Err(e) => {
+                            let w = wz(&format!("WacOS Ajustes: não foi possível gravar ajustes.txt ({e})\n"));
+                            unsafe { comum::windows::Win32::System::Diagnostics::Debug::OutputDebugStringW(pc(&w)) };
+                            let wait_dur = std::time::Duration::from_millis(backoff_ms);
+                            backoff_ms = (backoff_ms * 2).min(5000);
+                            let mut st = worker_inner.state.lock().unwrap();
+                            st.finish_err(batch);
+                            let seen_flush = st.flush_seq;
+                            worker_inner.cv.notify_all();
+                            if st.shutdown {
+                                return;
+                            }
+                            if !st.pending.is_empty() {
+                                continue;
+                            }
+                            let _ = worker_inner
+                                .cv
+                                .wait_timeout_while(st, wait_dur, |s| {
+                                    s.pending.is_empty() && s.flush_seq == seen_flush && !s.shutdown
+                                })
+                                .unwrap();
+                        }
+                    }
+                }
+            })
+            .ok();
+        Self {
+            inner,
+            thread: std::sync::Mutex::new(handle),
+        }
+    }
+
+    fn new(path: std::path::PathBuf) -> Self {
+        Self::with_hooks(
+            move |batch| {
+                ajustes::atualizar_lendo(&path, |m| {
+                    for (k, v) in batch {
+                        m.insert(k.clone(), v.clone());
+                    }
+                })
+                .map(|_| ())
+            },
+            notify_shell_batch,
+        )
+    }
+
+    fn enqueue(&self, k: String, v: String) {
+        let mut st = self.inner.state.lock().unwrap();
+        st.enqueue(k, v);
+        self.inner.cv.notify_all();
+    }
+
+    fn overlay(&self, map: &mut BTreeMap<String, String>) {
+        let st = self.inner.state.lock().unwrap();
+        st.overlay(map);
+    }
+
+    fn flush(&self, timeout: std::time::Duration) -> bool {
+        let deadline = std::time::Instant::now() + timeout;
+        let mut st = self.inner.state.lock().unwrap();
+        let target = st.generation;
+        st.flush_seq = st.flush_seq.wrapping_add(1);
+        self.inner.cv.notify_all();
+        while st.flushed_generation < target || !st.is_idle() {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let (next_st, res) = self
+                .inner
+                .cv
+                .wait_timeout(st, deadline.saturating_duration_since(now))
+                .unwrap();
+            st = next_st;
+            if res.timed_out() && (st.flushed_generation < target || !st.is_idle()) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+impl Drop for SettingsSaver {
+    fn drop(&mut self) {
+        {
+            let mut st = self.inner.state.lock().unwrap();
+            st.shutdown = true;
+            self.inner.cv.notify_all();
+        }
+        if let Some(handle) = self.thread.lock().unwrap().take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+static SETTINGS_SAVER: std::sync::OnceLock<std::sync::Mutex<Option<(String, SettingsSaver)>>> =
+    std::sync::OnceLock::new();
+
+fn shell_mudaram_msg() -> u32 {
+    static MSG_ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MSG_ID.get_or_init(|| unsafe { RegisterWindowMessageW(w!("ShellAjustesMudaram")) })
+}
+
+fn notify_shell_batch(batch: &BTreeMap<String, String>) {
+    let Some(sh) = paginas2::shell_msg_window() else { return };
+    let sender = HWND_ATOM.load(Ordering::Relaxed) as usize;
+    let mut fallback = false;
+    for (k, v) in batch {
+        let kv = wz(&format!("{k}={v}"));
+        let cd = COPYDATASTRUCT {
+            dwData: 0x534A5354,
+            cbData: (kv.len() * 2) as u32,
+            lpData: kv.as_ptr() as *mut c_void,
+        };
+        let mut r = 0usize;
+        let sent = unsafe {
+            SendMessageTimeoutW(
+                sh,
+                WM_COPYDATA,
+                WPARAM(sender),
+                LPARAM(&cd as *const _ as isize),
+                SMTO_ABORTIFHUNG,
+                500,
+                Some(&mut r),
+            )
+            .0 != 0
+        };
+        if !sent || r == 0 {
+            fallback = true;
+        }
+    }
+    if fallback {
+        unsafe {
+            let _ = PostMessageW(sh, shell_mudaram_msg(), WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+fn with_settings_saver<T>(f: impl FnOnce(&SettingsSaver) -> T) -> Option<T> {
+    let path = SETTINGS_PATH.get().clone();
+    if path.is_empty() {
+        return None;
+    }
+    let cell = SETTINGS_SAVER.get_or_init(|| std::sync::Mutex::new(None));
+    let mut guard = cell.lock().unwrap();
+    let recreate = guard.as_ref().is_none_or(|(p, _)| p != &path);
+    if recreate {
+        if let Some((_, old)) = guard.take() {
+            let _ = old.flush(std::time::Duration::from_secs(2));
+        }
+        *guard = Some((path.clone(), SettingsSaver::new(std::path::PathBuf::from(path))));
+    }
+    guard.as_ref().map(|(_, saver)| f(saver))
+}
+
+fn settings_saver_overlay(map: &mut BTreeMap<String, String>) {
+    let Some(cell) = SETTINGS_SAVER.get() else { return };
+    let guard = cell.lock().unwrap();
+    if let Some((_, saver)) = guard.as_ref() {
+        saver.overlay(map);
+    }
+}
+
+fn flush_settings_writes() {
+    let Some(cell) = SETTINGS_SAVER.get() else { return };
+    let guard = cell.lock().unwrap();
+    if let Some((_, saver)) = guard.as_ref() {
+        let _ = saver.flush(std::time::Duration::from_secs(2));
+    }
+}
+
 fn load_settings() -> bool {
     // sem conseguir abrir (arquivo trocado naquele instante), fica o que já estava lido
     if modo_foto() {
         return false;
     }
-    if let Ok(m) = ajustes::ler(std::path::Path::new(SETTINGS_PATH.get().as_str())) {
+    if let Ok(mut m) = ajustes::ler(std::path::Path::new(SETTINGS_PATH.get().as_str())) {
+        settings_saver_overlay(&mut m);
         let changed = *SETTINGS.get() != m;
         *SETTINGS.get() = m;
         return changed;
@@ -396,6 +698,9 @@ fn flush_slide() {
 }
 /// grava e avisa o Shell para recarregar. No modo foto, só na memória (a foto nunca muda os ajustes do usuário).
 pub fn set_setting(k: &str, v: &str) {
+    if k != "ajustes_pagina" && !indexando_busca() && setting(k, "") != v {
+        *INDICE_BUSCA.get() = None;
+    }
     if modo_foto() {
         SETTINGS.get().insert(k.into(), v.into());
         if k == "tema" || k == "destaque" {
@@ -424,29 +729,19 @@ pub fn set_setting(k: &str, v: &str) {
             let _ = KillTimer(a().hwnd, T_SLIDE);
         }
     }
-    load_settings(); // o Shell também grava aqui: parte do arquivo atual
     SETTINGS.get().insert(k.into(), v.into());
-    let caminho = std::path::Path::new(SETTINGS_PATH.get().as_str());
-    match ajustes::atualizar(caminho, |m| {
-        m.insert(k.into(), v.into());
-    }) {
-        Ok(()) => {
-            load_settings();
-        }
-        Err(e) => {
-            // sem caixa de mensagem (a gravação vem de um clique, na thread da interface): só o registro
-            let w = wz(&format!("WacOS Ajustes: não foi possível gravar ajustes.txt ({e})\n"));
-            unsafe { comum::windows::Win32::System::Diagnostics::Debug::OutputDebugStringW(pc(&w)) };
-        }
-    }
-    // avisa o Shell; a mudança vai junto (este app pode estar num contêiner que desvia o %APPDATA%)
-    if let Some(sh) = paginas2::shell_msg_window() {
-        let kv = wz(&format!("{k}={v}"));
-        let cd = COPYDATASTRUCT { dwData: 0x534A5354, cbData: (kv.len() * 2) as u32, lpData: kv.as_ptr() as *mut c_void };
-        let mut r = 0usize;
-        unsafe {
-            if SendMessageTimeoutW(sh, WM_COPYDATA, WPARAM(a().hwnd.0 as usize), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 500, Some(&mut r)).0 == 0 || r == 0 {
-                let _ = PostMessageW(sh, reg_msg("ShellAjustesMudaram"), WPARAM(0), LPARAM(0));
+    // Persist and notify Shell asynchronously on the dedicated SettingsSaver thread so clicks never block on disk/mutex/IPC (S11).
+    if with_settings_saver(|saver| saver.enqueue(k.into(), v.into())).is_none() {
+        let caminho = std::path::Path::new(SETTINGS_PATH.get().as_str());
+        match ajustes::atualizar_lendo(caminho, |m| {
+            m.insert(k.into(), v.into());
+        }) {
+            Ok(m) => {
+                *SETTINGS.get() = m;
+            }
+            Err(e) => {
+                let w = wz(&format!("WacOS Ajustes: não foi possível gravar ajustes.txt ({e})\n"));
+                unsafe { comum::windows::Win32::System::Diagnostics::Debug::OutputDebugStringW(pc(&w)) };
             }
         }
     }
@@ -561,16 +856,21 @@ pub fn open_uri(u: &str) {
     }
     shell_open(u, None);
 }
+fn registra_subpagina(title: &str, b: Builder) {
+    let at = a().hist_at as usize;
+    let mut e = a().hist[at].clone();
+    e.stack.push((title.into(), b));
+    a().hist.truncate(at + 1);
+    a().hist.push(e);
+    a().hist_at += 1;
+}
+
 pub fn push(title: &str, b: Builder) {
     if a().hist_at < 0 {
         return;
     }
-    let mut e = a().hist[a().hist_at as usize].clone();
-    e.stack.push((title.into(), b.clone()));
-    let at = a().hist_at as usize;
-    a().hist.truncate(at + 1);
-    a().hist.push(e);
-    a().hist_at += 1;
+    a().foco_busca = None;
+    registra_subpagina(title, b.clone());
     let mut p = b();
     p.title = title.into();
     a().page = Rc::new(p);
@@ -615,14 +915,14 @@ pub fn text_raw(c: &Ctx, s: &str, r: RectF, tf: &IDWriteTextFormat, cor: Cor) {
     }
 }
 static TEXT_W_CACHE: Global<Option<HashMap<(usize, usize, String), f32>>> = Global::new(None);
-static TEXT_H_CACHE: Global<Option<HashMap<(usize, usize, u32, String), f32>>> = Global::new(None);
+static TEXT_H_CACHE: Global<Option<HashMap<(usize, usize, u32, bool, String), f32>>> = Global::new(None);
 pub fn body_font() -> IDWriteTextFormat {
     a().f.body.clone()
 }
 pub fn text_width(s: &str, tf: &IDWriteTextFormat) -> f32 {
     text_width_literal(&tr(s), tf)
 }
-fn text_width_literal(s: &str, tf: &IDWriteTextFormat) -> f32 {
+pub fn text_width_literal(s: &str, tf: &IDWriteTextFormat) -> f32 {
     if s.is_empty() {
         return 0.0;
     }
@@ -644,17 +944,24 @@ fn text_width_literal(s: &str, tf: &IDWriteTextFormat) -> f32 {
     v
 }
 fn text_height(s: &str, tf: &IDWriteTextFormat, width: f32) -> f32 {
+    text_height_impl(s, tf, width, false)
+}
+fn text_height_literal(s: &str, tf: &IDWriteTextFormat, width: f32) -> f32 {
+    text_height_impl(s, tf, width, true)
+}
+fn text_height_impl(s: &str, tf: &IDWriteTextFormat, width: f32, literal: bool) -> f32 {
     if s.is_empty() {
         return 0.0;
     }
     let w_clamped = width.max(10.0);
-    let key = (tf.as_raw() as usize, idioma::current() as usize, w_clamped.to_bits(), s.to_string());
+    let key = (tf.as_raw() as usize, idioma::current() as usize, w_clamped.to_bits(), literal, s.to_string());
     let cache = TEXT_H_CACHE.get().get_or_insert_with(HashMap::new);
     if let Some(&v) = cache.get(&key) {
         return v;
     }
     let v = unsafe {
-        let Ok(l) = dw().CreateTextLayout(&w(&tr(s)), tf, w_clamped, 4000.0) else { return 0.0 };
+        let texto = if literal { w(s) } else { w(&tr(s)) };
+        let Ok(l) = dw().CreateTextLayout(&texto, tf, w_clamped, 4000.0) else { return 0.0 };
         let _ = l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
         let mut m = DWRITE_TEXT_METRICS::default();
         let _ = l.GetMetrics(&mut m);
@@ -1128,6 +1435,7 @@ fn create_formats() -> Fonts {
     Fonts {
         body: format(&ui, 13.0, body, l, false),
         side: format(&ui, 13.0, body, l, false),
+        busca_titulo: format(&ui, 13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, l, true),
         small: format(&ui, 11.0, body, l, true),
         bold: format(&ui, 13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, l, false),
         title: format(&disp, 15.0, DWRITE_FONT_WEIGHT_BOLD, l, false),
@@ -1142,6 +1450,7 @@ fn create_formats() -> Fonts {
         lf_b: leo(12.0, true, l, false),
         lf_s: leo(11.0, false, l, true),
         lf_sc: leo(11.0, false, c, true),
+        lf_busca_titulo: leo(12.0, true, c, true),
         lf_t: leo(13.0, false, c, false),
     }
 }
@@ -1291,8 +1600,19 @@ fn inr(r: &RectF, p: Ponto) -> bool {
 fn rolo_px() -> f32 {
     a().scroll_s.pos
 }
+/// Posição da rolagem para DESENHAR, alinhada ao pixel físico: o DirectWrite encaixa a linha de base do texto na
+/// grade de pixels, então rolar em subpixel fazia os rótulos (botões, linhas) oscilarem ~1 px em relação às faces
+/// durante a mola. A mola continua contínua; só o desenho anda em passos de pixel do dispositivo.
+fn rolo_desenho() -> f32 {
+    let s = a().scale.max(1.0);
+    (a().scroll_s.pos * s).round() / s
+}
 fn side_rolo_px() -> f32 {
     a().side_s.pos
+}
+fn side_rolo_desenho() -> f32 {
+    let s = a().scale.max(1.0);
+    (a().side_s.pos * s).round() / s
 }
 
 // ================= Navegação
@@ -1315,17 +1635,41 @@ fn show_page() {
     };
     let mut p = b();
     p.title = t;
+    if let Some(alvo) = a().foco_busca.as_ref().map(|f| f.alvo) {
+        if !mesmo_alvo_busca(alvo, &a().page, &p) {
+            a().foco_busca = None;
+        }
+    }
     a().page = Rc::new(p);
 }
+
+fn mesmo_alvo_busca(alvo: Alvo, anterior: &Page, novo: &Page) -> bool {
+    let Some((antes, depois)) = anterior.groups.get(alvo.grupo).zip(novo.groups.get(alvo.grupo)) else {
+        return false;
+    };
+    if antes.title != depois.title {
+        return false;
+    }
+    let Some(i) = alvo.linha else { return antes.subtitle == depois.subtitle; };
+    antes.rows.get(i).zip(depois.rows.get(i)).is_some_and(|(a, b)| {
+        a.kind == b.kind && a.label == b.label && a.button == b.button
+            && (!a.label.is_empty() || a.detail == b.detail)
+    })
+}
+
 fn select_side(i: usize) {
     if i >= sidebar_items().len() {
         return;
     }
-    if a().leo_all {
+    if a().foco_busca.take().is_some() {
+        invalidate();
+    }
+    if leo() && (a().leo_all || searching()) {
         // Leopard: abriu um painel
         a().leo_all = false;
         a().search.set_text("", false);
         a().search_focus = false;
+        update_side_visible();
         invalidate();
     }
     if a().hist_at >= 0 {
@@ -1353,6 +1697,7 @@ fn go(delta: i32) {
     if to < 0 || to as usize >= a().hist.len() {
         return;
     }
+    a().foco_busca = None;
     a().hist_at = to;
     show_page();
     a().scroll_s.snap(0.0);
@@ -1401,7 +1746,7 @@ fn texto_do_painel(i: usize) -> String {
     SIDE_TEXTO.get()[i] = Some(t.clone());
     t
 }
-fn update_side_visible() {
+fn filtrar_paineis() {
     let q = a().search.string().to_lowercase();
     let n = sidebar_items().len();
     a().side_visible = (0..n)
@@ -1414,7 +1759,349 @@ fn update_side_visible() {
             let base = format!("{} {} {}", it.name, tr(&it.name), it.keywords).to_lowercase();
             base.contains(&q) || texto_do_painel(i).contains(&q)
         })
+        .map(|i| (i, None))
         .collect();
+    a().search_query = q;
+}
+
+// Guarda os textos por campo para mostrar de onde veio o resultado (issue #292).
+struct PaginaIndexada {
+    rota: Rc<[String]>,
+    caminho: Rc<str>,
+    indice: IndicePainel,
+    atalhos: Vec<(Alvo, Rc<[String]>)>,
+}
+
+struct ResultadoPagina {
+    rota: Rc<[String]>,
+    caminho: Rc<str>,
+    texto: Resultado,
+}
+
+type ResultadosBusca = Rc<[(usize, Option<ResultadoPagina>)]>;
+
+struct PaginaPendente {
+    painel: usize,
+    rota: Vec<String>,
+    montar: Builder,
+}
+
+struct IndiceBusca {
+    idioma: usize,
+    paineis: Vec<Vec<PaginaIndexada>>,
+    pendentes: Vec<PaginaPendente>,
+}
+
+static INDICE_BUSCA: Global<Option<IndiceBusca>> = Global::new(None);
+
+thread_local! {
+    static INDEXANDO_BUSCA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn indexando_busca() -> bool {
+    INDEXANDO_BUSCA.get()
+}
+
+fn montar_indice<T>(f: impl FnOnce() -> T) -> T {
+    let anterior = INDEXANDO_BUSCA.replace(true);
+    let resultado = f();
+    INDEXANDO_BUSCA.set(anterior);
+    resultado
+}
+
+fn contexto_busca(it: &SideItem, rota: &[String]) -> String {
+    std::iter::once(tr(&it.name)).chain(rota.iter().take(rota.len().saturating_sub(1)).map(|s| tr(s)))
+        .collect::<Vec<_>>().join(" ")
+}
+
+fn textos_do_painel(it: &SideItem, pg: &Page, rota: &[String]) -> IndicePainel {
+    let titulo = rota.last().unwrap_or(&it.name);
+    let mut indice = IndicePainel::new(tr(titulo));
+    if !rota.is_empty() {
+        indice = indice.com_contexto(contexto_busca(it, rota));
+    }
+    let add = |indice: &mut IndicePainel, s: &str, prioridade, alvo| {
+        let traducao = tr(s);
+        if traducao != s {
+            indice.adicionar(s.replace(['\r', '\n'], " "), prioridade - 12, alvo);
+        }
+        indice.adicionar(traducao.replace(['\r', '\n'], " "), prioridade, alvo);
+    };
+    for (grupo, g) in pg.groups.iter().enumerate() {
+        let cabecalho = Alvo { grupo, linha: None };
+        indice.rotular(cabecalho, tr(&g.title));
+        add(&mut indice, &g.title, 34, Some(cabecalho));
+        add(&mut indice, &g.subtitle, 12, Some(cabecalho));
+        for (linha, r) in g.rows.iter().enumerate() {
+            let linha = Alvo { grupo, linha: Some(linha) };
+            let rotulo = if r.nota { &g.title } else if r.label.is_empty() { &r.button } else { &r.label };
+            indice.rotular(linha, tr(rotulo).replace(['\r', '\n'], " "));
+            let alvo = Some(linha);
+            add(&mut indice, &r.label, 38, alvo);
+            add(&mut indice, &r.detail, 12, alvo);
+            add(&mut indice, &r.button, 38, alvo);
+            for o in &r.options {
+                add(&mut indice, o, 34, alvo);
+                let rotulo = tr(&r.label);
+                let opcao = tr(o);
+                if !rotulo.is_empty() {
+                    indice.adicionar(format!("{rotulo} · {opcao}"), 30, alvo);
+                }
+            }
+        }
+    }
+    indice.adicionar(titulo.clone(), 18, None);
+    if rota.is_empty() {
+        indice.adicionar(it.keywords.clone(), -16, None);
+    }
+    indice
+}
+
+fn indexar_pagina(it: &SideItem, pg: &Page, rota: &[String]) -> PaginaIndexada {
+    let caminho = std::iter::once(tr(&it.name)).chain(rota.iter().map(|s| tr(s)))
+        .collect::<Vec<_>>().join(busca::SEPARADOR_CAMINHO);
+    let atalhos = pg.groups.iter().enumerate().flat_map(|(grupo, g)| {
+        g.rows.iter().enumerate().filter_map(move |(linha, r)| {
+            r.subpagina.as_ref().map(|sub| (Alvo { grupo, linha: Some(linha) }, sub))
+        })
+    }).map(|(alvo, sub)| {
+        let rota = rota.iter().cloned().chain(std::iter::once(sub.titulo.clone())).collect();
+        (alvo, rota)
+    }).collect();
+    PaginaIndexada {
+        rota: Rc::from(rota),
+        caminho: caminho.into(),
+        indice: textos_do_painel(it, pg, rota),
+        atalhos,
+    }
+}
+
+impl IndiceBusca {
+    fn novo(idioma: usize, items: &[SideItem]) -> Self {
+        let mut paineis = Vec::with_capacity(items.len());
+        let mut pendentes = Vec::new();
+        for (painel, it) in items.iter().enumerate() {
+            if it.id == "conta" {
+                paineis.push(Vec::new());
+                continue;
+            }
+            // Nomes e palavras-chave disponíveis antes de montar qualquer painel.
+            paineis.push(vec![indexar_pagina(it, &Page::default(), &[])]);
+            pendentes.push(PaginaPendente { painel, rota: Vec::new(), montar: Rc::clone(&it.build) });
+        }
+        pendentes.reverse();
+        Self { idioma, paineis, pendentes }
+    }
+
+    fn indexar_proxima(&mut self, items: &[SideItem]) -> bool {
+        let Some(PaginaPendente { painel, rota, montar }) = self.pendentes.pop() else {
+            return false;
+        };
+        let pg = montar_indice(|| montar());
+        let indexada = indexar_pagina(&items[painel], &pg, &rota);
+        for sub in pg.groups.iter().rev().flat_map(|g| g.rows.iter().rev()).filter_map(|r| r.subpagina.as_ref()) {
+            if !rota.contains(&sub.titulo) {
+                let mut rota = rota.clone();
+                rota.push(sub.titulo.clone());
+                self.pendentes.push(PaginaPendente { painel, rota, montar: builder(sub.montar) });
+            }
+        }
+        if rota.is_empty() {
+            self.paineis[painel][0] = indexada;
+        } else {
+            self.paineis[painel].push(indexada);
+        }
+        true
+    }
+
+    fn buscar(&self, consulta: &Consulta) -> ResultadosBusca {
+        let buscar = |corrigir| {
+            self.paineis.iter().enumerate().flat_map(|(i, paginas)| {
+                paginas.iter().filter_map(move |p| {
+                    let (pontos, texto) = p.indice.buscar(consulta, corrigir)?;
+                    let atalho = p.atalhos.iter().find(|(alvo, _)| Some(*alvo) == texto.alvo).map(|(_, rota)| rota.clone());
+                    Some((i, pontos, ResultadoPagina { rota: p.rota.clone(), caminho: p.caminho.clone(), texto }, atalho))
+                })
+            }).collect::<Vec<_>>()
+        };
+        let mut vis = buscar(false);
+        if vis.is_empty() && self.pendentes.is_empty() && consulta.aceita_correcao() {
+            vis = buscar(true);
+        }
+        // Se a subpágina já aparece como resultado, omite a linha que só leva a ela.
+        let paginas_diretas: HashSet<_> = vis.iter().filter(|(_, _, r, _)| r.texto.alvo.is_none())
+            .map(|(i, _, r, _)| (*i, r.rota.clone())).collect();
+        vis.retain(|(i, _, _, atalho)| atalho.as_ref().is_none_or(|rota| !paginas_diretas.contains(&(*i, rota.clone()))));
+        vis.sort_by_key(|(_, pontos, _, _)| std::cmp::Reverse(*pontos));
+        vis.into_iter().map(|(i, _, resultado, _)| (i, Some(resultado))).collect()
+    }
+}
+
+fn indice_desatualizado(indice: &Option<IndiceBusca>, items: &[SideItem]) -> bool {
+    indice.as_ref().is_none_or(|i| i.idioma != idioma::current() || i.paineis.len() != items.len())
+}
+
+fn searching() -> bool {
+    !a().search_query.is_empty()
+}
+fn update_side_visible() {
+    let detalhada = setting("ajustes_busca_controles", "0") == "1";
+    if a().busca_controles != detalhada {
+        a().busca_controles = detalhada;
+        a().foco_busca = None;
+        a().side_s.snap(0.0);
+        *INDICE_BUSCA.get() = None;
+    }
+    if !detalhada {
+        return filtrar_paineis();
+    }
+    let consulta = Consulta::new(&a().search.string());
+    if consulta.frase != a().search_query {
+        a().foco_busca = None;
+        a().side_s.snap(0.0);
+        if leo() {
+            a().scroll_s.snap(0.0);
+        }
+    }
+    let items = sidebar_items();
+    let cache = INDICE_BUSCA.get();
+    let desatualizado = indice_desatualizado(cache, items);
+    if consulta.frase == a().search_query && !desatualizado {
+        return;
+    }
+    a().side_visible = if consulta.frase.is_empty() {
+        items.iter().enumerate().filter(|(_, it)| it.id != "conta").map(|(i, _)| (i, None)).collect()
+    } else {
+        if desatualizado {
+            *cache = Some(IndiceBusca::novo(idioma::current(), items));
+        }
+        cache.as_ref().unwrap().buscar(&consulta)
+    };
+    a().search_query = consulta.frase;
+    if searching() {
+        agendar_indice_busca();
+    }
+}
+
+fn agendar_indice_busca() {
+    if !a().busca_controles || a().timer_busca || a().hwnd.0.is_null() {
+        return;
+    }
+    let cache = INDICE_BUSCA.get();
+    if indice_desatualizado(cache, sidebar_items()) || cache.as_ref().is_some_and(|i| !i.pendentes.is_empty()) {
+        a().timer_busca = unsafe { SetTimer(a().hwnd, T_BUSCA, 10, None) } != 0;
+    }
+}
+
+fn avancar_indice_busca() -> bool {
+    if !a().busca_controles || (!searching() && !a().search_focus) {
+        return false;
+    }
+    let items = sidebar_items();
+    let cache = INDICE_BUSCA.get();
+    if indice_desatualizado(cache, items) {
+        *cache = Some(IndiceBusca::novo(idioma::current(), items));
+    }
+    let indice = cache.as_mut().unwrap();
+    let inicio = std::time::Instant::now();
+    // WM_TIMER deixa entrada e pintura passarem entre lotes.
+    while indice.indexar_proxima(items) {
+        if inicio.elapsed() >= std::time::Duration::from_millis(5) {
+            break;
+        }
+    }
+    if searching() {
+        a().side_visible = indice.buscar(&Consulta::new(&a().search_query));
+        invalidate();
+    }
+    !indice.pendentes.is_empty()
+}
+
+fn estado_busca_vazia() -> String {
+    if a().timer_busca {
+        tr_pick("Buscando…", "Searching…")
+    } else {
+        tr_pick("Nenhum resultado.", "No results.")
+    }
+}
+
+fn resultado_selecionado(i: usize, resultado: Option<&ResultadoPagina>) -> bool {
+    let Some(e) = usize::try_from(a().hist_at).ok().and_then(|n| a().hist.get(n)) else { return false; };
+    e.side == i as i32 && resultado.is_none_or(|r| {
+        e.stack.len() == r.rota.len() && e.stack.iter().zip(r.rota.iter()).all(|((titulo, _), passo)| titulo == passo)
+    })
+}
+
+fn abrir_resultado_busca(vis: ResultadosBusca, pos: usize) {
+    let Some((i, resultado)) = vis.get(pos) else { return; };
+    let i = *i;
+    let Some(resultado) = resultado else { select_side(i); return; };
+    let consulta = Consulta::new(&a().search_query);
+    if leo() || !resultado_selecionado(i, Some(resultado)) {
+        select_side(i);
+        let mut pagina = Rc::clone(&a().page);
+        let mut caminho = Vec::new();
+        for (n, passo) in resultado.rota.iter().enumerate() {
+            let sub = pagina.groups.iter().flat_map(|g| &g.rows)
+                .filter_map(|r| r.subpagina.as_ref()).find(|sub| sub.titulo == *passo).cloned();
+            let Some(sub) = sub else { return; };
+            if n + 1 < resultado.rota.len() {
+                pagina = Rc::new(montar_indice(sub.montar));
+            }
+            caminho.push(sub);
+        }
+        if let Some((destino, ancestrais)) = caminho.split_last() {
+            // Registra os pais para Voltar sem ler dados de cada tela intermediária.
+            for sub in ancestrais {
+                registra_subpagina(&sub.titulo, builder(sub.montar));
+            }
+            if let Some(abrir) = destino.abrir {
+                abrir();
+            } else {
+                push_page(&destino.titulo, destino.montar);
+            }
+        }
+    }
+    a().search_focus = false;
+    // O painel pode ter mudado desde que entrou no índice. Localiza a linha
+    // na página aberta, usando a consulta original (inclusive no Leopard).
+    let indice = textos_do_painel(&sidebar_items()[i], &a().page, &resultado.rota);
+    let encontrado = indice.buscar(&consulta, false)
+        .or_else(|| consulta.aceita_correcao().then(|| indice.buscar(&consulta, true)).flatten());
+    a().foco_busca = encontrado.and_then(|(_, r)| r.alvo)
+        .map(|alvo| FocoBusca { alvo, revelar: true, area: None });
+    invalidate();
+}
+
+fn desenhar_foco_busca(c: &Ctx, alvo: Alvo, area: RectF) {
+    let Some(foco) = a().foco_busca.as_mut().filter(|f| f.alvo == alvo) else {
+        return;
+    };
+    if foco.revelar {
+        foco.area = Some(area);
+    }
+    if area.bottom - area.top > 4.0 {
+        let r = inflate(area, -2.0);
+        let acc = c.accent;
+        unsafe {
+            fill_rr(c, r, 6.0, col(acc.r, acc.g, acc.b, 0.13));
+            stroke_rr(c, r, 6.0, acc, 1.5);
+        }
+    }
+}
+
+fn rolo_alvo_busca(atual: f32, area: RectF, topo: f32, fundo: f32, maximo: f32) -> f32 {
+    let topo = topo + 12.0;
+    let fundo = fundo - 12.0;
+    if area.top >= topo && area.bottom <= fundo {
+        return atual;
+    }
+    let delta = if area.bottom - area.top > fundo - topo {
+        area.top - topo
+    } else {
+        (area.top + area.bottom - topo - fundo) * 0.5
+    };
+    (atual + delta).clamp(0.0, maximo)
 }
 
 // ================= Layout do conteúdo
@@ -1769,29 +2456,14 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
         match r.kind {
             Kind::Toggle => {
                 let on = r.get.as_ref().map(|g| g()).unwrap_or(false);
-                let mut t = 1.0;
                 let key = row_key(gi, ri);
-                if let Some(&(t0, _)) = a().toggle_anim.get(&key) {
-                    let ms = t0.elapsed().as_secs_f32() * 1000.0;
-                    if a().tahoe {
-                        // mola medida no switch do macOS 26: resposta 0,44 s, amortecimento 0,74
-                        let s = ms / 1000.0;
-                        let w0 = 2.0 * std::f32::consts::PI / 0.44;
-                        let z: f32 = 0.74;
-                        let wd = w0 * (1.0 - z * z).sqrt();
-                        t = 1.0 - (-z * w0 * s).exp() * ((wd * s).cos() + z * w0 / wd * (wd * s).sin());
-                        if ms >= 450.0 {
-                            t = 1.0;
-                            a().toggle_anim.remove(&key);
-                        }
-                    } else {
-                        t = (ms / 150.0).min(1.0);
-                        t = 1.0 - (1.0 - t) * (1.0 - t);
-                        if t >= 1.0 {
-                            a().toggle_anim.remove(&key);
-                        }
-                    }
-                }
+                // progresso 0..1 da animação (0 = pino no lado oposto, 1 = pino no lado de `on`); a mola
+                // analítica é avançada em step_anims e vive em termos da posição do pino (0..1)
+                let t = if let Some((an, _)) = a().toggle_anim.get(&key) {
+                    if on { an.valor } else { 1.0 - an.valor }.clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
                 draw_toggle(c, rr_, on, t, r.enabled);
                 a().hits.push(hit(H::Toggle, rr_, gi_, ri_));
                 right -= if a().tahoe { 50.0 } else { 40.0 };
@@ -2037,6 +2709,39 @@ fn sidebar_clip(m: M, hh: f32) -> RectF {
     rf(0.0, top, m.side_w, bottom.max(top))
 }
 
+struct AlturasResultado {
+    titulo: f32,
+    caminho: f32,
+    trecho: f32,
+}
+
+impl AlturasResultado {
+    fn total(&self) -> f32 {
+        self.titulo + self.caminho + self.trecho
+    }
+}
+
+fn medir_resultado(resultado: &ResultadoPagina, fontes: (&IDWriteTextFormat, &IDWriteTextFormat), largura: f32) -> AlturasResultado {
+    AlturasResultado {
+        titulo: text_height_literal(resultado.texto.titulo.texto(), fontes.0, largura).ceil() + 3.0,
+        caminho: text_height_literal(&resultado.caminho, fontes.1, largura).ceil() + 3.0,
+        trecho: if resultado.texto.trecho.is_some() { 18.0 } else { 0.0 },
+    }
+}
+
+fn desenhar_resultado(c: &Ctx, resultado: &ResultadoPagina, area: RectF, alturas: &AlturasResultado, fontes: (&IDWriteTextFormat, &IDWriteTextFormat), cores: (Cor, Cor)) {
+    let (x0, x1) = (area.left, area.right);
+    let fim_titulo = area.top + alturas.titulo;
+    busca::desenhar(c, &resultado.texto.titulo, rf(x0, area.top, x1, fim_titulo), fontes.0, cores.0);
+    let fim_caminho = fim_titulo + alturas.caminho;
+    let pais = Cor { a: (cores.1.a + 0.08).min(1.0), ..cores.1 };
+    let destino = Cor { a: cores.0.a * 0.9, ..cores.0 };
+    busca::desenhar_caminho(c, &resultado.caminho, rf(x0, fim_titulo, x1, fim_caminho), fontes.1, pais, destino);
+    if let Some(trecho) = &resultado.texto.trecho {
+        busca::desenhar(c, trecho, rf(x0, fim_caminho, x1, fim_caminho + alturas.trecho), fontes.1, cores.1);
+    }
+}
+
 fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
     let m = a().m;
     let panel = if golden() { rf(0.0, 0.0, m.side_w - 0.5, hh) } else { panel_rect(hh) };
@@ -2055,11 +2760,15 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
     unsafe {
         c.rt.PushAxisAlignedClip(&rf(0.0, if sdc.is_some() { panel.top } else { m.search_y + SEARCH_H + 6.0 }, m.side_w, hh - if tahoe && !golden() { 9.0 } else { 0.0 }), D2D1_ANTIALIAS_MODE_ALIASED);
     }
-    let side_scroll = side_rolo_px();
+    let side_scroll = side_rolo_desenho();
     let mut y = m.account_y - side_scroll;
     let items = sidebar_items();
+    let searching = searching();
+    let detalhada = searching && a().busca_controles;
+    let vis = Rc::clone(&a().side_visible);
+    a().side_desenhada = Rc::clone(&vis);
     // conta (no topo, como "Iniciar sessão com sua Conta Apple")
-    if a().search.is_empty() {
+    if !searching {
         let inf = sistema::about();
         // como no Sequoia (medido numa captura dele): a foto da conta tem 38 pt (os ícones da lista, 20), começa na
         // borda esquerda deles e o nome vem 8 pt à direita dela
@@ -2101,24 +2810,34 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
         y += account_h() + account_gap();
     } else {
         y = m.search_y + SEARCH_H + 14.0 - side_scroll;
+        if detalhada && vis.is_empty() {
+            text(c, &estado_busca_vazia(), rf(18.0, y, m.side_w - 10.0, y + m.side_row), &c.body, pal.text2);
+        }
     }
-    let cur = if a().hist_at >= 0 { a().hist[a().hist_at as usize].side } else { -1 };
     let mut last_group = -100;
     let side_f = a().f.side.clone();
-    let searching = !a().search.is_empty();
-    let inset = side_inset();
-    for &i in &a().side_visible.clone() {
+    let busca_f = a().f.busca_titulo.clone();
+    for (pos, (i, resultado)) in vis.iter().enumerate() {
+        let i = *i;
         let it = &items[i];
         if !searching && last_group != -100 && it.group != last_group {
             y += side_gap();
         }
         last_group = it.group;
-        let r = if tahoe && !golden() { rf(13.0, y, m.side_w - 8.0, y + m.side_row) } else { rf(10.0, y, m.side_w - side_right(), y + m.side_row) };
+        let (left, right) = if tahoe && !golden() { (13.0, m.side_w - 8.0) } else { (10.0, m.side_w - side_right()) };
+        let icon_size: f32 = if detalhada { 18.0 } else { 20.0 };
+        let inset = side_inset();
+        let text_left = left + icon_size + inset + if detalhada { 7.0 } else if !tahoe && !leo() { 4.5 } else { 8.0 };
+        let text_right = right - inset;
+        let fontes = (&busca_f, &c.note);
+        let resultado = resultado.as_ref().map(|r| (r, medir_resultado(r, fontes, text_right - text_left)));
+        let altura = resultado.as_ref().map_or(m.side_row, |(_, medidas)| medidas.total() + 14.0);
+        let r = rf(left, y, right, y + altura);
         if r.bottom <= 0.0 || r.top >= hh {
-            y += m.side_row;
+            y += altura + if detalhada { 2.0 } else { 0.0 };
             continue;
         }
-        let sel = i as i32 == cur;
+        let sel = resultado_selecionado(i, resultado.as_ref().map(|(r, _)| *r));
         let sel_r = if golden() {
             8.0
         } else if tahoe {
@@ -2127,7 +2846,10 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
             6.0
         };
         unsafe {
-            if sel && leo() {
+            if sel && detalhada {
+                fill_rr(c, r, sel_r, col(pal.text.r, pal.text.g, pal.text.b, 0.075));
+                stroke_rr(c, inflate(r, -0.5), sel_r - 0.5, col(pal.text.r, pal.text.g, pal.text.b, 0.12), 1.0);
+            } else if sel && leo() {
                 let full = rf(0.0, r.top, m.side_w, r.bottom);
                 let act = a().win_active;
                 leo_fill(c, full, 0.0, &[(0.0, if act { col(0.43, 0.6, 0.85, 1.0) } else { col(0.68, 0.68, 0.7, 1.0) }), (1.0, if act { col(0.24, 0.44, 0.76, 1.0) } else { col(0.53, 0.53, 0.55, 1.0) })]);
@@ -2140,16 +2862,24 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
         let sym = symbol_for(&it.name);
         a().tile_bare = true;
         // centrado na linha (28 no Sequoia, 32 no Tahoe: o ícone ficava 2 px acima do nome, issue #259)
-        let icon_size = 20.0;
-        let ty = (r.top + r.bottom - icon_size) / 2.0;
+        let altura_icone = resultado.as_ref().map_or(m.side_row, |(_, medidas)| medidas.titulo + 14.0);
+        let ty = r.top + (altura_icone - icon_size) / 2.0;
         let icon_left = r.left + inset;
         let icon = rf(icon_left, ty, icon_left + icon_size, ty + icon_size);
-        tile(c, icon, it.glyph, it.color, &sym, &it.id);
+        if detalhada {
+            tile_clear(c, icon, it.glyph, &sym);
+        } else {
+            tile(c, icon, it.glyph, it.color, &sym, &it.id);
+        }
         a().tile_bare = false;
-        // no Sequoia a letra começa 6 pt depois do ícone (medido numa captura 2x); a fonte já põe ~1 pt antes da letra
-        text(c, &it.name, rf(icon.right + if !tahoe && !leo() { 4.5 } else { 8.0 }, r.top, r.right - inset, r.bottom), &side_f, if sel { pal.side_sel_text } else { pal.text });
-        a().hits.push(hit(H::Side, r, i as i32, -1));
-        y += m.side_row;
+        let cor = if sel && !detalhada { pal.side_sel_text } else { pal.text };
+        if let Some((resultado, medidas)) = resultado {
+            desenhar_resultado(c, resultado, rf(text_left, r.top + 7.0, text_right, r.bottom), &medidas, fontes, (cor, pal.text2));
+        } else {
+            text(c, &it.name, rf(text_left, r.top, text_right, r.bottom), &side_f, cor);
+        }
+        a().hits.push(hit(H::Side, r, i as i32, pos as i32));
+        y += altura + if detalhada { 2.0 } else { 0.0 };
     }
     a().side_h = y + side_scroll + 12.0 - m.account_y;
     unsafe {
@@ -2414,30 +3144,42 @@ fn icone_s1(c: &Ctx, r: RectF, nome: &str) {
 }
 fn leo_show_all(c: &Ctx, sw: f32, top: f32) {
     let items = sidebar_items();
-    let q = !a().search.is_empty();
-    let mut y = top - rolo_px();
+    let q = searching();
+    let mut y = top - rolo_desenho();
     let lf_b = a().f.lf_b.clone();
     let lf_sc = a().f.lf_sc.clone();
-    for (band, (name, ids)) in LEO_CATS.iter().filter_map(|(n, ids)| {
-        let idx: Vec<usize> = ids.iter().filter_map(|id| {
-            let i = sidebar_index_for(id);
-            if i < 0 || (q && !a().side_visible.contains(&(i as usize))) {
-                None
-            } else {
-                Some(i as usize)
-            }
-        }).collect();
-        if idx.is_empty() {
-            None
+    let busca_f = a().f.lf_busca_titulo.clone();
+    let fontes = (&busca_f, &lf_sc);
+    let vis = Rc::clone(&a().side_visible);
+    a().side_desenhada = Rc::clone(&vis);
+    let detalhada = q && a().busca_controles;
+    if detalhada && vis.is_empty() {
+        text(c, &estado_busca_vazia(), rf(12.0, top + 12.0, sw - 12.0, top + 36.0), &lf_sc, c.text2);
+    }
+    let bands: Vec<(&str, Vec<usize>)> = if detalhada {
+        vec![("", (0..vis.len()).collect())]
+    } else {
+        LEO_CATS.iter().map(|(name, ids)| {
+            let ids = ids.iter().filter_map(|id| {
+                let i = usize::try_from(sidebar_index_for(id)).ok()?;
+                vis.iter().position(|(painel, _)| *painel == i)
+            }).collect();
+            (*name, ids)
+        }).collect()
+    };
+    for (band, (name, ids)) in bands.into_iter().filter(|(_, ids)| !ids.is_empty()).enumerate() {
+        let pitch = if detalhada { 152.0 } else { 84.0 };
+        let row_h = if detalhada {
+            let texto_h = ids.iter().filter_map(|&pos| vis[pos].1.as_ref())
+                .map(|r| medir_resultado(r, fontes, pitch - 4.0).total()).fold(0.0f32, f32::max);
+            48.0 + texto_h
         } else {
-            Some((*n, idx))
-        }
-    }).enumerate() {
-        const PITCH: f32 = 84.0;
-        const ROWH: f32 = 82.0;
-        let per_row = (((sw - 24.0) / PITCH) as usize).max(1);
+            82.0
+        };
+        let band_top = if detalhada { 14.0 } else { 24.0 };
+        let per_row = (((sw - 24.0) / pitch) as usize).max(1);
         let rows = ids.len().div_ceil(per_row);
-        let h = 24.0 + rows as f32 * ROWH + 6.0;
+        let h = band_top + rows as f32 * row_h + 6.0;
         unsafe {
             // faixas alternadas (cinza claro / cinza do 10.5) com a linha fina entre elas
             let s1 = s1_theme();
@@ -2446,19 +3188,30 @@ fn leo_show_all(c: &Ctx, sw: f32, top: f32) {
             c.br.SetColor(&col(0.0, 0.0, 0.0, if s1 { 1.0 } else { 0.12 }));
             c.rt.FillRectangle(&rf(0.0, y + h - 1.0, sw, y + h), &c.br);
         }
-        leo_text(c, &tr(name), rf(12.0, y + 4.0, sw, y + 22.0), &lf_b, col(0.0, 0.0, 0.0, 0.75), true);
-        for (k, &i) in ids.iter().enumerate() {
-            let x = 14.0 + (k % per_row) as f32 * PITCH;
-            let iy = y + 24.0 + (k / per_row) as f32 * ROWH;
+        if !name.is_empty() {
+            leo_text(c, &tr(name), rf(12.0, y + 4.0, sw, y + 22.0), &lf_b, col(0.0, 0.0, 0.0, 0.75), true);
+        }
+        for (k, &pos) in ids.iter().enumerate() {
+            let (i, resultado) = &vis[pos];
+            let i = *i;
+            let resultado = resultado.as_ref();
+            let x = 14.0 + (k % per_row) as f32 * pitch;
+            let iy = y + band_top + (k / per_row) as f32 * row_h;
             if s1_theme() {
-                icone_s1(c, rf(x + PITCH / 2.0 - 18.0, iy + 2.0, x + PITCH / 2.0 + 18.0, iy + 38.0), &items[i].name);
+                icone_s1(c, rf(x + pitch / 2.0 - 18.0, iy + 2.0, x + pitch / 2.0 + 18.0, iy + 38.0), &items[i].name);
             } else if let Some(b) = bitmap_from_file(&leo_icon_path(&items[i].id), 64) {
                 unsafe {
-                    c.rt.DrawBitmap(&b, Some(&rf(x + PITCH / 2.0 - 20.0, iy, x + PITCH / 2.0 + 20.0, iy + 40.0)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                    c.rt.DrawBitmap(&b, Some(&rf(x + pitch / 2.0 - 20.0, iy, x + pitch / 2.0 + 20.0, iy + 40.0)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                 }
             }
-            text(c, &tr(&items[i].name), rf(x + 2.0, iy + 42.0, x + PITCH - 2.0, iy + ROWH), &lf_sc, col(0.0, 0.0, 0.0, 0.85));
-            a().hits.push(hit(H::Side, rf(x, iy, x + PITCH, iy + ROWH), i as i32, -1));
+            let label = rf(x + 2.0, iy + 42.0, x + pitch - 2.0, iy + row_h);
+            if let Some(resultado) = resultado {
+                let alturas = medir_resultado(resultado, fontes, pitch - 4.0);
+                desenhar_resultado(c, resultado, label, &alturas, fontes, (c.text, c.text2));
+            } else {
+                text(c, &tr(&items[i].name), label, &lf_sc, col(0.0, 0.0, 0.0, 0.85));
+            }
+            a().hits.push(hit(H::Side, rf(x, iy, x + pitch, iy + row_h), i as i32, pos as i32));
         }
         y += h;
     }
@@ -2468,11 +3221,11 @@ fn leo_page(c: &Ctx, sw: f32, sh: f32, top: f32) {
     let (x0, x1) = (20.0, sw - 20.0);
     let wd = x1 - x0;
     let col_x = x0 + 170f32.max(wd * 0.38);
-    let mut y = top + 18.0 - rolo_px();
+    let mut y = top + 18.0 - rolo_desenho();
     let page = Rc::clone(&a().page);
     let (lf_b, lf_s) = (a().f.lf_b.clone(), a().f.lf_s.clone());
     for (gi, g) in page.groups.iter().enumerate() {
-        if g.rows.is_empty() && g.title.is_empty() {
+        if g.rows.is_empty() && g.title.is_empty() && g.subtitle.is_empty() {
             continue;
         }
         if gi > 0 {
@@ -2486,18 +3239,24 @@ fn leo_page(c: &Ctx, sw: f32, sh: f32, top: f32) {
             }
             y += 12.0;
         }
+        let th = if g.subtitle.is_empty() { 0.0 } else { text_height(&g.subtitle, &lf_s, wd) };
+        let cabecalho = if g.title.is_empty() { 0.0 } else { 22.0 };
+        let altura = cabecalho + if th > 0.0 { th + 4.0 } else { 0.0 };
+        if altura > 0.0 {
+            desenhar_foco_busca(c, Alvo { grupo: gi, linha: None }, rf(x0, y - 2.0, x1, y + altura));
+        }
         if !g.title.is_empty() {
             leo_text(c, &tr(&g.title), rf(x0, y, x1, y + 18.0), &lf_b, col(0.0, 0.0, 0.0, 0.8), true);
             y += 22.0;
         }
         if !g.subtitle.is_empty() {
-            let th = text_height(&g.subtitle, &lf_s, wd);
             text(c, &g.subtitle, rf(x0, y, x1, y + th + 2.0), &lf_s, col(0.0, 0.0, 0.0, 0.55));
             y += th + 8.0;
         }
         for (ri, r) in g.rows.iter().enumerate() {
             let rh = r.height_for_width.as_ref().map_or_else(|| leo_row_h(r, x1 - col_x), |height| height(x1 - x0));
             let rr_ = rf(x0, y, x1, y + rh);
+            desenhar_foco_busca(c, Alvo { grupo: gi, linha: Some(ri) }, rr_);
             if rr_.bottom > top - 60.0 && rr_.top < sh + 60.0 {
                 leo_row(c, r, rr_, x0, col_x, gi, ri);
             }
@@ -2524,7 +3283,7 @@ fn render_leopard(rt: &ID2D1RenderTarget) {
     let c = make_ctx(rt, &br, &pal);
     let tool_h = a().m.tool_h;
     a().hits.clear();
-    let all = a().leo_all || !a().search.is_empty();
+    let all = a().leo_all || searching();
     unsafe {
         rt.Clear(Some(&if s1_theme() { col(1.0, 1.0, 1.0, 1.0) } else { rgb(232, 232, 232, 1.0) }));
         rt.PushAxisAlignedClip(&rf(0.0, tool_h, sw, sh), D2D1_ANTIALIAS_MODE_ALIASED);
@@ -2687,6 +3446,16 @@ fn render(rt: &ID2D1RenderTarget) {
     // System 1: o texto sem suavização (1 bit)
     unsafe { rt.SetTextAntialiasMode(if s1_theme() { D2D1_TEXT_ANTIALIAS_MODE_ALIASED } else { D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE }) };
     render_pagina(rt);
+    if let Some(foco) = a().foco_busca.as_mut().filter(|f| f.revelar) {
+        foco.revelar = false;
+        if let Some(area) = foco.area.take() {
+            let destino = rolo_alvo_busca(rolo_px(), area, a().m.tool_h, client_dip().1, max_scroll());
+            if (destino - rolo_px()).abs() > 0.5 {
+                a().scroll_s.snap(destino);
+                invalidate();
+            }
+        }
+    }
     prende_rolo();
 }
 fn render_pagina(rt: &ID2D1RenderTarget) {
@@ -2809,11 +3578,13 @@ fn render_pagina(rt: &ID2D1RenderTarget) {
         let cc = make_ctx(&rt_c, &br, &pal);
         let clip_top = if cdc.is_some() { 0.0 } else { m.tool_h };
         rt_c.PushAxisAlignedClip(&rf(m.side_w + 0.5, clip_top, sw, sh), D2D1_ANTIALIAS_MODE_ALIASED);
-        let mut y = (if golden() { 64.5 } else { m.tool_h + 6.0 }) - rolo_px();
+        let mut y = (if golden() { 64.5 } else { m.tool_h + 6.0 }) - rolo_desenho();
         let page = Rc::clone(&a().page);
         let (bold_f, small_f) = (a().f.bold.clone(), a().f.small.clone());
         for (gi, g) in page.groups.iter().enumerate() {
             if golden() && !g.title.is_empty() && g.subtitle.is_empty() {
+                let hy = if gi > 0 { y + 30.5 } else { y };
+                desenhar_foco_busca(&cc, Alvo { grupo: gi, linha: None }, rf(x0, hy - 2.0, x1, hy + 21.0));
                 // macOS 27: 57,5 entre as caixas, com o título em negrito centrado a 39,5 da caixa de cima
                 if gi > 0 {
                     text(&cc, &g.title, rf(x0 + 10.0, y + 30.5, x1 - 10.0, y + 48.5), &bold_f, pal.text);
@@ -2833,6 +3604,7 @@ fn render_pagina(rt: &ID2D1RenderTarget) {
                     if gi > 0 {
                         y += if seq { 18.5 } else { 10.0 };
                     }
+                    desenhar_foco_busca(&cc, Alvo { grupo: gi, linha: None }, rf(x0, y - 2.0, x1, y + hh - 2.0));
                     let mut hy = y;
                     if !g.title.is_empty() {
                         text(&cc, &g.title, rf(x0 + 10.0, hy, x1 - 10.0, hy + 18.0), &bold_f, pal.text);
@@ -2872,6 +3644,7 @@ fn render_pagina(rt: &ID2D1RenderTarget) {
             for (ri, r) in g.rows.iter().enumerate() {
                 let rh = row_height(r, wd);
                 let rr_ = rf(x0, ry, x1, ry + rh);
+                desenhar_foco_busca(&cc, Alvo { grupo: gi, linha: Some(ri) }, rr_);
                 if rr_.bottom > clip_top - 50.0 && rr_.top < sh + 50.0 {
                     if ri > 0 && g.boxed && !r.no_line {
                         cc.br.SetColor(&pal.line);
@@ -3142,6 +3915,7 @@ fn click(p: Ponto) {
     if h.kind == H::ShowAll {
         // Leopard: "Mostrar Todos" (a grade de painéis)
         a().leo_all = true;
+        a().foco_busca = None;
         a().search.set_text("", false);
         update_side_visible();
         a().scroll_s.snap(0.0);
@@ -3150,6 +3924,7 @@ fn click(p: Ponto) {
     }
     if h.kind == H::Back && leo() && !a().leo_all && a().hist_at <= 0 {
         a().leo_all = true;
+        a().foco_busca = None;
         a().scroll_s.snap(0.0);
         invalidate();
         return;
@@ -3171,6 +3946,7 @@ fn click(p: Ponto) {
         H::Fwd => go(1),
         H::Search => {
             a().search_focus = true;
+            agendar_indice_busca();
             a().caret_at = unsafe { GetTickCount() };
             let tf = if leo() { a().f.lf.clone() } else { a().f.body.clone() };
             a().search.click(dw(), &tf, p, false);
@@ -3178,7 +3954,7 @@ fn click(p: Ponto) {
                 SetTimer(hw, T_CARET, 530, None);
             }
         }
-        H::Side => select_side(h.a as usize),
+        H::Side => abrir_resultado_busca(Rc::clone(&a().side_desenhada), h.b as usize),
         H::Account => select_side_id("conta"),
         H::Toggle => {
             let Some(r) = row_of(&h) else { return };
@@ -3190,7 +3966,20 @@ fn click(p: Ponto) {
             set(nv);
             if !leo() && setting("reduzir_movimento", "0") != "1" {
                 let key = row_key(h.a as usize, h.b as usize);
-                a().toggle_anim.insert(key, (std::time::Instant::now(), nv));
+                let now = std::time::Instant::now();
+                // molas no modelo duration/bounce do liquid-rust/SwiftUI: no Tahoe a mola medida no switch
+                // do macOS 26 (resposta 0,44 s, amortecimento 0,74 → bounce 0,26); no Sequoia, curva seca curta
+                let mola = if a().tahoe { comum::movimento::Mola::new(0.44, 0.26) } else { comum::movimento::Mola::new(0.22, 0.0) };
+                let alvo = if nv { 1.0 } else { 0.0 };
+                if let Some((an, ultimo)) = a().toggle_anim.get_mut(&key) {
+                    // interrompido no meio do voo: mantém a velocidade e reaponta
+                    an.animar_para(alvo, mola);
+                    *ultimo = now;
+                } else {
+                    let mut an = comum::movimento::Animado::new(1.0 - alvo, mola);
+                    an.animar_para(alvo, mola);
+                    a().toggle_anim.insert(key, (an, now));
+                }
             } else {
                 a().toggle_anim.clear();
             }
@@ -3252,14 +4041,14 @@ fn side_rola_para(y: f32, suave: bool) {
     invalidate();
 }
 fn ensure_side_visible(side_idx: usize) {
-    if leo() || !a().search.is_empty() {
+    if leo() || searching() {
         return;
     }
     let items = sidebar_items();
     let m = a().m;
     let mut y = m.account_y + account_h() + account_gap();
     let mut last_group = -100;
-    for &i in &a().side_visible {
+    for &(i, _) in a().side_visible.iter() {
         let it = &items[i];
         if last_group != -100 && it.group != last_group {
             y += side_gap();
@@ -3291,9 +4080,19 @@ fn step_anims() -> bool {
         }
     }
     more |= a().side_s.step(now, side_max_scroll(), sc);
-    let duration = if a().tahoe { 0.45 } else { 0.15 };
-    a().toggle_anim.retain(|_, (start, _)| now.duration_since(*start).as_secs_f32() < duration);
-    more |= !a().toggle_anim.is_empty();
+    // chaves: cada linha tem a própria mola analítica; avança pelo tempo real desde o último passo
+    let mut mais_chaves = false;
+    {
+        let mapa = &mut a().toggle_anim;
+        mapa.retain(|_, (an, ultimo)| {
+            let dt = now.duration_since(*ultimo).as_secs_f32().clamp(0.0, 0.1);
+            *ultimo = now;
+            let mexendo = an.step(dt);
+            mais_chaves |= mexendo;
+            mexendo
+        });
+    }
+    more |= mais_chaves;
     more
 }
 fn snap_anims() {
@@ -3614,6 +4413,7 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
                 BeginPaint(h, &mut ps);
+                a().shown_fp = a().pending_fp.take();
                 let more = if IsIconic(h).as_bool() {
                     snap_anims();
                     false
@@ -3754,6 +4554,12 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_TIMER => {
                 match w_.0 {
                     T_SLIDE => flush_slide(),
+                    T_BUSCA => {
+                        if !avancar_indice_busca() {
+                            let _ = KillTimer(h, T_BUSCA);
+                            a().timer_busca = false;
+                        }
+                    }
                     T_BARRA => {
                         let _ = KillTimer(h, T_BARRA);
                         invalidate(); // o indicador de rolagem some
@@ -3781,10 +4587,16 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                                 apply_window_theme();
                             }
                             // Armazenamento (!41) e as páginas com refresh_when_idle (!44) não se refazem a cada tique
-                            let idle_refresh = !storage::is_page(&a().page.title) && a().page.refresh_when_idle.as_ref().is_none_or(|refresh| refresh());
-                            if settings_changed || theme_changed || dark_changed || idle_refresh {
+                            let storage_page = storage::is_page(&a().page.title);
+                            let changed = settings_changed || theme_changed || dark_changed;
+                            if a().page.needs_rebuild(changed, storage_page) {
                                 show_page();
-                                invalidate();
+                                // Repaint only when what the page shows has changed.
+                                let fp = a().page.fingerprint();
+                                if changed || fp.is_none() || fp != a().shown_fp {
+                                    invalidate();
+                                    a().pending_fp = fp;
+                                }
                             } else if storage::sense_changed(&a().page.title) {
                                 invalidate();
                             }
@@ -3817,6 +4629,7 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 }
                 if ctrl && k == 0x46 {
                     a().search_focus = true;
+                    agendar_indice_busca();
                     let n = a().search.text.len() as i32;
                     a().search.select(0, n);
                     SetTimer(h, T_CARET, 530, None);
@@ -3844,8 +4657,8 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                         return LRESULT(0);
                     }
                     if v == VK_RETURN {
-                        if let Some(&i) = a().side_visible.first() {
-                            select_side(i);
+                        if !a().side_visible.is_empty() {
+                            abrir_resultado_busca(Rc::clone(&a().side_visible), 0);
                         }
                         return LRESULT(0);
                     }
@@ -3871,15 +4684,14 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 }
                 if v == VK_UP || v == VK_DOWN {
                     // anda pela barra lateral
-                    let cur = if a().hist_at >= 0 { a().hist[a().hist_at as usize].side } else { -1 };
                     let vis = a().side_visible.clone();
-                    let pos = match vis.iter().position(|&x| x as i32 == cur) {
+                    let pos = match vis.iter().position(|(i, r)| resultado_selecionado(*i, r.as_ref())) {
                         None => 0,
                         Some(p) => p as i32 + if v == VK_DOWN { 1 } else { -1 },
                     };
                     if pos >= 0 && (pos as usize) < vis.len() {
-                        let target_side = vis[pos as usize];
-                        select_side(target_side);
+                        let target_side = vis[pos as usize].0;
+                        abrir_resultado_busca(vis, pos as usize);
                         ensure_side_visible(target_side);
                     }
                 }
@@ -3935,6 +4747,9 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_APP_REBUILD => {
                 load_settings();
                 reload_theme(); // Tema trocado aqui mesmo
+                if searching() {
+                    update_side_visible();
+                }
                 if a().drag.0 < 0 && !ctxmenu::is_open() {
                     show_page();
                 }
@@ -3956,6 +4771,8 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_EXITSIZEMOVE => guarda_janela(h),
             WM_CLOSE => {
                 guarda_janela(h);
+                flush_slide();
+                flush_settings_writes();
                 let _ = DestroyWindow(h);
                 return LRESULT(0);
             }
@@ -4187,12 +5004,19 @@ fn main() {
         drag: (-1, -1, rf(0.0, 0.0, 0.0, 0.0)),
         slider_preview: None,
         toggle_anim: HashMap::new(),
-        side_visible: Vec::new(),
+        side_visible: Rc::from([]),
+        side_desenhada: Rc::from([]),
+        timer_busca: false,
+        busca_controles: false,
+        search_query: String::new(),
+        foco_busca: None,
         barra_ate: 0,
         barra_hover: false,
         barra_pega: -1.0,
         tile_bare: false,
         foto: foto_dir.as_ref().map(|_| foto_size),
+        shown_fp: None,
+        pending_fp: None,
     });
     a().dark = read_dark();
     if let Some(l) = SETTINGS.get().get("idioma").cloned() {
@@ -4290,6 +5114,8 @@ fn main() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        flush_slide();
+        flush_settings_writes();
     }
 }
 
@@ -4335,6 +5161,15 @@ mod settings_icon_tests {
 
 #[cfg(test)]
 mod scroll_tests {
+    #[test]
+    fn revela_resultado_sem_mover_uma_linha_ja_visivel() {
+        let rect = |top, bottom| super::rf(0.0, top, 100.0, bottom);
+        let destino = |atual, area| super::rolo_alvo_busca(atual, area, 50.0, 400.0, 600.0);
+        assert_eq!(destino(125.0, rect(100.0, 150.0)), 125.0);
+        assert_eq!(destino(0.0, rect(520.0, 560.0)), 315.0);
+        assert_eq!(destino(100.0, rect(900.0, 940.0)), 600.0);
+        assert_eq!(destino(0.0, rect(300.0, 730.0)), 238.0);
+    }
     use super::ScrollSpring;
 
     #[test]
@@ -4385,5 +5220,140 @@ mod scroll_tests {
         assert!(!s.step_dt(0.016, 200.0, 1.0));
         assert_eq!(s.pos, 80.0);
         assert_eq!(s.vel, 0.0);
+    }
+}
+
+#[cfg(test)]
+mod settings_writer_tests {
+    use super::*;
+
+    #[test]
+    fn settings_writer_state_coalesces_and_recovers_failed_batches() {
+        let mut st = SettingsWriterState::default();
+        st.enqueue("tema".into(), "tahoe".into());
+        st.enqueue("tema".into(), "sequoia".into());
+        st.enqueue("destaque".into(), "azul".into());
+        assert_eq!(st.generation, 3);
+
+        let (batch1, gen1) = st.take_batch().unwrap();
+        assert_eq!(gen1, 3);
+        assert_eq!(batch1.get("tema").map(String::as_str), Some("sequoia"));
+        assert_eq!(batch1.get("destaque").map(String::as_str), Some("azul"));
+
+        // New change arrives while batch1 is in flight, then batch1 fails.
+        st.enqueue("tema".into(), "golden".into());
+        st.finish_err(batch1);
+
+        let mut loaded = BTreeMap::from([("other".into(), "1".into()), ("tema".into(), "old".into())]);
+        st.overlay(&mut loaded);
+        assert_eq!(loaded.get("other").map(String::as_str), Some("1"));
+        assert_eq!(loaded.get("destaque").map(String::as_str), Some("azul"));
+        assert_eq!(loaded.get("tema").map(String::as_str), Some("golden"));
+
+        // Retry merges failed batch with newer pending key overriding failed value.
+        let (batch2, gen2) = st.take_batch().unwrap();
+        assert_eq!(gen2, 4);
+        assert_eq!(batch2.get("tema").map(String::as_str), Some("golden"));
+        assert_eq!(batch2.get("destaque").map(String::as_str), Some("azul"));
+        st.finish_ok(gen2);
+        assert!(st.is_idle());
+        assert_eq!(st.flushed_generation, 4);
+    }
+
+    #[test]
+    fn async_settings_saver_does_not_block_while_lock_is_held_and_merges_external_writes() {
+        use std::sync::mpsc::channel;
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+
+        let dir = std::env::temp_dir().join(format!(
+            "wacos-s11-test-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ajustes.txt");
+        let lock_name = format!(
+            "Local\\WacOS_S11_Test_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        );
+
+        let notify_batches = Arc::new(Mutex::new(Vec::<BTreeMap<String, String>>::new()));
+        let notify_sink = notify_batches.clone();
+
+        let (locked_tx, locked_rx) = channel();
+        let (release_tx, release_rx) = channel();
+        let holder_path = path.clone();
+        let holder_lock = lock_name.clone();
+        let holder = std::thread::spawn(move || {
+            ajustes::com_trava_nomeada(&holder_lock, 2000, || {
+                locked_tx.send(()).unwrap();
+                let _ = release_rx.recv_timeout(Duration::from_secs(5));
+                // External Shell write while lock is held.
+                let external = BTreeMap::from([("shell_key".into(), "from_shell".into())]);
+                ajustes::gravar_texto_atomico_sem_trava(
+                    &holder_path,
+                    ajustes::serializar(&external).as_bytes(),
+                )
+                .unwrap();
+            })
+            .unwrap();
+        });
+        locked_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+
+        let writer_path = path.clone();
+        let writer_lock = lock_name.clone();
+        let saver = SettingsSaver::with_hooks(
+            move |batch| {
+                ajustes::com_trava_nomeada(&writer_lock, 80, || {
+                    let mut m = match ajustes::ler(&writer_path) {
+                        Ok(existing) => existing,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+                        Err(e) => return Err(e),
+                    };
+                    for (k, v) in batch {
+                        m.insert(k.clone(), v.clone());
+                    }
+                    ajustes::gravar_texto_atomico_sem_trava(
+                        &writer_path,
+                        ajustes::serializar(&m).as_bytes(),
+                    )
+                })?
+            },
+            move |batch| {
+                notify_sink.lock().unwrap().push(batch.clone());
+            },
+        );
+
+        let t0 = Instant::now();
+        saver.enqueue("tema".into(), "sequoia".into());
+        saver.enqueue("tema".into(), "tahoe".into());
+        saver.enqueue("dock_pos".into(), "bottom".into());
+        assert!(
+            t0.elapsed() < Duration::from_millis(50),
+            "enqueue should not block while lock is held (took {:?})",
+            t0.elapsed()
+        );
+
+        let mut overlay = BTreeMap::new();
+        saver.overlay(&mut overlay);
+        assert_eq!(overlay.get("tema").map(String::as_str), Some("tahoe"));
+        assert_eq!(overlay.get("dock_pos").map(String::as_str), Some("bottom"));
+
+        release_tx.send(()).unwrap();
+        holder.join().unwrap();
+
+        assert!(saver.flush(Duration::from_secs(3)), "saver should recover and flush once lock releases");
+
+        let disk = ajustes::ler(&path).unwrap();
+        assert_eq!(disk.get("shell_key").map(String::as_str), Some("from_shell"));
+        assert_eq!(disk.get("tema").map(String::as_str), Some("tahoe"));
+        assert_eq!(disk.get("dock_pos").map(String::as_str), Some("bottom"));
+        assert!(!notify_batches.lock().unwrap().is_empty());
+
+        drop(saver);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
