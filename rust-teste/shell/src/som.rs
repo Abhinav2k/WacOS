@@ -965,6 +965,11 @@ fn close_menu() {
     st.apps.clear();
     ui::frame_clock(st.m.wnd, WM_SOM_FRAME, false);
     glass_hide(&st.m);
+    // apaga a imagem velha enquanto a janela está escondida, como no painel do Wi-Fi: ela guardava o menu inteiro e o
+    // vidro com opacidade total, e o DWM podia mostrá-los por um quadro na próxima abertura (o menu "abre, fecha e abre
+    // de novo")
+    ui::gpu_limpa(&mut st.m.s);
+    backdrop::fade(st.m.back, 0.0, 1.0, 0.0, 0.0);
     menubar::sound_changed(false); // o destaque do ícone sai
 }
 fn drag_to(x: f32) {

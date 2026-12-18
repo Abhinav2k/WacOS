@@ -169,6 +169,11 @@ fn fechar() {
         let _ = ShowWindow(st.wnd, SW_HIDE);
         let _ = ShowWindow(st.back, SW_HIDE);
     }
+    // apaga a imagem velha enquanto a janela está escondida, como no painel do Wi-Fi: ela guardava o painel inteiro e o
+    // vidro com opacidade total, e o DWM podia mostrá-los por um quadro na próxima abertura (o painel "abre, fecha e abre
+    // de novo")
+    ui::gpu_limpa(&mut st.s);
+    backdrop::fade(st.back, 0.0, 1.0, 0.0, 0.0);
     menubar::sound_changed(false); // redesenha a barra: o destaque do item sai
 }
 fn abrir_ajustes() {
