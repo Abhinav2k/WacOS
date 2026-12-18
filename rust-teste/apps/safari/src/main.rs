@@ -151,8 +151,8 @@ pub enum Acao {
     Grupo(usize),
     /// Editar Favoritos: (operação, índice) 0 abrir, 1 renomear, 2 mover, 3 apagar, 4 subir
     Fav(u8, usize),
-    /// Editar Favoritos: 0 pasta nova, 1 importar HTML, 2 exportar HTML; 10+ renomear pasta, 30+ apagar pasta
-    FavGeral(u8),
+    /// Editar Favoritos: 0 pasta nova, 1 importar, 2 exportar, 1000+k renomear a pasta k, 2000+k apagar
+    FavGeral(u16),
     Nada,
 }
 
@@ -194,6 +194,8 @@ pub struct App {
     pub barra_revelada: bool,
     /// um vídeo da página pediu tela cheia (e se fomos nós que entramos em tela cheia por ele)
     pub video_cheio: bool,
+    /// a aba que pôs o vídeo em tela cheia (só ela pode tirar)
+    pub video_cheio_aba: u32,
     pub cheia_pelo_video: bool,
     pub posicao_antes: WINDOWPLACEMENT,
     /// sugestões do campo de endereço e a selecionada (-1: nenhuma)
@@ -218,6 +220,11 @@ pub struct App {
     pub popup_bloqueado: String,
     /// o Grupo de Abas desta janela ("" = sem grupo)
     pub grupo: String,
+    /// as abas "sem grupo" desta janela enquanto ela mostra um grupo. Ficam na memória da janela: no arquivo
+    /// do perfil, a última janela a fechar apagava as das outras
+    pub sem_grupo: Vec<String>,
+    /// as fixadas como estavam no arquivo da última vez que esta janela leu ou gravou
+    pub fixadas_lidas: Vec<String>,
     /// rolagem da barra de abas (muitas abas)
     pub rolagem_abas: f32,
 }
@@ -238,7 +245,18 @@ impl App {
     }
     /// o ProfileName do WebView2: cada perfil do Safari tem cookies e dados próprios
     pub fn perfil_motor(&self) -> String {
-        let p: String = self.perfil.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let mut p: String = self.perfil.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        // nome só com ASCII: o mesmo nome de sempre (quem já usa o perfil não perde login nem cookies).
+        // Com acento ou outro alfabeto ("José", "工作") o filtro juntava perfis diferentes (até no "Personal"):
+        // entra um código do nome inteiro (FNV-1a), que o motor aceita (letras e dígitos, até 64)
+        if !self.perfil.is_ascii() {
+            let mut h: u32 = 0x811c_9dc5;
+            for b in self.perfil.bytes() {
+                h = (h ^ b as u32).wrapping_mul(0x0100_0193);
+            }
+            p.truncate(40);
+            p.push_str(&format!("x{h:08x}"));
+        }
         if p.is_empty() {
             "Personal".into()
         } else {
@@ -306,7 +324,10 @@ pub fn mostrar_aba(i: usize) {
     }
     a().atual = i;
     a().vista = Vista::Pagina;
-    a().busca = None;
+    // a barra de busca é da aba que saiu: fecha também o campo dela (senão ele fica solto na tela)
+    if a().busca.take().is_some() {
+        field_close();
+    }
     posicionar();
     invalidar();
 }
@@ -327,16 +348,33 @@ pub fn fechar_aba(i: usize) {
         web::fechar(c);
     }
     a().bitmaps.retain(|k, _| k.0 != t.id);
+    // a aba do vídeo em tela cheia fechou: o evento de saída dela nunca vai chegar
+    if a().video_cheio && a().video_cheio_aba == t.id {
+        a().video_cheio = false;
+        a().video_cheio_aba = 0;
+        if std::mem::take(&mut a().cheia_pelo_video) && !a().abas.is_empty() {
+            tela_cheia(false);
+        }
+    }
     if a().abas.is_empty() {
         unsafe {
             let _ = DestroyWindow(a().hwnd);
         }
         return;
     }
+    let era_atual = a().atual == i;
     if a().atual >= i && a().atual > 0 {
         a().atual -= 1;
     }
-    mostrar_aba(a().atual.min(a().abas.len() - 1));
+    a().atual = a().atual.min(a().abas.len() - 1);
+    if era_atual {
+        mostrar_aba(a().atual);
+    } else {
+        // fechar uma aba de fundo (pelo X dela, pela Visão de Abas ou pelo window.close() da página) não tira
+        // o usuário de onde ele está: a vista, a busca e a aba da frente ficam como estão
+        posicionar();
+        invalidar();
+    }
     reconstruir_menu();
 }
 
@@ -534,6 +572,11 @@ fn shift() -> bool {
 fn alt() -> bool {
     tecla(VK_MENU)
 }
+/// AltGr (teclados ABNT2, alemão, polonês...) chega como Ctrl+Alt: com ele apertado a tecla é um caractere
+/// (? ° { [ ] }), nunca um atalho
+pub fn altgr() -> bool {
+    tecla(VK_RMENU)
+}
 
 /// a tecla vira comando (o ⌘ do Mac é o Ctrl aqui)
 pub fn atalho(vk: u16) -> Option<u16> {
@@ -560,7 +603,7 @@ pub fn atalho(vk: u16) -> Option<u16> {
     if vk == VK_ESCAPE.0 && a().busca.is_some() {
         return Some(BUSCAR);
     }
-    if !c {
+    if !c || altgr() {
         return None;
     }
     if vk == VK_TAB.0 {
@@ -588,8 +631,8 @@ pub fn atalho(vk: u16) -> Option<u16> {
         b'Y' => HISTORICO,
         b'D' if s => ADD_LEITURA,
         b'D' => ADD_FAVORITO,
-        b'B' if s => BARRA_FAVORITOS,
         b'B' if al && s => VER_FAVORITOS,
+        b'B' if s => BARRA_FAVORITOS,
         b'B' if al => EDITAR_FAVORITOS,
         b'H' if s => INICIO,
         b'P' => IMPRIMIR,
@@ -630,6 +673,17 @@ fn exec(js: &str) {
 fn abrir_janela(args: &str) {
     let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     shell_open(&exe, Some(args));
+}
+
+/// o que uma janela nova aberta a partir desta precisa herdar: a privacidade e o perfil
+pub fn args_desta_janela() -> String {
+    if a().privado {
+        "--privado".into()
+    } else if a().perfil != "Personal" {
+        format!("--perfil \"{}\"", a().perfil)
+    } else {
+        String::new()
+    }
 }
 
 pub fn comando(c: u16) {
@@ -673,8 +727,10 @@ pub fn comando(c: u16) {
         },
         AMPLIAR => unsafe {
             let h = a().hwnd;
+            // em tela cheia o duplo clique só sai dela (sair já devolve o tamanho de antes)
             if a().tela_cheia {
                 tela_cheia(false);
+                return;
             }
             let _ = ShowWindow(h, if IsZoomed(h).as_bool() { SW_RESTORE } else { SW_MAXIMIZE });
         },
@@ -683,7 +739,8 @@ pub fn comando(c: u16) {
         MOVER_ABA => {
             let url = a().cur().url.clone();
             if !url.is_empty() && a().abas.len() > 1 {
-                abrir_janela(&format!("\"{url}\""));
+                // a janela nova herda a privacidade e o perfil (sem isso a aba privada ia para o perfil comum)
+                abrir_janela(format!("{} \"{url}\"", args_desta_janela()).trim_start());
                 fechar_aba(atual);
             }
         }
@@ -702,12 +759,15 @@ pub fn comando(c: u16) {
             invalidar();
         }
         SINCRONIZAR => {
-            // lê o Chrome numa thread (copiar o History e o SQLite levam tempo); o resultado volta por WM_WEB
-            let perfil = dados::perfil_atual();
+            // lê o Chrome numa thread (copiar o History e o SQLite levam tempo); o que foi lido volta por WM_WEB e
+            // a janela junta e grava. A thread não usa o perfil global nem grava nos arquivos do perfil
+            let vinculo = dados::vinculo();
+            let ja = extensoes::ids_instalados();
+            let destino = dados::perfil_atual();
+            let h = a().hwnd.0 as isize;
             std::thread::spawn(move || {
-                dados::usar_perfil(&perfil);
-                if let Some(r) = chrome::sincronizar() {
-                    web::postar(web::Ev::Sincronizado(r.favoritos, r.historico, r.extensoes));
+                if let Some(l) = chrome::ler_vinculado(&vinculo, &ja, &destino) {
+                    web::postar_em(HWND(h as *mut _), web::Ev::Sincronizado(Box::new(l)));
                 }
             });
         }
@@ -852,6 +912,15 @@ pub fn comando(c: u16) {
         TELA_CHEIA => {
             let on = !a().tela_cheia;
             a().cheia_pelo_video = false;
+            // saindo com um vídeo em tela cheia: o vídeo sai também (senão a barra continuava escondida)
+            if !on && a().video_cheio {
+                let id = a().video_cheio_aba;
+                if let Some(wv) = a().aba(id).and_then(|t| t.wv.clone()) {
+                    web::script(&wv, "document.fullscreenElement&&document.exitFullscreen()", |_| {});
+                }
+                a().video_cheio = false;
+                a().video_cheio_aba = 0;
+            }
             tela_cheia(on);
         }
         CODIGO => {
@@ -1233,7 +1302,8 @@ fn juntar_janelas() {
 }
 /// a outra janela pediu: manda os endereços das abas (WM_COPYDATA) e fecha
 fn mandar_abas(para: HWND) {
-    let urls: Vec<String> = a().abas.iter().filter(|t| !t.inicio && !t.url.is_empty()).map(|t| t.url.clone()).collect();
+    // as fixadas são do perfil e a outra janela já tem as mesmas: mandar de novo duplicava
+    let urls: Vec<String> = a().abas.iter().filter(|t| !t.fixada && !t.inicio && !t.url.is_empty()).map(|t| t.url.clone()).collect();
     let s = urls.join("\n");
     let w_: Vec<u16> = s.encode_utf16().collect();
     let cd = COPYDATASTRUCT { dwData: COPIA_JUNTAR, cbData: (w_.len() * 2) as u32, lpData: w_.as_ptr() as *mut _ };
@@ -1254,7 +1324,7 @@ pub fn guardar_grupo_atual() {
     }
     let urls = urls_da_janela();
     if a().grupo.is_empty() {
-        dados::salvar_abas_sem_grupo(&urls);
+        a().sem_grupo = urls;
     } else {
         let mut g = dados::grupos();
         if let Some(x) = g.iter_mut().find(|x| x.0 == a().grupo) {
@@ -1265,13 +1335,17 @@ pub fn guardar_grupo_atual() {
 }
 /// troca o conteúdo da janela pelo grupo k (usize::MAX = sem grupo), como o Safari
 pub fn trocar_grupo(k: usize) {
+    // a janela privada não usa grupos (o menu já desliga; aqui vale para a barra lateral e qualquer outro caminho)
+    if a().privado {
+        return;
+    }
     let grupos = dados::grupos();
     let novo = if k == usize::MAX { String::new() } else { grupos.get(k).map(|g| g.0.clone()).unwrap_or_default() };
     if novo == a().grupo {
         return;
     }
     guardar_grupo_atual();
-    let urls = if novo.is_empty() { dados::abas_sem_grupo() } else { grupos.get(k).map(|g| g.1.clone()).unwrap_or_default() };
+    let urls = if novo.is_empty() { std::mem::take(&mut a().sem_grupo) } else { grupos.get(k).map(|g| g.1.clone()).unwrap_or_default() };
     // fecha as abas comuns (as fixadas ficam), sem mandar para "fechadas recentemente"
     let fix = a().abas.iter().take_while(|t| t.fixada).count();
     while a().abas.len() > fix {
@@ -1336,6 +1410,7 @@ fn salvar_fixadas() {
     }
     let v: Vec<String> = a().abas.iter().filter(|t| t.fixada && !t.url.is_empty()).map(|t| t.url.clone()).collect();
     dados::salvar_fixadas(&v);
+    a().fixadas_lidas = dados::fixadas();
 }
 
 /// Window > Pin Tab / Unpin Tab: a aba fixada vai para o bloco da esquerda
@@ -1912,8 +1987,11 @@ fn ao_evento(e: web::Ev) {
             invalidar();
         }
         Ev::TelaCheia(id, on) => {
-            if a().aba(id).is_some_and(|t| t.id == a().cur().id) || !on {
+            // entrar: só a aba da frente; sair: só a aba que entrou (uma aba de fundo saindo não mexe na da frente)
+            let da_frente = a().aba(id).is_some_and(|t| t.id == a().cur().id);
+            if (on && da_frente) || (!on && a().video_cheio && a().video_cheio_aba == id) {
                 a().video_cheio = on;
+                a().video_cheio_aba = if on { id } else { 0 };
                 if on && !a().tela_cheia {
                     tela_cheia(true);
                     a().cheia_pelo_video = true;
@@ -1948,7 +2026,11 @@ fn ao_evento(e: web::Ev) {
             };
             let q = format!("“{}” {} {}", pp.dominio, t("would like to use"), nome);
             let sim = message_box(&q, "Safari", MB_YESNO | MB_ICONQUESTION) == IDYES;
-            dados::guardar_permissao(&pp.dominio, &pp.tipo, sim);
+            if a().privado {
+                dados::guardar_permissao_sessao(&pp.dominio, &pp.tipo, sim);
+            } else {
+                dados::guardar_permissao(&pp.dominio, &pp.tipo, sim);
+            }
             let _ = pp.args.SetState(if sim { COREWEBVIEW2_PERMISSION_STATE_ALLOW } else { COREWEBVIEW2_PERMISSION_STATE_DENY });
             let _ = pp.adiar.Complete();
         },
@@ -1976,12 +2058,13 @@ fn ao_evento(e: web::Ev) {
             let _ = pd.adiar.Complete();
             invalidar();
         },
-        Ev::Sincronizado(f, h, e) => {
+        Ev::Sincronizado(l) => {
+            let r = chrome::aplicar_sincronizacao(&l);
             a().favoritos = dados::favoritos();
             a().historico = dados::historico();
             HIST_MENU.get().take();
             extensoes::instalar_pendentes();
-            a().aviso_import = resumo_import(&chrome::Resumo { favoritos: f, historico: h, extensoes: e });
+            a().aviso_import = resumo_import(&r);
             reconstruir_menu();
             invalidar();
         }
@@ -2049,8 +2132,12 @@ fn criar_janela() -> Option<HWND> {
         let mut cur = POINT::default();
         let _ = GetCursorPos(&mut cur);
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(MonitorFromPoint(cur, MONITOR_DEFAULTTOPRIMARY), &mut mi);
-        let k = GetDpiForSystem() as f32 / 96.0;
+        let mon = MonitorFromPoint(cur, MONITOR_DEFAULTTOPRIMARY);
+        let _ = GetMonitorInfoW(mon, &mut mi);
+        // a escala do monitor onde a janela abre (com monitores de escalas diferentes, a do sistema errava o tamanho)
+        let (mut dx, mut dy) = (0u32, 0u32);
+        let dpi = if GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() && dx > 0 { dx } else { GetDpiForSystem() };
+        let k = dpi as f32 / 96.0;
         let wk = mi.rcWork;
         let (ww, hh) = if app2d::modo_foto() {
             (arg_valor("--largura").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1108.0), arg_valor("--altura").and_then(|v| v.parse::<f32>().ok()).unwrap_or(690.0))
@@ -2587,7 +2674,11 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     } else {
                         dados::salvar_sessao_janela(std::process::id(), &v);
                     }
-                    salvar_fixadas();
+                    // grava as fixadas (com o endereço em que cada uma está) só se nenhuma outra janela mexeu nelas
+                    // depois: uma janela aberta antes de um pin desfazia o pin ao fechar
+                    if dados::fixadas() == a().fixadas_lidas {
+                        salvar_fixadas();
+                    }
                 }
                 for t in &a().abas {
                     if let Some(c) = &t.ctl {
@@ -2688,6 +2779,7 @@ fn main() {
         tela_cheia: false,
         barra_revelada: false,
         video_cheio: false,
+        video_cheio_aba: 0,
         cheia_pelo_video: false,
         posicao_antes: WINDOWPLACEMENT::default(),
         sugestoes: Vec::new(),
@@ -2704,6 +2796,8 @@ fn main() {
         silencio_ate: 0,
         popup_bloqueado: String::new(),
         grupo: String::new(),
+        sem_grupo: Vec::new(),
+        fixadas_lidas: Vec::new(),
         rolagem_abas: 0.0,
     });
     ui::fontes();
@@ -2715,7 +2809,11 @@ fn main() {
     aplicar_cantos();
     // as abas fixadas abrem em toda janela nova (menos na privada e nas fotos)
     if !a().privado && !app2d::modo_foto() {
-        for u in dados::fixadas() {
+        if !outras_janelas().iter().any(|x| x.2) {
+            dados::virar_sessao_anterior();
+        }
+        a().fixadas_lidas = dados::fixadas();
+        for u in a().fixadas_lidas.clone() {
             let i = nova_aba(Some(&u), false);
             a().abas[i].fixada = true;
             a().atual = i;
