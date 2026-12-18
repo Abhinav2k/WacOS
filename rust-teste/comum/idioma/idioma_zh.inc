@@ -1548,3 +1548,5 @@
 { L"Relatar…", L"报告…" },
 { L"Apps que fecham inesperadamente", L"意外退出的 App" },
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"以 Mac 提醒代替 Windows 的“已停止工作”" },
+{ L"Esconder as telas do Windows", L"隐藏 Windows 界面" },
+{ L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"移除窗口贴靠建议和贴靠栏、Game Bar、小组件按钮和 Copilot，让 Print Screen 打开“截屏”，并用“声音”菜单代替音量合成器。关闭后，一切恢复原样。" },

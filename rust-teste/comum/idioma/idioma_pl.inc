@@ -1406,3 +1406,5 @@
 { L"Relatar…", L"Zgłoś…" },
 { L"Apps que fecham inesperadamente", L"Aplikacje zamykane nieoczekiwanie" },
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"Alert Maca zamiast komunikatu Windows „przestał działać”" },
+{ L"Esconder as telas do Windows", L"Ukryj ekrany systemu Windows" },
+{ L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"Usuwa podpowiedzi przyciągania okien i pasek przyciągania, Game Bar, przycisk Widżety i Copilot, sprawia, że Print Screen otwiera Zrzut ekranu, i zastępuje Mikser głośności menu Dźwięk. Po wyłączeniu wszystko wraca do poprzedniego stanu." },

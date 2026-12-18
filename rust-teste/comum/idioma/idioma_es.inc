@@ -1406,3 +1406,5 @@
 { L"Relatar…", L"Informar…" },
 { L"Apps que fecham inesperadamente", L"Apps que se cierran inesperadamente" },
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"La alerta del Mac en lugar del \"dejó de funcionar\" de Windows" },
+{ L"Esconder as telas do Windows", L"Ocultar las pantallas de Windows" },
+{ L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"Quita las sugerencias de ventanas y la barra de acoplar, la Game Bar, el botón de Widgets y Copilot, hace que Imprimir pantalla abra Captura de pantalla y cambia el Mezclador de volumen por el menú Sonido. Desactivado, todo vuelve a como estaba." },

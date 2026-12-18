@@ -1449,3 +1449,5 @@
 { L"Relatar…", L"Báo cáo…" },
 { L"Apps que fecham inesperadamente", L"Ứng dụng thoát đột ngột" },
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"Cảnh báo Mac thay cho \"đã ngừng hoạt động\" của Windows" },
+{ L"Esconder as telas do Windows", L"Ẩn các màn hình của Windows" },
+{ L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"Bỏ gợi ý cửa sổ và thanh Snap, Game Bar, nút Tiện ích và Copilot, cho phím Print Screen mở Chụp màn hình và thay Bộ trộn âm lượng bằng menu Âm thanh. Khi tắt, mọi thứ trở lại như trước." },

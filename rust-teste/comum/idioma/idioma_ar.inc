@@ -1614,3 +1614,5 @@
 { L"Relatar…", L"إبلاغ…" },
 { L"Apps que fecham inesperadamente", L"التطبيقات التي تُغلق بشكل غير متوقع" },
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"تنبيه Mac بدلاً من رسالة \"توقف عن العمل\" في Windows" },
+{ L"Esconder as telas do Windows", L"إخفاء شاشات Windows" },
+{ L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"يزيل اقتراحات النوافذ وشريط المحاذاة وGame Bar وزر الأدوات وCopilot، ويجعل زر Print Screen يفتح لقطة الشاشة، ويستبدل خالط مستوى الصوت بقائمة الصوت. عند الإيقاف، يعود كل شيء كما كان." },

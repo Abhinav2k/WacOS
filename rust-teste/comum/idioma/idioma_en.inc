@@ -1460,3 +1460,5 @@
 { L"Relatar…", L"Report…" },
 { L"Apps que fecham inesperadamente", L"Apps that quit unexpectedly" },
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"The Mac alert instead of Windows' \"has stopped working\"" },
+{ L"Esconder as telas do Windows", L"Hide Windows screens" },
+{ L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"Removes the snap suggestions and snap bar, the Game Bar, the Widgets button and Copilot, makes Print Screen open Screenshot and replaces the Volume Mixer with the Sound menu. When off, everything goes back to how it was." },

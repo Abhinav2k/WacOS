@@ -1406,3 +1406,5 @@
 { L"Relatar…", L"Melden …" },
 { L"Apps que fecham inesperadamente", L"Unerwartet beendete Apps" },
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"Die Mac-Warnung statt der Windows-Meldung „funktioniert nicht mehr“" },
+{ L"Esconder as telas do Windows", L"Windows-Fenster ausblenden" },
+{ L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"Entfernt die Fenstervorschläge und die Andockleiste, die Game Bar, die Widgets-Taste und Copilot, lässt die Drucktaste das Bildschirmfoto öffnen und ersetzt den Lautstärkemixer durch das Menü „Ton“. Deaktiviert ist alles wieder wie vorher." },

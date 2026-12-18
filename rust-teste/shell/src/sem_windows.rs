@@ -6,8 +6,7 @@
 //!  - esconder_telas_windows: a sugestão de janelas do encaixe (Snap Assist) e a barra do encaixe no alto da tela, a
 //!    Game Bar e a gravação em segundo plano (GameDVR), o botão dos Widgets, o Copilot (a política de usuário
 //!    documentada TurnOffWindowsCopilot e o botão), o Print Screen abrindo a Ferramenta de Captura (o PrtSc vai para a
-//!    nossa Captura de Tela pelo gancho do teclado). O Mixer de Volume do Windows (sndvol.exe) fecha ao aparecer e
-//!    abre o menu Som da barra de menus no lugar. O aviso de reinício do Windows Update só tem políticas da máquina
+//!    nossa Captura de Tela pelo gancho do teclado). O aviso de reinício do Windows Update só tem políticas da máquina
 //!    (HKLM): fica de fora. Os Widgets também só têm política da máquina (Dsh\AllowNewsAndInterests): fica só o botão.
 //!  - crash_mac: Windows Error Reporting\DontShowUI=1, sem o "X parou de funcionar"; o Shell mostra o alerta do Mac
 //!    "X fechou inesperadamente." (falhas.rs).
@@ -31,6 +30,19 @@ struct Reg {
     nome: &'static str,
     valor: u32,
 }
+const ADV: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+const TELAS: [Reg; 9] = [
+    Reg { id: "snap_flyout", chave: ADV, nome: "EnableSnapAssistFlyout", valor: 0 },
+    Reg { id: "snap_bar", chave: ADV, nome: "EnableSnapBar", valor: 0 },
+    Reg { id: "gamebar_captura", chave: "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", nome: "AppCaptureEnabled", valor: 0 },
+    Reg { id: "gamebar_dvr", chave: "System\\GameConfigStore", nome: "GameDVR_Enabled", valor: 0 },
+    Reg { id: "gamebar_controle", chave: "Software\\Microsoft\\GameBar", nome: "UseNexusForGameBarEnabled", valor: 0 },
+    // o Windows 11 recente protege este valor (UCPD): a gravação pode falhar; aí nada é guardado e fica como está
+    Reg { id: "widgets_botao", chave: ADV, nome: "TaskbarDa", valor: 0 },
+    Reg { id: "copilot_politica", chave: "Software\\Policies\\Microsoft\\Windows\\WindowsCopilot", nome: "TurnOffWindowsCopilot", valor: 1 },
+    Reg { id: "copilot_botao", chave: ADV, nome: "ShowCopilotButton", valor: 0 },
+    Reg { id: "prtsc_recorte", chave: "Control Panel\\Keyboard", nome: "PrintScreenKeyForSnippingEnabled", valor: 0 },
+];
 const CRASH: [Reg; 1] = [Reg { id: "wer_dontshowui", chave: "Software\\Microsoft\\Windows\\Windows Error Reporting", nome: "DontShowUI", valor: 1 }];
 
 /// lido no sync (o gancho do teclado não lê ajustes)
@@ -114,7 +126,11 @@ pub fn sync() {
     }
     let esc = esconder_ligado();
     ESCONDER.store(esc, Ordering::Relaxed);
+    let a = aplica(&TELAS, esc);
     aplica(&CRASH, crash_ligado());
+    if a {
+        avisa();
+    }
 }
 
 /// na partida: aplica os valores

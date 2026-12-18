@@ -1406,3 +1406,5 @@
 { L"Relatar…", L"Segnala…" },
 { L"Apps que fecham inesperadamente", L"App chiuse inaspettatamente" },
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"L’avviso del Mac al posto di \"ha smesso di funzionare\" di Windows" },
+{ L"Esconder as telas do Windows", L"Nascondi le schermate di Windows" },
+{ L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"Rimuove i suggerimenti delle finestre e la barra di aggancio, la Game Bar, il pulsante Widget e Copilot, fa aprire Istantanea dal tasto Stamp e sostituisce il Mixer volume con il menu Suono. Disattivato, tutto torna com’era." },

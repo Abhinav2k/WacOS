@@ -1406,3 +1406,5 @@
 { L"Relatar…", L"レポート…" },
 { L"Apps que fecham inesperadamente", L"予期せず終了したApp" },
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"Windows の「動作を停止しました」の代わりに Mac の警告" },
+{ L"Esconder as telas do Windows", L"Windows の画面を隠す" },
+{ L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"ウインドウのスナップ候補とスナップバー、Game Bar、ウィジェットボタン、Copilot を非表示にし、Print Screen でスクリーンショットを開き、音量ミキサーを「サウンド」メニューに置き換えます。オフにすると元に戻ります。" },

@@ -784,6 +784,16 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         st.cap_key = 0; // fim do atalho da Captura de Tela: a tecla solta também é nossa
         return LRESULT(1);
     }
+    if is(VK_SNAPSHOT) && down && !st.win_down && !alt && !ctrl && CAPTURA_EXE.load(Ordering::Relaxed) && crate::sem_windows::esconder() {
+        // Print Screen: a nossa Captura de Tela (os controles, como Shift+Cmd+5) no lugar da Ferramenta de Captura do
+        // Windows (esconder_telas_windows; o PrintScreenKeyForSnippingEnabled fica 0). Com Shift: a tela inteira.
+        // Alt+PrtSc (só a janela, na área de transferência) segue para o Windows
+        if st.cap_key != vk {
+            st.cap_key = vk;
+            post(WM_APP_CAPTURA, if shift { 3 } else { 5 }, 0);
+        }
+        return LRESULT(1);
+    }
     if st.win_down && down && shift && !alt && ['3' as u32, '4' as u32, '5' as u32, 'S' as u32].contains(&vk) && CAPTURA_EXE.load(Ordering::Relaxed) {
         // Win+Shift+3/4/5 e Win+Shift+S: a nossa Captura de Tela; com Ctrl, só área de transferência
         if st.cap_key != vk {

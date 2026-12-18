@@ -1418,3 +1418,5 @@
 { L"Relatar…", L"Отчет…" },
 { L"Apps que fecham inesperadamente", L"Неожиданно завершенные программы" },
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"Предупреждение Mac вместо сообщения Windows «прекращена работа»" },
+{ L"Esconder as telas do Windows", L"Скрывать экраны Windows" },
+{ L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"Убирает подсказки прикрепления окон и панель прикрепления, Game Bar, кнопку виджетов и Copilot, открывает «Снимок экрана» по Print Screen и заменяет микшер громкости меню «Звук». Если выключено, все возвращается как было." },

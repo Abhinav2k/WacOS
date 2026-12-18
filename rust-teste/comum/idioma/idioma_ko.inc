@@ -1406,3 +1406,5 @@
 { L"Relatar…", L"보고…" },
 { L"Apps que fecham inesperadamente", L"예기치 않게 종료된 앱" },
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"Windows의 \"작동이 중지되었습니다\" 대신 Mac 경고" },
+{ L"Esconder as telas do Windows", L"Windows 화면 숨기기" },
+{ L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"창 맞춤 제안과 맞춤 막대, Game Bar, 위젯 버튼, Copilot을 없애고, Print Screen으로 스크린샷을 열며, 볼륨 믹서를 사운드 메뉴로 바꿉니다. 끄면 모두 이전대로 돌아갑니다." },
