@@ -237,6 +237,7 @@ fn apply(on: bool) {
         // "Hitch in GPU" de 300 ms). O Shell guardava ~1 GB de vídeo e o Whisper da escuta do nome mais 1 GB: o jogo
         // fica com a placa (a escuta do nome pausa no modo jogo e volta sozinha depois)
         crate::aviso_jogo::mostrar(unsafe { GetForegroundWindow() });
+        crate::pilhas::release_hidden_thumbnails();
         crate::ui::gpu_soltar_escondidas_agora();
         std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_millis(800)); // a escuta do nome sai antes (vê o modo jogo)
@@ -493,6 +494,10 @@ mod switching_tests {
         assert!(use_windows_switcher(false));
         assert!(!use_windows_switcher(true));
         EXCLUSIVE_WINDOW.store(game.hwnd.0 as isize, Ordering::Relaxed);
+        // A foreground notification and a later periodic check can both see a minimized game.
+        remember_fullscreen_window(game.hwnd, false);
+        remember_fullscreen_window(game.hwnd, true);
+        assert_eq!(fullscreen_window_to_activate([launcher.hwnd, game.hwnd]), Some(game.hwnd));
         assert!(use_windows_switcher(true));
         assert_eq!(last_fullscreen_window(pid.wrapping_add(1)), None);
         let destroyed = game.hwnd;
