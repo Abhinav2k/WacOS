@@ -1,12 +1,12 @@
-﻿# Build da versão em Rust do WacOS, separada da do C++ (não usa nem mexe no build.cmd, no tools\publicar.ps1 nem em
-# bin\). Saída: rust-teste\dist\WacOS-Rust\bin com os mesmos nomes de arquivo do C++, pronta para o instalar-rust.ps1.
+﻿# Build do WacOS (a única edição: o C++ saiu do repositório, a história dele fica na tag cpp-final; não usa o
+# tools\publicar.ps1 nem bin\). Saída: rust-teste\dist\WacOS-Rust\bin com os mesmos nomes de arquivo do C++, pronta para o instalar-rust.ps1.
 #   powershell -File rust-teste\build-rust.ps1 [-SemRecursos] [-Debug]
-# Passos: 1) ícones e VERSIONINFO pelo mesmo tools\recursos.ps1 do C++, mas numa pasta própria (target\res), e o rc
-# do Windows SDK; 2) cargo build --release (64 bits) com WACOS_RES apontando para lá; 3) a WacOSWindow32.dll (alvo
-# i686); 4) copia para dist.
+# Passos: 1) ícones e VERSIONINFO pelo tools\recursos.ps1, numa pasta própria (target\res), e o rc do Windows SDK;
+# 2) cargo build --release (64 bits) com WACOS_RES apontando para lá; 3) a WacOSWindow32.dll, a DialogoMac32.dll e a
+# WacOSGancho32.dll (alvo i686); 4) copia para dist.
 # -Unica (01/12/2026, o usuário decidiu publicar só o Rust): compila como a edição única (comum::edicao::UNICA:
 # Programs\WacOS, tarefa "WacOS", atualiza pelo GitHub), numa pasta de compilação à parte (target-unica, para não
-# misturar com o beta), saída em dist\WacOS-Unica\bin, sem o WacOSTroca. O tools\publicar.ps1 -SoRust empacota daqui.
+# misturar com o beta), saída em dist\WacOS-Unica\bin, sem o WacOSTroca. Com -Zip sai o pacote da release.
 param([switch]$SemRecursos, [switch]$Debug, [switch]$Zip, [string]$Versao, [switch]$Unica, [switch]$Arm64)
 $ErrorActionPreference = 'Stop'
 $aqui = $PSScriptRoot
