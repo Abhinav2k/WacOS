@@ -3030,33 +3030,46 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         hit(id, rf(cc.x - cr, cc.y - cr, cc.x + cr, cc.y + cr), arg);
     };
     let now_playing = |med: RectF, pieces: &mut Vec<backdrop::Piece>| {
-        piece(med, 30.0, pieces);
-        let art = rf(med.left + 16.0, med.top + 14.0, med.left + 62.0, med.top + 60.0);
+        // canto de 31 pt (medido nas duas capturas: o arco do contorno cabe num círculo de 31–31,5) e capa de 40 pt a
+        // 14 pt da borda e do alto, canto 9 (AX do macOS 26: "Capas de Álbuns" em x+14; macOS 27: quadro vazio de 40)
+        piece(med, 31.0, pieces);
+        let art = rf(med.left + 14.0, med.top + 14.0, med.left + 54.0, med.top + 54.0);
         if c().art.is_some() && st.has_media {
-            draw_art(dc, art, 9.0, 46.0);
+            draw_art(dc, art, 9.0, 40.0);
         } else {
             br.SetColor(&col(1.0, 1.0, 1.0, 0.16));
             dc.FillRoundedRectangle(&comum::rr(art, 9.0, 9.0), &br);
         }
+        // título e artista num bloco de 31 pt a 64 pt do alto (AX: texto em y+64, 31 de altura, 112 de largura);
+        // sem artista o título fica no meio do bloco ("Not Playing" centrado a 79,5 pt no macOS 27)
         let title = if st.has_media && !st.title.is_empty() { st.title.clone() } else { tr("Nada Tocando") };
-        text(dc, &br, &title, rf(med.left + 16.0, med.top + 66.0, med.right - 12.0, med.top + 84.0), &tf_bold, wt());
-        if st.has_media {
-            text(dc, &br, &st.artist, rf(med.left + 16.0, med.top + 84.0, med.right - 12.0, med.top + 100.0), &tf_small, wt2());
+        let (tl, trr) = (med.left + 14.0, med.right - 14.0);
+        if st.has_media && !st.artist.is_empty() {
+            text(dc, &br, &title, rf(tl, med.top + 64.0, trr, med.top + 80.0), &tf_title, wt());
+            text(dc, &br, &st.artist, rf(tl, med.top + 80.0, trr, med.top + 95.0), &tf_small, wt2());
+        } else {
+            text(dc, &br, &title, rf(tl, med.top + 71.5, trr, med.top + 87.5), &tf_title, wt());
         }
-        let (my, mcx) = (med.bottom - 22.0, (med.left + med.right) / 2.0);
+        // os três botões de 30 pt com o centro a 30, 70 e 110 pt da borda e a 111 do alto (AX do macOS 26; no 27 os
+        // mesmos 29/70/111); ◀◀ e ▶▶ de 22 × 12 e o ▶ de 16 × 19 (Finder-Control-Center.png)
+        let (my, mcx) = (med.top + 111.0, (med.left + med.right) / 2.0);
         let ctl = if st.has_media { wt() } else { wt2() };
         // não há "backward.fill" no pacote de símbolos: caía no glifo da Segoe (|◁ vazado), diferente do ▶▶ cheio ao
         // lado (Discord). O "forward.fill" espelhado, como na Ilha e no widget de música.
         let mut old = Matrix3x2::default();
         dc.GetTransform(&mut old);
-        dc.SetTransform(&comum::util::mat::mul(&comum::util::mat::scale(-1.0, 1.0, mcx - 36.0, my), &old));
-        sym(dc, &br, "forward.fill", 0xE893, rf(mcx - 46.0, my - 7.0, mcx - 26.0, my + 7.0), ctl);
+        dc.SetTransform(&comum::util::mat::mul(&comum::util::mat::scale(-1.0, 1.0, mcx - 40.0, my), &old));
+        sym(dc, &br, "forward.fill", 0xE893, rf(mcx - 51.0, my - 6.0, mcx - 29.0, my + 6.0), ctl);
         dc.SetTransform(&old);
-        sym(dc, &br, if st.playing { "pause.fill" } else { "play.fill" }, 0xE768, rf(mcx - 8.0, my - 9.0, mcx + 8.0, my + 9.0), ctl);
-        sym(dc, &br, "forward.fill", 0xE893, rf(mcx + 26.0, my - 7.0, mcx + 46.0, my + 7.0), ctl);
-        hit(HitId::Prev, rf(mcx - 54.0, my - 18.0, mcx - 20.0, my + 18.0), -1);
-        hit(HitId::Play, rf(mcx - 18.0, my - 18.0, mcx + 18.0, my + 18.0), -1);
-        hit(HitId::Next, rf(mcx + 20.0, my - 18.0, mcx + 54.0, my + 18.0), -1);
+        if st.playing {
+            sym(dc, &br, "pause.fill", 0xE768, rf(mcx - 7.0, my - 8.0, mcx + 7.0, my + 8.0), ctl);
+        } else {
+            sym(dc, &br, "play.fill", 0xE768, rf(mcx - 8.0, my - 9.5, mcx + 8.0, my + 9.5), ctl);
+        }
+        sym(dc, &br, "forward.fill", 0xE893, rf(mcx + 29.0, my - 6.0, mcx + 51.0, my + 6.0), ctl);
+        hit(HitId::Prev, rf(mcx - 55.0, my - 15.0, mcx - 25.0, my + 15.0), -1);
+        hit(HitId::Play, rf(mcx - 15.0, my - 15.0, mcx + 15.0, my + 15.0), -1);
+        hit(HitId::Next, rf(mcx + 25.0, my - 15.0, mcx + 55.0, my + 15.0), -1);
     };
     let draw_track = |tr_: RectF, kx: f32| {
         br.SetColor(&track_color());
