@@ -12,6 +12,7 @@ mod dados;
 mod extensoes;
 mod padrao;
 mod senhas;
+mod sincronia;
 mod texto;
 mod traducao;
 mod ui;
@@ -227,6 +228,8 @@ pub struct App {
     pub painel: u8,
     pub chrome_perfis: Vec<chrome::PerfilChrome>,
     pub aviso_import: String,
+    /// Sincronizar entre computadores: quando foi a última vez
+    pub aviso_sync: String,
     /// até quando (GetTickCount) ignorar abas novas pedidas logo depois de instalar extensões importadas
     pub silencio_ate: u32,
     /// a última janela pop-up bloqueada (o campo mostra o aviso; clicar abre)
@@ -573,6 +576,8 @@ pub mod cmd {
     pub const SINCRONIZAR: u16 = 822;
     pub const EXTENSOES: u16 = 823;
     pub const FECHADA_ITEM: u16 = 830; // 830..849
+    pub const ABA_REMOTA: u16 = 3100; // 3100..3199: Histórico > Abas de Outros Computadores
+    pub const SYNC_AGORA: u16 = 850;
 }
 
 pub fn ctrl_pressionado() -> bool {
@@ -1187,6 +1192,13 @@ pub fn comando(c: u16) {
             let i = if c == ABA_PROX { (atual + 1) % n } else { (atual + n - 1) % n };
             mostrar_aba(i);
         }
+        x if (ABA_REMOTA..ABA_REMOTA + 100).contains(&x) => {
+            let k = (x - ABA_REMOTA) as usize;
+            if let Some((_, u)) = sincronia::abas_remotas().into_iter().flat_map(|(_, v)| v).nth(k) {
+                nova_aba(Some(&u), true);
+            }
+        }
+        SYNC_AGORA => sincronia::sincronizar(true),
         x if (ABA_N..ABA_N + 9).contains(&x) => {
             let k = (x - ABA_N) as usize;
             // Cmd+9 é a última aba, como no Safari
@@ -1873,6 +1885,26 @@ pub fn reconstruir_menu() {
                 let _ = AppendMenuW(m, MF_POPUP | if a().fechadas.is_empty() { MF_GRAYED } else { MF_ENABLED }, rc.0 as usize, pc(&w_));
             }
             append_menu(m, MF_STRING | if a().privado || dados::sessao().is_empty() { MF_GRAYED } else { MF_ENABLED }, SESSAO as usize, &t("Reopen All Windows from Last Session"));
+            // as abas abertas nos outros computadores (Sincronizar entre computadores)
+            let remotas = sincronia::abas_remotas();
+            if !remotas.is_empty() {
+                if let Ok(rc) = CreatePopupMenu() {
+                    let mut k = 0u16;
+                    for (pc_, abas) in &remotas {
+                        append_menu(rc, MF_STRING | MF_GRAYED, 0, pc_);
+                        for (tt, u) in abas {
+                            if k >= 100 {
+                                break;
+                            }
+                            let nome = if tt.is_empty() { dados::dominio(u) } else { tt.chars().take(60).collect() };
+                            item(rc, ABA_REMOTA + k, &nome.replace('&', "&&"), "");
+                            k += 1;
+                        }
+                    }
+                    let w_ = wz(&t("Tabs from Other Computers"));
+                    let _ = AppendMenuW(m, MF_POPUP, rc.0 as usize, pc(&w_));
+                }
+            }
             sep(m);
             let h = hist_menu();
             let mut vistos = std::collections::HashSet::new();
@@ -2220,6 +2252,7 @@ fn ao_evento(e: web::Ev) {
             let _ = pd.adiar.Complete();
             invalidar();
         },
+        Ev::SincronizadoPasta(l, avisar) => sincronia::juntar(&l, avisar),
         Ev::Traduzido(id, i0, v, fim) => traducao::aplicar(id, i0, &v, fim),
         Ev::ErroTraducao(id) => traducao::erro(id),
         Ev::SalvarSenha(site, usuario, senha) => senhas::perguntar_salvar(&site, &usuario, &senha),
@@ -2855,6 +2888,8 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     } else {
                         dados::salvar_sessao_janela(std::process::id(), &v);
                     }
+                    // Sincronizar entre computadores: o arquivo deste PC com o que ficou
+                    sincronia::gravar_este_pc();
                     // grava as fixadas (com o endereço em que cada uma está) só se nenhuma outra janela mexeu nelas
                     // depois: uma janela aberta antes de um pin desfazia o pin ao fechar
                     if dados::fixadas() == a().fixadas_lidas {
@@ -2974,6 +3009,7 @@ fn main() {
         painel: 0,
         chrome_perfis: Vec::new(),
         aviso_import: String::new(),
+        aviso_sync: String::new(),
         silencio_ate: 0,
         popup_bloqueado: String::new(),
         grupo: String::new(),
@@ -3003,6 +3039,8 @@ fn main() {
         a().fixadas_lidas = dados::fixadas();
         // o bloqueador de anúncios: lê as listas (e baixa de novo se tiverem mais de 4 dias)
         bloqueador::iniciar();
+        // Sincronizar entre computadores: traz o que os outros PCs gravaram na pasta da nuvem
+        sincronia::sincronizar(false);
         for u in a().fixadas_lidas.clone() {
             let i = nova_aba(Some(&u), false);
             a().abas[i].fixada = true;

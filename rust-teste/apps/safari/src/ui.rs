@@ -2004,6 +2004,18 @@ fn ajustes(p: RectF) {
                 nota(&mut y, &s_);
             }
             nota(&mut y, &t("Safari brings what's new in the linked Chrome profile every time it opens: bookmarks, sites visited and extensions. Nothing is deleted and nothing is sent back to Chrome. Passwords and cookies stay in Chrome."));
+            // entre os computadores do usuário, por uma pasta da nuvem dele
+            let pasta = if aj.sync_pasta.is_empty() { t("Off") } else { std::path::Path::new(&aj.sync_pasta).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(aj.sync_pasta.clone()) };
+            let mut v = vec![Linha { rot: t("Sync folder"), sub: a().aviso_sync.clone(), icone: None, ctls: vec![(pasta, 49)] }];
+            if !aj.sync_pasta.is_empty() {
+                v.push(ln(t("Passwords (encrypted with your passphrase)"), b(aj.sync_senhas), 50));
+                if aj.sync_senhas {
+                    v.push(ln(t("Passphrase"), if crate::sincronia::frase().is_empty() { t("Not Set") } else { "••••••••".into() }, 51));
+                }
+                v.push(ln(t("Sync now"), format!("!{}", t("Sync Now")), 52));
+            }
+            caixa(&mut y, &t("Sync Between Computers"), &v);
+            nota(&mut y, &t("Choose a folder that OneDrive, Dropbox or Google Drive keeps in sync on every computer. Safari writes this computer's bookmarks, Reading List, history and open tabs there and brings in the other computers' when it opens. Nothing is deleted. Passwords go only if you turn them on, encrypted with a passphrase you type on each computer."));
         }
         8 => {
             caixa(&mut y, &t("AutoFill"), &[ln(t("User names and passwords"), b(aj.autofill_senhas), 32), ln(t("Other forms (addresses, contact info)"), b(aj.autofill_geral), 33)]);
@@ -2126,6 +2138,23 @@ fn ajustes(p: RectF) {
     pop_clip();
 }
 
+/// a frase das senhas sincronizadas (campo mascarado; Enter guarda e sincroniza)
+fn pedir_frase(r: RectF) {
+    field_open(r, "", 13.0, false, |texto, tecla| {
+        if tecla == 0x0D && !texto.is_empty() {
+            crate::sincronia::guardar_frase(&texto);
+            crate::sincronia::sincronizar(true);
+            crate::invalidar();
+        }
+    });
+    let fh = app2d::s().field.h;
+    if !fh.0.is_null() {
+        unsafe {
+            let _ = SendMessageW(fh, 0x00CC /* EM_SETPASSWORDCHAR */, WPARAM(0x25CF), LPARAM(0));
+        }
+    }
+}
+
 pub fn mudar_ajuste(k: u16, r: RectF) {
     // Senhas: os botões da lista (copiar, mostrar, editar, apagar) e o desbloqueio
     if k >= 10000 {
@@ -2161,6 +2190,44 @@ pub fn mudar_ajuste(k: u16, r: RectF) {
         3 => aj.cor_na_barra = !aj.cor_na_barra,
         4 => aj.bloquear_rastreadores = !aj.bloquear_rastreadores,
         45 => aj.traduzir_oferecer = !aj.traduzir_oferecer,
+        49 => {
+            // a pasta: as nuvens achadas, outra pasta ou desligado
+            let nuvens = crate::sincronia::nuvens();
+            let atual = aj.sync_pasta.clone();
+            let mut itens: Vec<Item> = nuvens.iter().enumerate().map(|(i, (nome, p))| Item::new(format!("{nome} — {p}"), 10 + i as i32).checked(*p == atual)).collect();
+            if !itens.is_empty() {
+                itens.push(Item::sep());
+            }
+            itens.push(Item::new(t("Choose Folder…"), 1));
+            itens.push(Item::new(t("Off"), 2).checked(atual.is_empty()));
+            match menu_em(r, &itens) {
+                1 => {
+                    if let Some(p) = crate::extensoes::escolher_pasta_pub() {
+                        a().ajustes.sync_pasta = p;
+                    }
+                }
+                2 => a().ajustes.sync_pasta = String::new(),
+                k if k >= 10 => {
+                    if let Some((_, p)) = nuvens.get((k - 10) as usize) {
+                        a().ajustes.sync_pasta = p.clone();
+                    }
+                }
+                _ => {}
+            }
+            dados::salvar_ajustes(&a().ajustes);
+            crate::sincronia::sincronizar(true);
+        }
+        50 => {
+            aj.sync_senhas = !aj.sync_senhas;
+            if aj.sync_senhas && crate::sincronia::frase().is_empty() {
+                pedir_frase(r);
+            }
+        }
+        51 => {
+            pedir_frase(r);
+            return;
+        }
+        52 => crate::sincronia::sincronizar(true),
         46 => {
             let atual = aj.traducao_servico.clone();
             let itens = [
@@ -2526,6 +2593,12 @@ fn fuso_local() -> i64 {
     let r = unsafe { GetTimeZoneInformation(&mut tz) };
     let bias = tz.Bias + if r == 2 { tz.DaylightBias } else { 0 };
     -(bias as i64) * 60
+}
+/// agora, na hora local ("18/12/2026 14:05")
+pub fn hora_agora() -> String {
+    let s = dados::agora() + fuso_local();
+    let hm = s.rem_euclid(86400);
+    format!("{} {:02}:{:02}", data_de(s), hm / 3600, hm % 3600 / 60)
 }
 fn data_de(s: i64) -> String {
     // dias desde 1970 -> data civil

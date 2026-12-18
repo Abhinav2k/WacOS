@@ -431,6 +431,9 @@ pub struct Ajustes {
     /// Tradução (traducao.rs): oferecer quando a página está em outro idioma; serviço "" | deepl | microsoft; região
     /// do Microsoft Translator (a chave fica cifrada em traducao.dat)
     pub traduzir_oferecer: bool,
+    /// Sincronizar entre computadores (sincronia.rs): a pasta da nuvem ("" = desligado) e as senhas junto
+    pub sync_pasta: String,
+    pub sync_senhas: bool,
     pub traducao_servico: String,
     pub traducao_regiao: String,
     pub zoom: f64,
@@ -481,6 +484,8 @@ impl Default for Ajustes {
             bloquear_rastreadores: true,
             bloquear_anuncios: true,
             traduzir_oferecer: true,
+            sync_pasta: String::new(),
+            sync_senhas: false,
             traducao_servico: String::new(),
             traducao_regiao: String::new(),
             zoom: 1.0,
@@ -527,6 +532,8 @@ pub fn ajustes() -> Ajustes {
             "bloquear_rastreadores" => a.bloquear_rastreadores = b,
             "bloquear_anuncios" => a.bloquear_anuncios = b,
             "traduzir_oferecer" => a.traduzir_oferecer = b,
+            "sync_pasta" => a.sync_pasta = v.trim().into(),
+            "sync_senhas" => a.sync_senhas = b,
             "traducao_servico" => a.traducao_servico = v.trim().into(),
             "traducao_regiao" => a.traducao_regiao = v.trim().into(),
             "zoom" => a.zoom = v.trim().parse().unwrap_or(1.0),
@@ -574,6 +581,8 @@ pub fn salvar_ajustes(a: &Ajustes) {
             format!("bloquear_rastreadores={}", b(a.bloquear_rastreadores)),
             format!("bloquear_anuncios={}", b(a.bloquear_anuncios)),
             format!("traduzir_oferecer={}", b(a.traduzir_oferecer)),
+            format!("sync_pasta={}", limpa(&a.sync_pasta)),
+            format!("sync_senhas={}", b(a.sync_senhas)),
             format!("traducao_servico={}", a.traducao_servico),
             format!("traducao_regiao={}", limpa(&a.traducao_regiao)),
             format!("zoom={}", a.zoom),

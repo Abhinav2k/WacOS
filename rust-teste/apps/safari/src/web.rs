@@ -48,6 +48,8 @@ pub enum Ev {
     ExtAtualizada(String, String, String),
     /// a sincronização com o Chrome terminou (favoritos, visitas, extensões novos)
     Sincronizado(Box<crate::chrome::Lido>),
+    /// Sincronizar entre computadores: o que os outros PCs têm (e se avisa o resultado)
+    SincronizadoPasta(Box<crate::sincronia::Lidos>, bool),
     /// tradução: (aba, primeiro texto, textos traduzidos, último lote) e o erro do serviço
     Traduzido(u32, usize, Vec<String>, bool),
     ErroTraducao(u32),
