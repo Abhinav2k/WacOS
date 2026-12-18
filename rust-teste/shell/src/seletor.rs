@@ -571,6 +571,11 @@ fn show() {
         let (x, y) = ((mon.left + mon.right - wpx) / 2, (mon.top + mon.bottom - hpx) / 2);
         // desenha antes de aparecer: o primeiro quadro já vem com os ícones
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
+        if st.glass {
+            // o fundo atrás do seletor montado agora, antes do primeiro quadro do vidro: antes ele saía com o fundo da
+            // última abertura (a janela da frente de antes) e só depois atualizava (o atraso do Alt+Tab, 18/12)
+            crate::backdrop::rg::montar_area_agora(RECT { left: x, top: y, right: x + wpx, bottom: y + hpx });
+        }
         st.visible = true;
         paint();
         let _ = SetWindowPos(st.back, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
