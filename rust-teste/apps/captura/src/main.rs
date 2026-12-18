@@ -1399,8 +1399,12 @@ unsafe fn draw_bar(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, o: &Ov) {
         let g = i as f32 * 2.5 * sc;
         rt.FillRoundedRectangle(&rr(rf(bar.left - g, bar.top - g + 3.0 * sc, bar.right + g, bar.bottom + g + 3.0 * sc), 12.0 * sc + g, 12.0 * sc + g), br);
     }
-    br.SetColor(&col(0.15, 0.15, 0.16, 0.94));
-    rt.FillRoundedRectangle(&rr(bar, 12.0 * sc, 12.0 * sc), br);
+    // "Animações líquidas": a barra é vidro THICK do rust-glass
+    let liq = comum::liquido::ligado() && comum::tema::vidro();
+    if !(liq && comum::kit::vidro_liquido(rt, bar, 12.0 * sc, true, comum::liquido::Material::THICK, false)) {
+        br.SetColor(&col(0.15, 0.15, 0.16, 0.94));
+        rt.FillRoundedRectangle(&rr(bar, 12.0 * sc, 12.0 * sc), br);
+    }
     br.SetColor(&col(1.0, 1.0, 1.0, 0.13));
     rt.DrawRoundedRectangle(&rr(inflate(bar, -0.5), 12.0 * sc, 12.0 * sc), br, 1.0, None);
     for after in [B_CLOSE, B_REGION, B_RREGION] {
@@ -1433,9 +1437,12 @@ unsafe fn draw_bar(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, o: &Ov) {
                 0.16
             };
         }
-        if al > 0.0 && b != B_CLOSE {
-            br.SetColor(&col(1.0, 1.0, 1.0, al));
-            rt.FillRoundedRectangle(&rr(rf(r.left + sc, r.top, r.right - sc, r.bottom), 7.0 * sc, 7.0 * sc), br);
+        // os botões sobre o vidro: incham, esticam para o dedo e acendem (Button do rust-glass)
+        let fundo_b = rf(r.left + sc, r.top, r.right - sc, r.bottom);
+        let (fundo_b, luz) = if liq && en { comum::kit::aperto_em_vidro(rt, fundo_b).unwrap_or((fundo_b, 0.0)) } else { (fundo_b, 0.0) };
+        if (al > 0.0 || luz > 0.003) && b != B_CLOSE {
+            br.SetColor(&col(1.0, 1.0, 1.0, al + luz));
+            rt.FillRoundedRectangle(&rr(fundo_b, 7.0 * sc, 7.0 * sc), br);
         }
         let c = pt((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
         let a_ = if !en {
