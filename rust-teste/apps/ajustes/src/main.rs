@@ -34,6 +34,7 @@ mod w_notif;
 mod w_priv;
 mod w_rede;
 mod w_som;
+mod w_subst; // Substituições de Texto
 mod w_tela;
 mod w_tempo;
 mod w_teste;
@@ -921,7 +922,7 @@ pub fn body_font() -> IDWriteTextFormat {
 pub fn text_width(s: &str, tf: &IDWriteTextFormat) -> f32 {
     text_width_literal(&tr(s), tf)
 }
-fn text_width_literal(s: &str, tf: &IDWriteTextFormat) -> f32 {
+pub fn text_width_literal(s: &str, tf: &IDWriteTextFormat) -> f32 {
     if s.is_empty() {
         return 0.0;
     }

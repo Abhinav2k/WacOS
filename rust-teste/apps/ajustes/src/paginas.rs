@@ -575,11 +575,21 @@ pub fn rede() -> Page {
 fn set_toggle(k: &'static str, def: &'static str) -> (impl Fn() -> bool, impl Fn(bool)) {
     (move || setting(k, def) != "0", move |v: bool| set_setting(k, if v { "1" } else { "0" }))
 }
+/// a porcentagem em que o Shell avisa (0 = nunca)
+fn nivel_bateria(label: &str, k: &'static str, niveis: [i32; 6]) -> Row {
+    let opts = niveis.iter().map(|n| if *n == 0 { "Nunca".to_string() } else { format!("{n}%") }).collect();
+    popup_v(label, opts, move || niveis.iter().position(|n| setting(k, "0") == n.to_string()).unwrap_or(0) as i32, move |i| set_setting(k, &niveis[(i.max(0) as usize).min(5)].to_string()))
+}
 pub fn energia() -> Page {
     let mut p = Page::default();
     if let Some((pct, charging)) = sys::has_battery() {
         p.groups.push(g0(vec![value_s("Nível da Bateria", &cf!(tr("%d%%%ls"), pct, if charging { tr(" (carregando)") } else { String::new() }))]));
         p.groups.push(g0(vec![crate::paginas2::estilo_bateria()]));
+        p.groups.push(g(vec![
+            nivel_bateria("Bateria fraca", "bateria_aviso1", [0, 50, 40, 30, 20, 10]),
+            nivel_bateria("Segundo aviso", "bateria_aviso2", [0, 25, 20, 15, 10, 5]),
+            nivel_bateria("Bateria carregada", "bateria_cheia", [0, 80, 85, 90, 95, 100]),
+        ], "Avisos de Bateria", "Uma notificação quando a bateria chega a cada nível."));
     }
     p.groups.push(g0(vec![popup("Modo de Energia", &["Economia de Energia", "Equilibrado", "Melhor Desempenho"], sys::power_mode, sys::set_power_mode)]));
     p.groups.push(g0(vec![

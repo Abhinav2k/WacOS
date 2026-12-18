@@ -421,10 +421,12 @@ pub fn mesa_dock() -> Page {
     }, |i| set_setting("dock_previa_atraso", ["80", "250", "600"][i.min(2) as usize]));
     // issue #452: as janelas voltam para dentro ao soltar por cima da barra de menus ou do Dock (como no Mac)
     let limites = flag1("Manter as janelas entre a barra de menus e o Dock", "limitar_janelas", "1");
+    // o Dock do Mac também faz isto com arquivos (issue #659)
+    let mola = flag("Trazer o app ao segurar um arquivo em cima", "dock_mola", "0", "As janelas do app aparecem, para soltar o arquivo numa delas.");
     let pers = link_subpagina("Personalizar o Dock…", "Personalizar o Dock", personalizar_dock, 0, 0);
     let mut linhas = vec![dock];
     if dock_on {
-        linhas.extend([size, mag, mag_size, pos, mon_row, barra_win, hide, barra, min_efeito, min_jogos, titulo_duplo, min_icon, meio_fecha, clique_oculta, travar, anim, velocidade, ind, previa, previa_tam, previa_atraso, limites, dl, mesa_btn, pers]);
+        linhas.extend([size, mag, mag_size, pos, mon_row, barra_win, hide, barra, min_efeito, min_jogos, titulo_duplo, min_icon, meio_fecha, clique_oculta, travar, anim, velocidade, ind, previa, previa_tam, previa_atraso, limites, dl, mesa_btn, mola, pers]);
     }
     p.groups.push(g(linhas, "Dock", ""));
     for (dev, name) in mons.iter().skip(2) {
@@ -804,6 +806,10 @@ pub fn spotlight() -> Page {
     // duas chaves: a frase antiga continua com as traduções que já tem
     let sub = format!("{} {}", tr("Com Alt+Espaço ou Ctrl+Espaço, o Win+Espaço volta a trocar o idioma do teclado no Windows."), tr("Com Só a tecla Windows, apertar a tecla Windows abre o Spotlight no lugar do Launchpad."));
     p.groups.push(g(vec![atalho], "Teclado", &sub));
+    p.groups.push(g0(vec![
+        toggle("Converter unidades", || setting("spotlight_conversoes", "0") == "1", |on| set_setting("spotlight_conversoes", if on { "1" } else { "0" }), "\"5 ft in cm\" mostra o resultado, sem internet"),
+        toggle("Iniciar timers", || setting("spotlight_timer", "0") == "1", |on| set_setting("spotlight_timer", if on { "1" } else { "0" }), "\"timer 10 min\" começa um timer"),
+    ]));
     // o Spotlight do Mac tem "Ajudar a melhorar a busca" e as sugestões da web; no WacOS, as do Google (spotlight_google)
     p.groups.push(g0(vec![toggle("Sugestões da web", || setting("spotlight_google", "1") == "1", |on| set_setting("spotlight_google", if on { "1" } else { "0" }), "O que você digita vai para o Google para sugerir pesquisas")]));
     p.groups.push(g(
@@ -1864,6 +1870,7 @@ pub fn teclado() -> Page {
         slider("Atraso até repetir", 0.0, 3.0, || (3 - sys::key_delay()) as f32, |v| sys::set_key_delay(3 - v.round() as i32), "Longo", "Curto"),
     ]));
     p.groups.extend(crate::w_hora::grupo_teclado()); // fontes de entrada e digitação
+    p.groups.push(crate::w_subst::grupo());
     p.groups.push(g0(vec![uri("Ditado", "ms-settings:speech", 0xE720, C_GRAY)]));
     p.groups.push(g(vec![
         flag1("Atalhos do Mac para apps", "atalhos_mac", "1"),
@@ -2497,7 +2504,7 @@ pub fn sidebar_items() -> &'static mut Vec<SideItem> {
         it("Game Center", 0xE7FC, C_GREEN, jogos, 4, "jogos xbox", "jogos"),
         it("iCloud", 0xE753, C_CYAN, nuvem, 4, "onedrive nuvem backup", "nuvem"),
         it("Contas de Internet", '@' as u16, C_BLUE, contas_internet, 4, "email e-mail contas", "contas"),
-        it("Teclado", 0xE765, C_GRAY, teclado, 5, "repetição teclas digitação fontes de entrada idioma do teclado layout correção ortográfica sugestões teclado de toque touch keyboard", "teclado"),
+        it("Teclado", 0xE765, C_GRAY, teclado, 5, "repetição teclas digitação fontes de entrada idioma do teclado layout correção ortográfica sugestões teclado de toque touch keyboard substituições de texto atalho text replacement", "teclado"),
         it("Mouse", 0xE962, C_GRAY, crate::mouse::page, 5, "rastreamento clique rolagem", "mouse"),
         it("Trackpad", 0xEFA5, C_GRAY, trackpad, 5, "touchpad gestos", "trackpad"),
         it("Impressoras e Scanners", 0xE749, C_GRAY, crate::impressoras::page, 5, "imprimir scanner", "impressoras"),

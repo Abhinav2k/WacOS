@@ -165,27 +165,14 @@ fn tk(k: TK, s: &str, v: f64, hidden: bool) -> Tok {
 struct Unit {
     name: String,
     sym: String,
-    f: f64,
 }
 struct Cat {
     name: String,
     units: Vec<Unit>,
 }
 fn cats() -> Vec<Cat> {
-    let u = |n: &str, s: &str, f: f64| Unit { name: tr(n), sym: s.to_string(), f };
-    let ut = |n: &str, s: &str, f: f64| Unit { name: tr(n), sym: tr(s), f };
-    let c = |n: &str, units: Vec<Unit>| Cat { name: tr(n), units };
-    vec![
-        c("Comprimento", vec![u("Metros", "m", 1.0), u("Quilômetros", "km", 1000.0), u("Centímetros", "cm", 0.01), u("Milímetros", "mm", 0.001), u("Milhas", "mi", 1609.344), u("Jardas", "yd", 0.9144), u("Pés", "ft", 0.3048), u("Polegadas", "in", 0.0254), u("Milhas Náuticas", "nmi", 1852.0)]),
-        c("Massa", vec![u("Quilogramas", "kg", 1.0), u("Gramas", "g", 0.001), u("Miligramas", "mg", 1e-6), u("Toneladas", "t", 1000.0), u("Libras", "lb", 0.45359237), u("Onças", "oz", 0.028349523125), u("Stones", "st", 6.35029318)]),
-        c("Temperatura", vec![u("Celsius", "°C", 0.0), u("Fahrenheit", "°F", 0.0), u("Kelvin", "K", 0.0)]),
-        c("Volume", vec![u("Litros", "L", 1.0), u("Mililitros", "mL", 0.001), u("Metros Cúbicos", "m³", 1000.0), u("Galões (EUA)", "gal", 3.785411784), u("Quartos (EUA)", "qt", 0.946352946), ut("Xícaras (EUA)", "xíc.", 0.2365882365), u("Onças Fluidas (EUA)", "fl oz", 0.0295735295625), ut("Colheres de Sopa", "c. sopa", 0.01478676478125)]),
-        c("Área", vec![u("Metros Quadrados", "m²", 1.0), u("Quilômetros Quadrados", "km²", 1e6), u("Hectares", "ha", 1e4), u("Acres", "ac", 4046.8564224), u("Pés Quadrados", "ft²", 0.09290304), u("Centímetros Quadrados", "cm²", 1e-4)]),
-        c("Velocidade", vec![u("Quilômetros por Hora", "km/h", 1.0 / 3.6), u("Metros por Segundo", "m/s", 1.0), u("Milhas por Hora", "mph", 0.44704), u("Nós", "kn", 1852.0 / 3600.0)]),
-        c("Tempo", vec![u("Segundos", "s", 1.0), u("Minutos", "min", 60.0), u("Horas", "h", 3600.0), u("Dias", "d", 86400.0), ut("Semanas", "sem", 604800.0), ut("Anos", "anos", 31557600.0)]),
-        c("Dados", vec![u("Bytes", "B", 1.0), u("Bits", "bit", 0.125), u("Kilobytes", "KB", 1e3), u("Megabytes", "MB", 1e6), u("Gigabytes", "GB", 1e9), u("Terabytes", "TB", 1e12), u("Kibibytes", "KiB", 1024.0), u("Mebibytes", "MiB", 1048576.0), u("Gibibytes", "GiB", 1073741824.0)]),
-        c("Ângulo", vec![u("Graus", "°", 1.0), u("Radianos", "rad", 180.0 / PI), u("Grados", "grad", 0.9)]),
-    ]
+    let un = |u: &unidades::Unidade| Unit { name: tr(u.nome), sym: u.simbolo() };
+    unidades::CATEGORIAS.iter().map(|c| Cat { name: tr(c.nome), units: c.unidades.iter().map(un).collect() }).collect()
 }
 
 #[derive(Clone)]
@@ -2544,20 +2531,7 @@ unsafe fn draw_std_display(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, pa
 }
 fn convert_value(v: f64) -> f64 {
     let a = a();
-    if a.conv_cat == 2 {
-        let k = match a.conv_from {
-            0 => v + 273.15,
-            1 => (v - 32.0) * 5.0 / 9.0 + 273.15,
-            _ => v,
-        };
-        return match a.conv_to {
-            0 => k - 273.15,
-            1 => (k - 273.15) * 9.0 / 5.0 + 32.0,
-            _ => k,
-        };
-    }
-    let c = &a.cats[a.conv_cat];
-    v * c.units[a.conv_from].f / c.units[a.conv_to].f
+    unidades::converte(a.conv_cat, a.conv_from, a.conv_to, v)
 }
 unsafe fn draw_convert(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, pal: &Pal) {
     let dark = a().dark;

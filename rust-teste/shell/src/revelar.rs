@@ -81,6 +81,9 @@ fn is_desktop_window(h: HWND) -> bool {
 }
 /// o gancho só anota o ponto e passa adiante (WindowFromPoint aqui travava o mouse do PC com o app ocupado, 20/11/2026)
 unsafe extern "system" fn mouse_hook(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT {
+    if w_.0 == WM_LBUTTONDOWN as usize || w_.0 == WM_RBUTTONDOWN as usize || w_.0 == WM_MBUTTONDOWN as usize {
+        crate::substituir::clique();
+    }
     let wk = WORKER.load(Ordering::Relaxed);
     if code == HC_ACTION as i32 && wk != 0 && (w_.0 == WM_LBUTTONDOWN as usize || w_.0 == WM_LBUTTONUP as usize) {
         let m = &*(l.0 as *const MSLLHOOKSTRUCT);
