@@ -6,6 +6,7 @@
 //! Teste: WacOSSafari.exe --foto saida.png --estilo sequoia|tahoe|golden --tema claro|escuro [--vista inicio|abas|ajustes|historico|lateral] [url]
 #![windows_subsystem = "windows"]
 
+mod bloqueador;
 mod chrome;
 mod dados;
 mod extensoes;
@@ -523,6 +524,7 @@ pub mod cmd {
     pub const CODIGO: u16 = 314;
     pub const RECARREGAR_LIMPO: u16 = 315;
     pub const TRADUZIR: u16 = 316;
+    pub const BLOQUEADOR_SITE: u16 = 317;
     pub const VOLTAR: u16 = 401;
     pub const AVANCAR: u16 = 402;
     pub const INICIO: u16 = 403;
@@ -968,6 +970,19 @@ pub fn comando(c: u16) {
             // Recarregar a Página da Origem: sem o cache
             if let Some(wv) = wv_atual() {
                 web::cdp(&wv, "Page.reload", r#"{"ignoreCache":true}"#);
+            }
+        }
+        BLOQUEADOR_SITE => {
+            // Visualizar > Bloqueadores de Conteúdo Neste Site: liga/desliga para o site e recarrega a página
+            let d = dados::dominio(&a().cur().url);
+            if !d.is_empty() && !a().cur().inicio {
+                dados::alternar_bloqueador_excecao(&d);
+                if let Some(wv) = wv_atual() {
+                    unsafe {
+                        let _ = wv.Reload();
+                    }
+                }
+                reconstruir_menu();
             }
         }
         TRADUZIR => {
@@ -1819,6 +1834,10 @@ pub fn reconstruir_menu() {
             item(m, RECARREGAR_LIMPO, &t("Reload Page From Origin"), "Ctrl+Alt+R");
             sep(m);
             item(m, TRADUZIR, &t("Translate Page"), "");
+            if a().ajustes.bloquear_anuncios || a().ajustes.bloquear_rastreadores {
+                let desligado = bloqueador::desligado_em(&a().cur().url);
+                append_menu(m, MF_STRING | if desligado { MF_UNCHECKED } else { MF_CHECKED }, BLOQUEADOR_SITE as usize, &t("Content Blockers on This Website"));
+            }
             item(m, LEITOR, &t("Show Reader"), "Ctrl+Shift+R");
             item(m, ZOOM_REAL, &t("Actual Size"), "Ctrl+0");
             item(m, ZOOM_MAIS, &t("Zoom In"), "Ctrl++");
@@ -2947,6 +2966,8 @@ fn main() {
             dados::virar_sessao_anterior();
         }
         a().fixadas_lidas = dados::fixadas();
+        // o bloqueador de anúncios: lê as listas (e baixa de novo se tiverem mais de 4 dias)
+        bloqueador::iniciar();
         for u in a().fixadas_lidas.clone() {
             let i = nova_aba(Some(&u), false);
             a().abas[i].fixada = true;

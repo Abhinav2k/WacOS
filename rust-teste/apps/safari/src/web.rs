@@ -565,30 +565,56 @@ fn configurar(id: u32, ctl: ICoreWebView2Controller) {
                 &mut tk,
             );
         }
-        // rastreadores conhecidos: bloqueados e contados no Relatório de Privacidade
-        if a().ajustes.bloquear_rastreadores {
-            for r in dados::RASTREADORES {
-                let f = wz(&format!("*://*.{r}/*"));
+        // bloqueio de conteúdo: os rastreadores conhecidos (contados no Relatório de Privacidade) e, com o
+        // bloqueador ligado, os servidores de anúncio e de rastreio das listas EasyList e EasyPrivacy (bloqueador.rs).
+        // Os rastreadores sozinhos têm um filtro por servidor; com as listas, o motor manda todo pedido para conferir
+        let anuncios = a().ajustes.bloquear_anuncios;
+        if a().ajustes.bloquear_rastreadores || anuncios {
+            if anuncios {
+                let f = wz("*");
                 let _ = wv.AddWebResourceRequestedFilter(pc(&f), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
-                let f = wz(&format!("*://{r}/*"));
-                let _ = wv.AddWebResourceRequestedFilter(pc(&f), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+            } else {
+                for r in dados::RASTREADORES {
+                    let f = wz(&format!("*://*.{r}/*"));
+                    let _ = wv.AddWebResourceRequestedFilter(pc(&f), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+                    let f = wz(&format!("*://{r}/*"));
+                    let _ = wv.AddWebResourceRequestedFilter(pc(&f), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+                }
             }
             let _ = wv.add_WebResourceRequested(
                 &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
                     let Ok(req) = args.Request() else { return Ok(()) };
                     let u = texto_de(|p| req.Uri(p));
-                    if let Some(r) = dados::rastreador_de(&u) {
-                        if let Some(env) = a().env.clone() {
-                            let frase = wz("Blocked");
-                            let cab = wz("");
-                            if let Ok(resp) = env.CreateWebResourceResponse(None, 403, pc(&frase), pc(&cab)) {
-                                let _ = args.SetResponse(&resp);
-                            }
+                    if !u.starts_with("http") {
+                        return Ok(());
+                    }
+                    let pagina = a().aba(id).map(|t| t.url.clone()).unwrap_or_default();
+                    if crate::bloqueador::desligado_em(&pagina) {
+                        return Ok(());
+                    }
+                    // o que bloquear e o nome que entra no Relatório de Privacidade (só os rastreadores contam)
+                    let rastreador = if a().ajustes.bloquear_rastreadores { dados::rastreador_de(&u).map(str::to_string) } else { None };
+                    let bloquear = match (&rastreador, a().ajustes.bloquear_anuncios) {
+                        (Some(_), _) => Some(rastreador.clone()),
+                        (None, true) => match crate::bloqueador::bloquear(&u, &pagina) {
+                            Some(true) => Some(Some(dados::dominio(&u))),
+                            Some(false) => Some(None),
+                            None => None,
+                        },
+                        (None, false) => None,
+                    };
+                    let Some(conta) = bloquear else { return Ok(()) };
+                    if let Some(env) = a().env.clone() {
+                        let frase = wz("Blocked");
+                        let cab = wz("");
+                        if let Ok(resp) = env.CreateWebResourceResponse(None, 403, pc(&frase), pc(&cab)) {
+                            let _ = args.SetResponse(&resp);
                         }
-                        let site = a().aba(id).map(|t| dados::dominio(&t.url)).unwrap_or_default();
+                    }
+                    if let Some(r) = conta {
                         if !a().privado {
-                            dados::anotar_rastreador(r, &site);
+                            dados::anotar_rastreador(&r, &dados::dominio(&pagina));
                         }
                     }
                     Ok(())

@@ -1860,7 +1860,10 @@ fn ajustes(p: RectF) {
             caixa(&mut y, &t("Search"), &[ln(t("Search engine"), dados::nome_motor(&aj.motor).to_string(), 0), ln(t("Show suggestions while typing"), b(aj.sugestoes), 14)]);
         }
         3 => {
-            caixa(&mut y, &t("Privacy"), &[ln(t("Prevent cross-site tracking"), b(aj.bloquear_rastreadores), 4), ln(t("Clear History and Website Data"), t("Clear History…"), 12)]);
+            caixa(&mut y, &t("Privacy"), &[ln(t("Prevent cross-site tracking"), b(aj.bloquear_rastreadores), 4), ln(t("Block ads (EasyList and EasyPrivacy)"), b(aj.bloquear_anuncios), 44), ln(t("Clear History and Website Data"), t("Clear History…"), 12)]);
+            let n = crate::bloqueador::total_regras();
+            let s_ = if n > 0 { format!("{} {n}", t("Blocking rules in use:")) } else { String::new() };
+            nota(&mut y, &format!("{} {s_}", t("The lists are updated every few days. To turn blockers off for one website, use View > Content Blockers on This Website. Changes apply to new tabs.")));
         }
         4 => {
             let perfis = dados::perfis();
@@ -2089,6 +2092,12 @@ pub fn mudar_ajuste(k: u16, r: RectF) {
         2 => aj.sempre_barra_abas = !aj.sempre_barra_abas,
         3 => aj.cor_na_barra = !aj.cor_na_barra,
         4 => aj.bloquear_rastreadores = !aj.bloquear_rastreadores,
+        44 => {
+            aj.bloquear_anuncios = !aj.bloquear_anuncios;
+            if aj.bloquear_anuncios {
+                crate::bloqueador::iniciar();
+            }
+        }
         5 => aj.barra_favoritos = !aj.barra_favoritos,
         6 => aj.inicial_frequentes = !aj.inicial_frequentes,
         7 => aj.inicial_privacidade = !aj.inicial_privacidade,
