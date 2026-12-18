@@ -1999,16 +1999,24 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         }
     }
     {
+        // issue #331: a largura do relógio como se cada algarismo fosse o mais largo (a fonte é proporcional): com os
+        // segundos, o "1" e o "8" mudavam a largura a cada segundo e tudo à esquerda do relógio tremia
+        let reserva = |t: &str| {
+            let com = |d: char| -> String { t.chars().map(|c| if c.is_ascii_digit() { d } else { c }).collect() };
+            ui::text_width(&tf_n, t).max(ui::text_width(&tf_n, &com('0'))).max(ui::text_width(&tf_n, &com('8')))
+        };
         let mut t = clock_text();
-        let mut w_ = ui::text_width(&tf_n, &t) + 2.0 * padd;
+        let mut w_ = reserva(&t) + 2.0 * padd;
         if r - w_ - (18.0 + 2.0 * padd) < lim_d {
             // embaixo com pouco espaço: só a hora, para a Central de Controle caber
             t = shell::hora(&GetLocalTime(), false, true);
-            w_ = ui::text_width(&tf_n, &t) + 2.0 * padd;
+            w_ = reserva(&t) + 2.0 * padd;
         }
         add(rf(r - w_, 0.0, r, hh), Kind::Clock, 0);
         br.SetColor(&fg_or_lit());
-        txt(rt, &t, &tf_n, rf(r - w_ + padd, 0.0, r, hh), &br);
+        // alinhado à direita dentro da reserva (como no Mac): a sobra fica do lado de dentro
+        let tw = ui::text_width(&tf_n, &t);
+        txt(rt, &t, &tf_n, rf(r - padd - tw, 0.0, r, hh), &br);
         r -= w_;
     }
     // System 1: à direita só o relógio. Os símbolos modernos (rede, bateria, Central, bandeja...) são medidos como
