@@ -404,17 +404,32 @@ pub const DESTAQUES: [(&str, u32, u32); 9] = [
     ("grafite", 0x989898, 0x8C8C8C),
     ("lavanda", 0x98A8D9, 0x98A8D9),
 ];
-/// o fundo do item escolhido nos menus do Sequoia: o Mac não pinta com a cor de destaque, e sim com um tom mais escuro
-/// e mais saturado. Medido no macOS 15 só no vermelho (escuro 218,41,44; claro 194,21,26); nas outras cores fica a
-/// própria cor de destaque
+/// o fundo da linha escolhida no Sequoia (o item do menu e a barra lateral dos Ajustes do Sistema): o Mac não pinta
+/// com a cor de destaque, e sim com um tom mais escuro e mais saturado. Medido no macOS 15, na barra lateral dos Ajustes
+/// do Sistema: nome, tema claro, tema escuro (o vermelho bate com o do menu)
+pub const SELECOES: [(&str, u32, u32); 8] = [
+    ("azul", 0x0064E1, 0x0052D2),
+    ("roxo", 0x8D108F, 0xB717B5),
+    ("rosa", 0xCE4182, 0xD2347A),
+    ("vermelho", 0xC2151A, 0xDA292C),
+    ("laranja", 0xD86000, 0xE05F00),
+    ("amarelo", 0xD49E00, 0xD69D00),
+    ("verde", 0x339815, 0x349C16),
+    ("grafite", 0xB6B6B6, 0x787878),
+];
+/// o tom da linha escolhida (0xRRGGBB) pelo nome do destaque; a lavanda não existe no Mac e fica sem tom
+pub fn selecao_hex(nome: &str, escuro: bool) -> Option<u32> {
+    SELECOES.iter().find(|d| d.0 == nome).map(|d| if escuro { d.2 } else { d.1 })
+}
+/// o fundo do item escolhido nos menus do Sequoia; o azul continua com o tom de sempre dos menus
 pub fn destaque_menu_rgb(escuro: bool) -> Option<(f32, f32, f32)> {
     let rgb = |c: u32| (((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0);
     // destaque_rgb guarda a leitura do arquivo (os menus pedem a cor a cada quadro)
     let v = destaque_rgb();
-    if v.is_some() && (v == Some(rgb(0xFF5257)) || v == Some(rgb(0xE0383E))) {
-        return Some(rgb(if escuro { 0xDA292C } else { 0xC2151A }));
+    if v.is_none() {
+        return None;
     }
-    v
+    selecao_hex(&setting("destaque", "azul"), escuro).map(rgb).or(v)
 }
 /// a cor de destaque (0xRRGGBB) pelo nome do ajuste "destaque", no tema claro ou escuro
 pub fn destaque_hex(nome: &str, escuro: bool) -> Option<u32> {

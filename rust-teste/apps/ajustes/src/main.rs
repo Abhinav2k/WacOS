@@ -1462,6 +1462,12 @@ fn colors_base() -> Pal {
     let dark = a().dark;
     let acc = accent();
     let mut sel = if dark { col(acc.r * 0.82, acc.g * 0.82, acc.b * 0.82, 1.0) } else { col(acc.r * 0.9, acc.g * 0.9, acc.b * 0.9, 1.0) };
+    // Sequoia: o tom medido na barra lateral dos Ajustes do Sistema do macOS 15 (mais escuro e mais vivo que o destaque)
+    if comum::tema::sequoia() && !comum::tema::system1() {
+        if let Some(c) = comum::ajustes::selecao_hex(&setting("destaque", "azul"), dark) {
+            sel = gg_rgb(c);
+        }
+    }
     if !a().win_active {
         sel = if dark { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.09) };
     }
