@@ -2429,7 +2429,8 @@ fn borda_janela(l: &Layout) {
 }
 
 // ------------------------------------------------------------------ vidro (Liquid Glass)
-// Tahoe e Sequoia: a janela desenha numa swap chain da Composição (comum::tahoe::Gfx, por baixo da página do motor) e
+// Tahoe e Sequoia: a janela desenha numa swap chain da Composição (comum::tahoe::Gfx, por cima das janelas-filhas:
+// por baixo, o alvo do vidro (tahoe::frame) falhava com DCOMPOSITION_ERROR_WINDOW_ALREADY_COMPOSED e a lateral ficava transparente) e
 // o vidro desfocado do papel de parede (tahoe::frame) aparece onde a barra lateral fica transparente (set_panel),
 // como no Finder e nos Ajustes. Golden Gate: a barra lateral é quase chapada (macOS 27), sem vidro.
 static GFX: Global<Option<comum::tahoe::Gfx>> = Global::new(None);
@@ -2480,7 +2481,7 @@ pub fn pintar() {
     if quer_vidro() {
         let h = a().hwnd;
         if GFX.get().is_none() {
-            match comum::tahoe::Gfx::init_below_children(h) {
+            match comum::tahoe::Gfx::init(h) {
                 Some(g) => {
                     *GFX.get() = Some(g);
                     // o quadro do DWM na janela inteira: senão a superfície do Windows aparecia numa coluna de 1 px
