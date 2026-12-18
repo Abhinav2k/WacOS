@@ -565,6 +565,9 @@ struct N {
     menu: bool,
     slide_at: f64,
     slide: f32,
+    /// "Animações líquidas": o deslizar numa mola do rust-glass (interrompível: fechar no meio volta de onde estava)
+    liq_slide: comum::liquido::Spring,
+    liq_vivo: bool,
     closed_at: u32,
     scroll: f32,
     scroll_target: f32,
@@ -633,6 +636,8 @@ fn n() -> &'static mut N {
         menu: false,
         slide_at: 0.0,
         slide: 1.0,
+        liq_slide: comum::liquido::Spring::new(1.0),
+        liq_vivo: false,
         closed_at: 0,
         scroll: 0.0,
         scroll_target: 0.0,
@@ -2275,6 +2280,35 @@ fn frame() {
     let slide_busy;
     // Tahoe (seção 53): abre deslizando em ~0,30 s (out-expo) e fecha em ~0,20 s; Reduzir Movimento: na hora
     let th = liquid::on();
+    if th && comum::liquido::ligado() && !anim::reduce_motion() {
+        // o painel entra na mola de posição do popup (0,36 / 0,80) e sai na de fechar (0,30 / 0,95)
+        if !st.liq_vivo {
+            st.liq_slide = comum::liquido::Spring::new(st.slide);
+            st.liq_vivo = true;
+        }
+        let (alvo, tune) = if st.closing { (1.0, comum::liquido::Tuning::new(0.30, 0.95)) } else { (0.0, comum::liquido::Tuning::new(0.36, 0.80)) };
+        let mexe = st.liq_slide.step_within(alvo, tune, dt.max(1.0 / 480.0), 0.0005);
+        st.slide = st.liq_slide.value;
+        if st.closing && (!mexe || st.slide > 0.999) {
+            st.liq_vivo = false;
+            hide();
+            return;
+        }
+        let mut busy = advance(dt);
+        paint();
+        if !busy && !mexe {
+            busy = !settled();
+        }
+        if !busy && !mexe {
+            ui::frame_clock(st.wnd, WM_NC_FRAME, false);
+            unsafe {
+                let _ = KillTimer(st.wnd, T_ANIM);
+            }
+            st.running = false;
+        }
+        return;
+    }
+    st.liq_vivo = false;
     if st.closing {
         let d = if anim::reduce_motion() {
             0.001
