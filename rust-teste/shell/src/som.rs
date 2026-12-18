@@ -295,66 +295,205 @@ fn posta_vol_fora(w: usize) {
         }
     }
 }
-/// Discord (mostafa, AirPods): o volume mudado pelo fone (sem tecla que o gancho pegue) mostrava o nosso aviso E o do
-/// Windows. Por ~1,2 s esconde o aviso de volume do Windows 11: a janela XamlExplorerHostIslandWindow pequena, visível,
-/// centrada na parte de baixo de um monitor (o Iniciar, a Central de Ações e as notificações são maiores ou ficam fora).
-pub(crate) fn esconde_osd_windows() {
-    esconde_osd_windows_por(30);
+// No Windows 11 o aviso XAML pode aparecer em EVENT_OBJECT_SHOW sem
+// aparecer em EnumWindows. A tecla e a notificação do WMI podem chegar
+// antes ou depois da janela. Usamos a janela do HUD e um só timer curto.
+const WM_OSD_WINDOWS: u32 = WM_APP + 73;
+const T_OSD_WINDOWS: usize = 0x4f53;
+const OSD_MS: u64 = 1600;
+/// brilho: 3 s, como a ronda de 75 × 40 ms de antes
+const OSD_BRILHO_MS: u64 = 3000;
+const T_OSD_LIMITE: usize = 0x4f54;
+static BRILHO_MAXIMO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn brilho_maximo(maximo: bool) {
+    BRILHO_MAXIMO.store(maximo, std::sync::atomic::Ordering::Relaxed);
 }
-/// `vezes` × 40 ms procurando o aviso do Windows. O do brilho pede mais tempo: a tecla do brilho não passa pelo gancho
-/// de teclado (é do controlador do laptop), então quem avisa é o evento do WMI, que pode chegar bem antes de o Windows
-/// mostrar o aviso dele; em 1,2 s a ronda já tinha terminado e os dois avisos ficavam na tela (Austin [GD], 25H2)
-pub(crate) fn esconde_osd_windows_por(vezes: u32) {
-    static RODANDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if RODANDO.swap(true, std::sync::atomic::Ordering::SeqCst) {
+
+fn no_maximo() -> bool {
+    BRILHO_MAXIMO.load(std::sync::atomic::Ordering::Relaxed)
+        && shell::setting("brilho_mac", "1") == "1"
+        && shell::setting("aviso_volume_fora", "1") != "0"
+}
+
+static OSD_ATE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static OSD_JANELA: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+fn osd_ativo(agora: u64, ate: u64) -> bool {
+    agora < ate && ate - agora <= OSD_BRILHO_MS
+}
+
+fn classe_osd(c: &str) -> bool {
+    matches!(c, "XamlExplorerHostIslandWindow" | "NativeHWNDHost")
+}
+
+fn dono_osd(exe: &str) -> bool {
+    let nome = exe.rsplit(['\\', '/']).next().unwrap_or("");
+    ["explorer.exe", "ShellHost.exe", "ShellExperienceHost.exe"].iter().any(|e| nome.eq_ignore_ascii_case(e))
+}
+
+fn posicao_osd(r: RECT, m: RECT, dpi: u32) -> bool {
+    let k = dpi.max(96) as i32;
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    w >= 150 * k / 96 && w <= 360 * k / 96 && h >= 30 * k / 96 && h <= 100 * k / 96
+        && w >= h * 2
+        && ((r.left + r.right) / 2 - (m.left + m.right) / 2).abs() < 48 * k / 96
+        && r.top > m.top + (m.bottom - m.top) * 2 / 3 && r.bottom <= m.bottom + 8 * k / 96
+}
+
+// No limite o WMI não sinaliza outra mudança. Sem esse sinal aceitamos apenas o
+// aviso XAML nas duas larguras observadas durante a animação (em pontos a 96 DPI).
+fn formato_no_limite(classe: &str, r: RECT, dpi: u32) -> bool {
+    let k = dpi.max(96) as i32;
+    let perto = |px: i32, pt: i32| (px * 96 - pt * k).abs() <= 2 * k;
+    classe == "XamlExplorerHostIslandWindow" && perto(r.bottom - r.top, 61)
+        && (perto(r.right - r.left, 169) || perto(r.right - r.left, 212))
+}
+
+fn posta_osd(janela: HWND) {
+    let hud = VOL_AVISO.load(std::sync::atomic::Ordering::Relaxed);
+    if hud != 0 {
+        unsafe { let _ = PostMessageW(HWND(hud as *mut _), WM_OSD_WINDOWS, WPARAM(0), LPARAM(janela.0 as isize)); }
+    }
+}
+
+pub(crate) fn esconde_osd_windows() {
+    esconde_osd_windows_por(OSD_MS);
+}
+/// Abre a janela de `ms` para esconder o aviso do Windows. O do brilho pede mais tempo: a tecla do brilho não passa pelo
+/// gancho de teclado, então quem avisa é o evento do WMI, que pode chegar bem antes de o Windows mostrar o aviso dele
+/// (Austin [GD], 25H2)
+pub(crate) fn esconde_osd_windows_por(ms: u64) {
+    let agora = unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount64() };
+    OSD_ATE.fetch_max(agora + ms.min(OSD_BRILHO_MS), std::sync::atomic::Ordering::Relaxed);
+    posta_osd(HWND::default());
+}
+
+pub(crate) fn osd_mostrado(h: HWND) {
+    if !classe_osd(&shell::class_name(h)) {
         return;
     }
-    std::thread::spawn(|| {
-        unsafe extern "system" fn cb(h: HWND, _: LPARAM) -> BOOL {
-            let mut c = [0u16; 64];
-            let n = GetClassNameW(h, &mut c);
-            let classe = String::from_utf16_lossy(&c[..n.max(0) as usize]);
-            // 24H2/25H2: XamlExplorerHostIslandWindow; o aviso antigo (Win10 e alguns 26H2) é NativeHWNDHost
-            if (classe != "XamlExplorerHostIslandWindow" && classe != "NativeHWNDHost") || !IsWindowVisible(h).as_bool() {
-                return TRUE;
-            }
-            let mut r = RECT::default();
-            if GetWindowRect(h, &mut r).is_err() {
-                return TRUE;
-            }
-            let k = GetDpiForWindow(h).max(96) as i32;
-            let (w, hh) = (r.right - r.left, r.bottom - r.top);
-            // folga para a sombra e a margem do 26H2 (o aviso de lá é um pouco maior)
-            if w <= 0 || hh <= 0 || w > 520 * k / 96 || hh > 200 * k / 96 {
-                return TRUE;
-            }
-            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-            if !GetMonitorInfoW(MonitorFromPoint(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY), &mut mi).as_bool() {
-                return TRUE;
-            }
-            let m = mi.rcMonitor;
-            let centrada = (((r.left + r.right) / 2) - ((m.left + m.right) / 2)).abs() < 48 * k / 96;
-            let embaixo = r.top > m.top + (m.bottom - m.top) * 2 / 3;
-            if centrada && embaixo {
-                let _ = ShowWindow(h, SW_HIDE);
-                log!("som: aviso de volume do Windows escondido ({} {}x{})", classe, w, hh);
-            } else {
-                // para o shell.log de quem ainda vê o aviso: o que foi achado e não escondido (uma vez por janela)
-                static ULTIMA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-                if ULTIMA.swap(h.0 as usize, std::sync::atomic::Ordering::Relaxed) != h.0 as usize {
-                    log!("som: {} {}x{} em {},{} não parece o aviso de volume", classe, w, hh, r.left, r.top);
-                }
-            }
-            TRUE
+    OSD_JANELA.store(h.0 as isize, std::sync::atomic::Ordering::Relaxed);
+    let agora = unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount64() };
+    if osd_ativo(agora, OSD_ATE.load(std::sync::atomic::Ordering::Relaxed)) || no_maximo() {
+        posta_osd(h);
+    }
+}
+
+unsafe fn ocultar_osd(h: HWND, limite: bool) -> bool {
+    if h.0.is_null() || !IsWindowVisible(h).as_bool() {
+        return false;
+    }
+    let mut r = RECT::default();
+    if GetWindowRect(h, &mut r).is_err() || r.right <= r.left || r.bottom <= r.top {
+        return false;
+    }
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mon = MonitorFromPoint(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }, MONITOR_DEFAULTTONEAREST);
+    if !GetMonitorInfoW(mon, &mut mi).as_bool() || !posicao_osd(r, mi.rcMonitor, GetDpiForWindow(h)) {
+        return false;
+    }
+    // O HWND pode ter sido reutilizado desde o evento. Confere tudo de novo antes de ocultar.
+    let classe = shell::class_name(h);
+    if limite && !formato_no_limite(&classe, r, GetDpiForWindow(h)) {
+        return false;
+    }
+    if !classe_osd(&classe) || !dono_osd(&apps::exe_of_window(h)) {
+        return false;
+    }
+    if ShowWindowAsync(h, SW_HIDE).as_bool() {
+        log!("som: aviso do Windows escondido ({} {}x{})", classe, r.right - r.left, r.bottom - r.top);
+        return true;
+    }
+    false
+}
+
+unsafe fn conferir_osd(hud: HWND, iniciar: bool, mostrado: HWND) {
+    let agora = comum::windows::Win32::System::SystemInformation::GetTickCount64();
+    if !osd_ativo(agora, OSD_ATE.load(std::sync::atomic::Ordering::Relaxed)) {
+        let _ = KillTimer(hud, T_OSD_WINDOWS);
+        // Sem mudança de valor, só a janela deste evento. Nunca varrer a área de trabalho neste caso.
+        if !mostrado.0.is_null() && no_maximo() && ocultar_osd(mostrado, true) {
+            // O áudio ou o WMI podem chegar depois do SHOW. Dê preferência ao valor real.
+            SetTimer(hud, T_OSD_LIMITE, 100, None);
         }
-        for _ in 0..vezes {
-            unsafe {
-                let _ = EnumWindows(Some(cb), LPARAM(0));
+        return;
+    }
+    let candidato = HWND(OSD_JANELA.load(std::sync::atomic::Ordering::Relaxed) as *mut _);
+    if ocultar_osd(candidato, false) {
+        let _ = KillTimer(hud, T_OSD_WINDOWS);
+        return;
+    }
+    // Um aviso já aberto antes de a Shell iniciar, ou uma janela ainda sem tamanho no evento.
+    for classe in [w!("XamlExplorerHostIslandWindow"), w!("NativeHWNDHost")] {
+        let mut anterior = HWND::default();
+        for _ in 0..32 {
+            let Ok(h) = FindWindowExW(None, anterior, classe, PCWSTR::null()) else { break };
+            if h.0.is_null() || h == anterior {
+                break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(40));
+            if h != candidato && ocultar_osd(h, false) {
+                let _ = KillTimer(hud, T_OSD_WINDOWS);
+                return;
+            }
+            anterior = h;
         }
-        RODANDO.store(false, std::sync::atomic::Ordering::SeqCst);
-    });
+    }
+    if iniciar {
+        SetTimer(hud, T_OSD_WINDOWS, 60, None);
+    }
+}
+
+#[cfg(test)]
+mod osd_tests {
+    use super::*;
+
+    #[test]
+    fn osd_do_explorer_em_monitor_a_200_por_cento() {
+        let m = RECT { left: 0, top: 0, right: 2880, bottom: 1800 };
+        let r = RECT { left: 1228, top: 1582, right: 1652, bottom: 1704 };
+        assert!(posicao_osd(r, m, 192));
+        assert!(classe_osd("XamlExplorerHostIslandWindow"));
+        assert!(classe_osd("NativeHWNDHost"));
+        assert!(dono_osd(r"C:\Windows\explorer.exe"));
+        assert!(dono_osd("ShellExperienceHost.exe"));
+        assert!(!dono_osd("OutroExplorer.exe"));
+        assert!(!classe_osd("Shell_TrayWnd"));
+        assert!(!classe_osd("TForm9"));
+        assert!(!posicao_osd(m, m, 192));
+        assert!(!posicao_osd(RECT { left: 1030, right: 1850, ..r }, m, 192));
+        assert!(!posicao_osd(RECT { top: 1460, ..r }, m, 192));
+        assert!(!posicao_osd(RECT { left: 32, right: 456, ..r }, m, 192));
+        assert!(!posicao_osd(RECT { top: 60, bottom: 182, ..r }, m, 192));
+        assert!(!posicao_osd(RECT { left: 1280, top: 1164, right: 1598, bottom: 1482 }, m, 192));
+    }
+
+    #[test]
+    fn brilho_no_maximo_sem_evento_wmi() {
+        let classe = "XamlExplorerHostIslandWindow";
+        for dpi in [96, 120, 144, 192, 240] {
+            let px = |pt| (pt * dpi + 48) / 96;
+            for largura in [169, 212] {
+                let r = RECT { left: 0, right: px(largura), top: 0, bottom: px(61) };
+                assert!(formato_no_limite(classe, r, dpi as u32));
+                assert!(!formato_no_limite("NativeHWNDHost", r, dpi as u32));
+                assert!(!formato_no_limite(classe, RECT { right: px(300), ..r }, dpi as u32));
+                assert!(!formato_no_limite(classe, RECT { bottom: px(70), ..r }, dpi as u32));
+            }
+        }
+    }
+
+    #[test]
+    fn osd_em_monitor_a_esquerda_e_repeticao_das_teclas() {
+        let m = RECT { left: -1920, top: -200, right: 0, bottom: 880 };
+        assert!(posicao_osd(RECT { left: -1066, top: 771, right: -854, bottom: 832 }, m, 96));
+        assert!(!osd_ativo(500, 0));
+        let primeira = 500 + OSD_MS;
+        let ultima = 1500 + OSD_MS;
+        assert!(!osd_ativo(primeira, primeira));
+        assert!(osd_ativo(primeira, ultima));
+        assert!(!osd_ativo(ultima, ultima));
+    }
 }
 #[implement(Endpoints::IAudioEndpointVolumeCallback, IMMNotificationClient)]
 struct VolCb;
@@ -1589,14 +1728,30 @@ unsafe extern "system" fn hud_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             LRESULT(0)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_OSD_WINDOWS => {
+            conferir_osd(h, true, HWND(l.0 as *mut _));
+            LRESULT(0)
+        }
+        WM_TIMER if w_.0 == T_OSD_WINDOWS => {
+            conferir_osd(h, false, HWND::default());
+            LRESULT(0)
+        }
+        WM_TIMER if w_.0 == T_OSD_LIMITE => {
+            let _ = KillTimer(h, T_OSD_LIMITE);
+            let agora = comum::windows::Win32::System::SystemInformation::GetTickCount64();
+            if no_maximo() && !osd_ativo(agora, OSD_ATE.load(std::sync::atomic::Ordering::Relaxed)) {
+                brilho_aviso(100);
+            }
+            LRESULT(0)
+        }
         WM_BRI_AVISO => {
             // brilho mudado pelas teclas (brilho.rs, pela thread do WMI). Com a Ilha ligada e mostrando volume/brilho
             // (ilha_volume), o brilho vai para ela, como o volume: nunca os dois avisos ao mesmo tempo
             let pct = (w_.0 as i32).clamp(0, 100);
             // issue #90: o aviso de brilho do Windows aparecia junto com o nosso; é o mesmo do volume, escondido pelo
-            // mesmo caminho. Se a Ilha mostrar o brilho, a chamada dela é a segunda e não faz nada (RODANDO).
-            // A ronda é mais longa que a do volume: o evento do WMI pode chegar antes de o aviso do Windows abrir
-            esconde_osd_windows_por(75);
+            // mesmo caminho. A Ilha usa a mesma janela e o mesmo timer. A janela é mais longa que a do volume: o evento
+            // do WMI pode chegar antes de o aviso do Windows abrir
+            esconde_osd_windows_por(OSD_BRILHO_MS);
             if ilha::on() && shell::setting("ilha_volume", "1") != "0" {
                 ilha::brilho(pct);
                 return LRESULT(0);
