@@ -737,7 +737,7 @@ fn SL_Y() -> f32 {
 }
 #[allow(non_snake_case)]
 fn TRACK_H() -> f32 {
-    if seq_lay() { 22.0 } else { TRACK_H_TAHOE } // Sequoia: a altura do controle da Central de Controle
+    if seq_lay() { 21.0 } else { TRACK_H_TAHOE } // Sequoia: 21, medido na captura do menu Som
 }
 #[allow(non_snake_case)]
 fn ROWS_Y() -> f32 {
@@ -938,15 +938,17 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
     let hf = if seq_lay() { &tf[4] } else { &tf[1] };
     slider(dc, &br, &p, if st.mute { 0.0 } else { st.vol });
     let px = 1.0 / sc_menu();
-    // Sequoia: os separadores vão de uma margem do texto à outra (14), como o controle, e ficam inteiros num pixel
+    // Sequoia: os separadores vão de uma margem do texto à outra (14), como o controle, e ficam inteiros num pixel; o
+    // último (acima de "Ajustes de Som…") é mais largo, a 5 das bordas, como o separador dos menus
     let sx = if seq_lay() { 14.0 } else { 10.0 };
+    let sx_fim = if seq_lay() { 5.0 } else { sx };
     let k = sc_menu();
-    let sep = |y: f32| {
+    let sep = |y: f32, sx: f32| {
         let y = if seq_lay() { (y * k).round() / k } else { y };
         br.SetColor(&p.sep);
         dc.FillRectangle(&rf(sx, y, mw_ - sx, y + px), &br);
     };
-    sep(sep1());
+    sep(sep1(), sx);
     let hc = sep1() + hdr_dy();
     text(dc, &br, &tr("Saída"), rf(tx, hc - 10.0, mw_ - 14.0, hc + 10.0), hf, p.text2);
     for (i, o) in st.outs.iter().enumerate() {
@@ -969,7 +971,7 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
     if !st.ins.is_empty() {
         // Entrada (com Alt): o separador, o título e uma linha por microfone, como a "Saída"
         let y0 = ins_y();
-        sep(y0);
+        sep(y0, sx);
         text(dc, &br, &tr("Entrada"), rf(tx, y0 + hdr_dy() - 10.0, mw_ - 14.0, y0 + hdr_dy() + 10.0), hf, p.text2);
         for (i, o) in st.ins.iter().enumerate() {
             let y = y0 + rows_dy() + ROW_H * i as f32;
@@ -990,7 +992,7 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
         }
     }
     let mut s2 = sep_y2();
-    sep(s2);
+    sep(s2, if st.apps.is_empty() { sx_fim } else { sx });
     if !st.apps.is_empty() {
         // Apps: um controle de volume para cada app que está tocando som
         // Sequoia: o título e as linhas com o mesmo espaço depois do separador que "Saída" e "Entrada"
@@ -1015,7 +1017,7 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
             st.hits.push((HitId::App(i), rf(l - 8.0, y + 2.0, r_ + 8.0, y + APP_H - 2.0)));
         }
         s2 = sep_y3();
-        sep(s2);
+        sep(s2, sx_fim);
     }
     let set = rf(5.0, s2 + 5.0, mw_ - 5.0, s2 + 28.0);
     if st.hover == Some(HitId::Settings) {
