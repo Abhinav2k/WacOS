@@ -4145,6 +4145,23 @@ pub fn wifi_changed() {
     }
 }
 /// onde está o ícone de som (tela); None se não está na barra
+/// o item da barra sob o ponto `p` (px da tela), em px da tela: de onde um menu aberto por ela cresce
+pub fn item_sob(p: POINT) -> Option<RECT> {
+    if s().bar.0.is_null() || !unsafe { IsWindowVisible(cur()).as_bool() } {
+        return None;
+    }
+    let sc = ui::scale(cur());
+    let mut wr = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(cur(), &mut wr);
+    }
+    if p.y < wr.top || p.y >= wr.bottom || p.x < wr.left || p.x >= wr.right {
+        return None;
+    }
+    let (x, y) = ((p.x - wr.left) as f32 / sc, (p.y - wr.top) as f32 / sc);
+    let h = bs().hits.iter().find(|h| x >= h.r.left && x < h.r.right && y >= h.r.top && y < h.r.bottom)?;
+    Some(RECT { left: wr.left + (h.r.left * sc).round() as i32, top: wr.top + (h.r.top * sc).round() as i32, right: wr.left + (h.r.right * sc).round() as i32, bottom: wr.top + (h.r.bottom * sc).round() as i32 })
+}
 pub fn sound_icon() -> Option<RECT> {
     if s().bar.0.is_null() || !unsafe { IsWindowVisible(cur()).as_bool() } {
         return None;

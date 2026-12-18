@@ -1504,6 +1504,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                 set_timer(T_SCROLLBAR, 50);
                 invalidate();
             }
+            comum::dica::quer(s().hwnd, "");
             if s().hover_side >= 0 || s().hover_tool >= 0 || s().hover_lights {
                 s().hover_side = -1;
                 s().hover_tool = -1;
@@ -1926,6 +1927,10 @@ unsafe fn on_mouse_move(h: HWND, w: WPARAM, l: LPARAM) {
     }
     if hs != s().hover_side || ht != s().hover_tool || hl != s().hover_lights {
         s().hover_side = hs;
+        if ht != s().hover_tool {
+            // a dica do botão da barra (mostrada pelo Shell; com as animações líquidas, a do rust-glass)
+            comum::dica::quer(s().hwnd, &dica_ferramenta(ht));
+        }
         s().hover_tool = ht;
         s().hover_lights = hl;
         invalidate();
@@ -3423,3 +3428,23 @@ fn main() {
 }
 fn drop_ole(_d: IDropTarget) {}
 fn _uso(_: &COPYDATASTRUCT) {}
+
+/// o nome do botão da barra para a dica (vazio = sem dica)
+fn dica_ferramenta(k: i32) -> String {
+    use crate::pasta::*;
+    let t = match k {
+        k if k == TB_BACK as i32 => "Voltar",
+        k if k == TB_FWD as i32 => "Avançar",
+        k if k == TB_V_ICONS as i32 => "Ícones",
+        k if k == TB_V_LIST as i32 => "Lista",
+        k if k == TB_V_COLS as i32 => "Colunas",
+        k if k == TB_V_GALLERY as i32 => "Galeria",
+        k if k == TB_SHARE as i32 => "Compartilhar",
+        k if k == TB_TRASH as i32 => "Mover para o Lixo",
+        k if k == TB_TAG as i32 => "Etiquetas",
+        k if k == TB_ACTION as i32 => "Ações",
+        k if k == TB_SEARCH as i32 => "Buscar",
+        _ => return String::new(),
+    };
+    comum::tr(t)
+}

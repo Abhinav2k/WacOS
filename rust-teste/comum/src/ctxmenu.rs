@@ -988,7 +988,14 @@ struct Level {
     ext: bool,
     /// Discord (menus longos, MilkShape/Photoshop): px rolados quando o menu é mais alto que a tela
     rol: f32,
+    /// "Animações líquidas" com o vidro do Shell: o menu cresce de 18 × 18 em volta do ponteiro (popup do rust-glass;
+    /// o Shell faz o vidro com as mesmas molas) e o conteúdo entra em foco
+    liq: bool,
+    surgir: crate::liquido::Surgir,
+    rel: crate::liquido::Relogio,
+    origem: RectF,
 }
+const T_LIQ: usize = 0x4C51;
 /// Discord (Azeil, build-66): um menu mais alto que a tela era cortado embaixo e os últimos itens ficavam fora de
 /// alcance. Agora ele rola: roda do mouse, setas do teclado e o ponteiro parado na borda de cima/de baixo
 fn rolar(l: &mut Level, d: f32) -> bool {
@@ -1041,6 +1048,13 @@ fn zona_rolagem(l: &Level, p: POINT) -> i32 {
     }
 }
 impl Level {
+    /// o menu acabou de crescer: o relógio dos quadros para
+    fn liq_parou(&mut self) {
+        self.rel.parar();
+        unsafe {
+            let _ = KillTimer(self.hwnd, T_LIQ);
+        }
+    }
     fn items(&self) -> &'static mut Vec<MItem> {
         unsafe { &mut *self.items }
     }
@@ -1602,6 +1616,17 @@ fn open_level(items: *mut Vec<MItem>, anchor: POINT, parent_win: Option<RECT>, i
         if l.comp && ask_shell_glass(&l, s.dark) {
             // o vidro do Shell já está atrás: o desfoque do Windows sai
             l.ext = true;
+            if crate::liquido::ligado() {
+                let mut c = POINT::default();
+                let _ = GetCursorPos(&mut c);
+                let k = l.scale;
+                let (ox, oy) = ((x + l.margin) as f32, (top + l.margin) as f32);
+                let d = 9.0 * k;
+                let (cx, cy) = ((c.x as f32 - ox).clamp(d, (l.mw - d).max(d)), (c.y as f32 - oy).clamp(d, (l.mh - d).max(d)));
+                l.origem = rf(cx - d, cy - d, cx + d, cy + d);
+                l.liq = true;
+                SetTimer(l.hwnd, T_LIQ, 16, None);
+            }
             if let Some(b) = &l.back_v {
                 let _ = b.SetIsVisible(false);
             }
@@ -1952,14 +1977,18 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
     if s1 {
         rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_ALIASED); // 1 bit (a foto desenha num alvo emprestado)
     }
-    if clear {
+    // com as animações líquidas o vidro do Shell é o material do rust-glass: sem a tinta e sem o aro por cima
+    let liq = l.ext && l.liq;
+    if clear && liq {
+        rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
+    } else if clear {
         rt.Clear(Some(&bg));
     } else if let Some(b) = brush(rt, bg) {
         // modo foto: o cartão sobre o que já está desenhado
         rt.FillRoundedRectangle(&rr(rf(0.0, 0.0, l.mw, l.mh), card_r() * l.scale, card_r() * l.scale), &b);
     }
     let ww = l.rects.first().map(|r| r.right).unwrap_or(0.0);
-    if tahoe() {
+    if tahoe() && !liq {
         // Liquid Glass: borda escurecida e brilho especular nos cantos
         let sz = if l.comp { D2D_SIZE_F { width: l.mw, height: l.mh } } else { rt.GetSize() };
         vidro::borda(rt, rf(0.0, 0.0, sz.width, sz.height), (if l.comp { card_r() } else { 8.0 }) * sc, sc, dk, 1.0, false, 1.0, -1.0, -1.0);
@@ -2169,7 +2198,36 @@ fn draw_level(li: usize) {
             let _ = dcrt.BindDC(l.mem, &rc);
             rt = dcrt.cast().unwrap();
         }
-        paint_body(&rt, l, dk, !l.comp, true);
+        let quadro = if l.liq && csi.is_some() {
+            let dt = l.rel.dt();
+            let q = l.surgir.passo(true, l.origem, rf(0.0, 0.0, l.mw, l.mh), 22.0 * l.scale, dt);
+            if !q.movendo {
+                l.liq_parou();
+            }
+            Some(q)
+        } else {
+            None
+        };
+        match quadro {
+            Some(q) if q.t < 0.999 || q.movendo => {
+                // o conteúdo no tamanho final, recortado na forma de agora e deslocado 0,6 do caminho do centro; a
+                // revelação e o desfoque (10 pt sumindo) entram pelo shader
+                rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
+                let sh = q.shape;
+                let (dx, dy) = (((sh.left + sh.right) - l.mw) * 0.3, ((sh.top + sh.bottom) - l.mh) * 0.3);
+                rt.PushAxisAlignedClip(&sh, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                let mut base = mat::ident();
+                rt.GetTransform(&mut base);
+                rt.SetTransform(&mat::mul(&mat::trans(dx, dy), &base));
+                paint_body(&rt, l, dk, !l.comp, true);
+                rt.SetTransform(&base);
+                rt.PopAxisAlignedClip();
+                if let Ok(dc) = rt.cast::<ID2D1DeviceContext>() {
+                    let _ = crate::liquido_gpu::desfocar_revelando(&dc, rf(sh.left + 1.0, sh.top + 1.0, sh.right - 1.0, sh.bottom - 1.0), (q.raio - 1.0).max(0.0), q.blur * l.scale, q.presence, q.show);
+                }
+            }
+            _ => paint_body(&rt, l, dk, !l.comp, true),
+        }
         if let Some(si) = csi {
             rt.PopAxisAlignedClip();
             let _ = si.EndDraw();
@@ -2377,6 +2435,14 @@ unsafe extern "system" fn popup_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> 
             }
             if parar {
                 let _ = KillTimer(h, 3);
+            }
+            LRESULT(0)
+        }
+        WM_TIMER if w_.0 == T_LIQ => {
+            if li >= 0 {
+                draw_level(li as usize);
+            } else {
+                let _ = KillTimer(h, T_LIQ);
             }
             LRESULT(0)
         }

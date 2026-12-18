@@ -350,6 +350,57 @@ impl Relogio {
     }
 }
 
+// ================= A luz virtual (Context::begin_frame)
+
+/// A luz virtual fica parada (de cima), a não ser pela inclinação do aparelho e um quase nada enquanto rola: o
+/// ângulo anda numa mola (0,55 s, sem quique) até `inclinação + energia da rolagem × 0,22`; a energia some a e^(−9 t).
+#[derive(Clone, Copy, Debug, Default)]
+struct Luz {
+    angulo: Spring,
+    energia: f32,
+    inclinacao: f32,
+    rel: Relogio,
+}
+thread_local! {
+    static LUZ: std::cell::RefCell<Luz> = std::cell::RefCell::new(Luz::default());
+}
+/// a rolagem andou `pontos` (add_scroll_energy: × 0,004, limitada a ±1)
+pub fn rolar(pontos: f32) {
+    LUZ.with(|l| {
+        let mut l = l.borrow_mut();
+        l.energia = (l.energia + pontos * 0.004).clamp(-1.0, 1.0);
+    });
+}
+/// a inclinação do aparelho em radianos (set_tilt; sem sensor fica 0)
+pub fn inclinar(rad: f32) {
+    LUZ.with(|l| l.borrow_mut().inclinacao = rad);
+}
+/// avança a luz um quadro; `true` enquanto ainda gira (peça outro quadro)
+pub fn luz_passo() -> bool {
+    LUZ.with(|l| {
+        let mut l = l.borrow_mut();
+        let dt = l.rel.dt();
+        let mut alvo = l.inclinacao + l.energia * 0.22;
+        l.energia *= (-dt * 9.0).exp();
+        if l.energia.abs() < 1e-4 {
+            l.energia = 0.0;
+        }
+        if reduzir_movimento() {
+            alvo = 0.0;
+        }
+        let mexe = l.angulo.step(alvo, Tuning::new(0.55, 1.0), dt) || l.energia != 0.0;
+        if !mexe {
+            l.rel.parar();
+        }
+        mexe
+    })
+}
+/// o vetor unitário para a luz: [sen a, −cos a]
+pub fn luz() -> [f32; 2] {
+    let a = LUZ.with(|l| l.borrow().angulo.value);
+    [a.sin(), -a.cos()]
+}
+
 // ================= Toque (widgets/press.rs)
 
 /// Quanto uma borda elástica cede ao ser puxada por `distance`: chega perto de `limit` sem alcançar.
@@ -967,11 +1018,15 @@ pub struct Vidro {
     pub glow: Option<(V2, f32)>,
     /// só desfoca uma camada transparente, mantendo o alfa (o conteúdo de um menu entrando em foco por cima do vidro)
     pub camada: bool,
+    /// camada: quanto do conteúdo some dentro da forma (1 − a opacidade da revelação), 0 = nada
+    pub esconder: f32,
+    /// recorte em pontos (o vidro só aparece dentro), como o clip/máscara do Painter
+    pub clip: Option<RectF>,
 }
 impl Vidro {
     pub fn new(rect: RectF, corner: Corner, material: Material) -> Self {
         let f = Forma { rect, corner, tint: None };
-        Self { formas: [f; MAX_FORMAS], n: 1, material, fuse: 12.0, presence: 1.0, darkness: 0.0, shadow_boost: 0.0, brightness: 0.0, light_bend: 0.0, glow: None, camada: false }
+        Self { formas: [f; MAX_FORMAS], n: 1, material, fuse: 12.0, presence: 1.0, darkness: 0.0, shadow_boost: 0.0, brightness: 0.0, light_bend: 0.0, glow: None, camada: false, esconder: 0.0, clip: None }
     }
     /// soma uma forma que se funde com as outras quando chegam perto
     pub fn com(mut self, rect: RectF, corner: Corner, tint: Option<Cor4>) -> Self {
@@ -1098,9 +1153,15 @@ pub fn instancia(g: &Vidro, s: f32, o: V2) -> Option<Inst> {
     let b0 = px(b.left, b.top);
     let b1 = px(b.right, b.bottom);
     inst.bounds = [b0[0], b0[1], b1[0], b1[1]];
-    inst.clip = [-1e9, -1e9, 1e9, 1e9];
+    inst.clip = match g.clip {
+        Some(c) => {
+            let (a, b) = (px(c.left, c.top), px(c.right, c.bottom));
+            [a[0], a[1], b[0], b[1]]
+        }
+        None => [-1e9, -1e9, 1e9, 1e9],
+    };
     inst.tint = [m.sideways, m.corner_dispersion, d, m.tint_follow];
-    inst.conta = [g.n as f32, g.camada as u32 as f32, 0.0, g.fuse * s];
+    inst.conta = [g.n as f32, g.camada as u32 as f32, g.esconder.clamp(0.0, 1.0), g.fuse * s];
     inst.lente = [refraction * s, depth * s, m.outer_refraction * k * presence * s, m.outer_depth * k * s];
     inst.disp = [m.dispersion, blur * s * presence.sqrt(), lerp(1.0, m.magnify, presence), presence];
     inst.face = [lo, hi, m.saturation, g.light_bend];

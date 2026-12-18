@@ -303,7 +303,8 @@ struct Liq {
     desceu: bool,
     thumbs: [liquido::Thumb; 2],
     pegas: [liquido::Pegada; 2],
-    adapta: liquido::Adapta,
+    /// o claro/escuro de cada bloco (na ordem em que são desenhados), medido atrás dele
+    adapta: [liquido::Adapta; 32],
     /// 0 = vidro claro com texto escuro, 1 = vidro escuro com texto claro (medido atrás dos blocos)
     escuro: f32,
     movendo: bool,
@@ -2705,6 +2706,10 @@ fn foco_modo(focus: bool) -> i32 {
 }
 /// a medida do fundo da Central (luminância atrás do primeiro bloco), para o claro/escuro adaptável
 const LIQ_CHAVE: u64 = 0xCC_0001;
+thread_local! {
+    /// o claro/escuro do bloco desenhado por último: a cor do texto por cima dele
+    static LIQ_TOM: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
 /// um bloco da Central pelo shader do rust-glass: o material REGULAR (THICK nos painéis altos), o toque do
 /// PressEffect (cresce, estica para o dedo e acende onde tocou) e o claro/escuro medido
 fn liq_piece(r: RectF, rad: f32, k: f32, pieces: &mut Vec<backdrop::Piece>) {
@@ -2713,7 +2718,12 @@ fn liq_piece(r: RectF, rad: f32, k: f32, pieces: &mut Vec<backdrop::Piece>) {
         cs.pressed_r = r;
     }
     let mat = if r.bottom - r.top > 150.0 { Material::THICK } else { Material::REGULAR };
-    let mut v = Vidro::new(r, Corner::Radius(rad), mat).darkness(cs.liq.escuro);
+    let idx = pieces.len().min(31);
+    let f = cs.liq.adapta[idx].passo(true, true, cs.liq.dt);
+    cs.liq.movendo |= f.movendo;
+    cs.liq.escuro = f.darkness;
+    LIQ_TOM.with(|t| t.set(f.darkness));
+    let mut v = Vidro::new(r, Corner::Radius(rad), mat).darkness(f.darkness);
     let pr = cs.pressed_r;
     if pr.left == r.left && pr.top == r.top && pr.right == r.right && pr.bottom == r.bottom {
         let l = &mut cs.liq;
@@ -2730,7 +2740,7 @@ fn liq_piece(r: RectF, rad: f32, k: f32, pieces: &mut Vec<backdrop::Piece>) {
         v.formas[0].rect = a.rect;
         a.aplicar(&mut v);
     }
-    let chave = if pieces.is_empty() { LIQ_CHAVE } else { 0 };
+    let chave = LIQ_CHAVE + idx as u64;
     let b = v.formas[0].rect;
     pieces.push(backdrop::Piece { r: rf(b.left * k, b.top * k, b.right * k, b.bottom * k), radius: rad * k, camadas: vec![backdrop::Camada::Vidro(v, chave)], ..Default::default() });
 }
@@ -2831,7 +2841,12 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
     refresh_art(dc, &st);
     let dark = ui::dark();
     let Ok(br) = dc.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 1.0), None) else { return };
-    push_opacity(dc, fade, None);
+    // com as animações líquidas e a Central inteira à mostra, sem a camada de opacidade: o desfoque do módulo abrindo
+    // lê o que já foi desenhado (o shader não enxerga dentro das camadas do D2D)
+    let camada_topo = !(liq_on() && fade >= 0.999);
+    if camada_topo {
+        push_opacity(dc, fade, None);
+    }
     cs.hits.clear();
     tglass_begin();
     // "Animações líquidas": as molas da Central andam pelo relógio do quadro e o vidro escolhe claro/escuro pelo que
@@ -2841,16 +2856,23 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         let l = &mut c().liq;
         l.dt = l.rel.dt();
         l.movendo = false;
-        if let Some((m, d)) = comum::liquido_gpu::medida(LIQ_CHAVE) {
-            l.adapta.medida(m, d);
+        // cada bloco anda na própria histerese (Context::backdrop, adaptável): passo aqui, medida em liq_piece
+        for (i, a) in l.adapta.iter_mut().enumerate() {
+            if let Some((m, d)) = comum::liquido_gpu::medida(LIQ_CHAVE + i as u64) {
+                a.medida(m, d);
+            }
         }
-        let f = l.adapta.passo(true, true, l.dt);
-        l.escuro = f.darkness;
-        l.movendo |= f.movendo;
     }
-    let tom = if liq { liquido::lerp(0.04, 1.0, c().liq.escuro) } else { 1.0 };
-    let white = col(tom, tom, tom, 0.96);
-    let white2 = col(tom, tom, tom, 0.72);
+    LIQ_TOM.with(|t| t.set(1.0));
+    // o texto segue o vidro do último bloco desenhado (liq_piece muda LIQ_TOM)
+    let wt = || {
+        let tom = if liq { liquido::lerp(0.04, 1.0, LIQ_TOM.with(|t| t.get())) } else { 1.0 };
+        col(tom, tom, tom, 0.96)
+    };
+    let wt2 = || {
+        let tom = if liq { liquido::lerp(0.04, 1.0, LIQ_TOM.with(|t| t.get())) } else { 1.0 };
+        col(tom, tom, tom, 0.72)
+    };
     let tint = tahoe_tint();
     let blue = ui::destaque_ou(col(0.04, 0.52, 1.0, 1.0));
     let real = backdrop::real();
@@ -2909,7 +2931,7 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         // num botão de 64 o símbolo ocupa ~27 pt (era 0,56 do raio = 36 pt) e no círculo de 36 das cápsulas ~18 pt
         // (era 23,5); a mesma proporção da galeria do Editar Controles (22 pt num círculo de 52)
         let s = if r > 24.0 { r * 0.42 } else { r * 0.50 };
-        sym(dc, &br, sy, fb, rf(cc.x - s, cc.y - s, cc.x + s, cc.y + s), if on { on_color } else { white });
+        sym(dc, &br, sy, fb, rf(cc.x - s, cc.y - s, cc.x + s, cc.y + s), if on { on_color } else { wt() });
     };
     let hit = |id: HitId, r: RectF, arg: i32| c().hits.push(Hit { id, r, arg });
     let wifi_sub = if st.radio[0] == 0 {
@@ -2934,16 +2956,16 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         // círculo de 36 pt dentro da cápsula de 64 (capturas do macOS 26 e 27: 14 pt de folga em cima e embaixo; era 42)
         circle_btn(cc, 18.0, on, sy, fb, on_color);
         if sub.is_empty() {
-            text(dc, &br, title, rf(cc.x + 28.0, r.top, r.right - 10.0, r.bottom), &tf_bold, white);
+            text(dc, &br, title, rf(cc.x + 28.0, r.top, r.right - 10.0, r.bottom), &tf_bold, wt());
         } else {
-            text(dc, &br, title, rf(cc.x + 28.0, cc.y - 16.0, r.right - 10.0, cc.y + 1.0), &tf_bold, white);
+            text(dc, &br, title, rf(cc.x + 28.0, cc.y - 16.0, r.right - 10.0, cc.y + 1.0), &tf_bold, wt());
             // vibrancy (seção 1.2): o texto secundário escuro é "plus-lighter"
             if dark {
                 dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);
                 text(dc, &br, sub, rf(cc.x + 28.0, cc.y + 1.0, r.right - 10.0, cc.y + 16.0), &tf_small, col(1.0, 1.0, 1.0, 0.55));
                 dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
             } else {
-                text(dc, &br, sub, rf(cc.x + 28.0, cc.y + 1.0, r.right - 10.0, cc.y + 16.0), &tf_small, white2);
+                text(dc, &br, sub, rf(cc.x + 28.0, cc.y + 1.0, r.right - 10.0, cc.y + 16.0), &tf_small, wt2());
             }
         }
         hit(btn, rf(cc.x - 22.0, cc.y - 22.0, cc.x + 22.0, cc.y + 22.0), -1);
@@ -2968,12 +2990,12 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
             dc.FillRoundedRectangle(&comum::rr(art, 9.0, 9.0), &br);
         }
         let title = if st.has_media && !st.title.is_empty() { st.title.clone() } else { tr("Nada Tocando") };
-        text(dc, &br, &title, rf(med.left + 16.0, med.top + 66.0, med.right - 12.0, med.top + 84.0), &tf_bold, white);
+        text(dc, &br, &title, rf(med.left + 16.0, med.top + 66.0, med.right - 12.0, med.top + 84.0), &tf_bold, wt());
         if st.has_media {
-            text(dc, &br, &st.artist, rf(med.left + 16.0, med.top + 84.0, med.right - 12.0, med.top + 100.0), &tf_small, white2);
+            text(dc, &br, &st.artist, rf(med.left + 16.0, med.top + 84.0, med.right - 12.0, med.top + 100.0), &tf_small, wt2());
         }
         let (my, mcx) = (med.bottom - 22.0, (med.left + med.right) / 2.0);
-        let ctl = if st.has_media { white } else { white2 };
+        let ctl = if st.has_media { wt() } else { wt2() };
         // não há "backward.fill" no pacote de símbolos: caía no glifo da Segoe (|◁ vazado), diferente do ▶▶ cheio ao
         // lado (Discord). O "forward.fill" espelhado, como na Ilha e no widget de música.
         let mut old = Matrix3x2::default();
@@ -2997,11 +3019,11 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
     #[allow(clippy::too_many_arguments)]
     let bar = |r: RectF, label: &str, head: HitId, track: HitId, v: f32, sl: &str, fl: u16, sr: &str, fr: u16, output: bool, pieces: &mut Vec<backdrop::Piece>| {
         piece(r, 26.0, pieces);
-        text(dc, &br, label, rf(r.left + 16.0, r.top + 8.0, r.right - 16.0, r.top + 28.0), &tf_bold, white);
+        text(dc, &br, label, rf(r.left + 16.0, r.top + 8.0, r.right - 16.0, r.top + 28.0), &tf_bold, wt());
         hit(head, rf(r.left, r.top, r.right - if output { 50.0 } else { 0.0 }, r.top + 28.0), -1);
         let (cy, right) = (r.top + 43.0, r.right - if output { 48.0 } else { 16.0 });
-        sym(dc, &br, sl, fl, rf(r.left + 14.0, cy - 6.5, r.left + 27.0, cy + 6.5), white);
-        sym(dc, &br, sr, fr, rf(right - 16.0, cy - 8.0, right, cy + 8.0), white);
+        sym(dc, &br, sl, fl, rf(r.left + 14.0, cy - 6.5, r.left + 27.0, cy + 6.5), wt());
+        sym(dc, &br, sr, fr, rf(right - 16.0, cy - 8.0, right, cy + 8.0), wt());
         let tr_ = rf(r.left + 36.0, cy - 2.5, right - 26.0, cy + 2.5);
         let kx = tr_.left + KN_W / 2.0 + v.clamp(0.0, 1.0) * (tr_.right - tr_.left - KN_W);
         let ki = if track == HitId::Bright { 0 } else { 1 };
@@ -3058,13 +3080,15 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
             let oc = pt(r.right - 26.0, cy);
             br.SetColor(&col(1.0, 1.0, 1.0, 0.20));
             dc.FillEllipse(&ell(oc, 14.0, 14.0), &br);
-            sym(dc, &br, "airplay.audio", 0xE7F5, rf(oc.x - 8.0, oc.y - 8.0, oc.x + 8.0, oc.y + 8.0), white);
+            sym(dc, &br, "airplay.audio", 0xE7F5, rf(oc.x - 8.0, oc.y - 8.0, oc.x + 8.0, oc.y + 8.0), wt());
             hit(HitId::Output, rf(oc.x - 16.0, oc.y - 16.0, oc.x + 16.0, oc.y + 16.0), -1);
         }
     };
     if cs.detail.is_none() {
         c().liq.det = liquido::Surgir::default();
     }
+    let mut det_q: Option<liquido::QuadroSurgir> = None;
+    let mut det_base = Matrix3x2::default();
     if let Some(det) = cs.detail {
         // o bloco de origem cresce até a largura toda e a altura do conteúdo (mola ~0,25 s, sem quique)
         let e = if anim::reduce_motion() || em_foto { 1.0 } else { anim::spring(((anim::now() - cs.detail_at) / 1000.0) as f32, 0.22, 0.92).min(1.0) };
@@ -3085,10 +3109,21 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
             l.movendo |= q.movendo;
             prr = q.shape;
             ca = q.show;
+            det_q = Some(q);
         }
         hit(HitId::DetPanel, prr, -1);
         piece(prr, 26.0, pieces);
-        push_opacity(dc, ca, Some(prr));
+        // rust-glass popup: o conteúdo no tamanho final, recortado na forma de agora e deslocado 0,6 do caminho do
+        // centro; a revelação e o desfoque (10 pt sumindo) entram depois pelo shader
+        let foco = det_q.is_some() && !camada_topo;
+        if foco {
+            let (dx, dy) = (((prr.left + prr.right) - (full.left + full.right)) * 0.3, ((prr.top + prr.bottom) - (full.top + full.bottom)) * 0.3);
+            dc.PushAxisAlignedClip(&prr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            dc.GetTransform(&mut det_base);
+            dc.SetTransform(&mat::mul(&mat::trans(dx, dy), &det_base));
+        } else {
+            push_opacity(dc, ca, Some(prr));
+        }
         let (l_, r_) = (full.left + 14.0, full.right - 14.0);
         thread_local!(static TF_T: IDWriteTextFormat = ui::fmt(16.0, DWRITE_FONT_WEIGHT_BOLD));
         let tf_t = TF_T.with(|t| t.clone());
@@ -3097,7 +3132,7 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         thread_local!(static TF_ROW: IDWriteTextFormat = ui::fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL));
         let tf_row = TF_ROW.with(|t| t.clone());
         let titles = ["Wi‑Fi", "Bluetooth", "Foco", "Tela", "Som"];
-        text(dc, &br, &tr(titles[det as usize]), rf(l_, full.top + 10.0, r_ - 60.0, full.top + 34.0), &tf_t, white);
+        text(dc, &br, &tr(titles[det as usize]), rf(l_, full.top + 10.0, r_ - 60.0, full.top + 34.0), &tf_t, wt());
         let sw = |on: bool| {
             let s = rf(r_ - 54.0, full.top + 10.0, r_, full.top + 34.0);
             br.SetColor(&if on { blue } else { col(1.0, 1.0, 1.0, 0.22) });
@@ -3109,7 +3144,7 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         };
         let mut y = full.top + DET_TOP;
         let head = |s: &str, y: &mut f32| {
-            text(dc, &br, s, rf(l_, *y, r_, *y + DET_HEAD), &tf_small, white2);
+            text(dc, &br, s, rf(l_, *y, r_, *y + DET_HEAD), &tf_small, wt2());
             *y += DET_HEAD;
         };
         #[allow(clippy::too_many_arguments)]
@@ -3118,10 +3153,10 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
             let cc = pt(l_ + 13.0, cy);
             br.SetColor(&if on { on_color } else { col(1.0, 1.0, 1.0, 0.18) });
             dc.FillEllipse(&ell(cc, 13.0, 13.0), &br);
-            sym(dc, &br, sy, fb, rf(cc.x - 7.0, cy - 7.0, cc.x + 7.0, cy + 7.0), white);
-            text(dc, &br, name, rf(l_ + 34.0, *y, r_ - if lock { 22.0 } else { 0.0 }, *y + DET_ROW), &tf_row, white);
+            sym(dc, &br, sy, fb, rf(cc.x - 7.0, cy - 7.0, cc.x + 7.0, cy + 7.0), wt());
+            text(dc, &br, name, rf(l_ + 34.0, *y, r_ - if lock { 22.0 } else { 0.0 }, *y + DET_ROW), &tf_row, wt());
             if lock {
-                sym(dc, &br, "lock.fill", 0xE72E, rf(r_ - 14.0, cy - 6.0, r_ - 2.0, cy + 6.0), white2);
+                sym(dc, &br, "lock.fill", 0xE72E, rf(r_ - 14.0, cy - 6.0, r_ - 2.0, cy + 6.0), wt2());
             }
             hit(HitId::DetRow, rf(full.left + 4.0, *y, full.right - 4.0, *y + DET_ROW), arg);
             *y += DET_ROW;
@@ -3130,13 +3165,13 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
             br.SetColor(&col(1.0, 1.0, 1.0, 0.14));
             dc.FillRectangle(&rf(l_, *y + 5.0, r_, *y + 5.0 + 1.0 / k), &br);
             *y += DET_SEP;
-            text(dc, &br, link, rf(l_, *y, r_, *y + DET_LINK), &tf_row, white);
+            text(dc, &br, link, rf(l_, *y, r_, *y + DET_LINK), &tf_row, wt());
             hit(HitId::DetSet, rf(full.left + 4.0, *y, full.right - 4.0, *y + DET_LINK), -1);
         };
         let sliderd = |track: HitId, v: f32, sl: &str, fl: u16, sr: &str, fr: u16, y: &mut f32| {
             let cy = *y + 12.0;
-            sym(dc, &br, sl, fl, rf(l_, cy - 7.0, l_ + 14.0, cy + 7.0), white);
-            sym(dc, &br, sr, fr, rf(r_ - 16.0, cy - 8.0, r_, cy + 8.0), white);
+            sym(dc, &br, sl, fl, rf(l_, cy - 7.0, l_ + 14.0, cy + 7.0), wt());
+            sym(dc, &br, sr, fr, rf(r_ - 16.0, cy - 8.0, r_, cy + 8.0), wt());
             let tr_ = rf(l_ + 24.0, cy - 2.5, r_ - 26.0, cy + 2.5);
             let kx = tr_.left + KN_W / 2.0 + v.clamp(0.0, 1.0) * (tr_.right - tr_.left - KN_W);
             draw_track(tr_, kx);
@@ -3153,10 +3188,10 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                     head(&tr("Rede Conhecida"), &mut y);
                     row(&st.ssid, "wifi", 0xE701, true, blue, -1, true, &mut y);
                 }
-                text(dc, &br, &tr("Outras Redes"), rf(l_, y, r_, y + 22.0), &tf_bold, white2);
+                text(dc, &br, &tr("Outras Redes"), rf(l_, y, r_, y + 22.0), &tf_bold, wt2());
                 y += 22.0;
                 if nets.is_empty() {
-                    text(dc, &br, &tr(if loading { "Procurando…" } else { "Nenhuma rede encontrada" }), rf(l_, y, r_, y + DET_ROW), &tf_row, white2);
+                    text(dc, &br, &tr(if loading { "Procurando…" } else { "Nenhuma rede encontrada" }), rf(l_, y, r_, y + DET_ROW), &tf_row, wt2());
                     y += DET_ROW;
                 }
                 for (i, n) in nets.iter().take(6).enumerate() {
@@ -3168,7 +3203,7 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                 sw(st.radio[1] == 1);
                 head(&tr("Dispositivos"), &mut y);
                 if bts.is_empty() {
-                    text(dc, &br, &tr(if bt_loading() { "Procurando…" } else { "Nenhum dispositivo" }), rf(l_, y, r_, y + DET_ROW), &tf_row, white2);
+                    text(dc, &br, &tr(if bt_loading() { "Procurando…" } else { "Nenhum dispositivo" }), rf(l_, y, r_, y + DET_ROW), &tf_row, wt2());
                     y += DET_ROW;
                 }
                 let busy = BT_BUSY.load(Ordering::Relaxed);
@@ -3199,8 +3234,8 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                     for (i, m) in mons().iter().enumerate() {
                         head(&m.nome, &mut y);
                         let cy = y + 12.0;
-                        sym(dc, &br, "sun.min", 0xE706, rf(l_, cy - 7.0, l_ + 14.0, cy + 7.0), white);
-                        sym(dc, &br, "sun.max", 0xE706, rf(r_ - 16.0, cy - 8.0, r_, cy + 8.0), white);
+                        sym(dc, &br, "sun.min", 0xE706, rf(l_, cy - 7.0, l_ + 14.0, cy + 7.0), wt());
+                        sym(dc, &br, "sun.max", 0xE706, rf(r_ - 16.0, cy - 8.0, r_, cy + 8.0), wt());
                         let tr_ = rf(l_ + 24.0, cy - 2.5, r_ - 26.0, cy + 2.5);
                         let kx = tr_.left + KN_W / 2.0 + m.v.clamp(0.0, 1.0) * (tr_.right - tr_.left - KN_W);
                         draw_track(tr_, kx);
@@ -3216,8 +3251,8 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                 let card = |cr: RectF, sy: &str, fb: u16, name: &str, on: bool, id: HitId| {
                     br.SetColor(&col(1.0, 1.0, 1.0, if on { 0.30 } else { 0.12 }));
                     dc.FillRoundedRectangle(&comum::rr(cr, 14.0, 14.0), &br);
-                    sym(dc, &br, sy, fb, rf(cr.left + 12.0, cr.top + 10.0, cr.left + 32.0, cr.top + 30.0), white);
-                    text(dc, &br, name, rf(cr.left + 12.0, cr.bottom - 28.0, cr.right - 8.0, cr.bottom - 8.0), &tf_tile, white);
+                    sym(dc, &br, sy, fb, rf(cr.left + 12.0, cr.top + 10.0, cr.left + 32.0, cr.top + 30.0), wt());
+                    text(dc, &br, name, rf(cr.left + 12.0, cr.bottom - 28.0, cr.right - 8.0, cr.bottom - 8.0), &tf_tile, wt());
                     hit(id, cr, -1);
                 };
                 card(rf(l_, y, l_ + cw, y + 69.0), "circle.lefthalf.filled", 0xE793, &tr("Modo Escuro"), dark, HitId::Dark);
@@ -3234,7 +3269,16 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                 tail(&tr("Ajustes de Som…"), &mut y);
             }
         }
-        dc.PopLayer();
+        if foco {
+            dc.SetTransform(&det_base);
+            dc.PopAxisAlignedClip();
+            let q = det_q.unwrap();
+            let s_ = prr;
+            // sem o shader neste quadro fica o conteúdo nítido (nunca some)
+            let _ = comum::liquido_gpu::desfocar_revelando(dc, rf(s_.left + 1.0, s_.top + 1.0, s_.right - 1.0, s_.bottom - 1.0), (q.raio - 1.0).max(0.0), q.blur, q.presence, ca);
+        } else {
+            dc.PopLayer();
+        }
     } else {
         let (mut slots, body_h) = layout_cc();
         if cs.drag_active {
@@ -3306,11 +3350,13 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         let ed = rf(w_ / 2.0 - ew / 2.0, y7, w_ / 2.0 + ew / 2.0, y7 + T_EDIT);
         piece(ed, T_EDIT / 2.0, pieces);
         let _ = tf_tile.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        text(dc, &br, &ed_label, ed, &tf_tile, white);
+        text(dc, &br, &ed_label, ed, &tf_tile, wt());
         let _ = tf_tile.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
         hit(HitId::Edit, ed, -1);
     }
-    dc.PopLayer();
+    if camada_topo {
+        dc.PopLayer();
+    }
 }
 // ---- galeria de controles (Editar Controles do macOS 26): janela de vidro ao lado da Central
 struct Gal {

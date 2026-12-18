@@ -94,6 +94,8 @@ struct Level {
     rel: comum::liquido::Relogio,
     /// ainda crescendo (o relógio T_LIQ redesenha)
     morf: bool,
+    /// de onde o menu cresce (DIPs do nível): o item da barra, a linha do menu de cima ou 18 × 18 no ponteiro
+    origem: RectF,
     /// o destaque de cada item numa mola (MenuItem do rust-glass: animate_bool com Tuning::SNAP)
     hov: Vec<comum::liquido::Spring>,
     hov_rel: comum::liquido::Relogio,
@@ -109,6 +111,13 @@ struct MenuVidro {
     born: u32,
     fade_t0: u32,
     fade_ms: i32,
+    /// "Animações líquidas": o vidro cresce de 18 × 18 em volta do ponteiro com as molas do popup do rust-glass (o
+    /// menu, no outro processo, faz o conteúdo com as mesmas molas)
+    liq: bool,
+    surgir: comum::liquido::Surgir,
+    rel: comum::liquido::Relogio,
+    origem: RectF,
+    k: f32,
 }
 #[derive(Default)]
 struct S {
@@ -134,6 +143,7 @@ struct S {
     mv: HashMap<isize, MenuVidro>,
     mv_timer: usize,
     mv_reg: bool,
+    mv_liq_timer: usize,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
@@ -571,8 +581,7 @@ fn paint(l: &mut Level) {
     let quadro = if l.liq {
         let dt = l.rel.dt();
         let cheio = rf(0.0, 0.0, l.w, l.view);
-        let origem = rf(0.0, 0.0, l.w.min(80.0), 22.0f32.min(l.view));
-        let q = l.surgir.passo(true, origem, cheio, menu_r(), dt);
+        let q = l.surgir.passo(true, l.origem, cheio, 22.0, dt);
         if !q.movendo {
             l.morf = false;
             l.rel.parar();
@@ -1073,7 +1082,7 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
     let st = s();
     st.last_native = native;
     st.next_id += 1;
-    let mut l = Box::new(Level { id: st.next_id, native, menu, wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: false, clipped: false, items: Vec::new(), hover: -1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: 1.0, liq: false, surgir: Default::default(), rel: Default::default(), morf: false, hov: Vec::new(), hov_rel: Default::default() });
+    let mut l = Box::new(Level { id: st.next_id, native, menu, wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: false, clipped: false, items: Vec::new(), hover: -1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: 1.0, liq: false, surgir: Default::default(), rel: Default::default(), morf: false, origem: rf(0.0, 0.0, 0.0, 0.0), hov: Vec::new(), hov_rel: Default::default() });
     read_items(&mut l);
     unsafe {
         if l.items.is_empty() || shell::native_for(native, "native_menu_apps") {
@@ -1172,6 +1181,29 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
         let glass = l.glass;
         let (wnd, back) = (l.wnd, l.back);
         l.liq = glass && comum::liquido::ligado() && !crate::liquid::system1() && !crate::liquid::leopard();
+        if l.liq {
+            // a origem do popup do rust-glass: o botão que abriu (item da barra de menus ou a linha do menu de cima) ou,
+            // num menu de contexto, 18 × 18 em volta do ponteiro; fica dentro da janela do menu (a parte de fora
+            // não teria onde aparecer)
+            let mut cur = POINT::default();
+            let _ = GetCursorPos(&mut cur);
+            let k = l.scale;
+            let tela = if let Some(p) = st.levels.last() {
+                let mut pr = RECT::default();
+                let _ = GetWindowRect(p.wnd, &mut pr);
+                let row = if p.hover >= 0 { p.items[p.hover as usize].r } else { rf(0.0, 0.0, p.w, ROW) };
+                rf(pr.left as f32 + row.left * p.scale, pr.top as f32 + (row.top - p.scroll) * p.scale, pr.left as f32 + row.right * p.scale, pr.top as f32 + (row.bottom - p.scroll) * p.scale)
+            } else if let Some(b) = crate::menubar::item_sob(cur) {
+                rf(b.left as f32, b.top as f32, b.right as f32, b.bottom as f32)
+            } else {
+                rf(cur.x as f32 - 9.0 * k, cur.y as f32 - 9.0 * k, cur.x as f32 + 9.0 * k, cur.y as f32 + 9.0 * k)
+            };
+            let mut o = rf((tela.left - x as f32) / k, (tela.top - y as f32) / k, (tela.right - x as f32) / k, (tela.bottom - y as f32) / k);
+            let (ow, oh) = ((o.right - o.left).min(l.w), (o.bottom - o.top).min(l.view));
+            o.left = o.left.clamp(0.0, l.w - ow);
+            o.top = o.top.clamp(0.0, l.view - oh);
+            l.origem = rf(o.left, o.top, o.left + ow, o.top + oh);
+        }
         l.morf = l.liq;
         if l.liq {
             SetTimer(st.host, T_LIQ, 16, None);
@@ -1512,6 +1544,32 @@ unsafe extern "system" fn mv_tick(_: HWND, _: u32, _: usize, _: u32) {
         st.mv_timer = 0;
     }
 }
+/// um quadro do vidro de um menu de contexto crescendo; false = parou
+fn mv_liq_quadro(v: &mut MenuVidro) -> bool {
+    let dt = v.rel.dt();
+    let (fw, fh) = (v.w as f32 / v.k, v.h as f32 / v.k);
+    let q = v.surgir.passo(true, v.origem, rf(0.0, 0.0, fw, fh), 22.0, dt);
+    let g = comum::liquido::Vidro::new(q.shape, comum::liquido::Corner::Radius(q.raio), comum::liquido::material_popup(q.t)).presence(q.presence).darkness(v.dark as u32 as f32);
+    let pcs = [backdrop::Piece { r: rf(0.0, 0.0, v.w as f32, v.h as f32), radius: v.radius as f32, camadas: vec![backdrop::Camada::Vidro(g, 0)], ..Default::default() }];
+    backdrop::set_menu(v.back, v.w as f32, v.h as f32, &pcs, clear_menu_tint(v.dark, 0.5), 4.0);
+    if !q.movendo {
+        v.rel.parar();
+    }
+    q.movendo
+}
+unsafe extern "system" fn mv_liq_tick(_: HWND, _: u32, _: usize, _: u32) {
+    let st = s();
+    let mut algum = false;
+    for v in st.mv.values_mut() {
+        if v.liq && v.fade_t0 == 0 && v.surgir.vivo && mv_liq_quadro(v) {
+            algum = true;
+        }
+    }
+    if !algum && st.mv_liq_timer != 0 {
+        let _ = KillTimer(None, st.mv_liq_timer);
+        st.mv_liq_timer = 0;
+    }
+}
 /// o pedido "WacOSMenuVidro" de um menu de contexto nosso; None: não é essa mensagem
 pub fn vidro_msg(m: u32, w_: WPARAM, l: LPARAM) -> Option<LRESULT> {
     static MSG_ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
@@ -1581,7 +1639,21 @@ pub fn vidro_msg(m: u32, w_: WPARAM, l: LPARAM) -> Option<LRESULT> {
         let nc: u32 = 1;
         let _ = DwmSetWindowAttribute(v.back, DWMWINDOWATTRIBUTE(33), &nc as *const _ as *const _, 4); // sem o canto do DWM
         let lum = lum_atras(&r);
-        backdrop::set_menu(v.back, v.w as f32, v.h as f32, &[backdrop::Piece { r: rf(0.0, 0.0, v.w as f32, v.h as f32), radius: v.radius as f32, ..Default::default() }], clear_menu_tint(v.dark, lum), 4.0);
+        v.liq = comum::liquido::ligado();
+        if v.liq {
+            v.k = (comum::windows::Win32::UI::HiDpi::GetDpiForWindow(menu) as f32 / 96.0).max(0.5);
+            let mut c = POINT::default();
+            let _ = GetCursorPos(&mut c);
+            let (fw, fh) = (v.w as f32 / v.k, v.h as f32 / v.k);
+            let (cx, cy) = (((c.x - r.left) as f32 / v.k).clamp(9.0, (fw - 9.0).max(9.0)), ((c.y - r.top) as f32 / v.k).clamp(9.0, (fh - 9.0).max(9.0)));
+            v.origem = rf(cx - 9.0, cy - 9.0, cx + 9.0, cy + 9.0);
+            mv_liq_quadro(&mut v);
+            if st.mv_liq_timer == 0 {
+                st.mv_liq_timer = SetTimer(None, 0, 16, Some(mv_liq_tick));
+            }
+        } else {
+            backdrop::set_menu(v.back, v.w as f32, v.h as f32, &[backdrop::Piece { r: rf(0.0, 0.0, v.w as f32, v.h as f32), radius: v.radius as f32, ..Default::default() }], clear_menu_tint(v.dark, lum), 4.0);
+        }
         let _ = SetWindowPos(v.back, menu, r.left, r.top, v.w, v.h, SWP_NOACTIVATE | SWP_SHOWWINDOW); // logo atrás do menu
         st.mv.insert(k, v);
         if st.mv_timer == 0 {
@@ -1620,7 +1692,7 @@ pub fn stop() {
 /// modo foto: um menu de exemplo (Abrir, Copiar, um marcado, um desativado, um submenu) no meio da tela
 pub fn foto(tela_w: f32, tela_h: f32) {
     let k = ui::foto_scale();
-    let mut l = Level { id: 1, native: HWND::default(), menu: HMENU::default(), wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: true, clipped: true, items: Vec::new(), hover: 1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: k , liq: false, surgir: Default::default(), rel: Default::default(), morf: false, hov: Vec::new(), hov_rel: Default::default()};
+    let mut l = Level { id: 1, native: HWND::default(), menu: HMENU::default(), wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: true, clipped: true, items: Vec::new(), hover: 1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: k , liq: false, surgir: Default::default(), rel: Default::default(), morf: false, origem: rf(0.0, 0.0, 0.0, 0.0), hov: Vec::new(), hov_rel: Default::default()};
     let it = |label: &str, sc: &str| Item { label: tr(label), shortcut: sc.into(), ..Default::default() };
     l.items = vec![
         it("Abrir", "Ctrl+O"),

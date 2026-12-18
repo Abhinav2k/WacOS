@@ -1641,11 +1641,60 @@ fn paint_hud() {
     } else {
         col(0.93, 0.93, 0.95, 0.45)
     };
+    if hud_liq() {
+        // "Animações líquidas": o aviso é o toast do rust-glass. Nasce como uma gota no alto (46 × 34) perto do ícone e
+        // cresce numa mola (0,46 s, 0,70) até o aviso inteiro; o conteúdo aparece entre 45 % e 95 %; ao sumir volta
+        // para a gota (0,30 s, sem quique). Vidro THICK com sombra de 22 e desfoque 6
+        let t = hud_liq_t(now);
+        let (fw, fh) = (liquido_lerp(46.0, ww, t), liquido_lerp(34.0, hh, t.min(1.1)));
+        let (ccx, ccy) = (liquido_lerp(cx, ww / 2.0, t), liquido_lerp(17.0, hh / 2.0, t));
+        let shape = rf(ccx - fw / 2.0, ccy - fh / 2.0, ccx + fw / 2.0, ccy + fh / 2.0);
+        let mut m = comum::liquido::Material::THICK;
+        m.shadow_radius = 22.0;
+        m.blur = 6.0;
+        let g = comum::liquido::Vidro::new(shape, comum::liquido::Corner::Radius(PILL_R), m).fuse(5.0).presence(t.clamp(0.0, 1.0)).darkness(dark as u32 as f32);
+        let kk = comum::liquido::smoothstep(0.45, 0.95, t);
+        let Some(dc) = ui::gpu_begin(&mut st.h.s, wpx, hpx, k) else { return };
+        unsafe { paint_hud_on(&dc, kk, 1.0, cx, cy, tint) };
+        ui::gpu_end(&mut st.h.s);
+        backdrop::set_pieces(st.h.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: PILL_R * k, camadas: vec![backdrop::Camada::Vidro(g, 0)], ..Default::default() }], tint, 16.0);
+        backdrop::fade(st.h.back, 1.0, 1.0, 0.0, 0.0);
+        return;
+    }
     let Some(dc) = ui::gpu_begin(&mut st.h.s, wpx, hpx, k) else { return };
     unsafe { paint_hud_on(&dc, fade, scale, cx, cy, tint) };
     ui::gpu_end(&mut st.h.s);
     if !st.foto {
         glass_shape(&st.h, wpx, hpx, if st.hud_tahoe { PILL_R } else { SQ_R } * k, tint, fade, scale, cx * k, cy * k);
+    }
+}
+fn liquido_lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+/// o aviso no estilo do toast do rust-glass (Animações líquidas, Tahoe com o vidro real)
+fn hud_liq() -> bool {
+    let st = s();
+    st.hud_tahoe && !st.foto && st.h.glass && comum::liquido::ligado() && !liquid::leopard() && backdrop::real() && !comum::liquido_gpu::falhou()
+}
+/// o progresso do toast: a mola de aparecer desde que surgiu; a de sumir desde que começou a sumir
+fn hud_liq_t(now: f64) -> f32 {
+    let st = s();
+    let ab = comum::liquido::tuning(comum::liquido::Tuning::new(0.46, 0.70));
+    let mut t = anim::spring(((now - st.hud_shown_at) / 1000.0) as f32, ab.response, ab.damping);
+    if st.hud_fade_at > 0.0 {
+        let fe = comum::liquido::tuning(comum::liquido::Tuning::new(0.30, 1.0));
+        t *= 1.0 - anim::spring(((now - st.hud_fade_at) / 1000.0) as f32, fe.response, fe.damping);
+    }
+    t
+}
+/// quanto o aviso leva para sumir
+fn hud_fade_ms() -> f64 {
+    if hud_liq() {
+        520.0
+    } else if s().hud_tahoe {
+        HUD_FADE_T
+    } else {
+        HUD_FADE_SQ
     }
 }
 fn hide_hud() {
@@ -1812,12 +1861,12 @@ unsafe extern "system" fn hud_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         WM_HUD_FRAME => {
             ui::frame_ack(h, WM_HUD_FRAME);
             let now = anim::now();
-            if st.hud_fade_at > 0.0 && now - st.hud_fade_at >= if st.hud_tahoe { HUD_FADE_T } else { HUD_FADE_SQ } {
+            if st.hud_fade_at > 0.0 && now - st.hud_fade_at >= hud_fade_ms() {
                 hide_hud();
                 return LRESULT(0);
             }
             paint_hud();
-            let appearing = st.hud_tahoe && now - st.hud_shown_at < 700.0;
+            let appearing = st.hud_tahoe && now - st.hud_shown_at < if hud_liq() { 1100.0 } else { 700.0 };
             if !appearing && st.hud_fade_at == 0.0 {
                 ui::frame_clock(h, WM_HUD_FRAME, false);
             }

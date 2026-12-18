@@ -366,6 +366,8 @@ struct D {
     liq_idx: i32,
     liq_desceu: bool,
     liq_mov: bool,
+    /// a margem (px) em volta do vidro para a sombra do material (o vidro de trás fica maior)
+    liq_margem: i32,
     glass: bool,
     /// issue #214: a última tentativa de pôr o vidro da Composição (GetTickCount), quando a 1ª falhou
     vidro_tentado: u32,
@@ -535,6 +537,7 @@ fn new_d() -> D {
         liq_idx: -1,
         liq_desceu: false,
         liq_mov: false,
+        liq_margem: 0,
         glass: false,
         fullscreen: false,
         hidden: false,
@@ -1982,29 +1985,49 @@ fn animating() -> bool {
 unsafe fn dock_liq(w: i32, h: i32, rad: f32, k: f32) -> bool {
     use comum::liquido::{self, Corner, Material, Vidro, V2};
     let st = d();
-    if !liquido::ligado() || vert() || !backdrop::real() || !st.lentes.is_empty() || comum::liquido_gpu::falhou() {
+    if !liquido::ligado() || !backdrop::real() || comum::liquido_gpu::falhou() {
         st.liq_mov = false;
+        st.liq_margem = 0;
         return false;
     }
+    // a margem da sombra do material REGULAR (2 × 16 + 6 + 3 pt) em volta, dentro da janela do vidro
+    const M: f32 = 41.0;
+    let mpx = (M * k).round() as i32;
+    st.liq_margem = mpx;
+    let mut wr = RECT::default();
+    let _ = GetWindowRect(st.back, &mut wr);
+    let _ = SetWindowPos(st.back, None, wr.left - mpx, wr.top - mpx, w + 2 * mpx, h + 2 * mpx, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+    let (w, h) = (w + 2 * mpx, h + 2 * mpx);
+    let m = mpx as f32 / k;
+    // tudo em DIPs da janela do vidro: o retângulo local do Dock (deitado ou em pé) passado para a janela
+    let bgw = rect_to_win(st.bg);
+    let jan = |r: RectF| {
+        let q = rect_to_win(r);
+        rf(q.left - bgw.left + m, q.top - bgw.top + m, q.right - bgw.left + m, q.bottom - bgw.top + m)
+    };
+    let pjan = |p: Ponto| {
+        let q = to_win(p.x, p.y);
+        V2 { x: q.x - bgw.left + m, y: q.y - bgw.top + m }
+    };
     let bg = st.bg;
     let dt = st.liq_rel.dt();
     let held = st.press >= 0 && !st.dragging && GetKeyState(VK_LBUTTON.0 as i32) < 0;
     if held {
         st.liq_idx = st.press;
     }
-    let mut bar = rf(0.0, 0.0, bg.right - bg.left, bg.bottom - bg.top);
+    let mut bar = jan(bg);
     let (mut glow, mut press) = (None, 0.0f32);
     st.liq_mov = false;
     if st.liq_idx >= 0 && (st.liq_idx as usize) < st.items.len() {
         let it = st.items[st.liq_idx as usize];
         let topo = bg.top + pad_top() + st.tile - it.size.max(st.tile);
-        let r = rf(it.cx - it.size / 2.0 - bg.left, topo - bg.top, it.cx + it.size / 2.0 - bg.left, topo + it.size - bg.top);
+        let r = jan(rf(it.cx - it.size / 2.0, topo, it.cx + it.size / 2.0, topo + it.size));
         let mut c = POINT::default();
         let _ = GetCursorPos(&mut c);
-        let p = screen_to_local(c);
-        let o = screen_to_local(st.press_pt);
-        let dentro = p.x - bg.left >= r.left && p.x - bg.left < r.right && p.y - bg.top >= r.top && p.y - bg.top < r.bottom;
-        let e = liquido::Entrada { rect: r, held, hovered: dentro, pressed: std::mem::take(&mut st.liq_desceu), pointer: Some(V2 { x: p.x - bg.left, y: p.y - bg.top }), press_origin: V2 { x: o.x - bg.left, y: o.y - bg.top } };
+        let p = pjan(screen_to_local(c));
+        let o = pjan(screen_to_local(st.press_pt));
+        let dentro = p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+        let e = liquido::Entrada { rect: r, held, hovered: dentro, pressed: std::mem::take(&mut st.liq_desceu), pointer: Some(p), press_origin: o };
         let a = st.liq_toque.update(&e, 1.0, dt);
         st.liq_mov = a.movendo;
         if a.amount.abs() > 0.001 {
@@ -2738,7 +2761,14 @@ fn paint_v() {
     }
     paint_back();
     if !st.back.0.is_null() {
-        backdrop::set_lentes(st.back, &st.lentes);
+        if st.liq_margem != 0 {
+            // o vidro de trás está maior (a sombra do rust-glass): as lentes andam junto
+            let m = st.liq_margem as f32;
+            let l: Vec<(RectF, f32)> = st.lentes.iter().map(|(r, rr)| (rf(r.left + m, r.top + m, r.right + m, r.bottom + m), *rr)).collect();
+            backdrop::set_lentes(st.back, &l);
+        } else {
+            backdrop::set_lentes(st.back, &st.lentes);
+        }
     }
     update_thumbs(st.bg.top + pad_top() + st.tile);
 }

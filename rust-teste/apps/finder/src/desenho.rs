@@ -1066,6 +1066,101 @@ struct SegLiq {
     thumb: comum::liquido::Thumb,
     rel: comum::liquido::Relogio,
     sel: Option<usize>,
+    /// o último quadro: a gota e a forma dela, para a lente desenhada depois dos ícones
+    quadro: Option<(RectF, comum::liquido::ThumbFrame)>,
+    glow: comum::liquido::Spring,
+    glow_at: comum::liquido::V2,
+}
+/// um vidro do rust-glass na barra do Finder: no contexto do Direct3D com o fundo desenhado à parte (a barra pode
+/// estar numa camada); no HwndRenderTarget pelo palco do liquido_gpu
+unsafe fn vidro_barra(rt: &ID2D1RenderTarget, v: &comum::liquido::Vidro, fundo: &mut dyn FnMut(&ID2D1DeviceContext)) -> bool {
+    if let Ok(dc) = rt.cast::<ID2D1DeviceContext>() {
+        if comum::liquido_gpu::disponivel(&dc) {
+            return comum::liquido_gpu::desenhar(&dc, v, comum::liquido_gpu::Fundo::Desenhar(fundo), 0);
+        }
+    }
+    comum::liquido_gpu::desenhar_sem_d3d(rt, v, fundo)
+}
+/// a seleção levantada vira a bolha clara da TabBar do rust-glass (Material::BLOB, forma esticada, luz do dedo) e
+/// os ícones dentro dela ficam na cor de destaque e maiores; os ícones perto da borda da barra entortam
+/// (BLOB_LABELS) só por dentro da barra
+unsafe fn seg_lente(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, pal: &Palette, _sel: usize, dark: bool, icon_c: Cor) {
+    use comum::liquido::{self, Corner, Material, Tuning, Vidro, V2};
+    let Some((drop, f)) = SEG_LIQ.with(|st| st.borrow().quadro) else { return };
+    let lift = f.lift.clamp(0.0, 1.0);
+    let cells: Vec<RectF> = (0..4).map(|i| tool_rect(TB_V_ICONS + i)).collect();
+    let bar = rf(cells[0].left - 3.0, drop.top.min(cells[0].top), cells[3].right + 3.0, drop.bottom.max(cells[0].bottom));
+    // a luz do dedo: fica onde estava ao soltar e apaga ali (0,16 s acendendo, 0,5 s apagando)
+    let pt_ = s().press_tool;
+    let held = pt_ >= TB_V_ICONS as i32 && pt_ <= TB_V_GALLERY as i32 && comum::windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x01) as u16 & 0x8000 != 0;
+    let (glow, glow_at) = SEG_LIQ.with(|st| {
+        let mut st = st.borrow_mut();
+        if held {
+            let mut p = POINT::default();
+            let _ = comum::windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p);
+            let _ = comum::windows::Win32::Graphics::Gdi::ScreenToClient(s().hwnd, &mut p);
+            let k = comum::windows::Win32::UI::HiDpi::GetDpiForWindow(s().hwnd) as f32 / 96.0;
+            st.glow_at = V2 { x: (p.x as f32 / k).clamp(bar.left, bar.right), y: (p.y as f32 / k).clamp(bar.top, bar.bottom) };
+        }
+        let dt = 1.0 / 60.0;
+        let mexe = st.glow.step(held as u32 as f32, if held { Tuning::new(0.16, 1.0) } else { Tuning::new(0.5, 1.0) }, dt);
+        if mexe {
+            crate::invalidate();
+        }
+        (st.glow.value, st.glow_at)
+    });
+    if lift < 0.003 {
+        return;
+    }
+    let round = Corner::Stretched { base: f.base, power: liquido::lerp(2.18, 2.3, lift) };
+    let veil = liquido::veu_da_bolha();
+    let mut m = Material::BLOB;
+    m.refraction *= 1.0 - 0.55 * veil;
+    m.pinch *= 1.0 - 0.6 * veil;
+    m.dispersion *= 1.0 - 0.7 * veil;
+    m.inner_glow += 0.10 * veil;
+    let darkness = dark as u32 as f32;
+    let mut lens = Vidro::new(drop, round, m).presence(lift).glow(glow_at, glow * liquido::lerp(0.45, 0.12, darkness)).darkness(darkness);
+    lens.light_bend = f.bend;
+    let accent = comum::kit::destaque();
+    let _ = pal;
+    comum::liquido_gpu::base(if dark { [0.16, 0.16, 0.17] } else { [0.97, 0.97, 0.98] });
+    let icones = |dc: &ID2D1DeviceContext, cor: Cor| {
+        if let Ok(bb) = dc.CreateSolidColorBrush(&cor, None) {
+            let rt2: ID2D1RenderTarget = dc.cast().unwrap();
+            let bb: ID2D1Brush = bb.cast().unwrap();
+            for (i, c) in cells.iter().enumerate() {
+                draw_tool_icon(&rt2, TB_V_ICONS + i, *c, &bb);
+            }
+        }
+    };
+    let _ = vidro_barra(rt, &lens, &mut |dc| icones(dc, icon_c));
+    // os ícones dentro da bolha: destaque e 18 % maiores com a bolha levantada
+    if let Ok(g) = rt.GetFactory().and_then(|f| f.CreateRoundedRectangleGeometry(&rr(drop, (drop.bottom - drop.top) / 2.0, (drop.bottom - drop.top) / 2.0))) {
+        let lp = D2D1_LAYER_PARAMETERS { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(Some(g.cast().unwrap())), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: comum::util::mat::ident(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
+        rt.PushLayer(&lp, None);
+        let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
+        b.SetColor(&accent);
+        let bb = br(b);
+        let mut old = comum::util::mat::ident();
+        rt.GetTransform(&mut old);
+        for (i, c) in cells.iter().enumerate() {
+            let (cx, cy) = ((c.left + c.right) / 2.0, (c.top + c.bottom) / 2.0);
+            rt.SetTransform(&comum::util::mat::mul(&comum::util::mat::scale(1.0 + 0.18 * lift, 1.0 + 0.18 * lift, cx, cy), &old));
+            draw_tool_icon(rt, TB_V_ICONS + i, *c, &bb);
+        }
+        rt.SetTransform(&old);
+        rt.PopLayer();
+    }
+    // os rótulos entortam sozinhos, só por cima da barra (BLOB_LABELS)
+    let mut m = Material::BLOB_LABELS;
+    m.refraction *= 1.0 - 0.55 * veil;
+    m.dispersion *= 1.0 - 0.7 * veil;
+    let mut warp = Vidro::new(drop, round, m).presence(lift).darkness(darkness);
+    warp.light_bend = f.bend;
+    warp.clip = Some(rf(bar.left + 3.5, bar.top + 3.5, bar.right - 3.5, bar.bottom - 3.5));
+    let _ = vidro_barra(rt, &warp, &mut |dc| icones(dc, icon_c));
+    comum::liquido_gpu::base([0.0; 3]);
 }
 thread_local! {
     static SEG_LIQ: std::cell::RefCell<SegLiq> = std::cell::RefCell::new(SegLiq::default());
@@ -1097,7 +1192,9 @@ unsafe fn seg_liquido(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, pal: &Pa
         }
         let cw = cells[sel.min(3)].right - cells[sel.min(3)].left;
         let inset = 0.5 * k;
-        let f = st.thumb.step(dt, cx(sel.min(3)), Tuning::new(0.36, 0.80), held, v2(cw, h - 2.0 * inset), v2(cw * 1.07 + 4.0 * k, h * 1.34));
+        // a TabBar do rust-glass: a bolha estica ao pousar e assenta sem tremer (ThumbFlex::BLOB, mola 0,30 / 0,90)
+        let flex = comum::liquido::ThumbFlex::BLOB.liquid(comum::liquido::Material::BLOB.liquidity);
+        let f = st.thumb.step_flex(dt, cx(sel.min(3)), Tuning::new(0.30, 0.90), held, v2(cw, h - 2.0 * inset), v2(cw * 1.07 + 4.0 * k, h * 1.34), flex);
         if !f.movendo {
             st.rel.parar();
         }
@@ -1107,16 +1204,16 @@ unsafe fn seg_liquido(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, pal: &Pa
         crate::invalidate();
     }
     let r = comum::liquido::thumb_rect(v2(ox + pos, (cells[0].top + cells[0].bottom) * 0.5), &f, 1.0);
+    SEG_LIQ.with(|st| st.borrow_mut().quadro = Some((r, f)));
     let lift = f.lift.clamp(0.0, 1.0);
-    let clear = comum::liquido::lerp(0.68, 0.92, comum::liquido::tinta_acima_do_padrao());
-    let a_ = (if dark { 0.14 } else { 0.08 }) * comum::liquido::lerp(1.0, clear, lift) + 0.10 * lift;
+    // a seleção parada é um tom da barra (tab_bar.rs: some a 1,5 × lift); o leite vem com o véu da bolha
+    let veil = comum::liquido::veu_da_bolha();
+    let a_ = (if dark { 0.14 } else { 0.08 }) * (1.0 - lift * 1.5).max(0.0);
     let rd = (r.bottom - r.top) / 2.0;
     fill_rr(rt, b, r, rd, col(pal.hover.r, pal.hover.g, pal.hover.b, a_));
-    if lift > 0.01 {
-        // a borda da lente levantada
-        b.SetColor(&col(1.0, 1.0, 1.0, 0.45 * lift));
-        rt.DrawRoundedRectangle(&rr(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), rd - 0.5, rd - 0.5), b, 1.0, None);
-    }
+    // o leite da bolha levantada (mais com o vidro mais tingido)
+    let g = if dark { 0.30 } else { 1.0 };
+    fill_rr(rt, b, r, rd, col(g, g, g, 0.85 * veil * lift));
     true
 }
 pub unsafe fn draw_toolbar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1SolidColorBrush) {
@@ -1258,6 +1355,9 @@ pub unsafe fn draw_toolbar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Solid
         }
         b.SetColor(&if enabled { icon_c } else { dim });
         draw_tool_icon(rt, k, r, &bb);
+    }
+    if liq_seg {
+        seg_lente(rt, b, pal, view_idx(), dark, icon_c);
     }
     if wide_toolbar() && (!tahoe || crate::golden()) && !leo {
         // divisória fina entre dois botões de visão quando nenhum dos dois é o atual
