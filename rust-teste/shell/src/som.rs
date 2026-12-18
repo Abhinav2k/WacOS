@@ -628,6 +628,10 @@ pub(crate) fn glass_hide(g: &Glass) {
 
 // ================= desenho comum
 const BLUE: Cor = Cor { r: 0.04, g: 0.52, b: 1.0, a: 1.0 };
+/// o azul dos controles, ou a cor de destaque escolhida nos Ajustes (como os controles do Mac)
+fn azul() -> Cor {
+    ui::destaque_ou(BLUE)
+}
 pub(crate) struct Pal {
     pub(crate) tint: Cor,
     pub(crate) text: Cor,
@@ -751,7 +755,7 @@ fn value_at(x: f32) -> f32 {
 unsafe fn track(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, cy: f32, kx: f32, th: f32) {
     br.SetColor(&p.track);
     dc.FillRoundedRectangle(&rr(rf(TRACK_L, cy - th / 2.0, track_r(), cy + th / 2.0), th / 2.0, th / 2.0), br);
-    br.SetColor(&BLUE);
+    br.SetColor(&azul());
     dc.FillRoundedRectangle(&rr(rf(TRACK_L, cy - th / 2.0, kx.max(TRACK_L + th), cy + th / 2.0), th / 2.0, th / 2.0), br);
 }
 unsafe fn shadow(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, k: RectF, rad: f32, a: f32) {
@@ -866,7 +870,7 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
             dc.FillRoundedRectangle(&rr(row, 7.0, 7.0), &br);
         }
         let (r_, cx) = (13.0, 27.0);
-        br.SetColor(&if o.def { BLUE } else { p.circle });
+        br.SetColor(&if o.def { azul() } else { p.circle });
         dc.FillEllipse(&ell(pt(cx, cy), r_, r_), &br);
         let sname = out_symbol(o);
         let gh = if sname == "headphones" { 7.5 } else { 6.5 };
@@ -888,7 +892,7 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
             let kx = l + 7.0 + v * (r_ - l - 14.0);
             br.SetColor(&p.sep);
             dc.FillRoundedRectangle(&rr(rf(l, cy - 2.0, r_, cy + 2.0), 2.0, 2.0), &br);
-            br.SetColor(&BLUE);
+            br.SetColor(&azul());
             dc.FillRoundedRectangle(&rr(rf(l, cy - 2.0, kx, cy + 2.0), 2.0, 2.0), &br);
             shadow(dc, &br, rf(kx - 7.0, cy - 7.0, kx + 7.0, cy + 7.0), 7.0, 0.16);
             br.SetColor(&if st.drag_app == Some(i) { col(0.93, 0.93, 0.94, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) });
