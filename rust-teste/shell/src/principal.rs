@@ -2016,7 +2016,7 @@ pub(crate) fn is_fullscreen(mut fg: HWND) -> bool {
                 && w.right >= m.right - 2
                 && w.bottom >= m.bottom - 2
                 && (moldura || (folga(r.left, m.left) && folga(r.top, m.top) && folga(r.right, m.right) && folga(r.bottom, m.bottom)));
-            if !quase {
+            if !quase && (com_titulo || !comum::ampliacao::tela_cheia_com_menu(fg, m, r)) {
                 return false;
             }
         }
@@ -3581,6 +3581,23 @@ mod testes_tela_cheia {
             assert!(cheia(cx - 1, cy - 1)); // 150% de escala: 2559x1599 numa tela 2560x1600
             assert!(!cheia(cx - 3, cy));
             assert!(!cheia(cx, cy - 3));
+        }
+    }
+
+    #[test]
+    fn f11_com_menu_nativo_mas_sem_titulo() {
+        unsafe {
+            let (cx, cy) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+            let menu = CreateMenu().unwrap();
+            AppendMenuW(menu, MF_STRING, 1, w!("Menu")).unwrap();
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!(""),
+                WS_POPUP | WS_VISIBLE, 0, 0, cx, cy, None, menu, None, None).unwrap();
+            let mut origem = POINT::default();
+            let mediu = ClientToScreen(h, &mut origem).as_bool();
+            let cheia = is_fullscreen(h);
+            let _ = DestroyWindow(h);
+            assert!(mediu && origem.y > 0);
+            assert!(cheia);
         }
     }
 

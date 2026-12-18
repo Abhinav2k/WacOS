@@ -79,6 +79,7 @@ pub struct Info {
     pub need_color: bool,
     /// ampliada pelo botão verde (ocupa a área de trabalho, mas não está "maximizada")
     pub zoomed: bool,
+    pub max_corrigida: bool,
     /// tamanho de antes de ampliar
     pub before: RECT,
     /// encaixada numa metade/quarto da tela
@@ -282,6 +283,7 @@ impl Info {
             fast_until: 0,
             need_color: true,
             zoomed: false,
+            max_corrigida: false,
             before: RECT::default(),
             tiled: false,
             drop_shadow: false,
@@ -2082,7 +2084,8 @@ pub fn fullscreen(h: HWND) -> bool {
             return false;
         }
         let m = mi.rcMonitor;
-        let cobre = a.x <= m.left && a.y <= m.top && a.x + cr.right >= m.right && a.y + cr.bottom >= m.bottom;
+        let cobre = a.x <= m.left && a.y <= m.top && a.x + cr.right >= m.right && a.y + cr.bottom >= m.bottom
+            || comum::ampliacao::tela_cheia_com_menu(h, m, RECT { left: a.x, top: a.y, right: a.x + cr.right, bottom: a.y + cr.bottom });
         // maximizada: o Chrome entra no F11 a partir do maximizado; conta como tela cheia se cobre o monitor inteiro, além
         // da área de trabalho
         if zoomed(h) {
