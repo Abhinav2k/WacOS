@@ -2834,6 +2834,30 @@ fn tahoe_tint() -> Cor {
         col(0.27, 0.27, 0.28, 0.33)
     }
 }
+/// as fontes da Central do Tahoe e do Golden Gate, medidas nas capturas (CONTROL-CENTER.md, "Tipografia"): títulos
+/// em semibold de 12 ("Bluetooth" 57 pt, "Foco" 28, "Not Playing" 67), subtítulos em regular de 11 que quebram em
+/// linhas de 14 pt ("Contatos" 47) e "Editar Controles" em regular de 12 (90 pt). Antes: 13 semibold e 11 medium
+fn tahoe_fmts() -> (IDWriteTextFormat, IDWriteTextFormat, IDWriteTextFormat) {
+    thread_local!(static F: std::cell::RefCell<Option<(IDWriteTextFormat, IDWriteTextFormat, IDWriteTextFormat)>> = const { std::cell::RefCell::new(None) });
+    F.with(|f| {
+        f.borrow_mut()
+            .get_or_insert_with(|| {
+                let t = ui::fmt(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+                let s = ui::fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL);
+                let e = ui::format(12.0, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+                unsafe {
+                    trimming(&t);
+                    let _ = s.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+                    let _ = comum::cjk::quebrar(&s, DWRITE_WORD_WRAPPING_WRAP);
+                    let _ = s.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, 14.0, 11.0);
+                    trimming(&s);
+                    trimming(&e);
+                }
+                (t, s, e)
+            })
+            .clone()
+    })
+}
 #[allow(clippy::too_many_lines)]
 unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pieces: &mut Vec<backdrop::Piece>) {
     let cs = c();
@@ -2879,6 +2903,7 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
     let grow = press_grow();
     let em_foto = cs.foto.is_some();
     let (tf_bold, tf_small, tf_tile) = (cs.tf_bold.clone().unwrap(), cs.tf_small.clone().unwrap(), cs.tf_tile.clone().unwrap());
+    let (tf_title, tf_sub, tf_edit) = tahoe_fmts();
     let rt = rt_of(dc);
     // uma peça de vidro: vidro (Composição; na foto, o fundo desfocado) e contorno (D2D)
     let piece = |mut r: RectF, mut rad: f32, pieces: &mut Vec<backdrop::Piece>| {
@@ -2955,17 +2980,38 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         let cc = pt(r.left + T_CAP / 2.0, (r.top + r.bottom) / 2.0);
         // círculo de 36 pt dentro da cápsula de 64 (capturas do macOS 26 e 27: 14 pt de folga em cima e embaixo; era 42)
         circle_btn(cc, 18.0, on, sy, fb, on_color);
+        // o texto a 56 pt da borda e até 12 pt do fim (CONTROL-CENTER.md: 140 − 56 − 12 = 72 pt). O subtítulo quebra em
+        // até duas linhas, como o "Apenas / Contatos" e o "Contacts / Only" das capturas, em vez de cortar em "…"; o
+        // bloco título + subtítulo fica no meio da altura (linhas de 16 e 14 pt)
+        let (tx, tr_x) = (r.left + 56.0, r.right - 12.0);
         if sub.is_empty() {
-            text(dc, &br, title, rf(cc.x + 28.0, r.top, r.right - 10.0, r.bottom), &tf_bold, wt());
+            text(dc, &br, title, rf(tx, r.top, tr_x, r.bottom), &tf_title, wt());
         } else {
-            text(dc, &br, title, rf(cc.x + 28.0, cc.y - 16.0, r.right - 10.0, cc.y + 1.0), &tf_bold, wt());
+            let ws = w(sub);
+            let lay = ui::dw().CreateTextLayout(&ws, &tf_sub, (tr_x - tx).max(1.0), 1000.0).ok();
+            let mut m = DWRITE_TEXT_METRICS::default();
+            let linhas = lay.as_ref().map(|l| {
+                let _ = l.GetMetrics(&mut m);
+                m.lineCount.clamp(1, 2)
+            });
+            let n = linhas.unwrap_or(1) as f32;
+            let top = cc.y - (16.0 + 14.0 * n) / 2.0;
+            text(dc, &br, title, rf(tx, top, tr_x, top + 16.0), &tf_title, wt());
+            if let Some(l) = &lay {
+                let _ = l.SetMaxHeight(14.0 * n);
+            }
             // vibrancy (seção 1.2): o texto secundário escuro é "plus-lighter"
+            let cor = if dark { col(1.0, 1.0, 1.0, 0.55) } else { wt2() };
+            br.SetColor(&cor);
             if dark {
                 dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);
-                text(dc, &br, sub, rf(cc.x + 28.0, cc.y + 1.0, r.right - 10.0, cc.y + 16.0), &tf_small, col(1.0, 1.0, 1.0, 0.55));
+            }
+            match &lay {
+                Some(l) => dc.DrawTextLayout(pt(tx, top + 16.0), l, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP),
+                None => text(dc, &br, sub, rf(tx, top + 16.0, tr_x, top + 30.0), &tf_small, cor),
+            }
+            if dark {
                 dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
-            } else {
-                text(dc, &br, sub, rf(cc.x + 28.0, cc.y + 1.0, r.right - 10.0, cc.y + 16.0), &tf_small, wt2());
             }
         }
         hit(btn, rf(cc.x - 22.0, cc.y - 22.0, cc.x + 22.0, cc.y + 22.0), -1);
