@@ -47,6 +47,8 @@ use crate::{anim, apps, backdrop, dock, liquid, log, menubar, shell, ui, vidro};
 
 #[path = "apps_grade.rs"]
 mod grade;
+#[path = "spotlight_smart.rs"]
+mod smart;
 
 // ---- medidas (pt): Sequoia 720 × 60; Tahoe 640 × 56 (seções 39 e 56); Golden Gate barra de 520 × 85 e painel separado
 const RADIUS: f32 = 22.0;
@@ -446,8 +448,8 @@ struct S {
     foto: Option<(f32, f32)>,
     /// atalho de palavra-chave ativo ("kl" + Tab: encerrar processo; os outros em Ajustes > Spotlight)
     kw: Option<palavras::Atalho>,
-    /// modo encerrar: (pid, detalhe original) de cada resultado, pelo índice em res
-    kill: Vec<(u32, String)>,
+    /// modo encerrar: (pids, detalhe original) de cada resultado, pelo índice em res
+    kill: Vec<(Vec<u32>, String)>,
     /// resultado armado pelo primeiro Enter (o segundo encerra); -1 = nenhum
     kill_armed: i32,
 }
@@ -587,49 +589,11 @@ fn metricas() {
 // ---- texto
 /// sem acentos, para "configuracoes" achar "Configurações"
 fn fold(t: &str) -> String {
-    const FROM: &str = "áàâãäéèêëíìîïóòôõöúùûüçñ";
-    const TO: &str = "aaaaaeeeeiiiiooooouuuucn";
-    t.to_lowercase()
-        .chars()
-        .map(|c| match FROM.chars().position(|f| f == c) {
-            Some(i) => TO.chars().nth(i).unwrap(),
-            None => c,
-        })
-        .collect()
+    smart::fold(t)
 }
-/// 0 = não casa. Começo do nome > começo de uma palavra > iniciais > qualquer parte
+/// 0 = não casa. Começo do nome > começo de uma palavra > CamelCase > acrônimo > múltiplos termos > subcadeia > erro de 1 letra
 fn score(name: &str, q: &str) -> i32 {
-    let n = fold(name);
-    if q.is_empty() {
-        return 0;
-    }
-    if n == q {
-        return 120;
-    }
-    if n.starts_with(q) {
-        return 100;
-    }
-    let nc: Vec<char> = n.chars().collect();
-    for i in 1..nc.len() {
-        if matches!(nc[i - 1], ' ' | '-' | '.') && nc[i..].iter().collect::<String>().starts_with(q) {
-            return 80;
-        }
-    }
-    let mut ini = String::new();
-    let mut start = true;
-    for &c in &nc {
-        if start && c.is_alphanumeric() {
-            ini.push(c);
-        }
-        start = c == ' ' || c == '-';
-    }
-    if q.chars().count() >= 2 && ini.starts_with(q) {
-        return 70;
-    }
-    if n.contains(q) {
-        return 50;
-    }
-    0
+    smart::smart_score(name, q)
 }
 fn eh_win(target: &str) -> bool {
     target.starts_with(WIN_PREFIXO)
@@ -1069,144 +1033,9 @@ fn scan_apps() {
         APPS_SCANNING.store(false, Ordering::Relaxed);
     });
 }
-// ---- calculadora: + - × ÷ ^ %, parênteses, vírgula ou ponto decimal
-struct Calc<'a> {
-    p: &'a [char],
-    i: usize,
-    ok: bool,
-}
-impl Calc<'_> {
-    fn c(&self) -> char {
-        self.p.get(self.i).copied().unwrap_or('\0')
-    }
-    fn ws(&mut self) {
-        while self.c() == ' ' {
-            self.i += 1;
-        }
-    }
-    fn num(&mut self) -> f64 {
-        self.ws();
-        match self.c() {
-            '(' => {
-                self.i += 1;
-                let v = self.expr();
-                self.ws();
-                if self.c() == ')' {
-                    self.i += 1;
-                } else {
-                    self.ok = false;
-                }
-                return v;
-            }
-            '-' => {
-                self.i += 1;
-                return -self.num();
-            }
-            '+' => {
-                self.i += 1;
-                return self.num();
-            }
-            _ => {}
-        }
-        let mut t = String::new();
-        while self.c().is_ascii_digit() || self.c() == '.' || self.c() == ',' {
-            t.push(if self.c() == ',' { '.' } else { self.c() });
-            self.i += 1;
-        }
-        if t.is_empty() {
-            self.ok = false;
-            return 0.0;
-        }
-        let mut v: f64 = t.parse().unwrap_or_else(|_| {
-            self.ok = false;
-            0.0
-        });
-        self.ws();
-        if self.c() == '%' {
-            self.i += 1;
-            v /= 100.0;
-        }
-        v
-    }
-    fn pow(&mut self) -> f64 {
-        let b = self.num();
-        self.ws();
-        if self.c() == '^' {
-            self.i += 1;
-            return b.powf(self.pow());
-        }
-        b
-    }
-    fn term(&mut self) -> f64 {
-        let mut v = self.pow();
-        loop {
-            self.ws();
-            match self.c() {
-                '*' | 'x' | '×' => {
-                    self.i += 1;
-                    v *= self.pow();
-                }
-                '/' | '÷' => {
-                    self.i += 1;
-                    let dd = self.pow();
-                    if dd == 0.0 {
-                        self.ok = false;
-                    } else {
-                        v /= dd;
-                    }
-                }
-                _ => return v,
-            }
-        }
-    }
-    fn expr(&mut self) -> f64 {
-        let mut v = self.term();
-        loop {
-            self.ws();
-            match self.c() {
-                '+' => {
-                    self.i += 1;
-                    v += self.term();
-                }
-                '-' => {
-                    self.i += 1;
-                    v -= self.term();
-                }
-                _ => return v,
-            }
-        }
-    }
-}
+// ---- calculadora, conversões e expressões inteligentes
 fn calculate(q: &str) -> Option<String> {
-    let (mut op, mut digit) = (false, false);
-    for c in q.chars() {
-        if c.is_ascii_digit() {
-            digit = true;
-        } else if "+-*/x×÷^%()".contains(c) {
-            op = true;
-        } else if !" .,".contains(c) {
-            return None;
-        }
-    }
-    if !digit || !op {
-        return None;
-    }
-    let chars: Vec<char> = q.chars().collect();
-    let mut c = Calc { p: &chars, i: 0, ok: true };
-    let v = c.expr();
-    c.ws();
-    if !c.ok || c.i < chars.len() || !v.is_finite() {
-        return None;
-    }
-    // %.10g e vírgula decimal, como no Brasil
-    let mut t = format!("{:.10}", v);
-    if t.contains('.') {
-        t = t.trim_end_matches('0').trim_end_matches('.').to_string();
-    }
-    if v.abs() >= 1e10 {
-        t = format!("{v:e}");
-    }
-    Some(t.replace('.', ","))
+    smart::eval_math(q)
 }
 // ---- arquivos
 fn kind_of(path: &str, dir: bool) -> Kind {
@@ -1992,14 +1821,15 @@ struct Proc {
     path: String,
     title: String,
 }
-/// os processos que casam com o texto: nome do executável contém o texto (sem acento, sem ".exe");
+/// os processos que casam com o texto: nome do executável (sem ".exe") ou título da janela contém o texto;
 /// os que têm janela vêm primeiro, depois por nome e pid
 fn kill_order(procs: &[Proc], q: &str) -> Vec<usize> {
     let q = fold(q.trim());
     let mut v: Vec<usize> = (0..procs.len())
         .filter(|&i| {
             let n = fold(&procs[i].exe);
-            q.is_empty() || n.trim_end_matches(".exe").contains(&q)
+            let t = fold(&procs[i].title);
+            q.is_empty() || n.trim_end_matches(".exe").contains(&q) || (!t.is_empty() && t.contains(&q))
         })
         .collect();
     v.sort_by(|&a, &b| {
@@ -2007,6 +1837,39 @@ fn kill_order(procs: &[Proc], q: &str) -> Vec<usize> {
         pa.title.is_empty().cmp(&pb.title.is_empty()).then_with(|| pa.exe.to_lowercase().cmp(&pb.exe.to_lowercase())).then(pa.pid.cmp(&pb.pid))
     });
     v
+}
+struct KillGroup {
+    exe: String,
+    path: String,
+    pids: Vec<u32>,
+    detail: String,
+}
+fn group_processes(procs: &[Proc], order: &[usize]) -> Vec<KillGroup> {
+    let mut groups: Vec<KillGroup> = Vec::new();
+    let mut by_exe: HashMap<String, usize> = HashMap::new();
+    for &idx in order {
+        let p = &procs[idx];
+        let key = p.exe.to_lowercase();
+        if let Some(&gi) = by_exe.get(&key) {
+            let g = &mut groups[gi];
+            g.pids.push(p.pid);
+            if g.path.is_empty() && !p.path.is_empty() {
+                g.path = p.path.clone();
+            }
+            let cnt = g.pids.len();
+            let first_title = g.detail.split(" · ").next().filter(|t| !t.starts_with("PID ") && !t.contains(" processos") && !t.contains(" processes")).unwrap_or("").to_string();
+            g.detail = if first_title.is_empty() {
+                format!("{cnt} {}", tr_pick("processos", "processes"))
+            } else {
+                format!("{first_title} · {cnt} {}", tr_pick("processos", "processes"))
+            };
+        } else {
+            let gi = groups.len();
+            by_exe.insert(key, gi);
+            groups.push(KillGroup { exe: p.exe.clone(), path: p.path.clone(), pids: vec![p.pid], detail: kill_detail(p) });
+        }
+    }
+    groups
 }
 fn list_processes() -> Vec<Proc> {
     // o título da primeira janela visível de cada processo, para distinguir os do mesmo nome
@@ -2067,14 +1930,14 @@ fn build_kill(q: &str) {
     st.kill_armed = -1;
     let procs = list_processes();
     let order = kill_order(&procs, q);
+    let groups = group_processes(&procs, &order);
     if !liquid::golden() {
         st.rows.push(row(&tr_pick("Processos", "Processes"), -1, RowType::Head));
     }
-    for i in order.into_iter().take(300) {
-        let p = &procs[i];
-        let d = kill_detail(p);
-        push_res(res(Kind::Other, &p.exe, &p.path, &d, 0), RowType::Row);
-        st.kill.push((p.pid, d));
+    for g in groups.into_iter().take(200) {
+        let name = if g.pids.len() > 1 { format!("{} ({})", g.exe, g.pids.len()) } else { g.exe };
+        push_res(res(Kind::Other, &name, &g.path, &g.detail, 0), RowType::Row);
+        st.kill.push((g.pids, g.detail));
     }
 }
 fn kill_disarm() {
@@ -2097,7 +1960,7 @@ fn terminate(pid: u32) -> bool {
         ok
     }
 }
-/// Enter no modo encerrar: o primeiro arma a linha, o segundo (na mesma linha) encerra o processo
+/// Enter no modo encerrar: o primeiro arma a linha, o segundo (na mesma linha) encerra o(s) processo(s)
 fn kill_enter(rowi: i32) {
     let st = s();
     if rowi < 0 || rowi as usize >= st.rows.len() || st.rows[rowi as usize].res < 0 {
@@ -2110,13 +1973,20 @@ fn kill_enter(rowi: i32) {
     if st.kill_armed != ri {
         kill_disarm();
         st.kill_armed = ri;
-        st.res[ri as usize].detail = tr_pick("Enter de novo para encerrar", "Press Enter again to kill");
+        let cnt = st.kill[ri as usize].0.len();
+        st.res[ri as usize].detail = if cnt > 1 {
+            format!("{} ({cnt})", tr_pick("Enter de novo para encerrar todos", "Press Enter again to kill all"))
+        } else {
+            tr_pick("Enter de novo para encerrar", "Press Enter again to kill")
+        };
         paint();
         return;
     }
-    let (pid, name) = (st.kill[ri as usize].0, st.res[ri as usize].name.clone());
-    if terminate(pid) {
-        log!("spotlight: encerrou {name} (pid {pid})");
+    let pids = st.kill[ri as usize].0.clone();
+    let name = st.res[ri as usize].name.clone();
+    let killed = pids.iter().filter(|&&pid| terminate(pid)).count();
+    if killed > 0 {
+        log!("spotlight: encerrou {name} ({killed}/{} pids)", pids.len());
         refresh();
         // a seleção fica perto de onde estava
         let st = s();
@@ -2129,7 +1999,7 @@ fn kill_enter(rowi: i32) {
             }
         }
     } else {
-        log!("spotlight: não encerrou {name} (pid {pid})");
+        log!("spotlight: não encerrou {name} (pids {:?})", pids);
         st.kill_armed = -1;
         st.res[ri as usize].detail = tr_pick("Sem permissão para encerrar", "Access denied");
         paint();
@@ -2225,12 +2095,22 @@ fn rebuild() {
     let by_score = |a: &Res, b: &Res| b.score.cmp(&a.score).then(a.name.chars().count().cmp(&b.name.chars().count()));
     apps_r.sort_by(by_score);
     set_r.sort_by(by_score);
-    // melhor resultado: a conta; senão o de maior nota (o app ganha no empate e de pasta/arquivo com nota parecida)
+    // melhor resultado: resposta instantânea (cálculo, conversão, caminho ou endereço); senão o de maior nota
     let mut groups: Vec<(String, Vec<Res>)> = Vec::new();
     let mut top: Option<Res> = None;
-    if let Some(c) = calculate(&st.query) {
-        st.calc = c.clone();
-        top = Some(res(Kind::Calc, &c, &c, &st.query.clone(), 0));
+    st.calc.clear();
+    if let Some(ans) = smart::instant_answer(&st.query) {
+        top = Some(match ans.kind {
+            smart::AnswerKind::Calc => {
+                st.calc = ans.display.clone();
+                res(Kind::Calc, &ans.display, &ans.value, &ans.detail, 0)
+            }
+            smart::AnswerKind::DirectUrl => res(Kind::Web, &format!("{} {}", tr_pick("Abrir", "Open"), ans.display), &ans.value, "", 0),
+            smart::AnswerKind::DirectPath { is_dir } => {
+                let k = if is_dir { Kind::Folder } else { kind_of(&ans.value, false) };
+                res(k, &ans.display, &ans.value, &ans.detail, 0)
+            }
+        });
     } else {
         let mut best: Option<&Res> = None;
         let mut best_score = 0;
@@ -3903,9 +3783,15 @@ fn open_row(rowi: i32, reveal: bool) {
                 shell::open_settings(&r.target);
             }
         }
-        Kind::Calc => copy_text(&r.name),
+        Kind::Calc => copy_text(if r.target.is_empty() { &r.name } else { &r.target }),
         Kind::Ai => siri::perguntar(&r.target),
-        Kind::Web => shell::abrir(Some("open"), &format!("https://www.google.com/search?q={}", url_encode(&r.target)), "", "", SW_SHOWNORMAL),
+        Kind::Web => {
+            if r.target.starts_with("http://") || r.target.starts_with("https://") {
+                shell::abrir(Some("open"), &r.target, "", "", SW_SHOWNORMAL);
+            } else {
+                shell::abrir(Some("open"), &format!("https://www.google.com/search?q={}", url_encode(&r.target)), "", "", SW_SHOWNORMAL);
+            }
+        }
         _ => {
             if reveal {
                 show_in_finder(&r.target);
@@ -5382,5 +5268,21 @@ mod kill_tests {
     fn kill_detail_has_no_backslash() {
         assert_eq!(kill_detail(&p(7, "a.exe", r"C:\dir\f.txt")), "C:/dir/f.txt · PID 7");
         assert_eq!(kill_detail(&p(7, "a.exe", "")), "PID 7");
+    }
+    #[test]
+    fn kill_groups_by_exe_and_filters_window_title() {
+        let v = vec![
+            p(10, "chrome.exe", "YouTube"),
+            p(11, "chrome.exe", ""),
+            p(12, "notepad.exe", "notes.txt"),
+        ];
+        let o = kill_order(&v, "");
+        let g = group_processes(&v, &o);
+        assert_eq!(g.len(), 2);
+        let chrome = g.iter().find(|x| x.exe == "chrome.exe").unwrap();
+        assert_eq!(chrome.pids, vec![10, 11]);
+        assert!(chrome.detail.starts_with("YouTube · 2 "));
+        let by_title = kill_order(&v, "youtube");
+        assert_eq!(by_title.iter().map(|&i| v[i].pid).collect::<Vec<_>>(), vec![10]);
     }
 }
