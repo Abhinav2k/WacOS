@@ -145,6 +145,8 @@ pub enum Acao {
     Pasta(usize),
     /// o campo de busca do Histórico
     BuscaHistorico,
+    /// Visão Geral das Abas > Buscar nas Abas
+    BuscaAbas,
     /// abrir a janela pop-up que foi bloqueada
     AbrirPopup,
     /// trocar para o grupo de abas (índice; usize::MAX = sem grupo)
@@ -916,6 +918,7 @@ pub fn comando(c: u16) {
             } else {
                 capturar_todas();
                 ui::animar("vista", 220);
+                ui::limpar_busca_abas();
                 a().vista = Vista::VisaoAbas;
                 a().rolagem = 0.0;
             }
@@ -2349,6 +2352,7 @@ fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
             Acao::Som(i) => alternar_mudo(i),
             Acao::Pasta(k) => ui::menu_pasta(k, r),
             Acao::BuscaHistorico => ui::editar_busca_historico(r),
+            Acao::BuscaAbas => ui::editar_busca_abas(),
             Acao::Grupo(k) => trocar_grupo(k),
             Acao::AbrirPopup => {
                 let u = std::mem::take(&mut a().popup_bloqueado);

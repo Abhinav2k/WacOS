@@ -1610,20 +1610,34 @@ fn visao_abas(p: RectF) {
     fill(bf, if e { col(1.0, 1.0, 1.0, 0.08) } else { col(1.0, 1.0, 1.0, 0.9) }, 11.5);
     stroke_rect(bf, col(0.0, 0.0, 0.0, 0.12), 11.5, 0.5);
     icone_lupa(rf(bf.left + 4.0, bf.top, bf.left + 24.0, bf.bottom), cinza_c());
-    // só o texto de exemplo: o filtro é o da busca do Histórico (aparecia aqui o que foi buscado lá)
-    text(&t("Search Tabs"), tf("corpo"), rf(bf.left + 26.0, bf.top, bf.right - 8.0, bf.bottom), cinza_c());
+    // Buscar nas Abas: um filtro só desta vista (o do Histórico é outro)
+    *RET_BUSCA_ABAS.get() = bf;
+    let filtro = FILTRO_ABAS.get().clone();
+    if app2d::s().field.h.0.is_null() {
+        let (rot, cor) = if filtro.is_empty() { (t("Search Tabs"), cinza_c()) } else { (filtro.clone(), texto_c()) };
+        text(&rot, tf("corpo"), rf(bf.left + 26.0, bf.top, bf.right - 8.0, bf.bottom), cor);
+    }
+    hit(bf, Acao::BuscaAbas);
     let (cw, ch, gap, cab) = (238.0, 170.0, 19.0, 26.0);
     let area = rf(p.left + 48.0, p.top + 60.0, p.right - 48.0, p.bottom);
     let cols = (((area.right - area.left + gap) / (cw + gap)).floor() as usize).max(1);
     let total_w = cols as f32 * (cw + gap) - gap;
     let x0 = (area.left + area.right) / 2.0 - total_w / 2.0;
     push_clip(rf(p.left, p.top + 40.0, p.right, p.bottom));
-    let n = a().abas.len();
+    // as abas que batem com a busca (título ou endereço); os cartões ficam em ordem, sem buracos
+    let fl = filtro.to_lowercase();
+    let visiveis: Vec<usize> = (0..a().abas.len())
+        .filter(|&i| {
+            let tb = &a().abas[i];
+            fl.is_empty() || tb.titulo.to_lowercase().contains(&fl) || tb.url.to_lowercase().contains(&fl)
+        })
+        .collect();
+    let n = visiveis.len();
     let y0 = area.top - a().rolagem;
-    for i in 0..=n {
-        let (cx, ly) = ((i % cols) as f32, (i / cols) as f32);
+    for k in 0..=n {
+        let (cx, ly) = ((k % cols) as f32, (k / cols) as f32);
         let r = rf(x0 + cx * (cw + gap), y0 + ly * (ch + gap + 6.0), x0 + cx * (cw + gap) + cw, y0 + ly * (ch + gap + 6.0) + ch);
-        if i == n {
+        if k == n {
             // cartão de nova aba
             fill(r, if e { col(1.0, 1.0, 1.0, 0.08) } else { col(0.0, 0.0, 0.0, 0.07) }, 12.0);
             let pc_ = centro(&r);
@@ -1632,6 +1646,7 @@ fn visao_abas(p: RectF) {
             hit(r, Acao::NovaAba);
             break;
         }
+        let i = visiveis[k];
         let tb = &a().abas[i];
         let (id, url, inicio, mini) = (tb.id, tb.url.clone(), tb.inicio, tb.miniatura.clone());
         let titulo = if inicio { t("Start Page") } else if tb.titulo.is_empty() { dados::dominio(&tb.url) } else { tb.titulo.clone() };
@@ -2250,6 +2265,22 @@ pub fn mudar_ajuste(k: u16, r: RectF) {
 
 // ------------------------------------------------------------------ Histórico
 static RET_BUSCA_HIST: Global<RectF> = Global::new(rf(0.0, 0.0, 0.0, 0.0));
+static FILTRO_ABAS: Global<String> = Global::new(String::new());
+static RET_BUSCA_ABAS: Global<RectF> = Global::new(rf(0.0, 0.0, 0.0, 0.0));
+/// a Visão Geral das Abas abriu: a busca começa vazia
+pub fn limpar_busca_abas() {
+    FILTRO_ABAS.get().clear();
+}
+pub fn editar_busca_abas() {
+    let r = *RET_BUSCA_ABAS.get();
+    let ft = FILTRO_ABAS.get().clone();
+    field_open(rf(r.left + 26.0, r.top + 2.0, r.right - 6.0, r.bottom - 2.0), &ft, 13.0, false, |texto, _tecla| {
+        *FILTRO_ABAS.get() = texto;
+        a().rolagem = 0.0;
+        crate::invalidar();
+    });
+}
+
 pub fn editar_busca_historico(_r: RectF) {
     let r = *RET_BUSCA_HIST.get();
     let ft = a().filtro.clone();
