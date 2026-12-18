@@ -26,6 +26,10 @@ impl GpuCache {
         Some(entry.bitmap.clone())
     }
 
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
     pub fn contains_key(&self, key: &str) -> bool {
         self.entries.contains_key(key)
     }
