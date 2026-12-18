@@ -2369,9 +2369,99 @@ fn refresh_keyboard_flags(so_dock: bool) {
         shell::setting("bloqueio", "1") != "0",
     ));
 }
+const WM_SETTINGS_READ: u32 = WM_APP + 102;
+
+#[derive(Default)]
+struct ReloadQueue<T> {
+    reading: Option<std::sync::mpsc::Receiver<T>>,
+    again: bool,
+    full: bool,
+}
+
+impl<T: Send + 'static> ReloadQueue<T> {
+    fn request(&mut self, full: bool, read: impl FnOnce() -> T + Send + 'static, wake: fn()) {
+        self.full |= full;
+        if self.reading.is_some() {
+            self.again = true;
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.reading = Some(rx);
+        let _ = std::thread::Builder::new().name("settings-read".into()).spawn(move || {
+            if tx.send(read()).is_ok() {
+                wake();
+            }
+        });
+    }
+    fn take(&mut self) -> Option<(Option<T>, bool, bool)> {
+        use std::sync::mpsc::TryRecvError;
+        let result = match self.reading.as_ref()?.try_recv() {
+            Err(TryRecvError::Empty) => return None,
+            result => result.ok(),
+        };
+        self.reading = None;
+        Some((result, std::mem::take(&mut self.full), std::mem::take(&mut self.again)))
+    }
+}
+
+static RELOADS: Mutex<ReloadQueue<Option<shell::SettingsRead>>> =
+    Mutex::new(ReloadQueue { reading: None, again: false, full: false });
+
+fn request_reload(full: bool) {
+    RELOADS.lock().unwrap().request(full, shell::read_settings, || post(WM_SETTINGS_READ, 0, 0));
+}
+
+fn finish_reload() {
+    let ready = RELOADS.lock().unwrap().take();
+    let Some((result, full, again)) = ready else { return };
+    if again {
+        request_reload(full);
+        return;
+    }
+    if let Some(read) = result.flatten() {
+        if !shell::apply_settings(read) {
+            request_reload(full);
+            return;
+        }
+    } else {
+        // Settings may have already delivered a local key through WM_COPYDATA.
+        // Notify listeners using memory even when the file cannot be read.
+        log!("ajustes: leitura falhou, mantidos os ajustes atuais");
+    }
+    if full {
+        ajustes_mudaram();
+    } else {
+        backdrop::reload();
+        anim::REDUCE_MOTION.store(shell::setting("reduzir_movimento", "0") == "1", Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn slow_settings_read_coalesces_and_preserves_full_reload() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+    let mut queue = ReloadQueue::default();
+    let (release, wait) = channel();
+    queue.request(false, move || wait.recv_timeout(Duration::from_secs(3)).unwrap(), || {});
+    for i in 0..100 {
+        queue.request(i == 1, || 99, || {});
+    }
+    assert!(queue.take().is_none());
+    release.send(1).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        if let Some(result) = queue.take() {
+            assert_eq!(result, (Some(1), true, true));
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(queue.take().is_none());
+}
+
 fn ajustes_mudaram() {
     let u = ULT.get().get_or_insert_with(|| Ultimos { liquid: theme_now(), theme: theme_now(), all: "?".into(), baixo: "?".into(), ocultar: "?".into(), altura: "?".into(), logo: "?".into(), lang: idioma::current() as i32 });
-    shell::load_settings();
     crate::barraicones::icons_changed(); // PR #358: estilo dos ícones da barra de menus
     refresh_keyboard_flags(shell::so_dock());
     janelas::sincronizar_zen();
@@ -2811,8 +2901,12 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         }
         return LRESULT(0);
     }
+    if m == WM_SETTINGS_READ {
+        finish_reload();
+        return LRESULT(0);
+    }
     if m == reload {
-        ajustes_mudaram();
+        request_reload(true);
         return LRESULT(0);
     }
     let shk = WM_SHELLHOOK.load(Ordering::Relaxed);
@@ -2868,6 +2962,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                     changed();
                 }
                 1 => {
+                    finish_reload(); // recover if posting the worker notification failed
                     {
                         // issue #335: a Economia de energia liga e desliga sem aviso nos ajustes: o vidro é refeito
                         static SEM_T: AtomicI32 = AtomicI32::new(-1);
