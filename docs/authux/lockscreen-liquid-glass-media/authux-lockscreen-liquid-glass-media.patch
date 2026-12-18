@@ -858,7 +858,7 @@ index 6b3be09..48e8962 100644
  		completionRef.Complete(S_OK);
  		completeOnFailure.release();
 diff --git a/shell/auth/authux/consolelogon/lib/maccomp.cpp b/shell/auth/authux/consolelogon/lib/maccomp.cpp
-index 29c1bf4..7033c8d 100644
+index a108e84..d1b9230 100644
 --- a/shell/auth/authux/consolelogon/lib/maccomp.cpp
 +++ b/shell/auth/authux/consolelogon/lib/maccomp.cpp
 @@ -7,6 +7,8 @@
@@ -870,7 +870,7 @@ index 29c1bf4..7033c8d 100644
  #include <d2d1_1.h>
  #include <d2d1effects.h>
  #include <dwrite.h>
-@@ -24,13 +26,18 @@
+@@ -24,14 +26,19 @@
  #include <mfapi.h>
  #include <mfidl.h>
  #include <mfreadwrite.h>
@@ -885,11 +885,12 @@ index 29c1bf4..7033c8d 100644
  #include <cstdio>
  #include <share.h>
  #include "macidioma.h"
+ #include "macsimbolo.h"
 +#include "macglass.h"
  #pragma comment(lib, "shlwapi.lib")
  #pragma comment(lib, "d3d11.lib")
  #pragma comment(lib, "d2d1.lib")
-@@ -133,8 +140,177 @@ namespace
+@@ -134,8 +141,177 @@ namespace
  		bool alertOpen = false;
  		RECT alertBtn[2] = {};  // 0 = Cancelar, 1 = confirmar (na janela)
  		RECT barHit[4] = {};
@@ -1067,7 +1068,7 @@ index 29c1bf4..7033c8d 100644
  
  	void Log(const wchar_t* fmt, ...)
  	{
-@@ -169,7 +345,7 @@ namespace
+@@ -170,7 +346,7 @@ namespace
  	com_ptr<IDWriteTextLayout> Layout(const wchar_t* s, const wchar_t* fam, float size, DWRITE_FONT_WEIGHT wt, float boxW)
  	{
  		com_ptr<IDWriteTextFormat> tf;
@@ -1076,7 +1077,7 @@ index 29c1bf4..7033c8d 100644
  			return nullptr;
  		tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
  		tf->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-@@ -268,12 +444,15 @@ namespace
+@@ -269,12 +445,15 @@ namespace
  						dc->FillRoundedRectangle(rr, gb.get());
  				}
  			}
@@ -1096,23 +1097,7 @@ index 29c1bf4..7033c8d 100644
  			float my = h / 2;
  			if (dots == 0)
  			{
-@@ -316,8 +495,13 @@ namespace
- 				dc->FillEllipse(D2D1::Ellipse({ 18 * d + i * 11 * d, my }, 3.2f * d, 3.2f * d), br.get());
- 			if (dots == 0 || g.busy)
- 				return;  // seta só com algo digitado (e não enquanto confere: lá fica o girador)
--			// arrow.right.circle (SF Symbols, de dentro da SF Pro)
--			Text(dc, L"\xDBC0\xDC7C", L"SF Pro", rad * 1.25f, DWRITE_FONT_WEIGHT_REGULAR, w - rad, my, 0.62f, rad * 4);
-+			// círculo com seta à direita em D2D puro (sem depender de SF Symbols)
-+			float ax = w - rad, ac = rad * 0.52f;
-+			br->SetColor(D2D1::ColorF(1, 1, 1, 0.62f));
-+			dc->DrawEllipse(D2D1::Ellipse({ ax, my }, ac, ac), br.get(), 1.35f * d);
-+			dc->DrawLine({ ax - 3.2f * d, my }, { ax + 3.0f * d, my }, br.get(), 1.35f * d);
-+			dc->DrawLine({ ax + 0.5f * d, my - 2.8f * d }, { ax + 3.2f * d, my }, br.get(), 1.35f * d);
-+			dc->DrawLine({ ax + 0.5f * d, my + 2.8f * d }, { ax + 3.2f * d, my }, br.get(), 1.35f * d);
- 		});
- 	}
- 
-@@ -565,15 +749,23 @@ void MacCompLayout(RECT pillClient, bool visible)
+@@ -566,15 +745,23 @@ void MacCompLayout(RECT pillClient, bool visible)
  		void MacCompCaret(bool restart);
  		MacCompCaret(false);
  	}
@@ -1142,7 +1127,7 @@ index 29c1bf4..7033c8d 100644
  	}
  }
  
-@@ -583,6 +775,8 @@ void MacCompDots(int n)
+@@ -584,6 +771,8 @@ void MacCompDots(int n)
  		return;
  	g.dots = n;
  	RedrawPill();
@@ -1151,7 +1136,7 @@ index 29c1bf4..7033c8d 100644
  	void MacCompCaret(bool restart);
  	MacCompCaret(true);
  }
-@@ -590,9 +784,9 @@ void MacCompDots(int n)
+@@ -591,9 +780,9 @@ void MacCompDots(int n)
  // ---- animações por quadro (a área segura do logon não roda as animações do compositor)
  namespace
  {
@@ -1163,7 +1148,7 @@ index 29c1bf4..7033c8d 100644
  	UINT_PTR g_twTimer = 0;
  	const float* g_shakeKeys = nullptr;
  
-@@ -616,11 +810,33 @@ namespace
+@@ -617,11 +806,33 @@ namespace
  		case HintOpacity: g.hint.Opacity(v); break;
  		case PillOpacity: g.pill.Opacity(v); break;
  		case PillScale: g.pill.Scale({ v, v, 1 }); break;
@@ -1198,7 +1183,7 @@ index 29c1bf4..7033c8d 100644
  		}
  	}
  
-@@ -714,13 +930,33 @@ namespace
+@@ -715,13 +926,33 @@ namespace
  		}
  	}
  
@@ -1234,7 +1219,7 @@ index 29c1bf4..7033c8d 100644
  // abrir (como no Mac): o bloco sobe desacelerando (~0,55 s), a foto cresce um pouco, a dica some e a pílula
  // surge esticando de leve; fechar: volta sem animação
  void MacCompReveal(bool reveal)
-@@ -732,12 +968,14 @@ void MacCompReveal(bool reveal)
+@@ -733,12 +964,14 @@ void MacCompReveal(bool reveal)
  	g.pill.CenterPoint({ pw / 2, ph / 2, 0 });
  	float aw = 60 * g.d;
  	g.avatar.CenterPoint({ aw / 2, aw / 2, 0 });
@@ -1251,7 +1236,7 @@ index 29c1bf4..7033c8d 100644
  		g.pill.Opacity(0.f);
  		g.pill.Scale({ 1, 1, 1 });
  		g.pill.Offset({ 0, 0, 0 });
-@@ -748,11 +986,13 @@ void MacCompReveal(bool reveal)
+@@ -749,11 +982,13 @@ void MacCompReveal(bool reveal)
  		MacCompCaret(false);
  		return;
  	}
@@ -1270,7 +1255,7 @@ index 29c1bf4..7033c8d 100644
  	void MacCompCaret(bool restart);
  	MacCompCaret(true);
  }
-@@ -760,11 +1000,14 @@ void MacCompReveal(bool reveal)
+@@ -761,11 +996,14 @@ void MacCompReveal(bool reveal)
  // PIN errado: só a pílula balança (jiggle) — ~0,75 s, 3 idas e voltas perdendo força
  void MacCompShake()
  {
@@ -1288,21 +1273,8 @@ index 29c1bf4..7033c8d 100644
  	Animate(PillX, 0, 14 * g.d, 0, 750, 9);
  }
  
-@@ -947,11 +1190,18 @@ void MacCompBar(int mask, RECT options)
- 	g.bar.Size({ box, box });
- 	g.bar.Offset({ cx - box / 2, cy - box / 2, 0 });
- 	Draw(g.barS, [&](ID2D1DeviceContext* dc) {
--		// person.2 (SF Symbols, de dentro da SF Pro), no tamanho dos ícones ao lado
--		Text(dc, L"\xDBC0\xDE6B", L"SF Pro", 13 * d, DWRITE_FONT_WEIGHT_REGULAR, box / 2, box / 2, 0.95f, box);
-+		// duas pessoas em D2D puro (sem fonte de símbolos faltando na sessão do logon)
-+		com_ptr<ID2D1SolidColorBrush> br;
-+		dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0.94f), br.put());
-+		float cx = box / 2, cy = box / 2;
-+		dc->FillEllipse(D2D1::Ellipse({ cx - 2.4f * d, cy - 2.8f * d }, 2.3f * d, 2.3f * d), br.get());
-+		dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 6.2f * d, cy + 0.5f * d, cx + 1.4f * d, cy + 5.0f * d), 2.2f * d, 2.2f * d), br.get());
-+		br->SetColor(D2D1::ColorF(1, 1, 1, 0.68f));
-+		dc->FillEllipse(D2D1::Ellipse({ cx + 3.2f * d, cy - 2.3f * d }, 1.9f * d, 1.9f * d), br.get());
-+		dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx + 0.8f * d, cy + 0.8f * d, cx + 6.4f * d, cy + 4.8f * d), 1.9f * d, 1.9f * d), br.get());
+@@ -952,7 +1190,7 @@ void MacCompBar(int mask, RECT options)
+ 		{ auto s = MacSimbolo(g.dw.get(), L"\xDBC0\xDE6B"); Text(dc, s.texto, s.familia, 13 * d, DWRITE_FONT_WEIGHT_REGULAR, box / 2, box / 2, 0.95f, box); }
  	});
  	g.barHit[0] = { (LONG)(cx - 14 * d), (LONG)(cy - 14 * d), (LONG)(cx + 14 * d), (LONG)(cy + 14 * d) };
 -	g.bar.Opacity(1.f);
@@ -1310,25 +1282,7 @@ index 29c1bf4..7033c8d 100644
  	Log(L"trocar usuário no canto: %d,%d (ícones do Windows em %d..%d)", (int)cx, (int)cy, (int)options.left, (int)options.right);
  }
  
-@@ -1209,7 +1459,7 @@ namespace
- 			{
- 				br->SetColor(D2D1::ColorF(0.62f, 0.62f, 0.66f, 1));
- 				dc->FillEllipse(D2D1::Ellipse({ k.cx, k.avY }, k.avR, k.avR), br.get());
--				Text(dc, L"\xDBC0\xDE6A", L"SF Pro", k.avR * 0.95f, DWRITE_FONT_WEIGHT_REGULAR, k.cx, k.avY + 2 * d, 0.95f, 4 * k.avR);  // person.fill
-+				Text(dc, L"\xE77B", L"Segoe Fluent Icons", k.avR * 0.95f, DWRITE_FONT_WEIGHT_REGULAR, k.cx, k.avY + 2 * d, 0.95f, 4 * k.avR);
- 			}
- 			if (!sec.name.empty())
- 				Text(dc, sec.name.c_str(), L"SF Pro Text", 15 * d, DWRITE_FONT_WEIGHT_BOLD, k.cx, k.nameY, 1.f, 600 * d);
-@@ -1227,7 +1477,7 @@ namespace
- 				dc->FillEllipse(D2D1::Ellipse({ x, k.rowY }, k.r, k.r), br.get());
- 				br->SetColor(D2D1::ColorF(1, 1, 1, hot ? 0.45f : 0.20f));
- 				dc->DrawEllipse(D2D1::Ellipse({ x, k.rowY }, k.r - 0.5f, k.r - 0.5f), br.get(), 1.f);
--				Text(dc, sec.glyph[i].c_str(), L"SF Pro", 21 * d, DWRITE_FONT_WEIGHT_REGULAR, x, k.rowY, 1.f, 4 * k.r);
-+				Text(dc, sec.glyph[i].c_str(), L"Segoe Fluent Icons", 21 * d, DWRITE_FONT_WEIGHT_REGULAR, x, k.rowY, 1.f, 4 * k.r);
- 				if (auto l = SecLabel(g.menuItems[i].c_str(), 12 * d, k.step - 10 * d))
- 				{
- 					br->SetColor(D2D1::ColorF(0, 0, 0, 0.25f));
-@@ -1323,6 +1573,9 @@ void MacCompSecurity(const wchar_t* const* items, const wchar_t* const* glyphs,
+@@ -1324,6 +1562,9 @@ void MacCompSecurity(const wchar_t* const* items, const wchar_t* const* glyphs,
  	sec.hit[g.menuCount - 1] = { (LONG)(k.cx - k.canW / 2), (LONG)k.canY, (LONG)(k.cx + k.canW / 2), (LONG)(k.canY + k.canH) };
  	g.menuRc = { 0, 0, (LONG)k.W, (LONG)k.H };
  	sec.on = true;
@@ -1338,7 +1292,7 @@ index 29c1bf4..7033c8d 100644
  	g.menuS = NewSurface(k.W, k.H);
  	if (!g.menu)
  	{
-@@ -1345,7 +1598,7 @@ namespace
+@@ -1346,7 +1587,7 @@ namespace
  	com_ptr<IDWriteTextLayout> WrapLayout(const wchar_t* s, float size, DWRITE_FONT_WEIGHT wt, float boxW)
  	{
  		com_ptr<IDWriteTextFormat> tf;
@@ -1347,16 +1301,7 @@ index 29c1bf4..7033c8d 100644
  			return nullptr;
  		tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
  		tf->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-@@ -1389,7 +1642,7 @@ void MacCompAlert(const wchar_t* title, const wchar_t* msg, const wchar_t* cance
- 		br->SetColor(D2D1::ColorF(1, 1, 1, 0.16f));
- 		dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(sh + 0.5f, sh + 0.5f, sh + W - 0.5f, sh + H - 0.5f), r - 0.5f, r - 0.5f), br.get(), 1.f);
- 		// exclamationmark.triangle.fill em amarelo do Mac
--		if (auto li = Layout(L"\xDBC0\xDDFF", L"SF Pro", 36 * d, DWRITE_FONT_WEIGHT_REGULAR, W))
-+		if (auto li = Layout(L"\xE7BA", L"Segoe Fluent Icons", 36 * d, DWRITE_FONT_WEIGHT_REGULAR, W))
- 		{
- 			DWRITE_TEXT_METRICS m{};
- 			li->GetMetrics(&m);
-@@ -1544,7 +1797,7 @@ namespace
+@@ -1546,7 +1787,7 @@ namespace
  		}
  		if (!g.reader)
  			return;
@@ -1365,7 +1310,7 @@ index 29c1bf4..7033c8d 100644
  		{
  			++g_vHidden;
  			return;
-@@ -1569,8 +1822,16 @@ namespace
+@@ -1571,8 +1812,16 @@ namespace
  				break;
  			}
  			if (smp)
@@ -1383,7 +1328,7 @@ index 29c1bf4..7033c8d 100644
  				break;
  		}
  		if (last)
-@@ -1663,8 +1924,32 @@ void MacCompSaida()
+@@ -1665,8 +1914,32 @@ void MacCompSaida()
  	if (!g.ok)
  		return;
  	Log(L"saída: bloco some, relógio e data se dissolvem");
@@ -1418,7 +1363,7 @@ index 29c1bf4..7033c8d 100644
  }
  
  // camada com relógio, data e ícones (fundo transparente, pré-multiplicado) por cima do vídeo
-@@ -1681,7 +1966,7 @@ void MacCompTop(const BYTE* pbgra, int w, int h, bool show)
+@@ -1683,7 +1956,7 @@ void MacCompTop(const BYTE* pbgra, int w, int h, bool show)
  			if (bmp)
  				dc->DrawBitmap(bmp.get());
  		});
@@ -1427,7 +1372,7 @@ index 29c1bf4..7033c8d 100644
  }
  
  // ---- cursor de texto piscando (como no Mac: 530 ms aceso, 530 ms apagado; reinicia aceso a cada tecla)
-@@ -1811,6 +2096,35 @@ void MacCompFadeBlack(bool on)
+@@ -1813,6 +2086,35 @@ void MacCompFadeBlack(bool on)
  		Animate(BlackOpacity, g.black.Opacity(), 1.f, 0, 700, 2);
  		return;
  	}
@@ -1463,7 +1408,7 @@ index 29c1bf4..7033c8d 100644
  	g.wantIn = true;
  	if (g.black.Opacity() > 0.5f)
  		MacCompOcupado();  // tela entrando: o Windows costuma refazer a lista logo em seguida, espera assentar
-@@ -1819,3 +2133,3327 @@ void MacCompFadeBlack(bool on)
+@@ -1821,3 +2123,3327 @@ void MacCompFadeBlack(bool on)
  	g.inTimer = SetTimer(nullptr, 0, 2000, [](HWND, UINT, UINT_PTR, DWORD) { MacCompTryFadeIn(true); });
  	MacCompTryFadeIn(false);
  }
@@ -4792,10 +4737,10 @@ index 29c1bf4..7033c8d 100644
 +	return -1;
 +}
 diff --git a/shell/auth/authux/consolelogon/lib/macfundo.h b/shell/auth/authux/consolelogon/lib/macfundo.h
-index ddca54c..6ed75ef 100644
+index c842b82..81f1a65 100644
 --- a/shell/auth/authux/consolelogon/lib/macfundo.h
 +++ b/shell/auth/authux/consolelogon/lib/macfundo.h
-@@ -4,11 +4,12 @@
+@@ -4,12 +4,13 @@
  #include <windows.h>
  #include <d2d1_1.h>
  #include <d2d1effects.h>
@@ -4805,11 +4750,12 @@ index ddca54c..6ed75ef 100644
  #include <stdio.h>
  #include <wchar.h>
  #include "macidioma.h"
+ #include "macsimbolo.h"
 +#include "macglass.h"
  #pragma comment(lib, "d2d1.lib")
  #pragma comment(lib, "dwrite.lib")
  #pragma comment(lib, "windowscodecs.lib")
-@@ -42,21 +43,14 @@ static void MacDateTime(wchar_t* dateText, size_t dateLen, wchar_t* timeText, si
+@@ -43,21 +44,14 @@ static void MacDateTime(wchar_t* dateText, size_t dateLen, wchar_t* timeText, si
  	const wchar_t* loc = MacIdiomaLocale();
  	MacLingua lg = MacIdioma();
  	if (lg == ML_pt)
@@ -4837,7 +4783,7 @@ index ddca54c..6ed75ef 100644
  		GetDateFormatEx(loc, 0, &st, fmt, dateText, (int)dateLen, nullptr);
  	}
  	swprintf_s(timeText, timeLen, L"%d:%02d", st.wHour, st.wMinute);
-@@ -75,7 +69,7 @@ static const wchar_t* MacInputName()
+@@ -76,7 +70,7 @@ static const wchar_t* MacInputName()
  static IDWriteTextLayout* MacLayout(IDWriteFactory* dw, const wchar_t* s, const wchar_t* family, float size, DWRITE_FONT_WEIGHT weight, float boxW)
  {
  	IDWriteTextFormat* tf = nullptr;
@@ -4846,7 +4792,7 @@ index ddca54c..6ed75ef 100644
  		return nullptr;
  	tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
  	tf->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-@@ -85,6 +79,116 @@ static IDWriteTextLayout* MacLayout(IDWriteFactory* dw, const wchar_t* s, const
+@@ -86,6 +80,116 @@ static IDWriteTextLayout* MacLayout(IDWriteFactory* dw, const wchar_t* s, const
  	return l;
  }
  
@@ -4963,7 +4909,7 @@ index ddca54c..6ed75ef 100644
  // desenha centrado em cx com a primeira linha de base em `base`
  static void MacDrawAt(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx, float base, ID2D1Brush* br)
  {
-@@ -106,6 +210,367 @@ static void MacDrawInkCentered(ID2D1DeviceContext* dc, IDWriteTextLayout* l, flo
+@@ -107,6 +211,367 @@ static void MacDrawInkCentered(ID2D1DeviceContext* dc, IDWriteTextLayout* l, flo
  	dc->DrawTextLayout({ cx - l->GetMaxWidth() / 2, cy - (inkTop + inkBottom) / 2 }, l, br);
  }
  
@@ -5331,7 +5277,7 @@ index ddca54c..6ed75ef 100644
  static void MacGlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx, float base, ID2D1BitmapBrush* vib, float sc)
  {
  	ID2D1SolidColorBrush* white = nullptr;
-@@ -123,48 +588,22 @@ static void MacGlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx,
+@@ -124,48 +589,22 @@ static void MacGlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx,
  		dc->SetTarget(old);
  		mask->Close();
  	}
@@ -5387,7 +5333,7 @@ index ddca54c..6ed75ef 100644
  	if (mask) mask->Release();
  	if (old) old->Release();
  	white->Release();
-@@ -361,19 +800,92 @@ static HBITMAP MacComposeBackground(HBITMAP wallpaper, int W, int H, const RECT*
+@@ -362,19 +801,92 @@ static HBITMAP MacComposeBackground(HBITMAP wallpaper, int W, int H, const RECT*
  			MacDateTime(dateText, ARRAYSIZE(dateText), timeText, ARRAYSIZE(timeText));
  			if (vibBmp && SUCCEEDED(dc->CreateBitmapBrush(vibBmp, &vib)))
  				vib->SetTransform(D2D1::Matrix3x2F::Scale((float)q, (float)q));  // a tinta é 1/4 do tamanho
@@ -5490,27 +5436,6 @@ index ddca54c..6ed75ef 100644
  			}
  			(void)sy;
  
-@@ -383,11 +895,17 @@ static HBITMAP MacComposeBackground(HBITMAP wallpaper, int W, int H, const RECT*
- 			UINT dpi = GetDpiForSystem();
- 			float d = (dpi ? dpi : 96) / 96.f;
- 			float cy = 18 * d, gx = W - 122 * d;
--			if (auto* l = MacLayout(dw, L"\xDBC0\xDDF3", L"SF Pro", 13 * d, DWRITE_FONT_WEIGHT_NORMAL, 60 * d))  // keyboard (SF Symbols)
-+			float cw = 15.f * d, ch = 10.f * d;
-+			D2D1_ROUNDED_RECT kbd = D2D1::RoundedRect(D2D1::RectF(gx - cw / 2, cy - ch / 2, gx + cw / 2, cy + ch / 2), 2.f * d, 2.f * d);
-+			dc->DrawRoundedRectangle(kbd, br, 1.25f * d);
-+			float r1 = cy - 2.2f * d, r2 = cy + 0.2f * d, r3 = cy + 2.6f * d;
-+			for (int k = 0; k < 4; ++k)
- 			{
--				MacDrawInkCentered(dc, l, gx, cy, br);
--				l->Release();
-+				float kx = gx - 4.6f * d + k * 2.6f * d;
-+				dc->FillRectangle(D2D1::RectF(kx, r1 - 0.6f * d, kx + 1.6f * d, r1 + 0.6f * d), br);
-+				dc->FillRectangle(D2D1::RectF(kx, r2 - 0.6f * d, kx + 1.6f * d, r2 + 0.6f * d), br);
- 			}
-+			dc->FillRectangle(D2D1::RectF(gx - 3.6f * d, r3 - 0.6f * d, gx + 3.6f * d, r3 + 0.6f * d), br);
- 			if (auto* l = MacLayout(dw, MacInputName(), L"SF Pro Text", 12 * d, DWRITE_FONT_WEIGHT_SEMI_BOLD, 200 * d))
- 			{
- 				DWRITE_TEXT_METRICS tm{};
 diff --git a/shell/auth/authux/consolelogon/lib/macglass.h b/shell/auth/authux/consolelogon/lib/macglass.h
 new file mode 100644
 index 0000000..d08e6ae

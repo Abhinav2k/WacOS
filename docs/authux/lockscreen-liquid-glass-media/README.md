@@ -1,6 +1,6 @@
 # Mac lock screen: Liquid Glass media player, expanded cover & PIN focus fixes
 
-A patch for the AuthUX source used by the Mac lock screen (`AuthUX-source-3e254e3.tar.gz`, attached to the release).
+A patch for the AuthUX source used by the Mac lock screen (`AuthUX-source-35f6109.tar.gz`, attached to the `build-71` release).
 It is derived from AuthUX and stays under **GPL-3.0** (`LICENSE-GPL-3.0.txt`), not the WacOS license.
 
 Apply it at the root of the extracted source, then build `Release.GE` x64:
