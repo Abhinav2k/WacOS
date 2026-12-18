@@ -4050,6 +4050,7 @@ fn na_barra(p: Ponto) -> bool {
     !a().sheet.open && max_scroll() > 0.0 && p.x >= client_dip().0 - 14.0 && p.y > a().m.tool_h
 }
 fn rola_para(y: f32, suave: bool) {
+    comum::liquido::rolar(y - a().scroll_s.target); // a luz do vidro gira um pouco ao rolar (add_scroll_energy)
     a().scroll_s.set_target(y, max_scroll(), a().scale, suave);
     unsafe {
         a().barra_ate = GetTickCount() + 900;

@@ -350,6 +350,57 @@ impl Relogio {
     }
 }
 
+// ================= A luz virtual (Context::begin_frame)
+
+/// A luz virtual fica parada (de cima), a não ser pela inclinação do aparelho e um quase nada enquanto rola: o
+/// ângulo anda numa mola (0,55 s, sem quique) até `inclinação + energia da rolagem × 0,22`; a energia some a e^(−9 t).
+#[derive(Clone, Copy, Debug, Default)]
+struct Luz {
+    angulo: Spring,
+    energia: f32,
+    inclinacao: f32,
+    rel: Relogio,
+}
+thread_local! {
+    static LUZ: std::cell::RefCell<Luz> = std::cell::RefCell::new(Luz::default());
+}
+/// a rolagem andou `pontos` (add_scroll_energy: × 0,004, limitada a ±1)
+pub fn rolar(pontos: f32) {
+    LUZ.with(|l| {
+        let mut l = l.borrow_mut();
+        l.energia = (l.energia + pontos * 0.004).clamp(-1.0, 1.0);
+    });
+}
+/// a inclinação do aparelho em radianos (set_tilt; sem sensor fica 0)
+pub fn inclinar(rad: f32) {
+    LUZ.with(|l| l.borrow_mut().inclinacao = rad);
+}
+/// avança a luz um quadro; `true` enquanto ainda gira (peça outro quadro)
+pub fn luz_passo() -> bool {
+    LUZ.with(|l| {
+        let mut l = l.borrow_mut();
+        let dt = l.rel.dt();
+        let mut alvo = l.inclinacao + l.energia * 0.22;
+        l.energia *= (-dt * 9.0).exp();
+        if l.energia.abs() < 1e-4 {
+            l.energia = 0.0;
+        }
+        if reduzir_movimento() {
+            alvo = 0.0;
+        }
+        let mexe = l.angulo.step(alvo, Tuning::new(0.55, 1.0), dt) || l.energia != 0.0;
+        if !mexe {
+            l.rel.parar();
+        }
+        mexe
+    })
+}
+/// o vetor unitário para a luz: [sen a, −cos a]
+pub fn luz() -> [f32; 2] {
+    let a = LUZ.with(|l| l.borrow().angulo.value);
+    [a.sin(), -a.cos()]
+}
+
 // ================= Toque (widgets/press.rs)
 
 /// Quanto uma borda elástica cede ao ser puxada por `distance`: chega perto de `limit` sem alcançar.

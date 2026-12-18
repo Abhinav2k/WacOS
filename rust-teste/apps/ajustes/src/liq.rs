@@ -35,6 +35,9 @@ thread_local! {
 pub fn comecar(dc: Option<ID2D1DeviceContext>) {
     let ok = dc.is_some() && liquido::ligado() && !comum::liquido_gpu::falhou();
     DC.with(|d| *d.borrow_mut() = if ok { dc } else { None });
+    if ok && liquido::luz_passo() {
+        MEXENDO.with(|m| m.set(true)); // a luz ainda gira depois de rolar
+    }
     QUADRO.with(|q| q.set(q.get() + 1));
 }
 /// as lentes da fila, por cima do conteúdo (chame antes de fechar o recorte do conteúdo)
