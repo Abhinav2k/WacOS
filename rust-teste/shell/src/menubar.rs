@@ -1948,6 +1948,13 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             }
             return;
         }
+        if liquid::on() && comum::liquido::ligado() {
+            // "Animações líquidas": o item aberto é um botão de vidro do rust-glass (com o toque: incha, estica e acende)
+            let rad = (hh - 4.0) / 2.0;
+            if unsafe { comum::kit::vidro_liquido(rt, rf(r.left + 1.0, 2.0, r.right - 1.0, hh - 2.0), rad, dark, comum::liquido::Material::REGULAR, true) } {
+                return;
+            }
+        }
         if liquid::on() {
             // Tahoe: o item aberto ganha uma cápsula de vidro clara
             br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.24) } else { col(1.0, 1.0, 1.0, 0.55) });
