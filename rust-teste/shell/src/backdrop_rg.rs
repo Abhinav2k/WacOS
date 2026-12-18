@@ -2370,6 +2370,21 @@ pub mod rg {
         dc.SetTransform(&old);
         ok
     }
+    /// uma peça comum (px da janela) como o vidro do rust-glass: THICK nos painéis (lado menor de 100 pt ou mais),
+    /// REGULAR nos controles e barras; o claro/escuro do tema. None = as animações líquidas estão desligadas
+    fn vidro_automatico(r: RectF, radius: f32, px: f32) -> Option<Piece> {
+        if !comum::liquido::ligado() || !liquid() || STYLE.get().system1 || STYLE.get().leopard || comum::liquido_gpu::falhou() {
+            return None;
+        }
+        let k = px.max(0.5);
+        let d = rf(r.left / k, r.top / k, r.right / k, r.bottom / k);
+        if d.right - d.left < 4.0 || d.bottom - d.top < 4.0 {
+            return None;
+        }
+        let m = if (d.right - d.left).min(d.bottom - d.top) >= 100.0 { comum::liquido::Material::THICK } else { comum::liquido::Material::REGULAR };
+        let v = comum::liquido::Vidro::new(d, comum::liquido::Corner::Radius(radius / k), m).darkness(ui::dark() as u32 as f32);
+        Some(Piece { r, radius, camadas: vec![Camada::Vidro(v, 0)], ..Default::default() })
+    }
     /// o vidro do shader falhou neste quadro: o trilho e o botão continuam (sólidos) por cima da peça de sempre
     unsafe fn draw_camadas_resto(dc: &ID2D1DeviceContext, p: &Piece, ox: f32, oy: f32, px: f32) {
         let mut old = comum::windows::Foundation::Numerics::Matrix3x2::default();
@@ -2462,7 +2477,7 @@ pub mod rg {
         let wr_mon = offset(wr, -mon_left, -mon_top);
         let (wx, wy) = (wr_mon.left as f32, wr_mon.top as f32);
 
-        let can_cache = e.pieces.is_empty() && e.w >= 1.0 && e.h >= 1.0 && e.w <= 3840.0 && e.h <= 2160.0 && only_wallpaper_behind(r, &wr_mon);
+        let can_cache = e.pieces.is_empty() && !comum::liquido::ligado() && e.w >= 1.0 && e.h >= 1.0 && e.w <= 3840.0 && e.h <= 2160.0 && only_wallpaper_behind(r, &wr_mon);
         let mut cached_bmp: Option<ID2D1Bitmap1> = None;
         let (cw, ch) = (e.w.ceil().max(1.0) as u32, e.h.ceil().max(1.0) as u32);
         if can_cache {
@@ -2514,13 +2529,27 @@ pub mod rg {
             if let Some(bm) = cached_bmp {
                 dc.DrawBitmap(&bm, Some(&rf(ox, oy, ox + cw as f32, oy + ch as f32)), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
             } else if e.pieces.is_empty() {
-                draw_piece_and_lentes(&dc, e, ox, oy, wx, wy, px, cromatico);
+                // "Animações líquidas": todo vidro do Shell (painéis da barra, alertas, Quick Look, Prateleira...) vira o
+                // vidro do rust-glass; se o shader não der, o de sempre
+                let auto = vidro_automatico(rf(0.0, 0.0, e.w, e.h), e.radius, px);
+                if !(auto.is_some() && draw_camadas(&dc, auto.as_ref().unwrap(), ox, oy, wx, wy, px)) {
+                    draw_piece_and_lentes(&dc, e, ox, oy, wx, wy, px, cromatico);
+                } else if !e.lentes.is_empty() {
+                    draw_lentes(&dc, e, ox, oy, wx, wy, px, cromatico);
+                }
             } else if let Ok(f) = dc.GetFactory() {
                 let liquido = comum::liquido::ligado();
                 for p in &e.pieces {
                     // "Animações líquidas": a peça pelo shader do rust-glass (vidro, trilho e lente); se não der, a de sempre
                     if liquido && !p.camadas.is_empty() && draw_camadas(&dc, p, ox, oy, wx, wy, px) {
                         continue;
+                    }
+                    if p.camadas.is_empty() && !p.goo {
+                        if let Some(a) = vidro_automatico(p.r, p.radius, px) {
+                            if draw_camadas(&dc, &a, ox, oy, wx, wy, px) {
+                                continue;
+                            }
+                        }
                     }
                     let (pw, ph) = (p.r.right - p.r.left, p.r.bottom - p.r.top);
                     let g: Option<ID2D1Geometry> = if p.goo {

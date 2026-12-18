@@ -3444,6 +3444,7 @@ fn dica_ferramenta(k: i32) -> String {
         k if k == TB_TAG as i32 => "Etiquetas",
         k if k == TB_ACTION as i32 => "Ações",
         k if k == TB_SEARCH as i32 => "Buscar",
+        k if k == TB_GROUP as i32 => "Agrupar",
         _ => return String::new(),
     };
     comum::tr(t)

@@ -586,10 +586,25 @@ fn paint(l: &mut Level) {
             l.morf = false;
             l.rel.parar();
         }
-        let v = comum::liquido::Vidro::new(q.shape, comum::liquido::Corner::Radius(q.raio), comum::liquido::material_popup(q.t)).presence(q.presence).darkness(ui::dark() as u32 as f32);
+        // o vidro de trás cobre o menu, a origem (o item da barra) e a sombra do material (2 × 34 + 14 + 3 pt): o vidro
+        // nasce do próprio item, fora do menu, e a sombra não corta
+        const M: f32 = 85.0;
+        let u = rf(cheio.left.min(l.origem.left) - M, cheio.top.min(l.origem.top) - M, cheio.right.max(l.origem.right) + M, cheio.bottom.max(l.origem.bottom) + M);
         let k = l.scale;
-        let pcs = [backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: menu_r() * k, camadas: vec![backdrop::Camada::Vidro(v, 0)], ..Default::default() }];
-        backdrop::set_menu(l.back, wpx as f32, hpx as f32, &pcs, if ui::dark() { col(0.13, 0.13, 0.14, 0.62) } else { col(0.97, 0.97, 0.98, 0.66) }, 18.0);
+        let mut wr = RECT::default();
+        unsafe {
+            let _ = GetWindowRect(l.wnd, &mut wr);
+        }
+        let (bx, by) = (wr.left + (u.left * k).round() as i32, wr.top + (u.top * k).round() as i32);
+        let (bw, bh) = (((u.right - u.left) * k).round() as i32, ((u.bottom - u.top) * k).round() as i32);
+        unsafe {
+            let _ = SetWindowPos(l.back, None, bx, by, bw, bh, SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+        let (dx, dy) = ((wr.left - bx) as f32 / k, (wr.top - by) as f32 / k);
+        let sh = rf(q.shape.left + dx, q.shape.top + dy, q.shape.right + dx, q.shape.bottom + dy);
+        let v = comum::liquido::Vidro::new(sh, comum::liquido::Corner::Radius(q.raio), comum::liquido::material_popup(q.t)).presence(q.presence).darkness(ui::dark() as u32 as f32);
+        let pcs = [backdrop::Piece { r: rf(0.0, 0.0, bw as f32, bh as f32), radius: menu_r() * k, camadas: vec![backdrop::Camada::Vidro(v, 0)], ..Default::default() }];
+        backdrop::set_menu(l.back, bw as f32, bh as f32, &pcs, if ui::dark() { col(0.13, 0.13, 0.14, 0.62) } else { col(0.97, 0.97, 0.98, 0.66) }, 18.0);
         Some(q)
     } else {
         None
@@ -1198,11 +1213,8 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
             } else {
                 rf(cur.x as f32 - 9.0 * k, cur.y as f32 - 9.0 * k, cur.x as f32 + 9.0 * k, cur.y as f32 + 9.0 * k)
             };
-            let mut o = rf((tela.left - x as f32) / k, (tela.top - y as f32) / k, (tela.right - x as f32) / k, (tela.bottom - y as f32) / k);
-            let (ow, oh) = ((o.right - o.left).min(l.w), (o.bottom - o.top).min(l.view));
-            o.left = o.left.clamp(0.0, l.w - ow);
-            o.top = o.top.clamp(0.0, l.view - oh);
-            l.origem = rf(o.left, o.top, o.left + ow, o.top + oh);
+            // a origem pode ficar fora do menu (o item da barra em cima dele): o vidro de trás cresce para caber
+            l.origem = rf((tela.left - x as f32) / k, (tela.top - y as f32) / k, (tela.right - x as f32) / k, (tela.bottom - y as f32) / k);
         }
         l.morf = l.liq;
         if l.liq {
@@ -1371,6 +1383,7 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
             });
             if let Some(li) = li.filter(|&i| scrolls(&st.levels[i])) {
                 scroll_by(li, -(w_.0 as isize as i16 as f32) / 120.0 * ROW * 3.0);
+                comum::liquido::rolar_em(st.levels[li].wnd, -(w_.0 as isize as i16 as f32) / 120.0 * ROW * 3.0); // a luz gira (rust-glass)
                 if let Some((hi, idx)) = hit_at(p) {
                     if hi == li {
                         st.levels[li].hover = idx;

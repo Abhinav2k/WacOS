@@ -617,7 +617,16 @@ unsafe fn botao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, i: usize, ro
         }
         br.SetColor(&if dark { col(1.0, 1.0, 1.0, if down { 0.30 } else { 0.20 }) } else if down { col(0.90, 0.90, 0.92, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) });
     }
-    dc.FillRoundedRectangle(&rr(r, rad, rad), br);
+    // "Animações líquidas": incha, estica para o dedo e acende ao apertar (Button do rust-glass sobre vidro)
+    let rt_: ID2D1RenderTarget = dc.cast().unwrap();
+    if let Some((rg, luz)) = comum::kit::aperto_em_vidro(&rt_, r) {
+        let rad = (rg.bottom - rg.top).min(rad * 2.0) / 2.0;
+        dc.FillRoundedRectangle(&rr(rg, rad, rad), br);
+        br.SetColor(&col(1.0, 1.0, 1.0, luz));
+        dc.FillRoundedRectangle(&rr(rg, rad, rad), br);
+    } else {
+        dc.FillRoundedRectangle(&rr(r, rad, rad), br);
+    }
     txt(dc, br, rotulo, &fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER), r, if padrao { col(1.0, 1.0, 1.0, 1.0) } else { texto });
 }
 /// os 48 lápis do painel Cores do Mac (Cantaloupe… Nickel), 8 por fileira, na ordem dele

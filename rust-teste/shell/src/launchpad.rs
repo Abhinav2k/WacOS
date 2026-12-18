@@ -64,7 +64,15 @@ const ROWS: usize = 5;
 const PER_PAGE: usize = COLS * ROWS;
 const ANIM_MS: f64 = 220.0;
 const SPRING_MS: f64 = 650.0;
-const PAGE_ANIM_MS: f64 = 450.0;
+const PAGE_ANIM_MS_BASE: f64 = 450.0;
+/// a troca de página dura até a mola assentar (com as animações líquidas, a SMOOTH do rust-glass leva ~0,7 s)
+fn page_anim_ms() -> f64 {
+    if comum::liquido::ligado() {
+        750.0
+    } else {
+        PAGE_ANIM_MS_BASE
+    }
+}
 const T_LP_CLOSE: usize = 9;
 // ---- compositor
 struct Cp {
@@ -285,14 +293,16 @@ fn page_now() -> f32 {
         return st.page as f32;
     }
     let t = ((anim::now() - st.page_at) / 1000.0) as f32;
-    if t > (PAGE_ANIM_MS / 1000.0) as f32 {
+    if t > (page_anim_ms() / 1000.0) as f32 {
         st.page_at = 0.0;
         return st.page as f32;
     }
-    st.page_from + (st.page as f32 - st.page_from) * anim::spring(t, 0.32, 0.9)
+    // "Animações líquidas": a página assenta na mola SMOOTH do rust-glass (0,38 s, 0,86)
+    let (r, z) = if comum::liquido::ligado() { (comum::liquido::Tuning::SMOOTH.response, comum::liquido::Tuning::SMOOTH.damping) } else { (0.32, 0.9) };
+    st.page_from + (st.page as f32 - st.page_from) * anim::spring(t, r, z)
 }
 fn sliding() -> bool {
-    s().page_at > 0.0 && anim::now() - s().page_at < PAGE_ANIM_MS
+    s().page_at > 0.0 && anim::now() - s().page_at < page_anim_ms()
 }
 /// troca sem animação (busca, categoria, abrir)
 fn settle() {
@@ -1693,7 +1703,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
     make_formats(g.k);
     let (tf_label, tf_search, tf_icon) = st.tf.clone().unwrap();
     let now = anim::now();
-    let pagina_deslizando = st.page_at > 0.0 && now - st.page_at < PAGE_ANIM_MS;
+    let pagina_deslizando = st.page_at > 0.0 && now - st.page_at < page_anim_ms();
     // abrir: aparece com a curva do Mac e os ícones assentam numa mola leve; fechar: some suave
     let (mut ease, mut zoom_k);
     if st.closing {
@@ -2978,6 +2988,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
             if d == 0 || pn().aberta.is_some() {
                 return LRESULT(0);
             }
+            comum::liquido::rolar_em(h, -d as f32 / 120.0 * 40.0); // a luz do vidro gira um pouco (rust-glass)
             let r = RODA.get();
             let agora = GetTickCount64();
             if agora.saturating_sub(r.at) >= 250 {

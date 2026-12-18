@@ -296,7 +296,7 @@ fn paint() {
     }
     let k = sc();
     let (wpx, hpx) = ((larg() * k).round() as i32, (altura() * k).round() as i32);
-    let mo = anim::panel_in(anim::now() - st.open_at);
+    let mo = anim::painel_barra(anim::now() - st.open_at);
     let Some(dc) = ui::gpu_begin(&mut st.s, wpx, hpx, k) else { return };
     unsafe { paint_on(&dc, mo.fade) };
     ui::gpu_end(&mut st.s);
@@ -353,7 +353,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         WM_BAT_FRAME => {
             ui::frame_ack(h, WM_BAT_FRAME);
             paint();
-            if anim::panel_in(anim::now() - st.open_at).done {
+            if anim::painel_barra(anim::now() - st.open_at).done {
                 ui::frame_clock(h, WM_BAT_FRAME, false);
             }
             LRESULT(0)

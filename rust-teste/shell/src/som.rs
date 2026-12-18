@@ -1648,7 +1648,16 @@ fn paint_hud() {
         let t = hud_liq_t(now);
         let (fw, fh) = (liquido_lerp(46.0, ww, t), liquido_lerp(34.0, hh, t.min(1.1)));
         let (ccx, ccy) = (liquido_lerp(cx, ww / 2.0, t), liquido_lerp(17.0, hh / 2.0, t));
-        let shape = rf(ccx - fw / 2.0, ccy - fh / 2.0, ccx + fw / 2.0, ccy + fh / 2.0);
+        // o vidro de trás fica maior que o aviso pela sombra do material (2 × 22 + 14 + 3 pt), sem cortar
+        const M: f32 = 61.0;
+        let mpx = (M * k).round() as i32;
+        let mut wr = RECT::default();
+        unsafe {
+            let _ = GetWindowRect(st.h.wnd, &mut wr);
+            let _ = SetWindowPos(st.h.back, None, wr.left - mpx, wr.top - mpx, wpx + 2 * mpx, hpx + 2 * mpx, SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+        let m = mpx as f32 / k;
+        let shape = rf(ccx - fw / 2.0 + m, ccy - fh / 2.0 + m, ccx + fw / 2.0 + m, ccy + fh / 2.0 + m);
         let mut m = comum::liquido::Material::THICK;
         m.shadow_radius = 22.0;
         m.blur = 6.0;
@@ -1657,7 +1666,8 @@ fn paint_hud() {
         let Some(dc) = ui::gpu_begin(&mut st.h.s, wpx, hpx, k) else { return };
         unsafe { paint_hud_on(&dc, kk, 1.0, cx, cy, tint) };
         ui::gpu_end(&mut st.h.s);
-        backdrop::set_pieces(st.h.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: PILL_R * k, camadas: vec![backdrop::Camada::Vidro(g, 0)], ..Default::default() }], tint, 16.0);
+        let (bw, bh) = ((wpx + 2 * mpx) as f32, (hpx + 2 * mpx) as f32);
+        backdrop::set_pieces(st.h.back, bw, bh, &[backdrop::Piece { r: rf(0.0, 0.0, bw, bh), radius: PILL_R * k, camadas: vec![backdrop::Camada::Vidro(g, 0)], ..Default::default() }], tint, 16.0);
         backdrop::fade(st.h.back, 1.0, 1.0, 0.0, 0.0);
         return;
     }

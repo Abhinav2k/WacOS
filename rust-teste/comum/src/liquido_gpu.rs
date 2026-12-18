@@ -790,8 +790,8 @@ unsafe fn desenhar_em(e: &mut Estado, dc: &ID2D1DeviceContext, inst: &mut Inst, 
     }
     k.inst = i2;
     k.g0 = [cw as f32, ch as f32, cadeia.w as f32, cadeia.h as f32];
-    let luz = crate::liquido::luz();
-    k.g1 = [luz[0], luz[1], s, 0.0];
+    // a luz do vidro: a do momento em que ele foi montado (parte dele, como no rust-glass)
+    k.g1 = [v.luz.sin(), -v.luz.cos(), s, 0.0];
     let (sw, sh) = ((ow1 - ow0) as u32, (oh1 - oh0) as u32);
     let g = &mut e.gpu;
     tex(g, &d3d, 2, sw, sh, fmt, 1, true, false)?;
@@ -950,6 +950,8 @@ struct Palco {
     /// o bitmap do alvo de quem chamou (refeito quando o alvo ou o tamanho muda)
     saida: Option<(ID2D1RenderTarget, ID2D1Bitmap, u32, u32)>,
     buf: Vec<u8>,
+    /// vidros sem fundo próprio já prontos (botões parados): (chave, alvo, bitmap, destino em DIPs), os mais novos no fim
+    prontos: Vec<(u64, ID2D1RenderTarget, ID2D1Bitmap, RectF)>,
 }
 thread_local! {
     static PALCO: RefCell<Option<Palco>> = const { RefCell::new(None) };
@@ -967,13 +969,64 @@ unsafe fn palco_novo() -> Result<Palco> {
     let dxgi: IDXGIDevice = d3d.cast()?;
     let dev = f.CreateDevice(&dxgi)?;
     let dc = dev.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
-    Ok(Palco { d3d, dc, tex: None, saida: None, buf: Vec::new() })
+    Ok(Palco { d3d, dc, tex: None, saida: None, buf: Vec::new(), prontos: Vec::new() })
 }
 
 /// O vidro `v` num alvo sem Direct3D (o HwndRenderTarget do app2d): `fundo` desenha o que fica atrás dele (no
 /// contexto que recebe, nas mesmas coordenadas do alvo, com pincéis criados nele), o shader monta o vidro numa
 /// textura própria e o resultado volta ao alvo pela CPU (só a área do vidro, poucos KB). false = não deu.
 pub unsafe fn desenhar_sem_d3d(rt: &ID2D1RenderTarget, v: &Vidro, fundo: &mut dyn FnMut(&ID2D1DeviceContext)) -> bool {
+    desenhar_sem_d3d_em(rt, v, fundo, false)
+}
+/// O vidro `v` sobre a cor de baixo (`base`) só, num alvo sem Direct3D: o resultado fica guardado e o mesmo vidro
+/// parado (botão sem mexer) volta da memória, sem a placa nem a volta pela CPU
+pub unsafe fn desenhar_sem_d3d_parado(rt: &ID2D1RenderTarget, v: &Vidro) -> bool {
+    desenhar_sem_d3d_em(rt, v, &mut |_| {}, true)
+}
+fn chave_vidro(rt: &ID2D1RenderTarget, v: &Vidro, s: f32) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut mix = |x: u64| {
+        h ^= x;
+        h = h.wrapping_mul(0x100_0000_01b3);
+    };
+    if let Some(i) = instancia(v, s, V2::ZERO) {
+        let p = &i as *const Inst as *const u32;
+        for k in 0..std::mem::size_of::<Inst>() / 4 {
+            mix(unsafe { *p.add(k) } as u64);
+        }
+    }
+    mix(windows::core::Interface::as_raw(rt) as u64);
+    for c in BASE.with(|b| b.get()) {
+        mix(c.to_bits() as u64);
+    }
+    mix(v.luz.to_bits() as u64);
+    h
+}
+unsafe fn desenhar_sem_d3d_em(rt: &ID2D1RenderTarget, v: &Vidro, fundo: &mut dyn FnMut(&ID2D1DeviceContext), guardar: bool) -> bool {
+    if guardar {
+        let mut m = windows::Foundation::Numerics::Matrix3x2::default();
+        rt.GetTransform(&mut m);
+        let (mut dx, mut dy) = (96.0f32, 96.0f32);
+        rt.GetDpi(&mut dx, &mut dy);
+        let chave = chave_vidro(rt, v, m.M11 * dx / 96.0) ^ ((m.M31.to_bits() as u64) << 20) ^ (m.M32.to_bits() as u64);
+        let achou = PALCO.with(|p| p.borrow().as_ref().and_then(|pc| pc.prontos.iter().find(|x| x.0 == chave && &x.1 == rt).map(|x| (x.2.clone(), x.3))));
+        if let Some((b, d)) = achou {
+            rt.SetTransform(&windows::Foundation::Numerics::Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 });
+            rt.DrawBitmap(&b, Some(&d), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
+            rt.SetTransform(&m);
+            return true;
+        }
+        GUARDAR.with(|g| g.set(Some(chave)));
+    }
+    let ok = desenhar_sem_d3d_cru(rt, v, fundo);
+    GUARDAR.with(|g| g.set(None));
+    ok
+}
+thread_local! {
+    /// a chave em que o próximo resultado fica guardado (desenhar_sem_d3d_parado)
+    static GUARDAR: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+unsafe fn desenhar_sem_d3d_cru(rt: &ID2D1RenderTarget, v: &Vidro, fundo: &mut dyn FnMut(&ID2D1DeviceContext)) -> bool {
     let r = (|| -> Result<()> {
         let mut m = windows::Foundation::Numerics::Matrix3x2::default();
         rt.GetTransform(&mut m);
@@ -1049,6 +1102,20 @@ pub unsafe fn desenhar_sem_d3d(rt: &ID2D1RenderTarget, v: &Vidro, fundo: &mut dy
             }
             let b = pc.saida.as_ref().unwrap().1.clone();
             b.CopyFromMemory(None, pc.buf.as_ptr() as *const _, n as u32)?;
+            let kk0 = 1.0 / k;
+            let destino = RectF { left: x0 * kk0, top: y0 * kk0, right: x1 * kk0, bottom: y1 * kk0 };
+            let b = if let Some(chave) = GUARDAR.with(|g| g.get()) {
+                // um bitmap próprio para a memória (o da saída é reaproveitado no próximo vidro)
+                let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+                let novo = rt.CreateBitmap(D2D_SIZE_U { width: w, height: h }, Some(pc.buf.as_ptr() as *const _), n as u32, &bp)?;
+                if pc.prontos.len() >= 48 {
+                    pc.prontos.remove(0);
+                }
+                pc.prontos.push((chave, rt.clone(), novo.clone(), destino));
+                novo
+            } else {
+                b
+            };
             let mut old = windows::Foundation::Numerics::Matrix3x2::default();
             rt.GetTransform(&mut old);
             rt.SetTransform(&windows::Foundation::Numerics::Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 });

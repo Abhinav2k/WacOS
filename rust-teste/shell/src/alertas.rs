@@ -562,7 +562,16 @@ unsafe fn capsule(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, i: usize, 
     if i == 1 {
         br.SetColor(&if down { azul_down } else { Cor { a: if hv { 0.92 } else { 1.0 }, ..azul } });
     }
-    dc.FillRoundedRectangle(&rr(r, bh / 2.0, bh / 2.0), br);
+    // "Animações líquidas": o botão sobre o vidro incha e estica para o dedo e acende (Button do rust-glass)
+    let rt_: ID2D1RenderTarget = dc.cast().unwrap();
+    if let Some((rg, luz)) = comum::kit::aperto_em_vidro(&rt_, r) {
+        let rad = (rg.bottom - rg.top) / 2.0;
+        dc.FillRoundedRectangle(&rr(rg, rad, rad), br);
+        br.SetColor(&col(1.0, 1.0, 1.0, luz));
+        dc.FillRoundedRectangle(&rr(rg, rad, rad), br);
+    } else {
+        dc.FillRoundedRectangle(&rr(r, bh / 2.0, bh / 2.0), br);
+    }
     if st.focus == i as i32 && i != 1 {
         focus_ring(dc, br, r, bh / 2.0);
     }

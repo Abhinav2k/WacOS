@@ -1071,6 +1071,35 @@ struct SegLiq {
     glow: comum::liquido::Spring,
     glow_at: comum::liquido::V2,
 }
+/// os ícones dos modos dentro da bolha: na cor de destaque e maiores com ela levantada (a máscara da TabBar)
+unsafe fn icones_dentro(rt: &ID2D1RenderTarget, drop: RectF, cells: &[RectF], bb: &ID2D1Brush, lift: f32) {
+    let rad = (drop.bottom - drop.top) / 2.0;
+    let Ok(g) = rt.GetFactory().and_then(|f| f.CreateRoundedRectangleGeometry(&rr(drop, rad, rad))) else { return };
+    let lp = D2D1_LAYER_PARAMETERS { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(Some(g.cast().unwrap())), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: comum::util::mat::ident(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
+    rt.PushLayer(&lp, None);
+    let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
+    let mut old = comum::util::mat::ident();
+    rt.GetTransform(&mut old);
+    for (i, c) in cells.iter().enumerate() {
+        let (cx, cy) = ((c.left + c.right) / 2.0, (c.top + c.bottom) / 2.0);
+        rt.SetTransform(&comum::util::mat::mul(&comum::util::mat::scale(1.0 + 0.18 * lift, 1.0 + 0.18 * lift, cx, cy), &old));
+        draw_tool_icon(rt, TB_V_ICONS + i, *c, bb);
+    }
+    rt.SetTransform(&old);
+    rt.PopLayer();
+}
+/// a camada que só deixa desenhar fora da bolha (o retângulo grande menos a forma dela)
+unsafe fn mascara_fora(rt: &ID2D1RenderTarget, d: RectF) -> Option<D2D1_LAYER_PARAMETERS> {
+    let f = rt.GetFactory().ok()?;
+    let rad = (d.bottom - d.top) / 2.0;
+    let dentro = f.CreateRoundedRectangleGeometry(&rr(d, rad, rad)).ok()?;
+    let tudo = f.CreateRectangleGeometry(&rf(d.left - 4000.0, d.top - 4000.0, d.right + 4000.0, d.bottom + 4000.0)).ok()?;
+    let fora = f.CreatePathGeometry().ok()?;
+    let sink = fora.Open().ok()?;
+    tudo.CombineWithGeometry(&dentro, D2D1_COMBINE_MODE_EXCLUDE, None, 0.25, &sink).ok()?;
+    sink.Close().ok()?;
+    Some(D2D1_LAYER_PARAMETERS { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(Some(fora.cast().ok()?)), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: comum::util::mat::ident(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE })
+}
 /// um vidro do rust-glass na barra do Finder: no contexto do Direct3D com o fundo desenhado à parte (a barra pode
 /// estar numa camada); no HwndRenderTarget pelo palco do liquido_gpu
 unsafe fn vidro_barra(rt: &ID2D1RenderTarget, v: &comum::liquido::Vidro, fundo: &mut dyn FnMut(&ID2D1DeviceContext)) -> bool {
@@ -1084,7 +1113,7 @@ unsafe fn vidro_barra(rt: &ID2D1RenderTarget, v: &comum::liquido::Vidro, fundo: 
 /// a seleção levantada vira a bolha clara da TabBar do rust-glass (Material::BLOB, forma esticada, luz do dedo) e
 /// os ícones dentro dela ficam na cor de destaque e maiores; os ícones perto da borda da barra entortam
 /// (BLOB_LABELS) só por dentro da barra
-unsafe fn seg_lente(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, pal: &Palette, _sel: usize, dark: bool, icon_c: Cor) {
+unsafe fn seg_lente(rt: &ID2D1RenderTarget, _b: &ID2D1SolidColorBrush, pal: &Palette, _sel: usize, dark: bool, icon_c: Cor) {
     use comum::liquido::{self, Corner, Material, Tuning, Vidro, V2};
     let Some((drop, f)) = SEG_LIQ.with(|st| st.borrow().quadro) else { return };
     let lift = f.lift.clamp(0.0, 1.0);
@@ -1129,28 +1158,24 @@ unsafe fn seg_lente(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, pal: &Pale
         if let Ok(bb) = dc.CreateSolidColorBrush(&cor, None) {
             let rt2: ID2D1RenderTarget = dc.cast().unwrap();
             let bb: ID2D1Brush = bb.cast().unwrap();
+            // a cena atrás da bolha: os ícones só por fora dela (por dentro ainda não foram desenhados)
+            let lp = mascara_fora(&rt2, drop);
+            if let Some(lp) = &lp {
+                rt2.PushLayer(lp, None);
+            }
             for (i, c) in cells.iter().enumerate() {
                 draw_tool_icon(&rt2, TB_V_ICONS + i, *c, &bb);
+            }
+            if let Some(lp) = lp {
+                rt2.PopLayer();
+                let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
             }
         }
     };
     let _ = vidro_barra(rt, &lens, &mut |dc| icones(dc, icon_c));
     // os ícones dentro da bolha: destaque e 18 % maiores com a bolha levantada
-    if let Ok(g) = rt.GetFactory().and_then(|f| f.CreateRoundedRectangleGeometry(&rr(drop, (drop.bottom - drop.top) / 2.0, (drop.bottom - drop.top) / 2.0))) {
-        let lp = D2D1_LAYER_PARAMETERS { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(Some(g.cast().unwrap())), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: comum::util::mat::ident(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
-        rt.PushLayer(&lp, None);
-        let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
-        b.SetColor(&accent);
-        let bb = br(b);
-        let mut old = comum::util::mat::ident();
-        rt.GetTransform(&mut old);
-        for (i, c) in cells.iter().enumerate() {
-            let (cx, cy) = ((c.left + c.right) / 2.0, (c.top + c.bottom) / 2.0);
-            rt.SetTransform(&comum::util::mat::mul(&comum::util::mat::scale(1.0 + 0.18 * lift, 1.0 + 0.18 * lift, cx, cy), &old));
-            draw_tool_icon(rt, TB_V_ICONS + i, *c, &bb);
-        }
-        rt.SetTransform(&old);
-        rt.PopLayer();
+    if let Ok(bb) = rt.CreateSolidColorBrush(&accent, None) {
+        icones_dentro(rt, drop, &cells, &bb.cast().unwrap(), lift);
     }
     // os rótulos entortam sozinhos, só por cima da barra (BLOB_LABELS)
     let mut m = Material::BLOB_LABELS;
@@ -1159,7 +1184,12 @@ unsafe fn seg_lente(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, pal: &Pale
     let mut warp = Vidro::new(drop, round, m).presence(lift).darkness(darkness);
     warp.light_bend = f.bend;
     warp.clip = Some(rf(bar.left + 3.5, bar.top + 3.5, bar.right - 3.5, bar.bottom - 3.5));
-    let _ = vidro_barra(rt, &warp, &mut |dc| icones(dc, icon_c));
+    let _ = vidro_barra(rt, &warp, &mut |dc| {
+        icones(dc, icon_c);
+        if let (Ok(bb), Ok(rt2)) = (dc.CreateSolidColorBrush(&accent, None), dc.cast::<ID2D1RenderTarget>()) {
+            icones_dentro(&rt2, drop, &cells, &bb.cast().unwrap(), lift);
+        }
+    });
     comum::liquido_gpu::base([0.0; 3]);
 }
 thread_local! {
@@ -1354,7 +1384,17 @@ pub unsafe fn draw_toolbar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Solid
             fill_rr(rt, b, r, rd, col(pal.hover.r, pal.hover.g, pal.hover.b, a_));
         }
         b.SetColor(&if enabled { icon_c } else { dim });
-        draw_tool_icon(rt, k, r, &bb);
+        // com a bolha levantada, os ícones dos modos só aparecem fora dela (a máscara invertida da TabBar)
+        let bolha = if liq_seg && (TB_V_ICONS..=TB_V_GALLERY).contains(&k) { SEG_LIQ.with(|st| st.borrow().quadro).filter(|q| q.1.lift > 0.003) } else { None };
+        match bolha.and_then(|(d, _)| mascara_fora(rt, d)) {
+            Some(lp) => {
+                rt.PushLayer(&lp, None);
+                draw_tool_icon(rt, k, r, &bb);
+                rt.PopLayer();
+                let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
+            }
+            None => draw_tool_icon(rt, k, r, &bb),
+        }
     }
     if liq_seg {
         seg_lente(rt, b, pal, view_idx(), dark, icon_c);

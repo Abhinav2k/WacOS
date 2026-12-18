@@ -33,6 +33,14 @@ const WM_RV_UP: u32 = WM_APP + 83;
 const PEEK: i32 = 40; // px de cada janela que ficam à mostra na borda
 const RESPONSE: f32 = 0.42;
 const DAMPING: f32 = 0.95;
+/// "Animações líquidas": as janelas saem e voltam na mola do rust-glass (SMOOTH, 0,86: passa um pouco e assenta)
+fn amortecimento() -> f32 {
+    if comum::liquido::ligado() {
+        comum::liquido::Tuning::SMOOTH.damping
+    } else {
+        DAMPING
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
@@ -335,7 +343,7 @@ fn comp_slide(k0: f32, k1: f32) {
         let Some(Some(v)) = cp.win.get(i) else { continue };
         let x: Vec<f32> = (0..K)
             .map(|k| {
-                let sp = if k == K - 1 { 1.0 } else { anim::spring(st.dur * k as f32 / (K - 1) as f32, RESPONSE, DAMPING).min(1.0) };
+                let sp = if k == K - 1 { 1.0 } else { anim::spring(st.dur * k as f32 / (K - 1) as f32, RESPONSE, amortecimento()).min(1.0) };
                 photo_x(m, lerp(k0, k1, sp))
             })
             .collect();
@@ -448,7 +456,7 @@ fn move_real(k: f32) {
     }
 }
 fn progress() -> f32 {
-    anim::spring(((anim::now() - s().t0) / 1000.0) as f32, RESPONSE, DAMPING).min(1.0)
+    anim::spring(((anim::now() - s().t0) / 1000.0) as f32, RESPONSE, amortecimento()).min(1.0)
 }
 fn step() {
     let st = s();
@@ -695,7 +703,7 @@ pub fn start() {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(overlay_proc), hInstance: hi, lpszClassName: w!("ShellRevelarCamada"), ..Default::default() });
         st.ov = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, w!("ShellRevelarCamada"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, hi, None).unwrap_or_default();
         apps::ours().push(st.ov);
-        st.dur = anim::spring_duration(RESPONSE, DAMPING).min(0.6);
+        st.dur = anim::spring_duration(RESPONSE, amortecimento()).min(0.6);
         st.uia = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok();
     }
     std::thread::spawn(|| {

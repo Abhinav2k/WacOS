@@ -2645,7 +2645,7 @@ fn transition() -> (f32, f32) {
         return (1.0, 1.0);
     }
     let now = anim::now();
-    let p = anim::painel(st.open, st.open_at, st.close_at, now); // fechar no meio da abertura: sai de onde estava
+    let p = anim::painel_classico(st.open, st.open_at, st.close_at, now); // fechar no meio da abertura: sai de onde estava
     (p.fade, p.scale)
 }
 fn push_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<&ID2D1Brush>) {
@@ -5087,6 +5087,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
         WM_MOUSEWHEEL => {
             let list_h = panel_h() - list_top();
             let dz = ((w.0 >> 16) as u16 as i16) as f32 / 120.0;
+            comum::liquido::rolar_em(h, -dz * 60.0); // a luz do vidro gira um pouco (rust-glass)
             let max = (layout() - list_h).max(0.0);
             // a roda acumula no alvo (vários cliques seguidos somam) e o passo anda até ele a cada quadro
             let pending = st.rola.filter(|(_, ult)| *ult == st.scroll).map(|(alvo, _)| alvo);

@@ -397,8 +397,49 @@ pub fn luz_passo() -> bool {
 }
 /// o vetor unitário para a luz: [sen a, −cos a]
 pub fn luz() -> [f32; 2] {
-    let a = LUZ.with(|l| l.borrow().angulo.value);
+    let a = luz_angulo();
     [a.sin(), -a.cos()]
+}
+/// o ângulo da luz agora (rad)
+pub fn luz_angulo() -> f32 {
+    LUZ.with(|l| l.borrow().angulo.value)
+}
+thread_local! {
+    /// as janelas que rolaram e são redesenhadas enquanto a luz gira; o relógio dos quadros da luz
+    static ROLARAM: std::cell::RefCell<([isize; 8], usize, usize)> = const { std::cell::RefCell::new(([0; 8], 0, 0)) };
+}
+/// a rolagem de uma janela andou `pontos`: gira a luz (add_scroll_energy) e redesenha `janela` até ela assentar
+pub fn rolar_em(janela: windows::Win32::Foundation::HWND, pontos: f32) {
+    if !ligado() {
+        return;
+    }
+    rolar(pontos);
+    ROLARAM.with(|r| {
+        let mut r = r.borrow_mut();
+        let h = janela.0 as isize;
+        if h != 0 && !r.0[..r.1].contains(&h) && r.1 < 8 {
+            let n = r.1;
+            r.0[n] = h;
+            r.1 += 1;
+        }
+        if r.2 == 0 {
+            r.2 = unsafe { windows::Win32::UI::WindowsAndMessaging::SetTimer(None, 0, 16, Some(tique_luz)) };
+        }
+    });
+}
+unsafe extern "system" fn tique_luz(_: windows::Win32::Foundation::HWND, _: u32, id: usize, _: u32) {
+    let mexe = luz_passo();
+    ROLARAM.with(|r| {
+        let mut r = r.borrow_mut();
+        for &h in &r.0[..r.1] {
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(windows::Win32::Foundation::HWND(h as *mut _), None, false);
+        }
+        if !mexe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(None, id);
+            r.1 = 0;
+            r.2 = 0;
+        }
+    });
 }
 
 // ================= Toque (widgets/press.rs)
@@ -1022,11 +1063,14 @@ pub struct Vidro {
     pub esconder: f32,
     /// recorte em pontos (o vidro só aparece dentro), como o clip/máscara do Painter
     pub clip: Option<RectF>,
+    /// o ângulo da luz virtual quando o vidro foi montado (rad; 0 = de cima): parte do vidro, então a peça é
+    /// redesenhada enquanto a luz gira
+    pub luz: f32,
 }
 impl Vidro {
     pub fn new(rect: RectF, corner: Corner, material: Material) -> Self {
         let f = Forma { rect, corner, tint: None };
-        Self { formas: [f; MAX_FORMAS], n: 1, material, fuse: 12.0, presence: 1.0, darkness: 0.0, shadow_boost: 0.0, brightness: 0.0, light_bend: 0.0, glow: None, camada: false, esconder: 0.0, clip: None }
+        Self { formas: [f; MAX_FORMAS], n: 1, material, fuse: 12.0, presence: 1.0, darkness: 0.0, shadow_boost: 0.0, brightness: 0.0, light_bend: 0.0, glow: None, camada: false, esconder: 0.0, clip: None, luz: luz_angulo() }
     }
     /// soma uma forma que se funde com as outras quando chegam perto
     pub fn com(mut self, rect: RectF, corner: Corner, tint: Option<Cor4>) -> Self {

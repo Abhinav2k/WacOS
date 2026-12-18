@@ -447,6 +447,44 @@ fn paint_leopard() {
     }
     ui::gpu_end(&mut st.s);
 }
+thread_local! {
+    static SEL_LIQ: std::cell::RefCell<(comum::liquido::Thumb, comum::liquido::Relogio, Option<usize>)> = std::cell::RefCell::new(Default::default());
+}
+const T_LIQ: usize = 0x5E1;
+/// a bolha do escolhido agora (retângulo e o quadro do Thumb) e o relógio dos quadros enquanto ela anda
+fn sel_liquida(sel: usize, pitch: f32, tile: f32, top: f32) -> (RectF, comum::liquido::ThumbFrame) {
+    let x0 = apps_row_left();
+    let alvo = x0 + sel as f32 * pitch + tile / 2.0;
+    let (pos, f) = SEL_LIQ.with(|e| {
+        let mut e = e.borrow_mut();
+        let dt = e.1.dt();
+        if e.2.is_none() {
+            e.0.pos.set(alvo - x0);
+        } else if e.2 != Some(sel) && e.0.lift.value < 0.3 {
+            e.0.lift.value = 0.31;
+        }
+        e.2 = Some(sel);
+        let flex = comum::liquido::ThumbFlex::BLOB.liquid(comum::liquido::Material::BLOB.liquidity);
+        let k = tile / 54.0;
+        let f = e.0.step_flex(dt, alvo - x0, comum::liquido::Tuning::new(0.30, 0.90), false, comum::liquido::v2(tile, tile), comum::liquido::v2(tile * 1.07 + 4.0 * k, tile * 1.07 + 4.0 * k), flex);
+        if !f.movendo {
+            e.1.parar();
+        }
+        (e.0.pos.value, f)
+    });
+    unsafe {
+        if f.movendo {
+            SetTimer(s().wnd, T_LIQ, 16, None);
+        } else {
+            let _ = KillTimer(s().wnd, T_LIQ);
+        }
+    }
+    (comum::liquido::thumb_rect(comum::liquido::v2(x0 + pos, top + tile / 2.0), &f, 1.0), f)
+}
+/// o seletor fechou: a bolha começa de novo no lugar na próxima vez
+fn sel_liquida_zera() {
+    SEL_LIQ.with(|e| *e.borrow_mut() = Default::default());
+}
 fn paint() {
     let st = s();
     if !st.visible {
@@ -482,10 +520,20 @@ fn paint() {
             br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.14) } else { col(1.0, 1.0, 1.0, 0.35) });
             dc.DrawRoundedRectangle(&comum::rr(rf(0.5, 0.5, pw - 0.5, ph - 0.5), r - 0.5, r - 0.5), &br, 1.0, None);
         }
+        // "Animações líquidas": o escolhido anda como a bolha da TabBar do rust-glass (pula para a lente na troca, estica
+        // na viagem e assenta sem tremer); a lente BLOB vem depois dos ícones, dobrando-os
+        let liq = tahoe && comum::liquido::ligado();
+        let bolha = if liq && st.sel < st.list.len() { Some(sel_liquida(st.sel, m.pitch, m.tile, m.pad_top)) } else { None };
+        if let Some((r_, _)) = bolha {
+            let tr_ = (r_.bottom - r_.top).min(r_.right - r_.left) * 0.26;
+            br.SetColor(&if dark { col(0.0, 0.0, 0.0, 0.34) } else { col(0.0, 0.0, 0.0, 0.14) });
+            dc.FillRoundedRectangle(&comum::rr(r_, tr_, tr_), &br);
+        }
         for i in 0..st.list.len() {
             let x = apps_row_left() + i as f32 * m.pitch;
             let tile = rf(x, m.pad_top, x + m.tile, m.pad_top + m.tile);
-            if i == st.sel && tahoe {
+            if liq {
+            } else if i == st.sel && tahoe {
                 // Tahoe: o escolhido num quadrado MAIS ESCURO e translúcido, cantos de ~26% e um fio claro
                 let tr_ = (tile.right - tile.left) * 0.26;
                 br.SetColor(&if dark { col(0.0, 0.0, 0.0, 0.34) } else { col(0.0, 0.0, 0.0, 0.14) });
@@ -503,6 +551,15 @@ fn paint() {
             draw_icon(&dc, i, tile, 0.805);
             if i == st.sel && st.list[i].n > 1 {
                 chevron(&dc, &br, tile, st.janelas, dark);
+            }
+        }
+        if let Some((r_, f)) = bolha {
+            let lift = f.lift.clamp(0.0, 1.0);
+            if lift > 0.003 {
+                let round = comum::liquido::Corner::Stretched { base: f.base, power: comum::liquido::lerp(2.18, 2.3, lift) };
+                let mut g = comum::liquido::Vidro::new(r_, round, comum::liquido::Material::BLOB).presence(lift).darkness(dark as u32 as f32);
+                g.light_bend = f.bend;
+                let _ = comum::liquido_gpu::desenhar(&dc, &g, comum::liquido_gpu::Fundo::Alvo, 0);
             }
         }
         if let Some(e) = st.list.get(st.sel) {
@@ -614,6 +671,7 @@ fn reposition() {
     paint(); // o paint() reajusta o vidro do fundo ao tamanho novo
 }
 fn hide() {
+    sel_liquida_zera();
     let st = s();
     unsafe {
         let _ = KillTimer(st.wnd, T_SHOW);
@@ -784,6 +842,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             return LRESULT(0);
         }
         WM_TIMER => {
+            if w_.0 == T_LIQ {
+                paint(); // a bolha do escolhido andando
+                return LRESULT(0);
+            }
             if w_.0 == T_SHOW {
                 let _ = KillTimer(h, T_SHOW);
                 show();

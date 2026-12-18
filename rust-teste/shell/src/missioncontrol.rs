@@ -2123,15 +2123,29 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                 let now = anim::now();
                 let dt = ((now - st.scrub_last_ms) / 1000.0).clamp(0.001, 0.05) as f32;
                 st.scrub_last_ms = now;
-                let omega = 22.0f32;
-                let dist = st.scrub_p - target;
-                let c = st.scrub_vel + omega * dist;
-                let dec = (-omega * dt).exp();
-                let next = (dist + c * dt) * dec;
-                st.scrub_vel = (c - omega * (dist + c * dt)) * dec;
-                st.scrub_p = target + next;
+                let next;
+                let parou;
+                if comum::liquido::ligado() && !anim::reduce_motion() {
+                    // "Animações líquidas": a mola do rust-glass recebe a velocidade do dedo ao soltar (SMOOTH)
+                    let mut m = comum::liquido::Spring::new(st.scrub_p);
+                    m.velocity = st.scrub_vel;
+                    parou = !m.step_within(target, comum::liquido::Tuning::SMOOTH, dt, 0.002);
+                    st.scrub_p = m.value;
+                    st.scrub_vel = m.velocity;
+                    next = st.scrub_p - target;
+                } else {
+                    let omega = 22.0f32;
+                    let dist = st.scrub_p - target;
+                    let c = st.scrub_vel + omega * dist;
+                    let dec = (-omega * dt).exp();
+                    next = (dist + c * dt) * dec;
+                    st.scrub_vel = (c - omega * (dist + c * dt)) * dec;
+                    st.scrub_p = target + next;
+                    parou = next.abs() < 0.002 && st.scrub_vel.abs() < 0.02;
+                }
                 paint();
-                if next.abs() < 0.002 && st.scrub_vel.abs() < 0.02 {
+                let _ = next;
+                if parou {
                     st.scrub_settle_target = None;
                     st.scrub_p = target;
                     st.scrub_vel = 0.0;
