@@ -558,11 +558,20 @@ pub fn reload() {
     let (foco, ancora) = (item_path(s().focus), item_path(s().anchor));
     read_folder();
     let keys: HashSet<String> = s().all.iter().map(|e| e.key()).collect();
-    let gone: Vec<String> = s().images.keys().filter(|k| !keys.contains(*k)).cloned().collect();
+    let current = |key: &str| {
+        let base = match key.rsplit_once('|') {
+            Some((base, "G" | "Q" | "I")) => base,
+            _ => key,
+        };
+        keys.contains(base)
+    };
+    let gone: Vec<String> = s().images.keys().filter(|k| !current(k)).cloned().collect();
     for k in gone {
         s().images.remove(&k); // descarta miniaturas de arquivos que mudaram
-        s().requested.remove(&k);
+        s().img_born.remove(&k);
     }
+    s().requested.retain(|k| current(k));
+    s().kinds.retain(|k, _| current(k));
     s().items.clear();
     apply_filter();
     for e in s().items.iter_mut() {

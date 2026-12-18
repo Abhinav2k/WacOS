@@ -194,9 +194,8 @@ pub fn ql_image(e: &Entry) -> Option<ID2D1Bitmap> {
     }
     // versão grande só para o Quick Look (~1600 px), pedida na primeira vez; a de 512 px aparece enquanto ela carrega
     let ql = format!("{}|Q", e.key());
-    if !s().requested.contains(&ql) {
-        s().requested.insert(ql.clone());
-        crate::request_thumb(&e.path, &ql, (1600.0 * s().scale).round() as i32);
+    if !s().images.contains_key(&ql) && !s().kinds.contains_key(&ql) {
+        crate::request_thumb(&e.path, &ql, (1600.0 * s().scale).round() as i32, true);
     }
     for key in [ql, format!("{}|G", e.key()), e.key()] {
         if s().kinds.contains_key(&key) { continue; }

@@ -1381,3 +1381,4 @@
 { L"Entrada", L"Input" },
 { L"Só a tecla Windows", L"Windows key only" },
 { L"Com Só a tecla Windows, apertar a tecla Windows abre o Spotlight no lugar do Launchpad.", L"With Windows key only, pressing the Windows key opens Spotlight instead of Launchpad." },
+{ L"Cache de miniaturas", L"Thumbnail Cache" },

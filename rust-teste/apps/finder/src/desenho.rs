@@ -1365,6 +1365,14 @@ pub fn dim_color(mut c: D2D1_COLOR_F, hidden: bool, factor: f32) -> D2D1_COLOR_F
     }
     c
 }
+fn thumbnail_in_view(rect: RectF) -> bool {
+    if s().thumb_frame.is_none() {
+        return true;
+    }
+    let content = content_rect();
+    rect.right > content.left && rect.left < content.right && rect.bottom > content.top && rect.top < content.bottom
+}
+
 unsafe fn draw_entry_icon_raw(rt: &ID2D1RenderTarget, e: &Entry, ir: RectF, b: &ID2D1SolidColorBrush) {
     let tahoe = s().tahoe;
     if e.dir && is_drive_root(&e.path) {
@@ -1405,9 +1413,13 @@ unsafe fn draw_entry_icon_raw(rt: &ID2D1RenderTarget, e: &Entry, ir: RectF, b: &
             }
             draw_document(rt, ir, &e.name, b);
         }
-    } else if !s().requested.contains(&key) {
-        s().requested.insert(key.clone());
-        crate::request_thumb(&e.path, &key, (thumb_bucket() as f32 * s().scale).round() as i32);
+    } else {
+        if thumbnail_in_view(ir) {
+            crate::request_thumb(&e.path, &key, (thumb_bucket() as f32 * s().scale).round() as i32, false);
+        }
+        if s().thumbnail_cache {
+            draw_document(rt, ir, &e.name, b);
+        }
     }
 }
 pub unsafe fn draw_entry_icon(rt: &ID2D1RenderTarget, e: &Entry, ir: RectF, b: &ID2D1SolidColorBrush) {
@@ -1460,11 +1472,14 @@ pub unsafe fn draw_big_icon_raw(rt: &ID2D1RenderTarget, e: &Entry, bx: RectF, b:
             rt.DrawBitmap(&bmp, Some(&rf(cx - w_ / 2.0, cy - h / 2.0, cx + w_ / 2.0, cy + h / 2.0)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
             return;
         }
-        if !s().requested.contains(&q) {
-            s().images.retain(|k, _| !k.ends_with("|Q"));
+        if !s().requested.contains(&q) && !s().kinds.contains_key(&q) {
+            let old: Vec<_> = s().images.keys().filter(|k| k.ends_with("|Q")).cloned().collect();
+            for key in old {
+                s().images.remove(&key);
+                s().img_born.remove(&key);
+            }
             s().requested.retain(|k| !k.ends_with("|Q"));
-            s().requested.insert(q.clone());
-            crate::request_thumb(&e.path, &q, 2560);
+            crate::request_thumb(&e.path, &q, 2560, true);
         }
     }
     if let Some(Some(bmp)) = crate::image_for(&big) {
@@ -1481,9 +1496,8 @@ pub unsafe fn draw_big_icon_raw(rt: &ID2D1RenderTarget, e: &Entry, bx: RectF, b:
     }
     draw_entry_icon_raw(rt, e, bx, b); // enquanto não chega (ou se não houver miniatura)
     let doc = matches!(s().kinds.get(&e.key()), Some(thumbs::Kind::Document | thumbs::Kind::Folder)) || s().kinds.contains_key(&big);
-    if !doc && !s().requested.contains(&big) {
-        s().requested.insert(big.clone());
-        crate::request_thumb(&e.path, &big, (512.0 * s().scale).round() as i32);
+    if !doc && (s().ql || thumbnail_in_view(bx)) {
+        crate::request_thumb(&e.path, &big, (512.0 * s().scale).round() as i32, true);
     }
 }
 pub unsafe fn draw_big_icon(rt: &ID2D1RenderTarget, e: &Entry, bx: RectF, b: &ID2D1SolidColorBrush) {
