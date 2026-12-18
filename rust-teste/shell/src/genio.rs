@@ -68,6 +68,8 @@ struct Anim {
     escala: bool,
     /// s: DURATION vezes a velocidade das animações (anim_velocidade), fixa durante a animação
     dur: f32,
+    /// onde a animação começa (0 = na tela, 1 = no Dock): uma volta no meio sai de onde a outra estava
+    inicio: f32,
 }
 #[derive(Clone, Copy)]
 struct Lembrada {
@@ -1206,8 +1208,7 @@ fn comp_start(h: HWND) -> bool {
                 let (mut fades, mut fades2, mut low) = (false, false, false);
                 for k in 0..K {
                     let t = k as f32 / (K - 1) as f32;
-                    let u = if escala { anim::ease(t) } else { t };
-                    let pp = if restore { 1.0 - u } else { u };
+                    let pp = progresso(ritmo(t, escala, s().a.dur), restore, s().a.inicio);
                     let (mut l0, mut r0, ya, _) = strip_at(pp, v0, v0);
                     let (mut l1, mut r1, yb, _) = strip_at(pp, v1, v1);
                     l0 -= ovr.left as f32;
@@ -1304,8 +1305,7 @@ fn comp_start(h: HWND) -> bool {
         let op: Vec<f32> = (0..K)
             .map(|k| {
                 let t = k as f32 / (K - 1) as f32;
-                let u = if escala { anim::ease(t) } else { t };
-                let pp = if restore { 1.0 - u } else { u };
+                let pp = progresso(ritmo(t, escala, s().a.dur), restore, s().a.inicio);
                 fade_of(pp)
             })
             .collect();
@@ -1457,6 +1457,27 @@ unsafe extern "system" fn comp_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
     DefWindowProcW(h, m, w_, l)
 }
 // ---------------------------------------------------------------- motor antigo: uma faixa de cada vez, quadro a quadro
+/// o tempo da animação (0..1) virado em progresso: com as "Animações líquidas" uma mola do rust-glass sem quique
+/// (criticamente amortecida, período = a duração), senão a curva de sempre
+fn ritmo(t: f32, escala: bool, dur: f32) -> f32 {
+    if comum::liquido::ligado() && !anim::reduce_motion() {
+        let d = dur.max(0.05);
+        return (anim::spring(t.clamp(0.0, 1.0) * d, d, 1.0) / anim::spring(d, d, 1.0)).min(1.0);
+    }
+    if escala {
+        anim::ease(t)
+    } else {
+        t
+    }
+}
+/// 0 = janela na tela, 1 = no Dock, saindo de `inicio`
+fn progresso(u: f32, restore: bool, inicio: f32) -> f32 {
+    if restore {
+        inicio * (1.0 - u)
+    } else {
+        inicio + (1.0 - inicio) * u
+    }
+}
 fn frame() {
     let st = s();
     if st.a.settle_at > 0.0 {
@@ -1466,8 +1487,7 @@ fn frame() {
         return;
     }
     let t = (((anim::now() - st.a.t0) / 1000.0) as f32 / st.a.dur.max(0.05)).min(1.0);
-    let u = if st.a.escala { anim::ease(t) } else { t };
-    let p = if st.a.restore { 1.0 - u } else { u }; // 0 = janela na tela, 1 = no Dock
+    let p = progresso(ritmo(t, st.a.escala, st.a.dur), st.a.restore, st.a.inicio); // 0 = janela na tela, 1 = no Dock
     if st.a.restore && t >= 0.4 {
         real_back(); // volta cedo, escondida: tem tempo de redesenhar
     }
@@ -1677,6 +1697,13 @@ fn start(h: HWND, slot: RECT, restore: bool) {
     let st = s();
     // a faixa só some depois da foto (comp_start): escondida antes, a foto saía sem ela e o gênio mostrava a
     // barra de título do próprio app (iCloud, 14/12/2026). No motor antigo ela some logo abaixo, antes das faixas
+    // "Animações líquidas": minimizar e voltar no meio da outra sai de onde ela estava (interrompível)
+    let volta = if st.running && st.a.target == h && st.a.restore != restore && comum::liquido::ligado() {
+        let t = (((anim::now() - st.a.t0) / 1000.0) as f32 / st.a.dur.max(0.05)).min(1.0);
+        Some(progresso(ritmo(t, st.a.escala, st.a.dur), st.a.restore, st.a.inicio))
+    } else {
+        None
+    };
     if st.running {
         // uma de cada vez
         if c().active {
@@ -1713,7 +1740,7 @@ fn start(h: HWND, slot: RECT, restore: bool) {
     }
     let escala = shell::setting("minimizar_efeito", "genio") == "escala";
     GENIO_ALVO.store(h.0 as isize, std::sync::atomic::Ordering::Relaxed);
-    st.a = Anim { target: h, win: vis, slot, src, restore, inset, maxed, escala, dur: DURATION * anim::velocidade(), n: ((vis.bottom - vis.top) / 5).clamp(24, MAX_STRIPS), ..Default::default() };
+    st.a = Anim { target: h, win: vis, slot, src, restore, inset, maxed, escala, dur: DURATION * anim::velocidade(), n: ((vis.bottom - vis.top) / 5).clamp(24, MAX_STRIPS), inicio: volta.unwrap_or(if restore { 1.0 } else { 0.0 }), ..Default::default() };
     let motor = shell::setting("genio_motor", "composicao");
     if !escala && motor == "gpu" && comp_init(shell::inst()) && crate::genio_gpu::start(shell::inst(), h, st.ov_rect, restore) {
         return;
