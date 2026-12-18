@@ -1060,6 +1060,65 @@ pub fn text_width(t: &str, tf: &IDWriteTextFormat) -> f32 {
         m.widthIncludingTrailingWhitespace
     }
 }
+/// o estado da pílula dos modos de visão (Thumb do rust-glass)
+#[derive(Default)]
+struct SegLiq {
+    thumb: comum::liquido::Thumb,
+    rel: comum::liquido::Relogio,
+    sel: Option<usize>,
+}
+thread_local! {
+    static SEG_LIQ: std::cell::RefCell<SegLiq> = std::cell::RefCell::new(SegLiq::default());
+}
+/// a pílula do modo atual andando entre os quatro botões (widgets/segmented.rs): toque = pulo para dentro da lente,
+/// segurado = levantada e esticando, solta = assenta na mola. false = algum botão escondido (o desenho de sempre)
+unsafe fn seg_liquido(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, pal: &Palette, sel: usize, dark: bool) -> bool {
+    use comum::liquido::{v2, Tuning};
+    let cells: Vec<RectF> = (0..4).map(|i| tool_rect(TB_V_ICONS + i)).collect();
+    if cells.iter().any(|c| c.right <= c.left) {
+        return false;
+    }
+    let ox = cells[0].left;
+    let h = cells[0].bottom - cells[0].top;
+    let k = h / 34.0;
+    let cx = |i: usize| (cells[i].left + cells[i].right) * 0.5 - ox;
+    let pt_ = s().press_tool;
+    let held = pt_ >= TB_V_ICONS as i32 && pt_ <= TB_V_GALLERY as i32 && comum::windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x01) as u16 & 0x8000 != 0;
+    let (pos, f) = SEG_LIQ.with(|st| {
+        let mut st = st.borrow_mut();
+        let dt = st.rel.dt();
+        let mudou = st.sel.is_some_and(|x| x != sel);
+        if st.sel.is_none() {
+            st.thumb.pos.set(cx(sel.min(3)));
+        }
+        st.sel = Some(sel);
+        if mudou && st.thumb.lift.value < 0.3 {
+            st.thumb.lift.value = 0.31;
+        }
+        let cw = cells[sel.min(3)].right - cells[sel.min(3)].left;
+        let inset = 0.5 * k;
+        let f = st.thumb.step(dt, cx(sel.min(3)), Tuning::new(0.36, 0.80), held, v2(cw, h - 2.0 * inset), v2(cw * 1.07 + 4.0 * k, h * 1.34));
+        if !f.movendo {
+            st.rel.parar();
+        }
+        (st.thumb.pos.value, f)
+    });
+    if f.movendo {
+        crate::invalidate();
+    }
+    let r = comum::liquido::thumb_rect(v2(ox + pos, (cells[0].top + cells[0].bottom) * 0.5), &f, 1.0);
+    let lift = f.lift.clamp(0.0, 1.0);
+    let clear = comum::liquido::lerp(0.68, 0.92, comum::liquido::tinta_acima_do_padrao());
+    let a_ = (if dark { 0.14 } else { 0.08 }) * comum::liquido::lerp(1.0, clear, lift) + 0.10 * lift;
+    let rd = (r.bottom - r.top) / 2.0;
+    fill_rr(rt, b, r, rd, col(pal.hover.r, pal.hover.g, pal.hover.b, a_));
+    if lift > 0.01 {
+        // a borda da lente levantada
+        b.SetColor(&col(1.0, 1.0, 1.0, 0.45 * lift));
+        rt.DrawRoundedRectangle(&rr(rf(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5), rd - 0.5, rd - 0.5), b, 1.0, None);
+    }
+    true
+}
 pub unsafe fn draw_toolbar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1SolidColorBrush) {
     let dark = s().dark;
     let dim = if dark { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.18) };
@@ -1154,6 +1213,8 @@ pub unsafe fn draw_toolbar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Solid
         }
     }
     let view = s().view;
+    // "Animações líquidas": a pílula dos modos de visão anda como o Segmented do rust-glass (mola, pulo para a lente)
+    let liq_seg = tahoe && !leo && wide_toolbar() && comum::liquido::ligado() && seg_liquido(rt, b, pal, view_idx(), dark);
     for k in 0..TB_COUNT {
         if k == TB_SEARCH && search_expanded() {
             continue;
@@ -1184,7 +1245,7 @@ pub unsafe fn draw_toolbar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Solid
             draw_tool_icon(rt, k, r, &bb);
             continue;
         }
-        if current || (enabled && s().hover_tool == k as i32) {
+        if (current && !liq_seg) || (!current && enabled && s().hover_tool == k as i32) {
             let mut a_ = if current { 0.06 } else { pal.hover.a * if s().press_tool == k as i32 { 2.0 } else { 1.0 } };
             if tahoe && current {
                 a_ = if dark { 0.14 } else { 0.08 }; // segmento escolhido: pílula dentro da cápsula
