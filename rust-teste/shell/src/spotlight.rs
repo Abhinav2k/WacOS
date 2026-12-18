@@ -2850,7 +2850,22 @@ pub fn paint() {
             let ca = 1.0 - morph_t();
             let cdx = pw - pill_w();
             let mut pcs = Vec::new();
-            if goo_animating() && ca > 0.04 {
+            if comum::liquido::ligado() && !liquid::leopard() {
+                // "Animações líquidas": a cápsula e os quatro círculos são um vidro só do rust-glass (SplitButton): as
+                // formas se fundem por mínimo suave como gotas; a atração só existe enquanto elas se mexem
+                use comum::liquido::{Corner, Material, Vidro};
+                let cap = rf(0.0, 0.0, cw, h);
+                let mut v = Vidro::new(cap, Corner::Capsule, Material::REGULAR).darkness(ui::dark() as u32 as f32);
+                if ca > 0.04 && (st.reveal || goo_animating()) {
+                    for i in 0..4 {
+                        let c = circle_now(i, cdx);
+                        let (cx, cy, r) = ((c.left + c.right) / 2.0, (c.top + c.bottom) / 2.0, (c.right - c.left) / 2.0 * ca);
+                        v = v.com(rf(cx - r, cy - r, cx + r, cy + r), Corner::Capsule, None);
+                    }
+                }
+                v.fuse = if goo_animating() { 22.0 } else { 0.0 };
+                pcs.push(backdrop::Piece { r: rf(0.0, 0.0, st.w * k, h * k), radius: h / 2.0 * k, camadas: vec![backdrop::Camada::Vidro(v, 0)], ..Default::default() });
+            } else if goo_animating() && ca > 0.04 {
                 let mut g = backdrop::Piece { r: rf(0.0, 0.0, st.w * k, h * k), radius: h / 2.0 * k, goo: true, cap: rf(0.0, 0.0, cw * k, h * k), cap_r: h / 2.0 * k, broken: st.broken, ..Default::default() };
                 for i in 0..4 {
                     let c = circle_now(i, cdx);
