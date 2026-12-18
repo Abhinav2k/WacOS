@@ -12,7 +12,11 @@
 //!    CommandLink_N, FootnoteText). A resposta do TaskDialog volta pelas mensagens documentadas dele
 //!    (TDM_CLICK_RADIO_BUTTON, TDM_CLICK_VERIFICATION, TDM_CLICK_BUTTON com o id); a das outras, pelo Invoke e pelo
 //!    Toggle da UI Automation nos elementos originais.
-//! A original sai da tela e fica esperando; se ela some sozinha, o alerta some junto. E as perguntas do próprio Shell
+//! A original sai da tela e fica esperando; se ela some sozinha, o alerta some junto.
+//! Sem atraso: a DLL das janelas (dentro do programa) deixa a caixa invisível no fim do WM_INITDIALOG, antes de ela
+//! aparecer, e pergunta ao alerta na hora (ShellAlertaNovo); sem a DLL, a caixa fica invisível no EVENT_OBJECT_CREATE e
+//! o alerta é montado já no EVENT_OBJECT_SHOW, sem passar por outra mensagem. O alerta de outro programa aparece inteiro
+//! no 1º quadro, e o log registra quantos ms ele levou desde que a caixa nasceu. E as perguntas do próprio Shell
 //! (Esvaziar Lixeira, Desligar...). Desenhos do Sequoia, do Tahoe (macOS 26), do Golden Gate (macOS 27) e do Leopard.
 #![allow(dead_code)]
 
@@ -188,6 +192,11 @@ struct S {
     lendo: Vec<(isize, u32, RECT)>,
     /// o fundo escuro (Shell_Dim) que a "Este app não pode ser executado" põe na tela, tirado junto com ela
     dims: Vec<(isize, isize)>,
+    /// quando cada caixa nasceu (anim::now): o 1º quadro do alerta registra a demora
+    nascidos: Vec<(isize, f64)>,
+    /// caixas que o alerta viu e deixou para o Windows (dialogs.rs não passa o véu delas para cá)
+    recusadas: Vec<isize>,
+    hook_fg: HWINEVENTHOOK,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn g() -> &'static mut S {
@@ -1095,6 +1104,20 @@ fn sombra_com(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k:
         }
         let (sigma, dy, amount, r) = (22.0 * k, 12.0 * k, if ui::dark() { 0.55 } else { 0.30 }, radius * k);
         let m = (70.0 * k) as i32;
+        // o mesmo tamanho da última vez: só muda o lugar e a opacidade (o desenho pixel a pixel custava milissegundos
+        // antes do 1º quadro)
+        static FEITAS: Global<Vec<(isize, [i32; 5])>> = Global::new(Vec::new());
+        let chave = [w_, h, (k * 1000.0) as i32, (radius * 100.0) as i32, ui::dark() as i32];
+        let feitas = FEITAS.get();
+        if feitas.iter().any(|x| x.0 == slot.0 as isize && x.1 == chave) {
+            let pos = POINT { x: x - m, y: y - m };
+            let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (alfa.clamp(0.0, 1.0) * 255.0).round() as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let _ = UpdateLayeredWindow(*slot, None, Some(&pos), None, None, None, COLORREF(0), Some(&bf), ULW_ALPHA);
+            let _ = SetWindowPos(*slot, abaixo, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            return;
+        }
+        feitas.retain(|x| x.0 != slot.0 as isize);
+        feitas.push((slot.0 as isize, chave));
         let (ww, hh) = (w_ + 2 * m, h + 2 * m + dy as i32);
         let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: ww, biHeight: -hh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
         let mem = CreateCompatibleDC(None);
@@ -1551,6 +1574,7 @@ fn tira_da_tela(dlg: HWND) -> Option<RECT> {
 fn take(dlg: HWND) {
     let st = g();
     if aberto() {
+        recusa(dlg);
         return;
     }
     // os textos direto dos Static da janela (a UI Automation voltava vazia nas caixas de mensagem do Ableton); uma linha
@@ -1648,6 +1672,9 @@ fn take(dlg: HWND) {
         if let Some(wr) = tira_da_tela(dlg) {
             show((wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2);
         }
+        unsafe {
+            let _ = SetPropW(dlg, w!("ShellAlertaPego"), HANDLE(1 as *mut _));
+        }
         log!("alertas: confirmação de substituir no alerta do Mac ({name}{})", if st.task_dlg { ", TaskDialog" } else { "" });
         return;
     }
@@ -1664,6 +1691,7 @@ fn take(dlg: HWND) {
     if q.is_empty() {
         // não é a confirmação que conhecemos: fica a do Windows
         log!("alertas: confirmação não reconhecida ({} textos)", texts.len());
+        recusa(dlg);
         return;
     }
     let lq = q.to_lowercase();
@@ -1696,6 +1724,9 @@ fn take(dlg: HWND) {
     set_icon("");
     if let Some(wr) = tira_da_tela(dlg) {
         show((wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2);
+    }
+    unsafe {
+        let _ = SetPropW(dlg, w!("ShellAlertaPego"), HANDLE(1 as *mut _));
     }
     log!("alertas: confirmação do Explorer no alerta do Mac ({})", st.title);
 }
@@ -1841,7 +1872,13 @@ fn take_message(dlg: HWND, cedo: bool) -> bool {
         return false; // não deixou mexer (elevado)
     };
     let n = btns.len();
+    unsafe {
+        let _ = SetPropW(dlg, w!("ShellAlertaPego"), HANDLE(1 as *mut _));
+    }
     if !perguntar(p, dlg, Some(((wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2)), f, fa) {
+        unsafe {
+            let _ = RemovePropW(dlg, w!("ShellAlertaPego"));
+        }
         devolve(dlg);
         return false;
     }
@@ -2158,7 +2195,12 @@ unsafe fn ler_uia(u: &IUIAutomation, dlg: HWND) -> Option<Lido> {
         let ini = p.opcoes.iter().map(|o| o.marcado).collect();
         return Some(Lido { p, volta: Volta::Task { ids, radios, ini }, tipo: "TaskDialog" });
     }
-    // as outras (a "Este app não pode ser executado no PC"): os textos, os botões e as opções que houver
+    // as outras (a "Este app não pode ser executado no PC"): os textos, os botões e as opções que houver; com campo,
+    // lista, árvore ou abas é um formulário, e fica o do Windows
+    let formulario = [UIA_EditControlTypeId, UIA_ComboBoxControlTypeId, UIA_ListControlTypeId, UIA_TreeControlTypeId, UIA_TabControlTypeId, UIA_DocumentControlTypeId, UIA_DataGridControlTypeId];
+    if els.iter().any(|e| formulario.iter().any(|t| t.0 == e.tipo)) {
+        return None;
+    }
     let textos: Vec<&El> = els.iter().filter(|e| e.tipo == UIA_TextControlTypeId.0 && !e.nome.trim().is_empty()).collect();
     let ti = textos.iter().position(|e| e.id == "Title" || e.id == "MainInstruction").unwrap_or(0);
     p.titulo = textos.get(ti).map(|e| e.nome.clone()).unwrap_or_else(|| caption(dlg));
@@ -2363,16 +2405,17 @@ fn show_em(mut cx: i32, mut cy: i32, animar: bool) {
         let _ = SetWindowPos(st.back, st.wnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         shadow_show(x, y, wpx, hpx, k, alert_r());
         let _ = ShowWindow(st.wnd, SW_SHOW);
-        ui::frame_clock(st.wnd, WM_AL_FRAME, true);
-        let fg = GetForegroundWindow();
-        let ft = if fg.0.is_null() { 0 } else { GetWindowThreadProcessId(fg, None) };
-        let me = GetCurrentThreadId();
-        let att = ft != 0 && ft != me && AttachThreadInput(me, ft, true).as_bool();
-        let _ = SetForegroundWindow(st.wnd);
-        let _ = SetFocus(st.wnd);
-        if att {
-            let _ = AttachThreadInput(me, ft, false);
+        let k_ = st.target.0 as isize;
+        if let Some(p) = st.nascidos.iter().position(|x| x.0 == k_ && k_ != 0) {
+            let (_, t0) = st.nascidos.remove(p);
+            // (programa de 32 bits: o instante chega cortado no lParam e não dá para medir)
+            let d = anim::now() - t0;
+            if (0.0..10000.0).contains(&d) {
+                log!("alertas: 1º quadro do alerta {d:.1} ms depois de a caixa nascer");
+            }
         }
+        ui::frame_clock(st.wnd, WM_AL_FRAME, true);
+        traz_para_frente();
         if !st.target.0.is_null() {
             SetTimer(st.wnd, 1, 300, None); // a original sumiu? o alerta some junto
         }
@@ -2570,22 +2613,162 @@ fn sis() -> &'static TextosSis {
 fn comeca_com(l: &str, v: &[String]) -> bool {
     v.iter().any(|p| l.starts_with(p.as_str()))
 }
-unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
-    if obj != OBJID_WINDOW.0 || h.0.is_null() || GetAncestor(h, GA_ROOT) != h {
+/// o alerta volta para a frente (a original escondida pegou o foco ao aparecer, depois do alerta)
+fn traz_para_frente() {
+    let st = g();
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg == st.wnd {
+            return;
+        }
+        let ft = if fg.0.is_null() { 0 } else { GetWindowThreadProcessId(fg, None) };
+        let me = GetCurrentThreadId();
+        let att = ft != 0 && ft != me && AttachThreadInput(me, ft, true).as_bool();
+        let _ = SetForegroundWindow(st.wnd);
+        let _ = SetFocus(st.wnd);
+        if att {
+            let _ = AttachThreadInput(me, ft, false);
+        }
+    }
+}
+/// a caixa tem o texto de uma caixa de mensagem (o Static de id -1)?
+fn tem_texto_de_mensagem(h: HWND) -> bool {
+    children(h).into_iter().any(|c| unsafe { GetDlgCtrlID(c) } == 0xFFFF && class_of(c).eq_ignore_ascii_case("Static"))
+}
+fn recusa(h: HWND) {
+    let st = g();
+    desvela(h);
+    if st.recusadas.len() > 64 {
+        st.recusadas.remove(0);
+    }
+    st.recusadas.push(h.0 as isize);
+}
+fn nasceu(h: HWND, quando: f64) {
+    let st = g();
+    let k = h.0 as isize;
+    if st.nascidos.iter().any(|x| x.0 == k) {
         return;
     }
-    // fora do evento: a UI Automation não pode rodar dentro dele
-    if is_delete_dialog(h) {
-        let _ = PostMessageW(g().wnd, WM_AL_CHECK, WPARAM(0), LPARAM(h.0 as isize));
-    } else if shell::setting("alertas_mac", "1") == "0" {
-    } else if class_of(h) == "Shell_Dialog" || (class_of(h) == "#32770" && e_task(h)) {
-        let _ = PostMessageW(g().wnd, WM_AL_CHECK, WPARAM(2), LPARAM(h.0 as isize)); // lida pela UI Automation
-    } else if class_of(h) == "#32770" {
-        let _ = PostMessageW(g().wnd, WM_AL_CHECK, WPARAM(1), LPARAM(h.0 as isize)); // talvez uma caixa de mensagem
+    if st.nascidos.len() > 32 {
+        st.nascidos.remove(0);
     }
+    st.nascidos.push((k, quando));
+}
+/// dialogs.rs (o véu das janelas de arquivos) ia mostrar uma #32770 que não é de arquivos: se for uma caixa que o
+/// alerta pega (ou já pegou), o véu passa para cá e ela continua invisível; o alerta tira o véu se não pegar
+pub fn assume(h: HWND, had_layered: bool) -> bool {
+    let st = g();
+    let k = h.0 as isize;
+    if shell::setting("alertas_mac", "1") == "0" || st.recusadas.contains(&k) {
+        return false;
+    }
+    let pego = unsafe { !GetPropW(h, w!("ShellAlertaPego")).is_invalid() };
+    if !pego && !st.lendo.iter().any(|x| x.0 == k) && !(is_delete_dialog(h) || e_task(h) || tem_texto_de_mensagem(h)) {
+        return false;
+    }
+    unsafe {
+        if GetPropW(h, w!("ShellAlertaVeu")).is_invalid() {
+            let _ = SetPropW(h, w!("ShellAlertaVeu"), HANDLE((1 | if had_layered { 2 } else { 0 }) as *mut _));
+        }
+    }
+    true
+}
+unsafe extern "system" fn on_show(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, _: i32, _: u32, quando: u32) {
+    if obj != OBJID_WINDOW.0 || h.0.is_null() {
+        return;
+    }
+    let st = g();
+    if ev == EVENT_SYSTEM_FOREGROUND {
+        // a original (invisível, fora da tela) ganhou o foco ao aparecer depois do alerta: as teclas iriam para ela
+        if h == st.target && IsWindowVisible(st.wnd).as_bool() {
+            traz_para_frente();
+        }
+        return;
+    }
+    if (ev != EVENT_OBJECT_CREATE && ev != EVENT_OBJECT_SHOW) || GetAncestor(h, GA_ROOT) != h {
+        return;
+    }
+    let cls = class_of(h);
+    if cls != "#32770" && cls != "Shell_Dialog" {
+        return;
+    }
+    let ligado = shell::setting("alertas_mac", "1") != "0";
+    if ev == EVENT_OBJECT_CREATE {
+        // nasce invisível até sabermos o que é (com o véu do dialogs.rs ligado, ele faz isso nas #32770 com barra)
+        nasceu(h, anim::now() - comum::windows::Win32::System::SystemInformation::GetTickCount().wrapping_sub(quando) as f64);
+        let barra = GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+        if ligado && (cls == "Shell_Dialog" || (barra && !crate::dialogs::veu_ativo())) {
+            veu(h);
+        }
+        return;
+    }
+    if !GetPropW(h, w!("ShellAlertaPego")).is_invalid() {
+        // pega pela DLL das janelas antes de aparecer: agora que ela apareceu (e talvez pegou o foco), o alerta volta
+        if h == st.target {
+            traz_para_frente();
+        }
+        return;
+    }
+    if st.lendo.iter().any(|x| x.0 == h.0 as isize) {
+        return;
+    }
+    if is_delete_dialog(h) {
+        // fora do evento: a UI Automation não pode rodar dentro dele
+        veu(h);
+        let _ = PostMessageW(st.wnd, WM_AL_CHECK, WPARAM(0), LPARAM(h.0 as isize));
+    } else if !ligado {
+        desvela(h);
+    } else if cls == "Shell_Dialog" || e_task(h) {
+        // lida pela UI Automation numa thread; aqui só sai da tela, invisível
+        if !comecar_leitura(h) {
+            recusa(h);
+        }
+    } else if !take_message(h, false) {
+        // talvez uma caixa de mensagem: decidida aqui mesmo, sem outra volta pela fila de mensagens
+        recusa(h);
+    }
+}
+/// a DLL das janelas viu uma caixa terminar o WM_INITDIALOG, ainda invisível (wParam = a caixa, lParam = o
+/// QueryPerformanceCounter de quando ela nasceu). 0: não é com o alerta (a DLL mostra a caixa); 1: o alerta tomou o
+/// lugar dela; 2: o alerta vai ler (UI Automation) e devolve a caixa se não der
+fn novo_da_dll(dlg: HWND, qpc: i64) -> isize {
+    unsafe {
+        if shell::setting("alertas_mac", "1") == "0" || !IsWindow(dlg).as_bool() {
+            return 0;
+        }
+        let mut f = 0i64;
+        let _ = comum::windows::Win32::System::Performance::QueryPerformanceFrequency(&mut f);
+        nasceu(dlg, qpc as f64 * 1000.0 / f.max(1) as f64);
+    }
+    if is_delete_dialog(dlg) {
+        let _ = unsafe { PostMessageW(g().wnd, WM_AL_CHECK, WPARAM(0), LPARAM(dlg.0 as isize)) };
+        return 2;
+    }
+    if e_task(dlg) {
+        return if comecar_leitura(dlg) { 2 } else { 0 };
+    }
+    if take_message(dlg, true) {
+        1
+    } else {
+        g().recusadas.push(dlg.0 as isize);
+        0
+    }
+}
+fn msg_novo() -> u32 {
+    static M: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let v = M.load(std::sync::atomic::Ordering::Relaxed);
+    if v != 0 {
+        return v;
+    }
+    let v = unsafe { RegisterWindowMessageW(w!("ShellAlertaNovo")) };
+    M.store(v, std::sync::atomic::Ordering::Relaxed);
+    v
 }
 unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
     let st = g();
+    if m != 0 && m == msg_novo() {
+        return LRESULT(novo_da_dll(HWND(w_.0 as *mut _), l.0 as i64));
+    }
     match m {
         // Alt+F4 com o alerta na frente: era o fechar do Windows, que destruía a janela do alerta e deixava a sombra e o
         // fundo vazios na tela, sem como sair (issue #576). Vale como Cancelar; a janela fica para o próximo alerta
@@ -2821,7 +3004,16 @@ pub fn create(hi: HINSTANCE) -> bool {
             let _ = u2.SetConnectionTimeout(500);
             let _ = u2.SetTransactionTimeout(1000);
         }
-        st.hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio());
+        // do nascer (o véu) ao aparecer (a decisão); e o foco, para o alerta não perder as teclas para a original
+        st.hook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio());
+        st.hook_fg = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio());
+        // a DLL das janelas pergunta de programas comuns mesmo com o Shell como administrador
+        let _ = ChangeWindowMessageFilterEx(st.wnd, msg_novo(), MSGFLT_ALLOW, None);
+        // a primeira vez desenhada já agora (fontes, superfície da GPU), escondida: o 1º alerta de verdade não espera
+        st.title = " ".into();
+        medir();
+        paint();
+        st.title.clear();
         LEITOR_JANELA.store(st.wnd.0 as isize, std::sync::atomic::Ordering::SeqCst);
         iniciar_leitor();
     }
@@ -2833,6 +3025,10 @@ pub fn stop() {
         if !st.hook.is_invalid() {
             let _ = UnhookWinEvent(st.hook);
             st.hook = HWINEVENTHOOK::default();
+        }
+        if !st.hook_fg.is_invalid() {
+            let _ = UnhookWinEvent(st.hook_fg);
+            st.hook_fg = HWINEVENTHOOK::default();
         }
         if !st.target.0.is_null() && IsWindow(st.target).as_bool() {
             // devolve a janela original à tela

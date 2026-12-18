@@ -263,6 +263,10 @@ unsafe extern "system" fn show_proc(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT
                 comum::util::set_wlp(h, GWL_EXSTYLE, comum::util::get_wlp(h, GWL_EXSTYLE) | WS_EX_LAYERED.0 as isize);
                 let _ = SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA);
             }
+            // caixa de diálogo acabando de montar, ainda invisível: o alerta do Mac do Shell pode tomar o lugar dela já
+            if m.message == WM_INITDIALOG {
+                alerta_cedo(h);
+            }
             let wp = if m.message == WM_WINDOWPOSCHANGING && m.lParam.0 != 0 { Some(&*(m.lParam.0 as *const WINDOWPOS)) } else { None };
             // vai sumir (fechar/esconder, não minimizar): o Shell tira a foto agora, com ela ainda na tela, e anima
             if let Some(wp) = wp {
@@ -310,7 +314,7 @@ unsafe extern "system" fn show_proc(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT
                     abre_escondida(h);
                 }
             }
-            if m.message == WM_SHOWWINDOW && m.wParam.0 != 0 {
+            if m.message == WM_SHOWWINDOW && m.wParam.0 != 0 && GetPropW(h, w!("ShellAlertaPego")).0.is_null() {
                 let md = mode(h, true);
                 if md != 0 {
                     attach(h, md);
@@ -349,6 +353,70 @@ unsafe extern "system" fn show_proc(code: i32, w_: WPARAM, l: LPARAM) -> LRESULT
         }
         CallNextHookEx(None, code, w_, l)
     })
+}
+static MSG_ALERTA: AtomicU32 = AtomicU32::new(0);
+/// parece uma caixa de mensagem (o Static de id -1) ou um TaskDialog (um DirectUIHWND filho), sem nada de formulário
+unsafe fn parece_alerta(h: HWND) -> bool {
+    unsafe extern "system" fn cada(c: HWND, l: LPARAM) -> BOOL {
+        let (dono, sim, nao) = &mut *(l.0 as *mut (HWND, bool, bool));
+        let cls = class_name(c);
+        if cls.eq_ignore_ascii_case("Static") && GetDlgCtrlID(c) == 0xFFFF {
+            *sim = true;
+        } else if cls == "DirectUIHWND" && GetParent(c).is_ok_and(|p| p == *dono) {
+            *sim = true;
+        } else if ["DUIViewWndClassName", "SHELLDLL_DefView", "Edit", "ComboBox", "ComboBoxEx32", "SysTabControl32", "SysListView32", "SysTreeView32", "msctls_progress32"].contains(&cls.as_str()) || cls.starts_with("RichEdit") {
+            *nao = true;
+            return FALSE;
+        }
+        TRUE
+    }
+    let mut r = (h, false, false);
+    let _ = EnumChildWindows(h, Some(cada), LPARAM(&mut r as *mut _ as isize));
+    r.1 && !r.2
+}
+/// tira o véu que alerta_cedo pôs (a caixa aparece como sempre)
+unsafe fn desvela_cedo(h: HWND) {
+    let v = GetPropW(h, w!("ShellAlertaVeu"));
+    if v.0.is_null() {
+        return;
+    }
+    let _ = RemovePropW(h, w!("ShellAlertaVeu"));
+    let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
+    if v.0 as isize & 2 == 0 {
+        comum::util::set_wlp(h, GWL_EXSTYLE, comum::util::get_wlp(h, GWL_EXSTYLE) & !(WS_EX_LAYERED.0 as isize));
+    }
+}
+/// uma #32770 de primeiro nível acabou o WM_INITDIALOG e ainda não apareceu: se parece caixa de mensagem ou TaskDialog
+/// e o alerta do Mac do Shell está aberto, ela fica invisível (alfa 0, a marca "ShellAlertaVeu" do alertas.rs) e o
+/// Shell decide na hora (ShellAlertaNovo, com o instante em que ela nasceu): 1 = o alerta do Mac tomou o lugar dela;
+/// 2 = o Shell está lendo (TaskDialog) e devolve se não der; 0, ou o Shell sem responder em 150 ms = ela aparece
+unsafe fn alerta_cedo(h: HWND) {
+    if GetAncestor(h, GA_ROOT) != h || get_style(h) as u32 & WS_CHILD.0 != 0 || class_name(h) != "#32770" {
+        return;
+    }
+    let Some(al) = comum::util::find_window("ShellAlerta") else { return };
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(al, Some(&mut pid));
+    if pid == GetCurrentProcessId() || !parece_alerta(h) {
+        return; // o próprio Shell, ou não é caixa de mensagem
+    }
+    if GetPropW(h, w!("ShellAlertaVeu")).0.is_null() {
+        let ex = get_ex(h) as isize;
+        let had = ex & WS_EX_LAYERED.0 as isize != 0;
+        if !had {
+            comum::util::set_wlp(h, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as isize);
+        }
+        let _ = SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA);
+        let _ = SetPropW(h, w!("ShellAlertaVeu"), HANDLE((1 | if had { 2 } else { 0 }) as *mut _));
+    }
+    let mut qpc = 0i64;
+    let _ = comum::windows::Win32::System::Performance::QueryPerformanceCounter(&mut qpc);
+    let mut r = 0usize;
+    // o Shell lê a caixa (WM_GETTEXT) enquanto esta thread espera aqui: a espera atende as mensagens mandadas
+    let ok = SendMessageTimeoutW(al, reg_static("ShellAlertaNovo", &MSG_ALERTA), WPARAM(h.0 as usize), LPARAM(qpc as isize), SMTO_ABORTIFHUNG | SMTO_NORMAL, 150, Some(&mut r)).0 != 0;
+    if !ok || r == 0 {
+        desvela_cedo(h);
+    }
 }
 /// terceiro gancho da thread: o pedido de minimizar (HCBT_MINMAX) chega antes de o programa saber de qualquer coisa.
 /// O aviso do WM_WINDOWPOSCHANGING (show_proc) vem depois de o programa tratar a mudança, e o Chromium já tinha parado

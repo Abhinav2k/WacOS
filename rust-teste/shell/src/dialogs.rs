@@ -1079,7 +1079,15 @@ unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: 
             return;
         }
         if !ui_().recheck.contains_key(&k) {
-            unveil(hwnd);
+            // uma caixa que o alerta do Mac pega (caixa de mensagem, TaskDialog): continua invisível e o véu passa
+            // para o alerta, que tira se não pegar (mostrar aqui e tirar da tela lá fazia a caixa piscar)
+            let had = ui_().veiled.get(&k).map(|v| v.had_layered);
+            if had.is_some_and(|hd| crate::alertas::assume(hwnd, hd)) {
+                ui_().veiled.remove(&k);
+                mark(hwnd, false);
+            } else {
+                unveil(hwnd);
+            }
         }
         return;
     }
@@ -1108,6 +1116,10 @@ unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: 
         return;
     }
     std::thread::spawn(move || serve(r));
+}
+/// o véu das #32770 novas está ligado (dialogo_por_fora)? Sem ele, o alerta do Mac põe o dele
+pub fn veu_ativo() -> bool {
+    !ui_().obj_hook.is_invalid()
 }
 /// o último arquivo salvo por fora (até 20 s depois)
 pub fn last_saved() -> String {
