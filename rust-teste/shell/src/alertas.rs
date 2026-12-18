@@ -1221,6 +1221,11 @@ fn take_message(dlg: HWND) {
     let mut btns: Vec<(HWND, i32)> = Vec::new();
     for c in children(dlg) {
         let cls = class_of(c);
+        // a faixa e os enfeites que a nossa DLL das janelas põe dentro da caixa (MacJanelaBarra...) não contam: com eles
+        // a caixa parecia ter um controle a mais e ficava a do Windows (o "Windows não encontra..." do Explorador, 18/12)
+        if cls.starts_with("MacJanela") || cls.starts_with("WacOS") || cls.starts_with("Shell") {
+            continue;
+        }
         let id = unsafe { GetDlgCtrlID(c) };
         if cls.eq_ignore_ascii_case("Static") {
             if id == 0xFFFF {
