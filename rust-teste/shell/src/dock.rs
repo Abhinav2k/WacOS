@@ -1108,7 +1108,7 @@ fn layout() {
             for &oi in &order {
                 let it = &st.items[oi];
                 xx += wv[oi];
-                if it.kind == Kind::App && (l[it.app as usize].pinned || l[it.app as usize].finder) {
+                if it.kind == Kind::App && l.get(it.app as usize).is_some_and(|a| a.pinned || a.finder) {
                     fim_fixos = xx;
                 }
             }
@@ -1122,7 +1122,7 @@ fn layout() {
             let (mut p, mut first_pinned, mut last_pinned) = (-1i32, -1i32, -1i32);
             for (k, &oi) in order.iter().enumerate() {
                 let it = &st.items[oi];
-                let pinned = it.kind == Kind::App && l[it.app as usize].pinned && !l[it.app as usize].finder;
+                let pinned = it.kind == Kind::App && l.get(it.app as usize).is_some_and(|a| a.pinned && !a.finder);
                 if pinned {
                     if first_pinned < 0 {
                         first_pinned = k as i32;
@@ -3263,7 +3263,8 @@ fn context_menu(i: usize) {
     if it.kind != Kind::App {
         return;
     }
-    let a = apps::list()[it.app as usize].clone();
+    // índice velho (a lista de apps encolheu antes do build_items): nada a fazer em vez de pânico (GitHub #89)
+    let Some(a) = apps::list().get(it.app as usize).cloned() else { return };
     let mut m: Vec<MItem> = a.wins.iter().take(15).enumerate().map(|(k, w)| mi(&w.title, 3000 + k as i32)).collect();
     if !m.is_empty() {
         m.push(MItem::sep());
@@ -3420,7 +3421,7 @@ fn anchor_at(x: f32) -> String {
     let mut a = "*".to_string();
     for it in &d().items {
         if it.kind == Kind::App && it.cx < x {
-            let ap = &apps::list()[it.app as usize];
+            let Some(ap) = apps::list().get(it.app as usize) else { continue };
             if ap.pinned && !ap.finder {
                 a = ap.id.clone();
             }
@@ -3536,7 +3537,7 @@ fn left_click(i: usize) {
                 refresh_all();
             }
             Kind::App => {
-                let a = &mut apps::list()[it.app as usize];
+                let Some(a) = apps::list().get_mut(it.app as usize) else { return };
                 // PR #290: o ícone do Finder também agrupa o Explorador, mas ele não substitui uma janela do Finder
                 if a.finder && !a.wins.iter().any(|w| shell::class_name(w.hwnd) == "ArquivosJanela") {
                     open_finder("");
@@ -3902,7 +3903,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let mut c = POINT::default();
                 let _ = GetCursorPos(&mut c);
                 let it = st.items[st.press as usize];
-                if ((c.x - st.press_pt.x).abs() + (c.y - st.press_pt.y).abs()) as f32 > 6.0 * k && it.kind == Kind::App && !apps::list()[it.app as usize].finder {
+                if ((c.x - st.press_pt.x).abs() + (c.y - st.press_pt.y).abs()) as f32 > 6.0 * k && it.kind == Kind::App && apps::list().get(it.app as usize).is_some_and(|a| !a.finder) {
                     st.dragging = true;
                     st.drag_bm = None;
                     ui::frame_clock(st.icons, WM_DOCKFRAME, true);
@@ -4077,7 +4078,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 Kind::App => {
                     // opção do Dock (desligada por padrão): o botão do meio fecha o app
                     if shell::setting("dock_meio_fecha", "0") == "1" {
-                        let id = apps::list()[it.app as usize].id.clone();
+                        let Some(id) = apps::list().get(it.app as usize).map(|a| a.id.clone()) else { return LRESULT(0) };
                         if let Some(ap) = apps::find_by_id(&id) {
                             if !ap.wins.is_empty() {
                                 apps::quit(ap);
@@ -4087,7 +4088,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                             }
                         }
                     }
-                    let a = &mut apps::list()[it.app as usize];
+                    let Some(a) = apps::list().get_mut(it.app as usize) else { return LRESULT(0) };
                     let exe = a.exe.rsplit('\\').next().unwrap_or("").to_lowercase();
                     let chromium = ["chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "thorium.exe"].contains(&exe.as_str());
                     if a.finder {
