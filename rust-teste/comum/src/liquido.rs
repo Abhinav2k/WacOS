@@ -1018,11 +1018,13 @@ pub struct Vidro {
     pub glow: Option<(V2, f32)>,
     /// só desfoca uma camada transparente, mantendo o alfa (o conteúdo de um menu entrando em foco por cima do vidro)
     pub camada: bool,
+    /// camada: quanto do conteúdo some dentro da forma (1 − a opacidade da revelação), 0 = nada
+    pub esconder: f32,
 }
 impl Vidro {
     pub fn new(rect: RectF, corner: Corner, material: Material) -> Self {
         let f = Forma { rect, corner, tint: None };
-        Self { formas: [f; MAX_FORMAS], n: 1, material, fuse: 12.0, presence: 1.0, darkness: 0.0, shadow_boost: 0.0, brightness: 0.0, light_bend: 0.0, glow: None, camada: false }
+        Self { formas: [f; MAX_FORMAS], n: 1, material, fuse: 12.0, presence: 1.0, darkness: 0.0, shadow_boost: 0.0, brightness: 0.0, light_bend: 0.0, glow: None, camada: false, esconder: 0.0 }
     }
     /// soma uma forma que se funde com as outras quando chegam perto
     pub fn com(mut self, rect: RectF, corner: Corner, tint: Option<Cor4>) -> Self {
@@ -1151,7 +1153,7 @@ pub fn instancia(g: &Vidro, s: f32, o: V2) -> Option<Inst> {
     inst.bounds = [b0[0], b0[1], b1[0], b1[1]];
     inst.clip = [-1e9, -1e9, 1e9, 1e9];
     inst.tint = [m.sideways, m.corner_dispersion, d, m.tint_follow];
-    inst.conta = [g.n as f32, g.camada as u32 as f32, 0.0, g.fuse * s];
+    inst.conta = [g.n as f32, g.camada as u32 as f32, g.esconder.clamp(0.0, 1.0), g.fuse * s];
     inst.lente = [refraction * s, depth * s, m.outer_refraction * k * presence * s, m.outer_depth * k * s];
     inst.disp = [m.dispersion, blur * s * presence.sqrt(), lerp(1.0, m.magnify, presence), presence];
     inst.face = [lo, hi, m.saturation, g.light_bend];

@@ -339,9 +339,11 @@ float4 ps_vidro(V i) : SV_Target {
     float2 p = G2.xy + i.pos.xy * G2.z;
     if (conta.y > 0.5) {
         // forming_blur numa camada transparente: o desfocado no lugar do nítido, pela cobertura e pela presença
-        float a = edge_aa(field_d(conta.w, p)) * smoothstep(0.0, 0.25, disp.w);
+        float cv = edge_aa(field_d(conta.w, p));
+        float a = cv * smoothstep(0.0, 0.25, disp.w);
         float4 o = T0.SampleLevel(S0, clamp(p, 0.5, G0.xy - 0.5) / G0.zw, 0.0);
-        return lerp(o, sample_bg4(p, disp.y), a) * clip_coverage(clipr, p);
+        // conta.z: a opacidade da revelação do conteúdo, só dentro da forma
+        return lerp(o, sample_bg4(p, disp.y), a) * (1.0 - conta.z * cv) * clip_coverage(clipr, p);
     }
     if (G2.z < 1.5 && interior.z > interior.x && p.x > interior.x && p.y > interior.y && p.x < interior.z && p.y < interior.w) {
         // o miolo desenhado em meia resolução, ampliado (o filtro bilinear do rust-glass)
@@ -924,10 +926,16 @@ pub unsafe fn disponivel(dc: &ID2D1DeviceContext) -> bool {
 /// Desfoca o que já está desenhado em `r` (o conteúdo de menus, popovers e diálogos entrando em foco: forming_blur do
 /// rust-glass), com a presença `presence`
 pub unsafe fn desfocar(dc: &ID2D1DeviceContext, r: RectF, raio: f32, blur: f32, presence: f32) -> bool {
-    if blur < 0.5 || presence <= 0.001 {
+    desfocar_revelando(dc, r, raio, blur, presence, 1.0)
+}
+/// `desfocar` com a revelação do conteúdo (a opacidade `mostrar`, 0..1) dentro da forma, para conteúdo que não pode
+/// ficar numa camada de opacidade (o shader não lê camadas do D2D)
+pub unsafe fn desfocar_revelando(dc: &ID2D1DeviceContext, r: RectF, raio: f32, blur: f32, presence: f32, mostrar: f32) -> bool {
+    if (blur < 0.5 || presence <= 0.001) && mostrar >= 0.999 {
         return true;
     }
-    let mut v = Vidro::new(r, crate::liquido::Corner::Radius(raio.max(0.0)), crate::liquido::Material::blur(blur)).presence(presence);
+    let mut v = Vidro::new(r, crate::liquido::Corner::Radius(raio.max(0.0)), crate::liquido::Material::blur(blur.max(0.0))).presence(presence.max(0.002));
     v.camada = true;
+    v.esconder = 1.0 - mostrar.clamp(0.0, 1.0);
     desenhar(dc, &v, Fundo::Alvo, 0)
 }
