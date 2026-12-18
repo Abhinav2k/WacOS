@@ -158,6 +158,10 @@ pub enum Acao {
     Traduzir,
     MostrarOriginal,
     FecharTraducao,
+    /// o painel "Salvar senha?" (com as animações líquidas)
+    SenhaSalvar,
+    SenhaAgoraNao,
+    SenhaNunca,
     /// Visão Geral das Abas > Buscar nas Abas
     BuscaAbas,
     /// abrir a janela pop-up que foi bloqueada
@@ -237,6 +241,10 @@ pub struct App {
     pub popup_bloqueado: String,
     /// o Grupo de Abas desta janela ("" = sem grupo)
     pub grupo: String,
+    /// o pedido de salvar senha aberto no painel de vidro: (site, usuário, senha)
+    pub senha_pedido: Option<(String, String, String)>,
+    /// o pedido esperando a foto da página (aba): o painel abre quando ela chega, para a página não sumir antes
+    pub senha_espera: Option<(u32, (String, String, String))>,
     /// web app (Arquivo > Adicionar ao Dock, `--app <endereço>`): a janela só do site, sem abas nem campo; "" = normal
     pub app_web: String,
     /// as abas "sem grupo" desta janela enquanto ela mostra um grupo. Ficam na memória da janela: no arquivo
@@ -426,7 +434,9 @@ pub fn posicionar() {
     let s_ = sc();
     // no modo --foto a janela fica escondida, mas o controlador continua "visível" para o Chromium desenhar a
     // página (a imagem vem do DevTools e é pintada no lugar da janela-filha)
-    let mostra_web = a().vista == Vista::Pagina && a().sugestoes.is_empty();
+    // a janela do motor some enquanto algo do Safari fica por cima da página (sugestões, o painel de senha, o zoom da
+    // aba): no lugar dela vai a foto da página
+    let mostra_web = a().vista == Vista::Pagina && a().sugestoes.is_empty() && !pagina_coberta();
     let atual = a().atual;
     for (i, t) in a().abas.iter().enumerate() {
         let Some(c) = &t.ctl else { continue };
@@ -452,6 +462,18 @@ pub fn posicionar() {
         }
     }
     recortar_paginas();
+}
+
+/// o painel de senha ou o zoom da aba estão por cima da página
+pub fn pagina_coberta() -> bool {
+    a().senha_pedido.is_some() || liq::senha_fechando() || liq::zoom_ativo()
+}
+/// fecha o painel de senha (a forma volta para o campo com as animações líquidas)
+fn fechar_pedido_senha() {
+    a().senha_pedido = None;
+    liq::senha_fechar(ui::ret_senha());
+    posicionar();
+    invalidar();
 }
 
 /// quantos px a página fica para dentro da borda da janela (0 ampliada/tela cheia)
@@ -941,6 +963,10 @@ pub fn comando(c: u16) {
                 a().vista = Vista::Pagina;
             } else {
                 capturar_todas();
+                // Animações líquidas: a foto da página encolhe até o cartão dela na grade
+                if a().vista == Vista::Pagina && !a().cur().inicio {
+                    liq::zoom_fechar(a().cur().id, ui::layout().pagina);
+                }
                 ui::animar("vista", 220);
                 ui::limpar_busca_abas();
                 liq::cartoes_de_novo();
@@ -2172,6 +2198,11 @@ fn ao_evento(e: web::Ev) {
                 t.miniatura = Some(png);
             }
             a().bitmaps.remove(&(id, 1));
+            // o painel de senha esperava esta foto
+            if a().senha_espera.as_ref().is_some_and(|x| x.0 == id) {
+                a().senha_pedido = a().senha_espera.take().map(|x| x.1);
+                posicionar();
+            }
             invalidar();
         }
         Ev::Download => {
@@ -2263,7 +2294,23 @@ fn ao_evento(e: web::Ev) {
         Ev::SincronizadoPasta(l, avisar) => sincronia::juntar(&l, avisar),
         Ev::Traduzido(id, i0, v, fim) => traducao::aplicar(id, i0, &v, fim),
         Ev::ErroTraducao(id) => traducao::erro(id),
-        Ev::SalvarSenha(site, usuario, senha) => senhas::perguntar_salvar(&site, &usuario, &senha),
+        // com as animações líquidas, o balão de vidro saindo do campo (como no Safari); senão a caixa do Windows
+        Ev::SalvarSenha(site, usuario, senha) => {
+            if liq::ligado() && a().vista == Vista::Pagina {
+                // a foto da página fica no lugar dela enquanto o painel está aberto: tira primeiro, abre quando chegar
+                if let Some(wv) = wv_atual() {
+                    let id = a().cur().id;
+                    a().senha_espera = Some((id, (site, usuario, senha)));
+                    web::capturar(id, &wv);
+                } else {
+                    a().senha_pedido = Some((site, usuario, senha));
+                    posicionar();
+                    invalidar();
+                }
+            } else {
+                senhas::perguntar_salvar(&site, &usuario, &senha);
+            }
+        }
         Ev::Desbloqueio(ok, l_, t_, r_, b_) => senhas::resposta_desbloqueio(ok, rf(l_, t_, r_, b_)),
         Ev::Sincronizado(l) => {
             let r = chrome::aplicar_sincronizacao(&l);
@@ -2498,9 +2545,28 @@ fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
                     ir_para(&sg.url);
                 }
             }
+            Acao::SenhaSalvar => {
+                if let Some((site, usuario, senha)) = a().senha_pedido.clone() {
+                    senhas::guardar(&site, &usuario, &senha);
+                }
+                fechar_pedido_senha();
+            }
+            Acao::SenhaAgoraNao => fechar_pedido_senha(),
+            Acao::SenhaNunca => {
+                if let Some((site, _, _)) = a().senha_pedido.clone() {
+                    dados::marcar_senha_nunca(&site);
+                }
+                fechar_pedido_senha();
+            }
             Acao::Aba(i) => {
                 if direito {
                     ui::menu_aba(i);
+                } else if a().vista == Vista::VisaoAbas && liq::ligado() && i < a().abas.len() {
+                    // Animações líquidas: a foto da aba cresce do cartão até a página numa mola; a janela do motor
+                    // só aparece quando ela assenta
+                    liq::zoom_abrir(a().abas[i].id, r, r);
+                    mostrar_aba(i);
+                    liq::zoom_alvo(ui::layout().pagina);
                 } else if a().vista == Vista::VisaoAbas || i != a().atual {
                     mostrar_aba(i);
                 } else if a().ajustes.layout == "compacto" {
@@ -3022,6 +3088,8 @@ fn main() {
         popup_bloqueado: String::new(),
         grupo: String::new(),
         app_web: arg_valor("--app").unwrap_or_default(),
+        senha_pedido: None,
+        senha_espera: None,
         sem_grupo: Vec::new(),
         fixadas_lidas: Vec::new(),
         rolagem_abas: 0.0,
