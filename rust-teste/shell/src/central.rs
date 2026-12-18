@@ -1928,6 +1928,11 @@ fn track_color() -> Cor {
         col(0xE8 as f32 / 255.0, 0xE8 as f32 / 255.0, 0xE8 as f32 / 255.0, 1.0)
     }
 }
+/// a parte vazia do trilho no Tahoe e no Golden Gate: 25 % de branco por cima do vidro nos dois modos (macOS 26
+/// escuro: 100 sobre 49; macOS 27 claro: 197 sobre 178). O cinza opaco do Sequoia (0x23 no escuro) sumia no vidro
+fn tahoe_track() -> Cor {
+    col(1.0, 1.0, 1.0, 0.25)
+}
 fn motion() -> anim::Panel {
     if c().foto.is_some() {
         return anim::Panel::default();
@@ -2775,7 +2780,7 @@ fn liq_slider(ki: usize, tr_: RectF, v: f32, cy: f32, id: HitId, k_px: f32, piec
     let thumb = liquido::thumb_rect(V2 { x: px, y: cy }, &f, k_px);
     let glass = liquido::thumb_glass(thumb, &f, liquido::Cor4::WHITE, k, l.escuro > 0.5);
     if let Some(p) = pieces.last_mut() {
-        p.camadas.push(backdrop::Camada::Cheio(tr_, th / 2.0, track_color()));
+        p.camadas.push(backdrop::Camada::Cheio(tr_, th / 2.0, tahoe_track()));
         p.camadas.push(backdrop::Camada::Cheio(rf(tr_.left, tr_.top, px.max(tr_.left + th), tr_.bottom), th / 2.0, col(1.0, 1.0, 1.0, 1.0)));
         p.camadas.push(backdrop::Camada::Lente(glass));
     }
@@ -3072,29 +3077,42 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         hit(HitId::Next, rf(mcx + 25.0, my - 15.0, mcx + 55.0, my + 15.0), -1);
     };
     let draw_track = |tr_: RectF, kx: f32| {
-        br.SetColor(&track_color());
-        dc.FillRoundedRectangle(&comum::rr(tr_, 2.5, 2.5), &br);
+        let rr = (tr_.bottom - tr_.top) / 2.0;
+        br.SetColor(&tahoe_track());
+        dc.FillRoundedRectangle(&comum::rr(tr_, rr, rr), &br);
         br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
-        dc.FillRoundedRectangle(&comum::rr(rf(tr_.left, tr_.top, kx.max(tr_.left + 5.0), tr_.bottom), 2.5, 2.5), &br);
+        dc.FillRoundedRectangle(&comum::rr(rf(tr_.left, tr_.top, kx.max(tr_.left + 2.0 * rr), tr_.bottom), rr, rr), &br);
     };
     // Tela e Som: blocos largos com trilho fino e ícone nas duas pontas
     #[allow(clippy::too_many_arguments)]
     let bar = |r: RectF, label: &str, head: HitId, track: HitId, v: f32, sl: &str, fl: u16, sr: &str, fr: u16, output: bool, pieces: &mut Vec<backdrop::Piece>| {
-        piece(r, 26.0, pieces);
-        text(dc, &br, label, rf(r.left + 16.0, r.top + 8.0, r.right - 16.0, r.top + 28.0), &tf_bold, wt());
+        // medidas do AX do macOS 26 (CONTROL-CENTER.md, "Tela e Som"): canto 24 (arco do contorno nas duas
+        // capturas; era 26); rótulo a 16 pt e centrado a 18,5 do alto; trilho de 4 pt centrado a 42 do alto.
+        // Tela: sol pequeno de 16 com o centro a 23, trilho de 36 até 37 do fim, sol grande de 17 a 23,5 do fim.
+        // Som: alto-falante de 10 × 14 em 16–26, trilho de 34 até 77 do fim, alto-falante com ondas de 21 × 16 em
+        // 50–71 do fim e o AirPlay de 26 com o centro a 27 do fim
+        piece(r, 24.0, pieces);
+        text(dc, &br, label, rf(r.left + 16.0, r.top + 10.5, r.right - 16.0, r.top + 26.5), &tf_title, wt());
         hit(head, rf(r.left, r.top, r.right - if output { 50.0 } else { 0.0 }, r.top + 28.0), -1);
-        let (cy, right) = (r.top + 43.0, r.right - if output { 48.0 } else { 16.0 });
-        sym(dc, &br, sl, fl, rf(r.left + 14.0, cy - 6.5, r.left + 27.0, cy + 6.5), wt());
-        sym(dc, &br, sr, fr, rf(right - 16.0, cy - 8.0, right, cy + 8.0), wt());
-        let tr_ = rf(r.left + 36.0, cy - 2.5, right - 26.0, cy + 2.5);
+        let cy = r.top + 42.0;
+        let tr_ = if output {
+            sym(dc, &br, sl, fl, rf(r.left + 16.0, cy - 7.0, r.left + 26.0, cy + 7.0), wt());
+            sym(dc, &br, sr, fr, rf(r.right - 71.0, cy - 8.0, r.right - 50.0, cy + 8.0), wt());
+            rf(r.left + 34.0, cy - 2.0, r.right - 77.0, cy + 2.0)
+        } else {
+            sym(dc, &br, sl, fl, rf(r.left + 15.0, cy - 8.0, r.left + 31.0, cy + 8.0), wt());
+            sym(dc, &br, sr, fr, rf(r.right - 32.0, cy - 8.5, r.right - 15.0, cy + 8.5), wt());
+            rf(r.left + 36.0, cy - 2.0, r.right - 37.0, cy + 2.0)
+        };
         let kx = tr_.left + KN_W / 2.0 + v.clamp(0.0, 1.0) * (tr_.right - tr_.left - KN_W);
         let ki = if track == HitId::Bright { 0 } else { 1 };
         let cs = c();
         if liq {
             liq_slider(ki, tr_, v, cy, track, k, pieces);
         } else {
-        // macOS 27: o botão aparece com o ponteiro em cima (fade) e arrastando vira lente (issue #20)
-        let k_vis = if liquid::golden() { cs.k_hover[ki].max(cs.k_press[ki]) } else { 1.0 };
+        // macOS 27 e 26: o botão aparece com o ponteiro em cima (fade) e arrastando vira lente (issue #20). No Tahoe
+        // também não há botão parado (01_central_de_controle.png: Tela e Som só com o trilho)
+        let k_vis = cs.k_hover[ki].max(cs.k_press[ki]);
         // sem o botão à vista o preenchimento vai até o valor real: em 100% enche o trilho todo,
         // em vez de parar no centro do botão escondido e deixar uma ponta escura (issues #643 #650)
         let fx = tr_.left + v.clamp(0.0, 1.0) * (tr_.right - tr_.left);
@@ -3139,11 +3157,12 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         }
         hit(track, rf(tr_.left - 2.0, cy - 14.0, tr_.right + 2.0, cy + 14.0), -1);
         if output {
-            let oc = pt(r.right - 26.0, cy);
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.20));
-            dc.FillEllipse(&ell(oc, 14.0, 14.0), &br);
-            sym(dc, &br, "airplay.audio", 0xE7F5, rf(oc.x - 8.0, oc.y - 8.0, oc.x + 8.0, oc.y + 8.0), wt());
-            hit(HitId::Output, rf(oc.x - 16.0, oc.y - 16.0, oc.x + 16.0, oc.y + 16.0), -1);
+            // círculo de 26 pt com 25 % de branco nos dois modos (macOS 26 escuro e 27 claro); símbolo de 14
+            let oc = pt(r.right - 27.0, cy);
+            br.SetColor(&col(1.0, 1.0, 1.0, 0.25));
+            dc.FillEllipse(&ell(oc, 13.0, 13.0), &br);
+            sym(dc, &br, "airplay.audio", 0xE7F5, rf(oc.x - 7.0, oc.y - 7.0, oc.x + 7.0, oc.y + 7.0), wt());
+            hit(HitId::Output, rf(oc.x - 15.0, oc.y - 15.0, oc.x + 15.0, oc.y + 15.0), -1);
         }
     };
     if cs.detail.is_none() {
