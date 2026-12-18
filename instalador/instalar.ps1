@@ -83,7 +83,7 @@ if ($build -lt 22621) {
 }
 
 # Shell aberto (atualização): fecha do jeito certo, devolvendo a barra do Windows. Quem fecha é o WacOSShell.exe do
-# pacote (--sair, src\shell\ajudante.cpp), sem C# embutido no script (o antivírus estranhava)
+# pacote (--sair, rust-teste\shell\src\ajudante.rs), sem C# embutido no script (o antivírus estranhava)
 # um WacOSShell.exe que já tem o modo ajudante (os antigos abririam o Shell em vez de ajudar)
 function Ajudante([string[]]$lista) {
     foreach ($e in $lista) {
