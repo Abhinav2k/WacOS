@@ -296,6 +296,14 @@ records what was changed, how it was checked and what wasn't. Some of the checks
   down to a few milliseconds.
 - **Reported bugs** from Reddit, GitLab and Discord are reproduced when possible (videos help a lot!).
 
+### Cursor stutter with real glass
+
+If cursor motion stutters while the WacOS desktop has focus in Tahoe or Golden Gate, try turning off
+**Real Glass (refraction)** in System Settings. This leaves the frosted glass style available.
+On AMD systems with FreeSync enabled, you can also turn off AMD FreeSync in the driver profile for
+`WacOSShell.exe` and keep it enabled for games. Both workarounds were reported in
+[issue #425](https://github.com/renzyxreal/WacOS/issues/425).
+
 Known limits: apps running as administrator can't get the Mac title bar from a shell that isn't elevated, and the
 first install of build-18 or later needs one sign-out so the new title bar loader takes over.
 
