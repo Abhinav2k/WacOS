@@ -668,6 +668,30 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_SIRI, 0, 0); // Win+S: a Siri
         return LRESULT(1);
     }
+    if st.win_down && vk == VK_F23.0 as u32 && (SIRI_PRONTA.load(Ordering::Relaxed) || crate::sem_windows::esconder()) {
+        // a tecla Copilot (o teclado manda Win+Shift+F23): a Siri; sem a Siri, com as telas do Windows escondidas, nada
+        if down && st.mac_key_vk != vk && SIRI_PRONTA.load(Ordering::Relaxed) {
+            post(WM_APP_SIRI, 0, 0);
+        }
+        st.mac_key_vk = if down { vk } else { 0 };
+        eat(st);
+        return LRESULT(1);
+    }
+    if st.win_down && down && vk == 'G' as u32 && !shift && !ctrl && !alt && crate::sem_windows::esconder() {
+        // Win+G: a Game Bar do Windows fica escondida (esconder_telas_windows); não há um painel nosso no lugar
+        st.mac_key_vk = vk;
+        eat(st);
+        return LRESULT(1);
+    }
+    if st.win_down && down && !ctrl && !alt && (vk == VK_OEM_PERIOD.0 as u32 || vk == VK_OEM_1.0 as u32) && crate::emoji_ponte::nosso() {
+        // Win+. / Win+;: o nosso painel de emojis (emoji_ponte.rs; até ele existir, a tecla segue e o Windows abre o dele)
+        if st.mac_key_vk != vk {
+            crate::shell::na_interface(Box::new(crate::emoji_ponte::abrir));
+        }
+        st.mac_key_vk = vk;
+        eat(st);
+        return LRESULT(1);
+    }
     if st.win_down && down && !st.win_combo && vk == 'J' as u32 && !shift && !ctrl && !alt && crate::ilha::ia_on() {
         eat(st);
         crate::ilha::assistente(); // Win+J: a IA da Ilha ouve (pedido de 01/12/2026, "estilo Jarvis"); de novo enquanto ouve, desiste
