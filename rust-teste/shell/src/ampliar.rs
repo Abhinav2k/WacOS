@@ -348,9 +348,10 @@ fn check_ready(an: &mut Anim, now: u32) -> bool {
         return false; // ainda se mexendo
     }
     let el = now.wrapping_sub(an.poll_start);
-    if an.flags & 8 != 0 && shell::setting("ampliar_esperar_layout", "0") != "1" {
-        // pedido do usuário (16/12): a janela de verdade aparece logo no fim da animação, como no Windows, mesmo que o
-        // Chrome/Electron mostrem por um instante a imagem velha; ampliar_esperar_layout=1 volta a esperar o layout novo
+    if an.flags & 8 != 0 && shell::setting("ampliar_esperar_layout", "1") != "1" {
+        // ampliar_esperar_layout=0: a janela de verdade aparece logo no fim da animação, mesmo com o Chrome/Electron
+        // mostrando a imagem velha esticada até pintar o tamanho novo. O padrão voltou a esperar o layout (18/12: o
+        // usuário viu o Chrome esticado; GitHub #852 #645), com o teto de 500 ms abaixo
         return true;
     }
     if an.flags & 8 != 0 {
