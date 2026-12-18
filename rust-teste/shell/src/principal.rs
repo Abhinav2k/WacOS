@@ -2612,6 +2612,11 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     if let Some(r) = menus::vidro_msg(m, w_, l) {
         return r; // menu de contexto de um app nosso pedindo o vidro
     }
+    if m == crate::paineis::msg_pedido() {
+        // um app nosso pediu o Painel de Cores (no lugar do ChooseColor do Windows)
+        crate::paineis::abrir_direto(HWND(w_.0 as *mut _), l.0 as u32);
+        return LRESULT(0);
+    }
     if m == WM_WTSSESSION_CHANGE && matches!(w_.0 as u32, WTS_SESSION_LOCK | WTS_SESSION_UNLOCK) {
         if w_.0 as u32 == WTS_SESSION_LOCK {
             ilha::media_wake_lock(); // a tela de bloqueio recebe a música tocando (#570)

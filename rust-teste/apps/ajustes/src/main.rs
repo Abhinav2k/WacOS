@@ -12,6 +12,7 @@ mod acessibilidade;
 mod liq; // "Animações líquidas": o botão do slider e do interruptor do rust-glass
 mod accessibility_keyboard;
 mod busca;
+mod cor_mac; // o Painel de Cores do Shell no lugar do ChooseColor do Windows
 mod excluidas;
 mod backup;
 mod impressoras;
