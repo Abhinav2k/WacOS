@@ -366,6 +366,12 @@ struct D {
     liq_idx: i32,
     liq_desceu: bool,
     liq_mov: bool,
+    /// "Animações líquidas": o x do ponteiro que a ampliação segue (mola, sem tremer), o centro de cada ícone abrindo
+    /// espaço no arrasto (molas) e o relógio delas
+    liq_mx: comum::liquido::Spring,
+    liq_cx: Vec<comum::liquido::Spring>,
+    liq_rel_layout: comum::liquido::Relogio,
+    liq_layout_mov: bool,
     /// a margem (px) em volta do vidro para a sombra do material (o vidro de trás fica maior)
     liq_margem: i32,
     glass: bool,
@@ -537,6 +543,10 @@ fn new_d() -> D {
         liq_idx: -1,
         liq_desceu: false,
         liq_mov: false,
+        liq_mx: Default::default(),
+        liq_cx: Vec::new(),
+        liq_rel_layout: Default::default(),
+        liq_layout_mov: false,
         liq_margem: 0,
         glass: false,
         fullscreen: false,
@@ -1099,6 +1109,18 @@ fn layout() {
     // entrada da ampliação ele já nasce do tamanho final e os ícones crescem por dentro dele, sem sair pela borda)
     let mut total_cheio = pad_x() * 2.0;
     let mx = if st.mouse_x >= 0.0 { st.mouse_x } else { st.last_mouse_x };
+    // "Animações líquidas": a ampliação segue o ponteiro numa mola rápida sem quique (rust-glass), sem tremer
+    let liq = comum::liquido::ligado() && !anim::reduce_motion();
+    let dt_liq = if liq { st.liq_rel_layout.dt() } else { 0.0 };
+    st.liq_layout_mov = false;
+    let mx = if liq && mx >= 0.0 {
+        let mexe = st.liq_mx.step(mx, comum::liquido::Tuning::new(0.10, 1.0), dt_liq);
+        st.liq_layout_mov |= mexe && st.mouse_x >= 0.0;
+        st.liq_mx.value
+    } else {
+        st.liq_mx = Default::default();
+        mx
+    };
     let mag_on = st.magnify && mx >= 0.0 && st.mag_amt > 0.001 && !st.dragging;
     for i in 0..st.items.len() {
         let mut s = 1.0;
@@ -1263,6 +1285,21 @@ fn layout() {
                 x += slot;
             }
             let target = x + wv[i] / 2.0;
+            if liq {
+                // os ícones abrem espaço numa mola do rust-glass (SMOOTH), interrompível no meio
+                if st.liq_cx.len() != st.items.len() {
+                    st.liq_cx = st.items.iter().map(|it| comum::liquido::Spring::new(it.cx)).collect();
+                }
+                let sp = &mut st.liq_cx[i];
+                if desliza && st.items[i].cx > 0.0 {
+                    st.liq_layout_mov |= sp.step(target, comum::liquido::Tuning::SMOOTH, dt_liq);
+                } else {
+                    sp.set(target);
+                }
+                st.items[i].cx = sp.value;
+                x += wv[i];
+                continue;
+            }
             let it = &mut st.items[i];
             it.cx = if desliza && it.cx > 0.0 { it.cx + (target - it.cx) * 0.35 } else { target };
             x += wv[i];
@@ -1737,6 +1774,17 @@ fn bounce_hop(ms: f64, period: f64) -> f32 {
     if !ms.is_finite() || ms <= 0.0 || period <= 0.0 {
         return 0.0;
     }
+    if comum::liquido::ligado() && !anim::reduce_motion() {
+        // "Animações líquidas": cada pulo é o impulso de uma mola do rust-glass (BOUNCY, amortecimento 0,68): sobe
+        // rápido, desacelera e pousa no fim do pulo (o primeiro zero do seno amortecido cai no fim do período)
+        let u = (ms / period).rem_euclid(1.0) as f32;
+        let z = comum::liquido::Tuning::BOUNCY.damping;
+        let wd = std::f32::consts::PI; // em unidades do período
+        let w = wd / (1.0 - z * z).sqrt();
+        let h = |u: f32| (-z * w * u).exp() * (wd * u).sin();
+        let pico = (wd.atan2(z * w) / wd).clamp(0.0, 1.0); // onde o impulso é máximo
+        return (h(u) / h(pico).max(1e-3)).max(0.0);
+    }
     let u = (ms / period).rem_euclid(1.0) as f32;
     4.0 * u * (1.0 - u)
 }
@@ -1978,7 +2026,7 @@ fn non_bounce_animating(nw: f64) -> bool {
 }
 fn animating() -> bool {
     let nw = anim::now();
-    bounce_animating(nw) || non_bounce_animating(nw) || d().liq_mov
+    bounce_animating(nw) || non_bounce_animating(nw) || d().liq_mov || d().liq_layout_mov
 }
 /// o vidro do Dock pelo shader do rust-glass, com o toque do ButtonGroup (só na horizontal, com o vidro real e sem
 /// os ícones de vidro). false = o vidro de sempre

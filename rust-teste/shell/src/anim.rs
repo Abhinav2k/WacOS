@@ -33,7 +33,8 @@ pub fn velocidade() -> f32 {
 /// opt-in (animacao_molas=1): Dock magnification and auto-hide follow an interruptible spring, and wheel scrolling in
 /// the Widgets gallery glides with momentum. Off: the original exponential ease, linear reveal and direct scrolling.
 pub fn springs_on() -> bool {
-    crate::shell::setting("animacao_molas", "0") == "1"
+    // "Animações líquidas" também liga as molas (o Dock ampliando e escondendo, a rolagem das Widgets)
+    crate::shell::setting("animacao_molas", "0") == "1" || comum::liquido::ligado()
 }
 
 /// ms, QueryPerformanceCounter
