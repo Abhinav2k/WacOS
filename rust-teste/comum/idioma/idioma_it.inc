@@ -913,6 +913,8 @@
 { L"Arredondar também as janelas maximizadas", L"Arrotonda anche le finestre ingrandite" },
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"Come sul Mac, la finestra che occupa tutto lo schermo mantiene gli angoli arrotondati." },
 { L"Vidro pela GPU (DirectX)", L"Vetro tramite GPU (DirectX)" },
+{ L"Lente líquida", L"Liquid lens" },
+{ L"Vidro pela GPU com a ótica do rust-glass: a borda separa as cores num arco-íris contínuo, a linha escura do contorno pega a cor do que está atrás e o fio de luz ganha a cor do conteúdo. Liga o vidro pela GPU junto.", L"GPU glass with rust-glass optics: the edge splits colours into a smooth rainbow, the dark outline takes the colour of what is behind it and the light rim picks up the content colour. Turns GPU glass on too." },
 { L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Disegna il vetro reale con uno shader Direct3D: la lente viene calcolata in ogni punto del bordo, i colori si separano sul filo e la lucentezza acquista un riflesso. Se la scheda grafica rifiuta, torna da solo al vetro di sempre." },
 { L"Nome escuro em papel de parede claro", L"Nomi scuri su sfondo chiaro" },
 { L"Desligado, o nome fica sempre branco com sombra, como no Mac.", L"Se disattivato, i nomi sono sempre bianchi con ombra, come sul Mac." },

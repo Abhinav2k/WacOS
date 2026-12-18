@@ -913,6 +913,8 @@
 { L"Arredondar também as janelas maximizadas", L"最大化したウインドウも角を丸くする" },
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"Mac と同じように、画面いっぱいのウインドウも角が丸いままになります。" },
 { L"Vidro pela GPU (DirectX)", L"GPU によるガラス (DirectX)" },
+{ L"Lente líquida", L"Liquid lens" },
+{ L"Vidro pela GPU com a ótica do rust-glass: a borda separa as cores num arco-íris contínuo, a linha escura do contorno pega a cor do que está atrás e o fio de luz ganha a cor do conteúdo. Liga o vidro pela GPU junto.", L"GPU glass with rust-glass optics: the edge splits colours into a smooth rainbow, the dark outline takes the colour of what is behind it and the light rim picks up the content colour. Turns GPU glass on too." },
 { L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Direct3D シェーダーで本物のガラスを描画します。レンズは縁のすべての点で計算され、縁で色が分かれ、光沢に反射が加わります。グラフィックカードが対応しない場合は、自動的に通常のガラスに戻ります。" },
 { L"Nome escuro em papel de parede claro", L"明るい壁紙では名前を暗く表示" },
 { L"Desligado, o nome fica sempre branco com sombra, como no Mac.", L"オフにすると、Macと同じように名前は常に影付きの白で表示されます。" },

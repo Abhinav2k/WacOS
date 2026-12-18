@@ -1084,6 +1084,8 @@
 { L"Arredondar também as janelas maximizadas", L"最大化的窗口也使用圆角" },
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"和 Mac 一样，占满整个屏幕的窗口也保持圆角。" },
 { L"Vidro pela GPU (DirectX)", L"GPU 玻璃 (DirectX)" },
+{ L"Lente líquida", L"Liquid lens" },
+{ L"Vidro pela GPU com a ótica do rust-glass: a borda separa as cores num arco-íris contínuo, a linha escura do contorno pega a cor do que está atrás e o fio de luz ganha a cor do conteúdo. Liga o vidro pela GPU junto.", L"GPU glass with rust-glass optics: the edge splits colours into a smooth rainbow, the dark outline takes the colour of what is behind it and the light rim picks up the content colour. Turns GPU glass on too." },
 { L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"使用 Direct3D 着色器绘制真实玻璃：在边缘的每个点计算透镜，颜色在边沿处分离，高光带有反射。如果显卡拒绝，会自动恢复为通常的玻璃。" },
 { L"Nome escuro em papel de parede claro", L"浅色墙纸上使用深色名称" },
 { L"Desligado, o nome fica sempre branco com sombra, como no Mac.", L"关闭后，名称始终为带阴影的白色，与 Mac 相同。" },

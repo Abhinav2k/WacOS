@@ -1150,6 +1150,8 @@
 { L"Arredondar também as janelas maximizadas", L"Ekranı kaplayan pencereleri de yuvarla" },
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"Mac'te olduğu gibi, tüm ekranı kaplayan pencere de yuvarlak köşelerini korur." },
 { L"Vidro pela GPU (DirectX)", L"GPU ile cam (DirectX)" },
+{ L"Lente líquida", L"Liquid lens" },
+{ L"Vidro pela GPU com a ótica do rust-glass: a borda separa as cores num arco-íris contínuo, a linha escura do contorno pega a cor do que está atrás e o fio de luz ganha a cor do conteúdo. Liga o vidro pela GPU junto.", L"GPU glass with rust-glass optics: the edge splits colours into a smooth rainbow, the dark outline takes the colour of what is behind it and the light rim picks up the content colour. Turns GPU glass on too." },
 { L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Gerçek camı bir Direct3D gölgelendiricisiyle çizer: mercek kenarın her noktasında hesaplanır, renkler kenarda ayrılır ve parlaklık yansıma kazanır. Ekran kartı reddederse kendiliğinden her zamanki cama döner." },
 { L"Nome escuro em papel de parede claro", L"Açık duvar kâğıdında koyu adlar" },
 { L"Desligado, o nome fica sempre branco com sombra, como no Mac.", L"Kapalıyken adlar, Mac’teki gibi her zaman gölgeli beyaz olur." },

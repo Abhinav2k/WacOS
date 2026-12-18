@@ -2946,6 +2946,8 @@
 { L"Arredondar também as janelas maximizadas", L"Zaobliť aj maximalizované okná" },
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"Ako na Macu si okno cez celú obrazovku ponechá zaoblené rohy." },
 { L"Vidro pela GPU (DirectX)", L"GPU sklo (DirectX)" },
+{ L"Lente líquida", L"Liquid lens" },
+{ L"Vidro pela GPU com a ótica do rust-glass: a borda separa as cores num arco-íris contínuo, a linha escura do contorno pega a cor do que está atrás e o fio de luz ganha a cor do conteúdo. Liga o vidro pela GPU junto.", L"GPU glass with rust-glass optics: the edge splits colours into a smooth rainbow, the dark outline takes the colour of what is behind it and the light rim picks up the content colour. Turns GPU glass on too." },
 { L"Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.", L"Kreslí skutočné sklo shaderom Direct3D: šošovka sa počíta v každom bode okraja, na hrane sa štiepia farby a lesk získa odraz. Ak grafická karta odmietne, samo sa vráti bežné sklo." },
 { L"Clicar duas vezes na barra de título de uma janela para", L"Dvojklik na titulkovú lištu okna" },
 { L"Não Fazer Nada", L"Neurobí nič" },

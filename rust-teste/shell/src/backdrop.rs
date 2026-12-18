@@ -657,7 +657,7 @@ pub fn reload() {
         s.real = false;
     }
     rg::set_sem_ritmo(set("vidro_ritmo", "1") == "0");
-    s.gpu = s.real && set("vidro_gpu", "0") == "1";
+    s.gpu = s.real && (set("vidro_gpu", "0") == "1" || set("vidro_lente", "0") == "1");
     if s.gpu && !STYLE.get().gpu {
         rg::gpu::reiniciar(); // religado nos Ajustes: tenta o shader de novo mesmo se falhou antes
     }
