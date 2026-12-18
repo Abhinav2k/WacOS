@@ -56,6 +56,10 @@ pub fn animar(nome: &'static str, dur: u32) {
         comum::windows::Win32::UI::WindowsAndMessaging::SetTimer(a().hwnd, 5, 15, None);
     }
 }
+/// a animação `nome` ainda está correndo
+pub fn anim_rodando(nome: &str) -> bool {
+    ANIM.get().iter().any(|x| x.0 == nome)
+}
 /// 0..1 com desaceleração (a curva "ease out" do macOS); 1 quando parada
 /// a mola (como a do SwiftUI: resposta ~0,4 s, amortecimento 0,72): passa um pouco do ponto e assenta; 1 parada
 pub fn anim(nome: &str) -> f32 {
@@ -422,6 +426,10 @@ fn aro_vidro(r: RectF, rad: f32, e: bool, forca: f32) {
 fn capsula(r: RectF, fundo: Cor) {
     let rad = (r.bottom - r.top) / 2.0;
     let e = luminancia(fundo) < 0.5;
+    // Animações líquidas: o vidro do rust-glass com o toque (cresce, estica para o dedo, acende onde tocou)
+    if crate::liq::capsula(r, e) {
+        return;
+    }
     match a().tema {
         Tema::Tahoe => {
             // Liquid Glass (Safari 26): sombra curta e difusa, corpo claro que deixa passar a cor da barra (a do site),
@@ -792,6 +800,21 @@ fn barra(l: &Layout) {
         cx = dir - larg / 2.0;
     }
     let campo = if liquid() { rf(cx - larg / 2.0, 8.0, cx + larg / 2.0, 44.0) } else { rf(cx - larg / 2.0, 11.0, cx + larg / 2.0, 41.0) };
+    // Animações líquidas: o campo cresce numa mola ao focar (até 80 pt, dentro do espaço livre) e volta ao sair
+    let campo = if a().editando && crate::liq::ligado() {
+        let extra = ((dir - esq) - larg).clamp(0.0, 80.0) / 2.0;
+        let mut c = rf(campo.left - extra, campo.top, campo.right + extra, campo.bottom);
+        if c.left < esq {
+            c = rf(esq, c.top, esq + (c.right - c.left), c.bottom);
+        }
+        if c.right > dir {
+            c = rf(dir - (c.right - c.left), c.top, dir, c.bottom);
+        }
+        c
+    } else {
+        campo
+    };
+    let campo = crate::liq::campo(campo);
     campo_endereco(campo, fundo, golden);
 }
 
@@ -3339,6 +3362,7 @@ pub fn endereco_mudou() {
 /// a lista de sugestões embaixo do campo (por cima da página, que fica como imagem enquanto se digita)
 fn lista_sugestoes() {
     if a().sugestoes.is_empty() || !a().editando {
+        crate::liq::esquecer("sug");
         return;
     }
     let campo = *RET_CAMPO.get();
@@ -3365,12 +3389,27 @@ fn lista_sugestoes() {
     }
     let altura: f32 = itens.iter().map(|x| if x.0.is_some() { cab_h } else { linha_h }).sum::<f32>() + 12.0;
     let caixa = rf(x0, campo.bottom + 6.0, x0 + larg, campo.bottom + 6.0 + altura);
-    let abre = anim("sug");
-    push_clip(rf(caixa.left - 30.0, caixa.top - 10.0, caixa.right + 30.0, caixa.top + (altura + 40.0) * abre));
     let rad = if a().tema == Tema::Sequoia { 10.0 } else { 16.0 };
-    sombra(caixa, rad, 2.0);
-    fill(caixa, if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) }, rad);
-    stroke_rect(inflate(caixa, -0.5), if e { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.1) }, rad - 0.5, 1.0);
+    // Animações líquidas: a lista sai do campo (o Surgir dos popups do rust-glass) num vidro grosso e as linhas
+    // aparecem depois que a forma se abre; senão a cortina de sempre
+    let (forma, rad_f, mostrar) = match crate::liq::surgir("sug", true, campo, caixa) {
+        Some(q) => {
+            if !crate::liq::corpo_popup(&q, e) {
+                fill(q.shape, if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) }, q.raio);
+            }
+            push_clip(q.shape);
+            (q.shape, q.raio, q.show)
+        }
+        None => {
+            let abre = anim("sug");
+            push_clip(rf(caixa.left - 30.0, caixa.top - 10.0, caixa.right + 30.0, caixa.top + (altura + 40.0) * abre));
+            sombra(caixa, rad, 2.0);
+            fill(caixa, if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) }, rad);
+            (caixa, rad, 1.0)
+        }
+    };
+    stroke_rect(inflate(forma, -0.5), if e { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.1) }, rad_f - 0.5, 1.0);
+    crate::liq::camada_inicio(mostrar);
     let mut y = caixa.top + 6.0;
     for (cab, k) in itens {
         if let Some(c) = cab {
@@ -3405,6 +3444,7 @@ fn lista_sugestoes() {
         hit(r, Acao::Sugestao(k));
         y += linha_h;
     }
+    crate::liq::camada_fim(mostrar);
     pop_clip();
 }
 
