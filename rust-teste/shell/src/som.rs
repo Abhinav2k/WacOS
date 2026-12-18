@@ -800,8 +800,12 @@ fn apps_h() -> f32 {
     if s().apps.is_empty() {
         0.0
     } else {
-        26.0 + APP_H * s().apps.len() as f32 + 4.0
+        apps_dy() + APP_H * s().apps.len() as f32 + if seq_lay() { tail_dy() } else { 4.0 }
     }
+}
+/// do separador até a primeira linha de apps
+fn apps_dy() -> f32 {
+    if seq_lay() { rows_dy() } else { 26.0 }
 }
 fn sep_y3() -> f32 {
     sep_y2() + apps_h()
@@ -934,9 +938,13 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
     let hf = if seq_lay() { &tf[4] } else { &tf[1] };
     slider(dc, &br, &p, if st.mute { 0.0 } else { st.vol });
     let px = 1.0 / sc_menu();
+    // Sequoia: os separadores vão de uma margem do texto à outra (14), como o controle, e ficam inteiros num pixel
+    let sx = if seq_lay() { 14.0 } else { 10.0 };
+    let k = sc_menu();
     let sep = |y: f32| {
+        let y = if seq_lay() { (y * k).round() / k } else { y };
         br.SetColor(&p.sep);
-        dc.FillRectangle(&rf(10.0, y, mw_ - 10.0, y + px), &br);
+        dc.FillRectangle(&rf(sx, y, mw_ - sx, y + px), &br);
     };
     sep(sep1());
     let hc = sep1() + hdr_dy();
@@ -985,9 +993,11 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
     sep(s2);
     if !st.apps.is_empty() {
         // Apps: um controle de volume para cada app que está tocando som
-        text(dc, &br, &tr("Apps"), rf(tx, s2 + 3.0, mw_ - 14.0, s2 + 23.0), hf, p.text2);
+        // Sequoia: o título e as linhas com o mesmo espaço depois do separador que "Saída" e "Entrada"
+        let hc = s2 + if seq_lay() { hdr_dy() } else { 13.0 };
+        text(dc, &br, &tr("Apps"), rf(tx, hc - 10.0, mw_ - 14.0, hc + 10.0), hf, p.text2);
         for (i, a) in st.apps.iter().enumerate() {
-            let y = s2 + 26.0 + APP_H * i as f32;
+            let y = s2 + apps_dy() + APP_H * i as f32;
             let cy = y + APP_H / 2.0;
             text(dc, &br, &a.name, rf(14.0, y, APP_L - 8.0, y + APP_H), &tf[2], p.text);
             let (l, r_) = (APP_L, mw_ - 18.0);
