@@ -2157,8 +2157,22 @@ fn ler_tema() {
     G_PROPRIA.store(s.contains("barra_mac_propria=1"), Ordering::SeqCst);
     G_DIREITA.store(s.contains("semaforos_direita=1"), Ordering::SeqCst);
     G_CANTOS_DWM.store(s.contains("cantos_dwm=1"), Ordering::SeqCst);
+    // O pool de leitura e os ganchos da DLL só compartilham a decisão para este processo.
+    G_MENU_NATIVO.store(usa_menu_nativo(&String::from_utf8_lossy(&buf), &exe_name()), Ordering::SeqCst);
     // o tema dos botões (semaforo.h com SEMAFORO_SEM_ESPERA): lido aqui, fora da thread da janela
     semaforo::definir_externo(semaforo::ler_do_arquivo());
+}
+static G_MENU_NATIVO: AtomicBool = AtomicBool::new(false);
+fn usa_menu_nativo(config: &str, exe: &str) -> bool {
+    let config = config.trim_start_matches('\u{feff}');
+    !exe.is_empty() && config.lines().rev().find_map(|l| l.strip_prefix("native_menu_apps=")).is_some_and(|lista| {
+        lista.trim_end_matches(' ').split('|').any(|nome| nome == exe)
+    })
+}
+/// o exe deste programa está em native_menu_apps: a DLL não toca nos menus dele
+pub fn menu_nativo_app() -> bool {
+    let _ = tema_tahoe_f(false); // relê o ajustes.txt no ritmo de sempre
+    G_MENU_NATIVO.load(Ordering::SeqCst)
 }
 /// tema Tahoe (liquid_glass=1 no ajustes.txt do Shell), lido no máximo a cada 3 s fora da thread da janela
 pub fn tema_tahoe_f(force: bool) -> bool {
