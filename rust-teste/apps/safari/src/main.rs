@@ -943,6 +943,7 @@ pub fn comando(c: u16) {
                 capturar_todas();
                 ui::animar("vista", 220);
                 ui::limpar_busca_abas();
+                liq::cartoes_de_novo();
                 a().vista = Vista::VisaoAbas;
                 a().rolagem = 0.0;
             }

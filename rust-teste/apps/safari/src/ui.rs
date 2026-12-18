@@ -1040,16 +1040,29 @@ fn barra_abas_dentro(l: &Layout) {
             let rad = (canal.bottom - canal.top) / 2.0;
             fill(canal, if e { col(0.0, 0.0, 0.0, 0.28) } else { col(0.0, 0.0, 0.0, 0.055) }, rad);
             let pos = posicoes_abas(canal.left + 2.0, canal.right - 2.0);
+            // Animações líquidas: as abas andam e abrem espaço numa mola; a ativa é a gota da TabBar do rust-glass
+            let dt = crate::liq::abas_inicio();
             for i in 0..n {
                 let (x, w_) = pos[i];
-                let ab = rf(x + 1.0, canal.top + 2.0, x + w_ - 1.0, canal.bottom - 2.0);
+                let alvo = rf(x + 1.0, canal.top + 2.0, x + w_ - 1.0, canal.bottom - 2.0);
+                let ab = crate::liq::aba(a().abas[i].id, alvo, dt);
                 let rr_ = (ab.bottom - ab.top) / 2.0;
                 if i == atual {
-                    sombra(ab, rr_, 1.0);
-                    fill(ab, if e { mistura(fundo, rgb(255, 255, 255, 1.0), 0.16) } else { rgb(255, 255, 255, 1.0) }, rr_);
-                    if a().tema == Tema::Tahoe {
-                        // a aba ativa é uma gota de vidro dentro da canaleta
-                        aro_vidro(ab, rr_, e, 0.9);
+                    let branco = if e { mistura(fundo, rgb(255, 255, 255, 1.0), 0.16) } else { rgb(255, 255, 255, 1.0) };
+                    if let Some((g, lift)) = crate::liq::gota(ab, a().arrastando == Some(i), dt) {
+                        // parada é a pílula clara; levantada (arrastando) some no vidro da lente, desenhada no fim
+                        let k = (1.0 - lift * 1.5).max(0.0);
+                        let gr = (g.bottom - g.top) / 2.0;
+                        sombra(g, gr, k);
+                        fill(g, Cor { a: branco.a * k, ..branco }, gr);
+                        aro_vidro(g, gr, e, 0.9 * k);
+                    } else {
+                        sombra(ab, rr_, 1.0);
+                        fill(ab, branco, rr_);
+                        if a().tema == Tema::Tahoe {
+                            // a aba ativa é uma gota de vidro dentro da canaleta
+                            aro_vidro(ab, rr_, e, 0.9);
+                        }
                     }
                 } else {
                     if quente(&ab) {
@@ -1061,6 +1074,10 @@ fn barra_abas_dentro(l: &Layout) {
                 }
                 conteudo_aba(i, ab, fundo, i == atual);
             }
+            let vivas: Vec<u32> = a().abas.iter().map(|t| t.id).collect();
+            crate::liq::abas_fim(&vivas);
+            // a gota levantada vira lente por cima dos títulos (o que está embaixo dobra dentro dela)
+            crate::liq::lente_da_gota(e);
         }
     }
 }
@@ -1710,6 +1727,8 @@ fn visao_abas(p: RectF) {
         .collect();
     let n = visiveis.len();
     let y0 = area.top - a().rolagem;
+    // Animações líquidas: os cartões entram numa mola, em onda
+    let dt = crate::liq::cartoes_inicio();
     for k in 0..=n {
         let (cx, ly) = ((k % cols) as f32, (k / cols) as f32);
         let r = rf(x0 + cx * (cw + gap), y0 + ly * (ch + gap + 6.0), x0 + cx * (cw + gap) + cw, y0 + ly * (ch + gap + 6.0) + ch);
@@ -1723,6 +1742,8 @@ fn visao_abas(p: RectF) {
             break;
         }
         let i = visiveis[k];
+        let (r, entrada) = crate::liq::cartao(a().abas[i].id, k, r, dt);
+        crate::liq::camada_inicio(entrada);
         let tb = &a().abas[i];
         let (id, url, inicio, mini) = (tb.id, tb.url.clone(), tb.inicio, tb.miniatura.clone());
         let titulo = if inicio { t("Start Page") } else if tb.titulo.is_empty() { dados::dominio(&tb.url) } else { tb.titulo.clone() };
@@ -1760,6 +1781,7 @@ fn visao_abas(p: RectF) {
         glifo("\u{E711}", "i11", x, cinza_c());
         hit(r, Acao::Aba(i));
         hit(x, Acao::FecharAba(i));
+        crate::liq::camada_fim(entrada);
     }
     let linhas = (n + 1).div_ceil(cols) as f32;
     a().rolagem_total = (linhas * (ch + gap + 6.0) + 80.0 - (p.bottom - area.top)).max(0.0);
