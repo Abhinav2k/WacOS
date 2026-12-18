@@ -2887,6 +2887,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                     }
                     changed();
                     if tk % 15 == 0 {
+                        janelas::recolher_processos();
                         slideshow_wallpaper();
                     }
                     check_fullscreen();
