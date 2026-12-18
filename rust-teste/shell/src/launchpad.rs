@@ -287,8 +287,32 @@ fn pulsando_novo(now: f64) -> bool {
     let st = s();
     !st.novos.is_empty() && st.novos_at > 0.0 && now - st.novos_at < 5000.0
 }
+thread_local! {
+    /// "Animações líquidas": a posição da página numa mola do rust-glass (com a velocidade do dedo ao soltar), o relógio
+    /// e quando o dedo desceu (para a velocidade)
+    static PAGINA: std::cell::RefCell<(comum::liquido::Spring, comum::liquido::Relogio, f64, bool)> = std::cell::RefCell::new(Default::default());
+}
 fn page_now() -> f32 {
     let st = s();
+    if comum::liquido::ligado() && !anim::reduce_motion() {
+        let alvo = st.page as f32;
+        return PAGINA.with(|p| {
+            let mut p = p.borrow_mut();
+            if !p.3 {
+                p.0 = comum::liquido::Spring::new(alvo);
+                p.3 = true;
+            }
+            let dt = p.1.dt();
+            let mexe = p.0.step_within(alvo, comum::liquido::Tuning::SMOOTH, dt, 0.0005);
+            if !mexe {
+                p.1.parar();
+                st.page_at = 0.0;
+            } else if st.page_at <= 0.0 {
+                st.page_at = anim::now();
+            }
+            p.0.value
+        });
+    }
     if st.page_at <= 0.0 {
         return st.page as f32;
     }
@@ -302,6 +326,10 @@ fn page_now() -> f32 {
     st.page_from + (st.page as f32 - st.page_from) * anim::spring(t, r, z)
 }
 fn sliding() -> bool {
+    if comum::liquido::ligado() && !anim::reduce_motion() {
+        let _ = page_now(); // a mola anda e zera page_at quando assenta
+        return s().page_at > 0.0;
+    }
     s().page_at > 0.0 && anim::now() - s().page_at < page_anim_ms()
 }
 /// troca sem animação (busca, categoria, abrir)
@@ -2261,10 +2289,22 @@ mod wheel_tests {
 /// onde o botão (ou o dedo) desceu e se já virou arrasto de página (issue #505; a mesma ideia do PR #501 de Cstan0824)
 static ARRASTE: Global<Option<(Ponto, bool)>> = Global::new(None);
 fn go_page(p: i32) {
+    go_page_vel(p, 0.0);
+}
+/// a página `p`, herdando a velocidade do dedo (páginas por segundo) na mola do rust-glass
+fn go_page_vel(p: i32, vel: f32) {
     let st = s();
     let p = p.clamp(0, pages() as i32 - 1) as usize;
     if p == st.page {
         return;
+    }
+    if vel != 0.0 {
+        PAGINA.with(|g| {
+            let mut g = g.borrow_mut();
+            if g.3 && g.0.velocity.abs() < vel.abs() {
+                g.0.velocity = vel;
+            }
+        });
     }
     st.page_from = page_now();
     st.page_at = anim::now();
@@ -2681,6 +2721,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
         WM_LBUTTONDOWN => {
             DESCEU.store(true, std::sync::atomic::Ordering::Relaxed);
             *ARRASTE.get() = Some((lp_pt(l), false));
+            PAGINA.with(|g| g.borrow_mut().2 = anim::now());
             let g = layout();
             let p = lp_pt(l);
             *ARR.get() = None;
@@ -2767,7 +2808,14 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
                         *ARRASTE.get() = Some((p0, true));
                         let _ = KillTimer(h, T_LP_HOLD);
                         st.press = -1;
-                        go_page(st.page as i32 + if dx < 0.0 { 1 } else { -1 });
+                        // a velocidade do arrasto vai para a mola da página (rust-glass)
+                        let seg = ((anim::now() - PAGINA.with(|g| g.borrow().2)) / 1000.0).max(0.03) as f32;
+                        let largura = {
+                            let mut rc = RECT::default();
+                            let _ = GetClientRect(h, &mut rc);
+                            ((rc.right - rc.left) as f32 / ui::scale(h)).max(1.0)
+                        };
+                        go_page_vel(st.page as i32 + if dx < 0.0 { 1 } else { -1 }, (-dx / largura / seg).clamp(-8.0, 8.0));
                         paint();
                     }
                 }
