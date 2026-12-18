@@ -55,6 +55,7 @@ const MAX_APPS: usize = 8;
 #[derive(Clone, Copy, PartialEq)]
 enum HitId {
     Out(usize),
+    In(usize),
     Settings,
     Slider,
     App(usize),
@@ -77,6 +78,9 @@ struct S {
     ok: bool,
     name: String,
     outs: Vec<Out>,
+    /// as entradas (microfones): só com o menu aberto segurando Alt (o Option do Mac)
+    ins: Vec<Out>,
+    alt: bool,
     apps: Vec<AppVol>,
     // menu
     m: Glass,
@@ -167,6 +171,22 @@ fn read(outs: bool) {
                     }
                     let (name, form) = dev_name(&x);
                     st.outs.push(Out { def: id == def, id, name, form });
+                }
+            }
+            // com Alt (o Option do Mac), o menu mostra também as entradas, como no Mac
+            st.ins.clear();
+            if st.alt {
+                let def_in = en.GetDefaultAudioEndpoint(eCapture, eConsole).map(|d| take_id(&d)).unwrap_or_default();
+                if let Ok(col) = en.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) {
+                    for i in 0..col.GetCount().unwrap_or(0) {
+                        let Ok(x) = col.Item(i) else { continue };
+                        let id = take_id(&x);
+                        if id.is_empty() {
+                            continue;
+                        }
+                        let (name, form) = dev_name(&x);
+                        st.ins.push(Out { def: id == def_in, id, name, form });
+                    }
                 }
             }
         }
@@ -535,6 +555,16 @@ pub(crate) fn lock_set_default_output(id: &str) {
         }
     }
 }
+fn in_symbol(o: &Out) -> &'static str {
+    let n = o.name.to_lowercase();
+    if n.contains("airpods") {
+        return "airpods.gen3";
+    }
+    if o.form == 3 || o.form == 5 || n.contains("fone") || n.contains("headphone") || n.contains("headset") {
+        return "headphones";
+    }
+    "microphone.fill"
+}
 fn out_symbol(o: &Out) -> &'static str {
     let n = o.name.to_lowercase();
     if n.contains("airpods") {
@@ -705,8 +735,20 @@ fn mw() -> f32 {
 fn track_r() -> f32 {
     mw() - 38.0
 }
-fn sep_y2() -> f32 {
+/// onde começa a seção "Entrada" (o separador dela)
+fn ins_y() -> f32 {
     ROWS_Y + ROW_H * s().outs.len() as f32 + 6.0
+}
+/// a altura da seção "Entrada": o título (24, como o de "Saída") e uma linha por entrada
+fn ins_h() -> f32 {
+    if s().ins.is_empty() {
+        0.0
+    } else {
+        24.0 + ROW_H * s().ins.len() as f32
+    }
+}
+fn sep_y2() -> f32 {
+    ins_y() + ins_h()
 }
 fn apps_h() -> f32 {
     if s().apps.is_empty() {
@@ -867,6 +909,29 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
         sym(dc, &br, sname, rf(cx - 8.0, cy - gh, cx + 8.0, cy + gh), if o.def { col(1.0, 1.0, 1.0, 1.0) } else { p.circle_glyph });
         text(dc, &br, &if o.name.is_empty() { tr("(sem nome)") } else { o.name.clone() }, rf(48.0, y, mw_ - 14.0, y + ROW_H), &tf[2], p.text);
         st.hits.push((HitId::Out(i), row));
+    }
+    if !st.ins.is_empty() {
+        // Entrada (com Alt): o separador, o título e uma linha por microfone, como a "Saída"
+        let y0 = ins_y();
+        sep(y0);
+        text(dc, &br, &tr("Entrada"), rf(14.0, y0 + 2.0, mw_ - 14.0, y0 + 22.0), &tf[1], p.text2);
+        for (i, o) in st.ins.iter().enumerate() {
+            let y = y0 + 24.0 + ROW_H * i as f32;
+            let cy = y + ROW_H / 2.0;
+            let row = rf(5.0, y + 1.0, mw_ - 5.0, y + ROW_H - 1.0);
+            if st.hover == Some(HitId::In(i)) {
+                br.SetColor(&p.hover);
+                dc.FillRoundedRectangle(&rr(row, 7.0, 7.0), &br);
+            }
+            let (r_, cx) = (13.0, 27.0);
+            br.SetColor(&if o.def { BLUE } else { p.circle });
+            dc.FillEllipse(&ell(pt(cx, cy), r_, r_), &br);
+            let sname = in_symbol(o);
+            let gh = if sname == "headphones" { 7.5 } else { 6.5 };
+            sym(dc, &br, sname, rf(cx - 8.0, cy - gh, cx + 8.0, cy + gh), if o.def { col(1.0, 1.0, 1.0, 1.0) } else { p.circle_glyph });
+            text(dc, &br, &if o.name.is_empty() { tr("(sem nome)") } else { o.name.clone() }, rf(48.0, y, mw_ - 14.0, y + ROW_H), &tf[2], p.text);
+            st.hits.push((HitId::In(i), row));
+        }
     }
     let mut s2 = sep_y2();
     sep(s2);
@@ -1060,6 +1125,13 @@ unsafe extern "system" fn menu_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
                     close_menu();
                     shell::open_settings("som");
                 }
+                Some(HitId::In(i)) => {
+                    if let Some(id) = st.ins.get(i).map(|o| o.id.clone()) {
+                        central::set_default_input(&id);
+                        read(true);
+                        paint_menu();
+                    }
+                }
                 Some(HitId::Out(i)) => {
                     // A cached checkmark can already be stale when Windows switches devices.
                     if let Some(id) = st.outs.get(i).map(|o| o.id.clone()) {
@@ -1088,7 +1160,7 @@ unsafe extern "system" fn menu_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
             let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             let _ = TrackMouseEvent(&mut t);
             let hv = match hit_at(px, py) {
-                x @ Some(HitId::Settings | HitId::Out(_)) => x,
+                x @ Some(HitId::Settings | HitId::Out(_) | HitId::In(_)) => x,
                 _ => None,
             };
             if hv != st.hover {
@@ -1562,6 +1634,7 @@ pub fn toggle(icon: RECT) {
         return; // o clique no ícone acabou de fechar o menu (perdeu o foco)
     }
     hide_hud();
+    st.alt = unsafe { GetKeyState(VK_MENU.0 as i32) } < 0; // Alt segurado no clique: mostra as entradas
     read(true);
     read_apps();
     st.mw = if liquid::on() { 308.0 } else { 320.0 };

@@ -877,6 +877,22 @@ pub unsafe trait IPolicyConfig: IUnknown {
     fn SetDefaultEndpoint(&self, id: PCWSTR, role: ERole) -> HRESULT;
     fn SetEndpointVisibility(&self, id: PCWSTR, v: i32) -> HRESULT;
 }
+    /// troca a entrada de som (microfone) padrão, em todos os papéis, como nos ajustes de som do Windows
+    pub fn set_default_input(id: &str) {
+        if shell::foto() {
+            return;
+        }
+        unsafe {
+            let Ok(policy) = CoCreateInstance::<_, IPolicyConfig>(&super::CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL) else { return };
+            let requested = wz(id);
+            for role in [eConsole, eMultimedia, eCommunications] {
+                if let Err(e) = policy.SetDefaultEndpoint(pc(&requested), role).ok() {
+                    crate::log!("som: falha ao trocar a entrada: {e}");
+                    return;
+                }
+            }
+        }
+    }
     pub fn set_default_output(id: &str) {
         if shell::foto() {
             return;
@@ -927,7 +943,7 @@ pub unsafe trait IPolicyConfig: IUnknown {
     }
     
 }
-pub(crate) use policy::set_default_output;
+pub(crate) use policy::{set_default_input, set_default_output};
 const CLSID_POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 pub(crate) fn outputs() -> Vec<Out> {
     let mut r = Vec::new();

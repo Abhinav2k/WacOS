@@ -1526,6 +1526,7 @@
 { L"Um .txt com o uso de cada dia", L"ملف .txt باستخدام كل يوم" },
 { L"Você atingiu o tempo definido em Ajustes > Tempo de Uso.", L"بلغت الوقت المحدد في الإعدادات > وقت الاستخدام." },
 { L"Ocultar o app ao clicar no ícone dele", L"إخفاء التطبيق عند النقر على أيقونته" },
+{ L"Entrada", L"الإدخال" },
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"فقط للتطبيق الموجود في المقدمة. عند الإيقاف، لا تفعل النقرة شيئًا، كما في Mac." },
 { L"Fechar o app com o botão do meio", L"إنهاء التطبيق بالزر الأوسط" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"عند الإيقاف، يفتح الزر الأوسط نافذة جديدة للتطبيق." },
