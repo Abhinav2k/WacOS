@@ -147,26 +147,91 @@ pub fn render(gen: u32, path: &str, key: &str, px: i32) -> Option<Resultado> {
             f.as_ref()?.GetImage(size, flags).ok().filter(|h| !h.is_invalid())
                 .map(|h| (h, if app { Kind::Image } else { Kind::Associated }))
         };
+        // PDF sem miniatura do Windows (sem Adobe/PowerToys instalado): a capa pelo Windows.Data.Pdf, como o Quick Look
+        if e == "pdf" && !key.ends_with("|I") {
+            if let Some(r) = preview() {
+                return Some(bitmap_para_resultado(gen, key, r.0, r.1));
+            }
+            if let Some((w_, h_, bgra)) = pdf_capa(path, px.max(16) as u32) {
+                return Some(Resultado { gen, key: key.into(), w: w_, h: h_, bgra, kind: Kind::Image });
+            }
+        }
         let result = if comum::abrircom::icone_primeiro(&e) { icon().or_else(preview) } else { preview().or_else(icon) };
         let Some((hb, kind)) = result else {
             return Some(Resultado { gen, key: key.into(), w: 0, h: 0, bgra: Vec::new(), kind: Kind::Document });
         };
-        let mut bm = BITMAP::default();
-        GetObjectW(hb, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _));
-        let (w_, h_) = (bm.bmWidth as u32, bm.bmHeight.unsigned_abs());
-        let mut bi = BITMAPINFO::default();
-        bi.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w_ as i32, biHeight: -(h_ as i32), biPlanes: 1, biBitCount: 32, ..Default::default() };
-        let mut px_ = vec![0u8; (w_ * h_ * 4) as usize];
-        let dc = GetDC(None);
-        GetDIBits(dc, hb, 0, h_, Some(px_.as_mut_ptr() as *mut _), &mut bi, DIB_RGB_COLORS);
-        ReleaseDC(None, dc);
-        let _ = DeleteObject(hb);
-        // miniaturas de foto às vezes vêm com alfa zerado: nesse caso a imagem é opaca
-        if !px_.iter().skip(3).step_by(4).any(|&a| a != 0) {
-            px_.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
-        }
-        Some(Resultado { gen, key: key.into(), w: w_, h: h_, bgra: px_, kind })
+        Some(bitmap_para_resultado(gen, key, hb, kind))
     }
+}
+/// o HBITMAP da miniatura do Windows em BGRA (e libera o HBITMAP)
+unsafe fn bitmap_para_resultado(gen: u32, key: &str, hb: HBITMAP, kind: Kind) -> Resultado {
+    let mut bm = BITMAP::default();
+    GetObjectW(hb, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _));
+    let (w_, h_) = (bm.bmWidth as u32, bm.bmHeight.unsigned_abs());
+    let mut bi = BITMAPINFO::default();
+    bi.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w_ as i32, biHeight: -(h_ as i32), biPlanes: 1, biBitCount: 32, ..Default::default() };
+    let mut px_ = vec![0u8; (w_ * h_ * 4) as usize];
+    let dc = GetDC(None);
+    GetDIBits(dc, hb, 0, h_, Some(px_.as_mut_ptr() as *mut _), &mut bi, DIB_RGB_COLORS);
+    ReleaseDC(None, dc);
+    let _ = DeleteObject(hb);
+    // miniaturas de foto às vezes vêm com alfa zerado: nesse caso a imagem é opaca
+    if !px_.iter().skip(3).step_by(4).any(|&a| a != 0) {
+        px_.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+    }
+    Resultado { gen, key: key.into(), w: w_, h: h_, bgra: px_, kind }
+}
+/// a capa (1ª página) do PDF pelo Windows.Data.Pdf, com o lado maior em `max` px e fundo branco. O WinRT espera com
+/// .get(): roda numa thread MTA própria, como o load_pdf do Quick Look
+fn pdf_capa(path: &str, max: u32) -> Option<(u32, u32, Vec<u8>)> {
+    use comum::windows::Data::Pdf::*;
+    use comum::windows::Storage::Streams::InMemoryRandomAccessStream;
+    use comum::windows::Storage::StorageFile;
+    use comum::windows::UI::Color;
+    use comum::windows::Win32::System::WinRT::CreateStreamOverRandomAccessStream;
+    let p = path.to_string();
+    std::thread::spawn(move || -> Option<(u32, u32, Vec<u8>)> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let r = (|| -> Result<Option<(u32, u32, Vec<u8>)>> {
+            let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(&p))?.get()?;
+            let doc = PdfDocument::LoadFromFileAsync(&file)?.get()?;
+            if doc.PageCount()? == 0 {
+                return Ok(None);
+            }
+            let page = doc.GetPage(0)?;
+            let sz = page.Size()?;
+            let ms = InMemoryRandomAccessStream::new()?;
+            let opt = PdfPageRenderOptions::new()?;
+            if sz.Width >= sz.Height {
+                opt.SetDestinationWidth(max)?;
+            } else {
+                opt.SetDestinationHeight(max)?;
+            }
+            opt.SetBackgroundColor(Color { A: 255, R: 255, G: 255, B: 255 })?;
+            page.RenderWithOptionsToStreamAsync(&ms, &opt)?.get()?;
+            ms.Seek(0)?;
+            unsafe {
+                let st: IStream = CreateStreamOverRandomAccessStream(&ms.cast::<IUnknown>()?)?;
+                let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+                let dec = f.CreateDecoderFromStream(&st, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
+                let fr = dec.GetFrame(0)?;
+                let cv = f.CreateFormatConverter()?;
+                cv.Initialize(&fr, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+                let (mut w, mut h) = (0u32, 0u32);
+                cv.GetSize(&mut w, &mut h)?;
+                let mut px = vec![0u8; (w * h * 4) as usize];
+                cv.CopyPixels(std::ptr::null(), w * 4, &mut px)?;
+                Ok(Some((w, h, px)))
+            }
+        })();
+        unsafe { CoUninitialize() };
+        r.ok().flatten()
+    })
+    .join()
+    .ok()
+    .flatten()
 }
 /// a foto inteira, decodificada pelo WIC, girada conforme o EXIF e reduzida (Fant) para caber em `max` px
 unsafe fn foto_inteira(path: &str, max: u32) -> Option<(u32, u32, Vec<u8>)> {
