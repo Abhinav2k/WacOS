@@ -9,6 +9,7 @@
 #![windows_subsystem = "windows"]
 
 mod acessibilidade;
+mod liq; // "Animações líquidas": o botão do slider e do interruptor do rust-glass
 mod accessibility_keyboard;
 mod busca;
 mod excluidas;
@@ -2162,7 +2163,7 @@ fn header_height(g: &Group, w_: f32) -> f32 {
 }
 
 // ================= Desenho dos controles
-fn draw_toggle(c: &Ctx, r: RectF, on: bool, t: f32, enabled: bool) {
+fn draw_toggle(c: &Ctx, r: RectF, on: bool, t: f32, enabled: bool, chave: &str) {
     let dark = a().dark;
     unsafe {
         if leo() {
@@ -2182,7 +2183,10 @@ fn draw_toggle(c: &Ctx, r: RectF, on: bool, t: f32, enabled: bool) {
             // Tahoe: switch pequeno de 36 × 16, o pino uma pílula branca
             let (tw, th) = (36.0, 16.0);
             let (x, y) = (r.right - 10.0 - tw, (r.top + r.bottom) / 2.0 - th / 2.0);
-            let pos = if on { t } else { 1.0 - t };
+            // "Animações líquidas": o botão do Toggle do rust-glass (vira lente ao ser segurado, pula na troca)
+            let knob = comum::liquido::Cor4 { r: 1.0, g: 1.0, b: 1.0, a: if enabled { 1.0 } else { 0.7 } };
+            let liq_pos = liq::interruptor(chave, rf(x, y, x + tw, y + th), on, enabled, knob, dark);
+            let pos = liq_pos.unwrap_or(if on { t } else { 1.0 - t });
             let pc_ = pos.clamp(0.0, 1.0);
             let off = if dark { col(1.0, 1.0, 1.0, 0.18) } else { col(0.0, 0.0, 0.0, 0.1) };
             let onc = c.accent;
@@ -2191,6 +2195,9 @@ fn draw_toggle(c: &Ctx, r: RectF, on: bool, t: f32, enabled: bool) {
                 cl.a *= 0.5;
             }
             fill_rr(c, rf(x, y, x + tw, y + th), th / 2.0, cl);
+            if liq_pos.is_some() {
+                return;
+            }
             let kw = 20.0;
             let kx = x + 2.0 + pos * (tw - 4.0 - kw);
             let k = rf(kx, y + 2.0, kx + kw, y + th - 2.0);
@@ -2282,7 +2289,7 @@ fn slider_track(r: &Row, row: RectF) -> RectF {
 fn slider_default(r: &Row) -> f32 {
     ((r.def - r.min) / (r.max - r.min).max(0.0001)).clamp(0.0, 1.0)
 }
-fn draw_slider(c: &Ctx, r: &Row, row: RectF, arrastando: bool) {
+fn draw_slider(c: &Ctx, r: &Row, row: RectF, arrastando: bool, chave: &str) {
     let t = slider_track(r, row);
     let v = slider_value(r);
     let dark = a().dark;
@@ -2306,19 +2313,24 @@ fn draw_slider(c: &Ctx, r: &Row, row: RectF, arrastando: bool) {
             let (cy, rad) = ((t.top + t.bottom) / 2.0, (t.bottom - t.top) / 2.0);
             fill_rr(c, t, rad, if dark { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.09) });
             let kx = t.left + 10.0 + v * (t.right - t.left - 20.0);
+            // "Animações líquidas": o botão do Slider do rust-glass (lente que estica), o preenchimento até ele
+            let liq_x = liq::slider(chave, t, v, arrastando, 16.0, comum::liquido::Cor4::WHITE, dark);
+            let kx = liq_x.map(|x| x.max(t.left + (t.bottom - t.top))).unwrap_or(kx);
             fill_rr(c, rf(t.left, t.top, kx, t.bottom), rad, c.accent);
             let dot = if dark { col(1.0, 1.0, 1.0, 0.3) } else { col(0.0, 0.0, 0.0, 0.25) };
             fill_ellipse(c, pt(t.left + 9.5, cy + 8.0), 1.1, dot);
             fill_ellipse(c, pt(t.right - 9.5, cy + 8.0), 1.1, dot);
             // arrastando: o botão cresce (20 × 16 → 25 × 20) e vira uma lente de vidro com o trilho ampliado por dentro
             let kg = if arrastando { 1.25 } else { 1.0 };
+            let kg = if liq_x.is_some() { 0.0 } else { kg };
             let (kw2, kh2) = (10.0 * kg, 8.0 * kg);
             let kb = rf(kx - kw2, cy - kh2, kx + kw2, cy + kh2);
-            for s in (1..=3).rev() {
+            for s in (1..=3).rev().filter(|_| liq_x.is_none()) {
                 let s = s as f32;
                 fill_rr(c, rf(kb.left - s * 0.5, kb.top + s * 0.4, kb.right + s * 0.5, kb.bottom + s * 0.8), kh2 + s * 0.5, col(0.0, 0.0, 0.0, (if dark { 0.1 } else { 0.045 }) * if arrastando { 1.6 } else { 1.0 }));
             }
-            if !arrastando {
+            if liq_x.is_some() {
+            } else if !arrastando {
                 fill_rr(c, kb, kh2, col(1.0, 1.0, 1.0, 1.0));
             } else if push_round(c, kb, kh2) {
                 fill_rr(c, kb, kh2, col(1.0, 1.0, 1.0, if dark { 0.1 } else { 0.28 })); // corpo do vidro, quase transparente
@@ -2352,6 +2364,9 @@ fn draw_slider(c: &Ctx, r: &Row, row: RectF, arrastando: bool) {
         let cy = (t.top + t.bottom) / 2.0;
         fill_rr(c, t, 2.0, if dark { col(1.0, 1.0, 1.0, 0.14) } else { col(0.0, 0.0, 0.0, 0.1) });
         let kx = t.left + v * (t.right - t.left);
+        let knob = if dark { comum::liquido::Cor4 { r: 0.85, g: 0.85, b: 0.86, a: 1.0 } } else { comum::liquido::Cor4::WHITE };
+        let liq_x = if a().tahoe { liq::slider(chave, t, v, arrastando, 18.0, knob, dark) } else { None };
+        let kx = liq_x.map(|x| x.max(t.left + (t.bottom - t.top))).unwrap_or(kx);
         fill_rr(c, rf(t.left, t.top, kx, t.bottom), 2.0, c.accent);
         let small = a().f.small.clone();
         if r.has_def {
@@ -2363,9 +2378,11 @@ fn draw_slider(c: &Ctx, r: &Row, row: RectF, arrastando: bool) {
             text(c, "Padrão", rf(dx - 40.0, t.bottom + 10.0, dx + 40.0, t.bottom + 24.0), &small, c.text2);
             let _ = comum::cjk::alinhar(&small, DWRITE_TEXT_ALIGNMENT_LEADING);
         }
-        // botão: círculo branco com sombra, como no Mac
-        fill_ellipse(c, pt(kx, cy + 0.6), 9.6, col(0.0, 0.0, 0.0, if dark { 0.45 } else { 0.18 }));
-        fill_ellipse(c, pt(kx, cy), 9.0, if dark { col(0.85, 0.85, 0.86, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) });
+        // botão: círculo branco com sombra, como no Mac (com as animações líquidas, a lente da fila)
+        if liq_x.is_none() {
+            fill_ellipse(c, pt(kx, cy + 0.6), 9.6, col(0.0, 0.0, 0.0, if dark { 0.45 } else { 0.18 }));
+            fill_ellipse(c, pt(kx, cy), 9.0, if dark { col(0.85, 0.85, 0.86, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) });
+        }
         let end = |s: &str, left: bool| {
             if s.is_empty() {
                 return;
@@ -2464,7 +2481,7 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
                 } else {
                     1.0
                 };
-                draw_toggle(c, rr_, on, t, r.enabled);
+                draw_toggle(c, rr_, on, t, r.enabled, &key);
                 a().hits.push(hit(H::Toggle, rr_, gi_, ri_));
                 right -= if a().tahoe { 50.0 } else { 40.0 };
             }
@@ -2526,7 +2543,7 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
             }
             Kind::Slider => {
                 let arr = a().drag.0 == gi_ && a().drag.1 == ri_;
-                draw_slider(c, r, rr_, arr);
+                draw_slider(c, r, rr_, arr, &row_key(gi_ as usize, ri_ as usize));
                 let t = slider_track(r, rr_);
                 a().hits.push(hit(H::Slider, rf(t.left - 10.0, rr_.top, t.right + 10.0, rr_.bottom), gi_, ri_));
                 right = t.left - 30.0;
@@ -3578,6 +3595,7 @@ fn render_pagina(rt: &ID2D1RenderTarget) {
         let cc = make_ctx(&rt_c, &br, &pal);
         let clip_top = if cdc.is_some() { 0.0 } else { m.tool_h };
         rt_c.PushAxisAlignedClip(&rf(m.side_w + 0.5, clip_top, sw, sh), D2D1_ANTIALIAS_MODE_ALIASED);
+        liq::comecar(if leo() { None } else { cdc.clone() });
         let mut y = (if golden() { 64.5 } else { m.tool_h + 6.0 }) - rolo_desenho();
         let page = Rc::clone(&a().page);
         let (bold_f, small_f) = (a().f.bold.clone(), a().f.small.clone());
@@ -3657,6 +3675,9 @@ fn render_pagina(rt: &ID2D1RenderTarget) {
             y += gh;
         }
         a().content_h = y + rolo_px() + 20.0 - m.tool_h;
+        comum::liquido_gpu::base([pal.content.r, pal.content.g, pal.content.b]);
+        liq::terminar();
+        comum::liquido_gpu::base([0.0; 3]);
         rt_c.PopAxisAlignedClip();
         if let (Some(_), Some(d)) = (&cdc, &main_dc) {
             comum::tahoe::scene_end(0);
@@ -4093,6 +4114,7 @@ fn step_anims() -> bool {
         });
     }
     more |= mais_chaves;
+    more |= liq::mexendo();
     more
 }
 fn snap_anims() {
@@ -4432,6 +4454,7 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 let p = pcli();
                 let lbtn = w_.0 & 1 != 0;
                 if a().drag.0 >= 0 && lbtn {
+                    liq::PONTEIRO.with(|x| x.set(p.x));
                     let (g_, r_, tr_) = a().drag;
                     slider_to(&hit(H::Slider, tr_, g_, r_), p.x);
                     return LRESULT(0);
@@ -4493,10 +4516,17 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     }
                     return LRESULT(0);
                 }
+                liq::PONTEIRO.with(|x| x.set(p.x));
+                if let Some(ht) = hit_at(p).filter(|ht| ht.kind == H::Toggle) {
+                    liq::SEGURADO.with(|s| *s.borrow_mut() = Some(row_key(ht.a as usize, ht.b as usize)));
+                }
                 click(p);
                 return LRESULT(0);
             }
             WM_LBUTTONUP => {
+                if liq::SEGURADO.with(|s| s.borrow_mut().take()).is_some() {
+                    invalidate();
+                }
                 if a().barra_pega >= 0.0 {
                     a().barra_pega = -1.0;
                     let _ = ReleaseCapture();

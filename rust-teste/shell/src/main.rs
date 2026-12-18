@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 mod abrir;
+mod bolha; // a dica e o aviso rápido do rust-glass em vidro (Animações líquidas)
 mod previa; // prévia das janelas no Dock (issue #467)
 mod ampliar;
 mod alerta_bateria; // avisos de bateria nos níveis escolhidos (bateria_aviso1, bateria_aviso2, bateria_cheia)

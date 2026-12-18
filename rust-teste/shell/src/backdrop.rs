@@ -74,6 +74,19 @@ pub struct Piece {
     /// opacidade mínima da tinta, acima do ajuste de transparência (alertas e painéis de diálogo: no Mac o material
     /// deles apaga o que está atrás; com a transparência no mínimo eles ficavam quase invisíveis). 0 = só o ajuste
     pub piso: f32,
+    /// "Animações líquidas" (comum::liquido): a peça desenhada pelo shader do rust-glass, camada por camada, em DIPs da
+    /// janela. Vazio = o desenho de sempre. Se o shader não der, volta ao desenho de sempre
+    pub camadas: Vec<Camada>,
+}
+/// uma camada de uma peça do rust-glass (DIPs da janela; o vidro real converte pelo DPI)
+#[derive(Clone, Copy, PartialEq)]
+pub enum Camada {
+    /// o vidro sobre a tela de trás (no lugar da peça); a chave != 0 mede o fundo para o claro/escuro adaptável
+    Vidro(comum::liquido::Vidro, u64),
+    /// um preenchimento de cantos redondos por cima (o trilho de um slider, que a lente vai dobrar)
+    Cheio(RectF, f32, Cor),
+    /// uma lente sobre o que já está desenhado na peça (o botão do slider segurado)
+    Lente(comum::liquido::Vidro),
 }
 static STYLE: Global<Style> = Global::new(Style { liquid: false, golden: false, leopard: false, system1: false, tinted: false, refraction: 0.6, reduce: false, tint_k: 0.5, real: false, gpu: false, frosted: false });
 /// a opacidade da tinta dos menus de contexto conforme Ajustes > Transparência e Efeitos (backdrop.cpp, mg.alpha)
@@ -649,6 +662,7 @@ pub fn reload() {
     s.reduce = set("reduzir_transparencia", "0") == "1";
     s.tint_k = set("vidro_tinta", "0.5").parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0);
     s.frosted = set("vidro_fosco", "0") == "1";
+    comum::liquido::recarregar(); // vidro_animacoes, reduzir movimento/transparência, aumentar contraste, vidro_tinta
     comum::vidro::set_contorno(&set("vidro_contorno", "100")); // o aro do Liquid Glass (GitHub #3); os apply abaixo refazem
     let pedido = s.liquid && !s.reduce && set("vidro_real", "1") == "1";
     s.real = pedido && !rg::sem_captura(); // aparece nas gravações (montado pelas janelas)
@@ -1064,7 +1078,7 @@ pub fn set_pieces(h: HWND, w: f32, hgt: f32, pieces: &[Piece], tint: Cor, min_fr
     // System 1: as peças de vidro viram caixas brancas opacas de canto reto
     let retas: Vec<Piece>;
     let (pieces, tint) = if STYLE.get().system1 {
-        retas = pieces.iter().map(|p| Piece { radius: 0.0, goo: false, cap_r: 0.0, circ: Vec::new(), ..p.clone() }).collect();
+        retas = pieces.iter().map(|p| Piece { radius: 0.0, goo: false, cap_r: 0.0, circ: Vec::new(), camadas: Vec::new(), ..p.clone() }).collect();
         (&retas[..], col(1.0, 1.0, 1.0, 1.0))
     } else {
         (pieces, tint)
@@ -1085,6 +1099,7 @@ pub fn set_pieces(h: HWND, w: f32, hgt: f32, pieces: &[Piece], tint: Cor, min_fr
         rr(&a.cap, &b.cap)
             && a.cap_r == b.cap_r
             && a.piso == b.piso
+            && a.camadas == b.camadas
             && a.circ.iter().zip(&b.circ).all(|(x, y)| x.point.x == y.point.x && x.point.y == y.point.y && x.radiusX == y.radiusX && x.radiusY == y.radiusY)
     };
     if same && !e.pieces.iter().zip(pieces).all(|(a, b)| forma_igual(a, b)) {

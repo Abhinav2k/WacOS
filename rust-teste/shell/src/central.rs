@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64
 use std::sync::Mutex;
 
 use comum::ctxmenu::{self, Item as MItem};
+use comum::liquido::{self, Corner, Material, Vidro, V2};
 use comum::windows::core::*;
 use comum::windows::Devices::Radios::{Radio, RadioKind, RadioState};
 use comum::windows::Foundation::Numerics::{Matrix3x2, Vector2, Vector3};
@@ -287,6 +288,27 @@ struct C {
     down_pt: Ponto,
     /// modo foto: onde a Central estaria (px de tela)
     foto: Option<(f32, f32)>,
+    /// "Animações líquidas" (comum::liquido): o toque, os botões dos sliders e o claro/escuro conforme o fundo
+    liq: Liq,
+}
+/// o estado das interações do rust-glass na Central (Tahoe/Golden Gate com vidro real)
+#[derive(Default)]
+struct Liq {
+    toque: liquido::Toque,
+    /// o bloco que o toque segue (em repouso)
+    toque_r: RectF,
+    rel: liquido::Relogio,
+    dt: f32,
+    /// o botão desceu e o quadro ainda não viu
+    desceu: bool,
+    thumbs: [liquido::Thumb; 2],
+    pegas: [liquido::Pegada; 2],
+    adapta: liquido::Adapta,
+    /// 0 = vidro claro com texto escuro, 1 = vidro escuro com texto claro (medido atrás dos blocos)
+    escuro: f32,
+    movendo: bool,
+    /// o módulo aberto (Wi-Fi, Som...) crescendo do bloco de origem (popup do rust-glass: SpringRect)
+    det: liquido::Surgir,
 }
 static CS: Global<Option<C>> = Global::new(None);
 fn c() -> &'static mut C {
@@ -335,10 +357,15 @@ fn c() -> &'static mut C {
         press_idx: -1,
         down_pt: pt(0.0, 0.0),
         foto: None,
+        liq: Liq { escuro: 1.0, ..Default::default() },
     })
 }
 fn tahoe() -> bool {
     liquid::on()
+}
+/// a Central desenhada pelo shader do rust-glass ("Animações líquidas" com o vidro real)
+fn liq_on() -> bool {
+    comum::liquido::ligado() && !liquid::leopard() && backdrop::real() && c().foto.is_none() && !comum::liquido_gpu::falhou()
 }
 fn sc() -> f32 {
     if c().foto.is_some() {
@@ -2676,6 +2703,70 @@ fn foco_modo(focus: bool) -> i32 {
         -1
     }
 }
+/// a medida do fundo da Central (luminância atrás do primeiro bloco), para o claro/escuro adaptável
+const LIQ_CHAVE: u64 = 0xCC_0001;
+/// um bloco da Central pelo shader do rust-glass: o material REGULAR (THICK nos painéis altos), o toque do
+/// PressEffect (cresce, estica para o dedo e acende onde tocou) e o claro/escuro medido
+fn liq_piece(r: RectF, rad: f32, k: f32, pieces: &mut Vec<backdrop::Piece>) {
+    let cs = c();
+    if inside(&r, cs.press) && cs.drag.is_none() {
+        cs.pressed_r = r;
+    }
+    let mat = if r.bottom - r.top > 150.0 { Material::THICK } else { Material::REGULAR };
+    let mut v = Vidro::new(r, Corner::Radius(rad), mat).darkness(cs.liq.escuro);
+    let pr = cs.pressed_r;
+    if pr.left == r.left && pr.top == r.top && pr.right == r.right && pr.bottom == r.bottom {
+        let l = &mut cs.liq;
+        let e = liquido::Entrada {
+            rect: r,
+            held: cs.press.x >= 0.0 && cs.drag.is_none(),
+            hovered: inside(&r, cs.hover),
+            pressed: std::mem::take(&mut l.desceu),
+            pointer: (cs.hover.x >= 0.0).then_some(V2 { x: cs.hover.x, y: cs.hover.y }),
+            press_origin: V2 { x: cs.press.x.max(cs.down_pt.x), y: cs.press.y.max(cs.down_pt.y) },
+        };
+        let a = l.toque.update(&e, 1.0, l.dt);
+        l.movendo |= a.movendo;
+        v.formas[0].rect = a.rect;
+        a.aplicar(&mut v);
+    }
+    let chave = if pieces.is_empty() { LIQ_CHAVE } else { 0 };
+    let b = v.formas[0].rect;
+    pieces.push(backdrop::Piece { r: rf(b.left * k, b.top * k, b.right * k, b.bottom * k), radius: rad * k, camadas: vec![backdrop::Camada::Vidro(v, chave)], ..Default::default() });
+}
+/// o slider da Central (Tela, Som) como o do rust-glass: o trilho e a lente vão para o vidro de trás, onde a lente
+/// dobra o trilho de verdade; o botão vira lente ao ser segurado e estica com a aceleração (Thumb)
+fn liq_slider(ki: usize, tr_: RectF, v: f32, cy: f32, id: HitId, k_px: f32, pieces: &mut [backdrop::Piece]) {
+    let cs = c();
+    let held = cs.drag == Some(id);
+    let l = &mut cs.liq;
+    let k = KN_H / 24.0;
+    let rest = V2 { x: 37.0 * k, y: 24.0 * k };
+    let lifted = V2 { x: 50.4 * k, y: 34.6 * k };
+    let (ox, w) = (tr_.left, tr_.right - tr_.left);
+    let (x0, x1) = (rest.x * 0.5, w - rest.x * 0.5);
+    let to_x = |v: f32| x0 + (x1 - x0) * v.clamp(0.0, 1.0);
+    let d = &mut l.thumbs[ki];
+    let mut over = 0.0;
+    if held && cs.hover.x >= 0.0 {
+        let x = cs.hover.x - ox;
+        over = liquido::rubber_band(x - x.clamp(x0, x1), 10.0 * k);
+    }
+    let target = to_x(v) + over;
+    let gap = (d.pos.value - target).abs() / lifted.x;
+    let follow = if held { liquido::Tuning::new(0.085 + 0.16 * liquido::smoothstep(0.4, 1.6, gap), 0.92) } else { liquido::Tuning::new(0.30, 0.82) };
+    let f = d.step(l.dt, target, follow, held, rest, lifted);
+    l.movendo |= f.movendo;
+    let px = ox + d.pos.value;
+    let th = tr_.bottom - tr_.top;
+    let thumb = liquido::thumb_rect(V2 { x: px, y: cy }, &f, k_px);
+    let glass = liquido::thumb_glass(thumb, &f, liquido::Cor4::WHITE, k, l.escuro > 0.5);
+    if let Some(p) = pieces.last_mut() {
+        p.camadas.push(backdrop::Camada::Cheio(tr_, th / 2.0, track_color()));
+        p.camadas.push(backdrop::Camada::Cheio(rf(tr_.left, tr_.top, px.max(tr_.left + th), tr_.bottom), th / 2.0, col(1.0, 1.0, 1.0, 1.0)));
+        p.camadas.push(backdrop::Camada::Lente(glass));
+    }
+}
 /// 0..1: quanto o bloco apertado cresceu (escala ~1,06, mola ágil)
 fn press_grow() -> f32 {
     let cs = c();
@@ -2743,8 +2834,23 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
     push_opacity(dc, fade, None);
     cs.hits.clear();
     tglass_begin();
-    let white = col(1.0, 1.0, 1.0, 0.96);
-    let white2 = col(1.0, 1.0, 1.0, 0.72);
+    // "Animações líquidas": as molas da Central andam pelo relógio do quadro e o vidro escolhe claro/escuro pelo que
+    // mede atrás dos blocos (Context::backdrop do rust-glass); o texto segue o vidro
+    let liq = liq_on();
+    if liq {
+        let l = &mut c().liq;
+        l.dt = l.rel.dt();
+        l.movendo = false;
+        if let Some((m, d)) = comum::liquido_gpu::medida(LIQ_CHAVE) {
+            l.adapta.medida(m, d);
+        }
+        let f = l.adapta.passo(true, true, l.dt);
+        l.escuro = f.darkness;
+        l.movendo |= f.movendo;
+    }
+    let tom = if liq { liquido::lerp(0.04, 1.0, c().liq.escuro) } else { 1.0 };
+    let white = col(tom, tom, tom, 0.96);
+    let white2 = col(tom, tom, tom, 0.72);
     let tint = tahoe_tint();
     let blue = ui::destaque_ou(col(0.04, 0.52, 1.0, 1.0));
     let real = backdrop::real();
@@ -2755,6 +2861,10 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
     // uma peça de vidro: vidro (Composição; na foto, o fundo desfocado) e contorno (D2D)
     let piece = |mut r: RectF, mut rad: f32, pieces: &mut Vec<backdrop::Piece>| {
         let cs = c();
+        if liq {
+            liq_piece(r, rad, k, pieces);
+            return;
+        }
         let hov = inside(&r, cs.hover);
         let prs = inside(&r, cs.press);
         if prs {
@@ -2896,6 +3006,9 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         let kx = tr_.left + KN_W / 2.0 + v.clamp(0.0, 1.0) * (tr_.right - tr_.left - KN_W);
         let ki = if track == HitId::Bright { 0 } else { 1 };
         let cs = c();
+        if liq {
+            liq_slider(ki, tr_, v, cy, track, k, pieces);
+        } else {
         // macOS 27: o botão aparece com o ponteiro em cima (fade) e arrastando vira lente (issue #20)
         let k_vis = if liquid::golden() { cs.k_hover[ki].max(cs.k_press[ki]) } else { 1.0 };
         // sem o botão à vista o preenchimento vai até o valor real: em 100% enche o trilho todo,
@@ -2939,6 +3052,7 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                 dc.PopLayer();
             }
         }
+        }
         hit(track, rf(tr_.left - 2.0, cy - 14.0, tr_.right + 2.0, cy + 14.0), -1);
         if output {
             let oc = pt(r.right - 26.0, cy);
@@ -2948,6 +3062,9 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
             hit(HitId::Output, rf(oc.x - 16.0, oc.y - 16.0, oc.x + 16.0, oc.y + 16.0), -1);
         }
     };
+    if cs.detail.is_none() {
+        c().liq.det = liquido::Surgir::default();
+    }
     if let Some(det) = cs.detail {
         // o bloco de origem cresce até a largura toda e a altura do conteúdo (mola ~0,25 s, sem quique)
         let e = if anim::reduce_motion() || em_foto { 1.0 } else { anim::spring(((anim::now() - cs.detail_at) / 1000.0) as f32, 0.22, 0.92).min(1.0) };
@@ -2959,10 +3076,18 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         let ev = if anim::reduce_motion() || em_foto { 1.0 } else { anim::spring(((anim::now() - cs.detail_at) / 1000.0) as f32, 0.07, 0.95).min(1.0) };
         let lerp_v = |a: f32, b: f32| a + (b - a) * ev;
         let f0 = cs.detail_from;
-        let prr = rf(lerp(f0.left, full.left), lerp_v(f0.top, full.top), lerp(f0.right, full.right), lerp_v(f0.bottom, full.bottom));
+        let mut prr = rf(lerp(f0.left, full.left), lerp_v(f0.top, full.top), lerp(f0.right, full.right), lerp_v(f0.bottom, full.bottom));
+        let mut ca = ((e - 0.35) / 0.65).clamp(0.0, 1.0);
+        if liq {
+            // rust-glass popup: centro e tamanho em molas separadas, o conteúdo aparece entre 30 % e 85 % do caminho
+            let l = &mut c().liq;
+            let q = l.det.passo(true, f0, full, 26.0, l.dt);
+            l.movendo |= q.movendo;
+            prr = q.shape;
+            ca = q.show;
+        }
         hit(HitId::DetPanel, prr, -1);
         piece(prr, 26.0, pieces);
-        let ca = ((e - 0.35) / 0.65).clamp(0.0, 1.0);
         push_opacity(dc, ca, Some(prr));
         let (l_, r_) = (full.left + 14.0, full.right - 14.0);
         thread_local!(static TF_T: IDWriteTextFormat = ui::fmt(16.0, DWRITE_FONT_WEIGHT_BOLD));
@@ -4175,8 +4300,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
             if cs.closing && motion().done {
                 hide_now();
                 ui::frame_clock(h, WM_CC_FRAME, false);
-            } else if cs.open && motion().done && !knobs && !(cs.detail.is_some() && anim::now() - cs.detail_at < 450.0) && cs.press.x < 0.0 && press_grow() < 0.001 {
+            } else if cs.open && motion().done && !knobs && !(cs.detail.is_some() && anim::now() - cs.detail_at < 450.0) && cs.press.x < 0.0 && (press_grow() < 0.001 || liq_on()) && !cs.liq.movendo {
                 ui::frame_clock(h, WM_CC_FRAME, false);
+                cs.liq.rel.parar();
             }
             ui::frame_ack(h, WM_CC_FRAME);
             return LRESULT(0);
@@ -4251,6 +4377,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
             if tahoe() && !cs.editing {
                 cs.press = lp_pt(h, l);
                 cs.press_at = anim::now();
+                cs.liq.desceu = true;
                 ui::frame_clock(h, WM_CC_FRAME, true);
             }
             // Wi-Fi, Bluetooth, Som e Foco podem ser arrastados para a barra de menus, como no Mac: o clique deles espera o
@@ -4330,6 +4457,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
                 if em_cima {
                     log!("central: {} posto na barra de menus", a.chave);
                     shell::set_setting(a.chave, "1");
+                    crate::bolha::toast(&tr("Adicionado à barra de menus"));
                 }
                 crate::menubar::vao_fim(em_cima); // no lugar do vão aberto
                 return LRESULT(0);

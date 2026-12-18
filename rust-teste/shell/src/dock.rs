@@ -359,6 +359,13 @@ struct D {
     /// onde ele ficaria fixo: antes do app deste índice em apps::list() (-1 = no fim dos fixos)
     ext_at: i32,
     press_pt: POINT,
+    /// "Animações líquidas": o toque do rust-glass no vidro do Dock (ButtonGroup: a barra incha em volta do ícone
+    /// apertado e acende onde o dedo tocou)
+    liq_toque: comum::liquido::Toque,
+    liq_rel: comum::liquido::Relogio,
+    liq_idx: i32,
+    liq_desceu: bool,
+    liq_mov: bool,
     glass: bool,
     /// issue #214: a última tentativa de pôr o vidro da Composição (GetTickCount), quando a 1ª falhou
     vidro_tentado: u32,
@@ -523,6 +530,11 @@ fn new_d() -> D {
         ext_ate: 0.0,
         ext_at: -1,
         press_pt: POINT::default(),
+        liq_toque: Default::default(),
+        liq_rel: Default::default(),
+        liq_idx: -1,
+        liq_desceu: false,
+        liq_mov: false,
         glass: false,
         fullscreen: false,
         hidden: false,
@@ -1963,7 +1975,54 @@ fn non_bounce_animating(nw: f64) -> bool {
 }
 fn animating() -> bool {
     let nw = anim::now();
-    bounce_animating(nw) || non_bounce_animating(nw)
+    bounce_animating(nw) || non_bounce_animating(nw) || d().liq_mov
+}
+/// o vidro do Dock pelo shader do rust-glass, com o toque do ButtonGroup (só na horizontal, com o vidro real e sem
+/// os ícones de vidro). false = o vidro de sempre
+unsafe fn dock_liq(w: i32, h: i32, rad: f32, k: f32) -> bool {
+    use comum::liquido::{self, Corner, Material, Vidro, V2};
+    let st = d();
+    if !liquido::ligado() || vert() || !backdrop::real() || !st.lentes.is_empty() || comum::liquido_gpu::falhou() {
+        st.liq_mov = false;
+        return false;
+    }
+    let bg = st.bg;
+    let dt = st.liq_rel.dt();
+    let held = st.press >= 0 && !st.dragging && GetKeyState(VK_LBUTTON.0 as i32) < 0;
+    if held {
+        st.liq_idx = st.press;
+    }
+    let mut bar = rf(0.0, 0.0, bg.right - bg.left, bg.bottom - bg.top);
+    let (mut glow, mut press) = (None, 0.0f32);
+    st.liq_mov = false;
+    if st.liq_idx >= 0 && (st.liq_idx as usize) < st.items.len() {
+        let it = st.items[st.liq_idx as usize];
+        let topo = bg.top + pad_top() + st.tile - it.size.max(st.tile);
+        let r = rf(it.cx - it.size / 2.0 - bg.left, topo - bg.top, it.cx + it.size / 2.0 - bg.left, topo + it.size - bg.top);
+        let mut c = POINT::default();
+        let _ = GetCursorPos(&mut c);
+        let p = screen_to_local(c);
+        let o = screen_to_local(st.press_pt);
+        let dentro = p.x - bg.left >= r.left && p.x - bg.left < r.right && p.y - bg.top >= r.top && p.y - bg.top < r.bottom;
+        let e = liquido::Entrada { rect: r, held, hovered: dentro, pressed: std::mem::take(&mut st.liq_desceu), pointer: Some(V2 { x: p.x - bg.left, y: p.y - bg.top }), press_origin: V2 { x: o.x - bg.left, y: o.y - bg.top } };
+        let a = st.liq_toque.update(&e, 1.0, dt);
+        st.liq_mov = a.movendo;
+        if a.amount.abs() > 0.001 {
+            bar = liquido::uniao(bar, rf(a.rect.left, a.rect.top + 1.0, a.rect.right, a.rect.bottom - 1.0));
+        }
+        press = a.amount.max(0.0);
+        glow = a.glow;
+        if !a.movendo && !held {
+            st.liq_idx = -1;
+            st.liq_rel.parar();
+        }
+    }
+    let mut v = Vidro::new(bar, Corner::Radius(rad), Material::REGULAR).darkness(ui::dark() as u32 as f32);
+    v.brightness = 0.02 * press;
+    v.glow = glow;
+    let pcs = [backdrop::Piece { r: rf(0.0, 0.0, w as f32, h as f32), radius: rad * k, camadas: vec![backdrop::Camada::Vidro(v, 0)], ..Default::default() }];
+    backdrop::set_pieces(st.back, w as f32, h as f32, &pcs, glass_tint(), 0.0);
+    true
 }
 fn label(it: &It) -> String {
     let l = apps::list();
@@ -2083,7 +2142,7 @@ fn paint_back() {
         }
         let was_visible = IsWindowVisible(st.back).as_bool();
         let same = st.bg.left == st.last_bg.left && st.bg.top == st.last_bg.top && st.bg.right == st.last_bg.right && st.bg.bottom == st.last_bg.bottom;
-        if same && was_visible {
+        if same && was_visible && !st.liq_mov && st.liq_idx < 0 {
             return;
         }
         // Ao reaparecer (ex.: ocultar automático sobre app maximizado/tela cheia), garante que o Dock volte ao topo
@@ -2104,6 +2163,9 @@ fn paint_back() {
         let rad = dock_radius();
         if st.glass {
             let _ = SetWindowPos(st.back, after, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            if dock_liq(w, h, rad, k) {
+                return;
+            }
             backdrop::set(st.back, w as f32, h as f32, rad * k, glass_tint());
             return;
         }
@@ -4148,6 +4210,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             st.press = hit_test(lp.x, lp.y);
+            st.liq_desceu = true;
             let _ = GetCursorPos(&mut st.press_pt);
             SetCapture(h);
             paint();

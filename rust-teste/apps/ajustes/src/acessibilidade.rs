@@ -260,9 +260,21 @@ fn display() -> Page {
                 || setting("reduzir_movimento", "0") == "1",
                 |on| {
                     set_setting("reduzir_movimento", if on { "1" } else { "0" });
+                    comum::liquido::recarregar();
                     rebuild();
                 },
                 "Troca os movimentos e as mudanças de tamanho por cortes secos ou fades curtos.",
+            ),
+            // Theme::increase_contrast do rust-glass: o aro e a linha escura do Liquid Glass mais fortes
+            toggle(
+                "Aumentar contraste",
+                || setting("aumentar_contraste", "0") == "1",
+                |on| {
+                    set_setting("aumentar_contraste", if on { "1" } else { "0" });
+                    comum::liquido::recarregar();
+                    rebuild();
+                },
+                "Bordas mais fortes no Liquid Glass. O Alto contraste do Windows também liga.",
             ),
         ],
         "ms-settings:easeofaccess-visualeffects",

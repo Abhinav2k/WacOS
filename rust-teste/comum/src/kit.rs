@@ -215,6 +215,10 @@ pub fn botao(b: Botao) {
 /// o interruptor (38 x 22): trilho verde ligado, cinza desligado, bolinha branca
 pub fn interruptor(r: RectF, ligado: bool, ativo: bool) {
     let escuro = dark();
+    if liquido_on() {
+        interruptor_liquido(r, ligado, ativo, escuro);
+        return;
+    }
     let rad = (r.bottom - r.top) / 2.0;
     let a = if ativo { 1.0 } else { 0.4 };
     let trilho = if ligado {
@@ -252,6 +256,10 @@ pub fn caixa(c: Ponto, ligada: bool, ativa: bool) {
 /// a barra de progresso (altura qualquer; 4 a 6 é o normal), `frac` de 0 a 1
 pub fn progresso(r: RectF, frac: f32) {
     let escuro = dark();
+    if liquido_on() {
+        progresso_liquido(r, frac, escuro);
+        return;
+    }
     let rad = (r.bottom - r.top) / 2.0;
     fill(r, if escuro { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.10) }, rad);
     let f = frac.clamp(0.0, 1.0);
@@ -339,7 +347,9 @@ pub fn segmentos(id: u64, r: RectF, rotulos: &[&str], sel: usize) -> Vec<RectF> 
     let n = rotulos.len().max(1) as f32;
     let w = (r.right - r.left - 4.0) / n;
     let areas: Vec<RectF> = (0..rotulos.len()).map(|i| rf(r.left + 2.0 + w * i as f32, r.top + 2.0, r.left + 2.0 + w * (i as f32 + 1.0), r.bottom - 2.0)).collect();
-    if let Some(a) = areas.get(sel) {
+    if liquido_on() {
+        segmentos_liquido(id, r, &areas, sel, escuro);
+    } else if let Some(a) = areas.get(sel) {
         destaque_animado(id, *a, if escuro { col(1.0, 1.0, 1.0, 0.20) } else { col(1.0, 1.0, 1.0, 1.0) }, (radius - 2.0).max(4.0));
     }
     let f = fmt_wa(12.0, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -379,4 +389,241 @@ pub fn cartao(r: RectF, raio: f32) {
         fill(r, if escuro { col(1.0, 1.0, 1.0, 0.06) } else { col(1.0, 1.0, 1.0, 0.8) }, raio);
     }
     stroke_rect(inflate(r, -0.5), if escuro { col(1.0, 1.0, 1.0, 0.08) } else { col(0.0, 0.0, 0.0, 0.08) }, raio, 1.0);
+}
+
+// ---- "Animações líquidas" (comum::liquido): os controles do rust-glass, com as mesmas molas e formas
+// (widgets/segmented.rs, toggle.rs, progress.rs). Num alvo do Direct3D (liquido_gpu::disponivel) o botão vira a
+// lente do shader; no HwndRenderTarget do app2d fica a forma e o movimento, com o corpo leitoso da lente levantada.
+
+fn liquido_on() -> bool {
+    crate::liquido::ligado() && crate::tema::vidro()
+}
+#[derive(Default)]
+struct EstadoLiq {
+    thumb: crate::liquido::Thumb,
+    peg: crate::liquido::Pegada,
+    rel: crate::liquido::Relogio,
+    sel: Option<usize>,
+    on: Option<bool>,
+    valor: crate::liquido::Spring,
+    segurado: bool,
+}
+thread_local! {
+    static LIQ: std::cell::RefCell<std::collections::HashMap<u64, EstadoLiq>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+fn chave_de(r: RectF, tipo: u64) -> u64 {
+    (tipo << 56) ^ ((r.left.to_bits() as u64) << 24) ^ (r.top.to_bits() as u64)
+}
+/// o ponteiro em DIPs da janela e o botão esquerdo apertado (o kit não recebe os eventos do mouse)
+fn ponteiro() -> (crate::Ponto, bool) {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::ScreenToClient;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    unsafe {
+        let mut p = POINT::default();
+        let _ = GetCursorPos(&mut p);
+        let _ = ScreenToClient(app2d::wnd(), &mut p);
+        let k = app2d::sc().max(0.01);
+        (pt(p.x as f32 / k, p.y as f32 / k), GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000 != 0)
+    }
+}
+fn pede_quadro(mexendo: bool) {
+    if mexendo {
+        ANIMANDO.with(|a| a.set(true));
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::SetTimer;
+            if !app2d::wnd().0.is_null() {
+                SetTimer(app2d::wnd(), TIMER_ANIM, 16, Some(tick_anim));
+            }
+        }
+    }
+}
+/// o vidro do botão: a lente do shader quando o alvo é do Direct3D; senão o corpo (sólido em repouso, leitoso levantado)
+fn botao_liquido(rect: RectF, f: &crate::liquido::ThumbFrame, knob: Cor, k: f32, escuro: bool) {
+    let g = crate::liquido::thumb_glass(rect, f, crate::liquido::Cor4::de(knob), k, escuro);
+    unsafe {
+        if let Ok(dc) = windows::core::Interface::cast::<ID2D1DeviceContext>(rt()) {
+            if crate::liquido_gpu::disponivel(&dc) && crate::liquido_gpu::desenhar(&dc, &g, crate::liquido_gpu::Fundo::Alvo, 0) {
+                return;
+            }
+        }
+    }
+    let lift = f.lift.clamp(0.0, 1.0);
+    let rad = (rect.bottom - rect.top) / 2.0;
+    // a sombra do material em repouso (0,15) e o corpo que clareia ao levantar (thumb_glass: tinta some a 1,35 × lift)
+    fill(RectF { top: rect.top + 2.5 * k, bottom: rect.bottom + 2.5 * k, ..rect }, col(0.0, 0.0, 0.0, 0.15 * (1.0 - lift) + 0.17 * lift), rad);
+    let a = (1.0 - lift * 1.35).max(0.0).powf(1.2);
+    fill(rect, Cor { a: knob.a * a.max(0.22), ..knob }, rad);
+    stroke_rect(inflate(rect, -0.5), col(1.0, 1.0, 1.0, 0.55 * (0.3 + 0.7 * lift)), rad, 1.0);
+}
+
+fn segmentos_liquido(id: u64, r: RectF, cells: &[RectF], sel: usize, escuro: bool) {
+    use crate::liquido::{v2, Tuning};
+    let n = cells.len();
+    if n == 0 {
+        return;
+    }
+    let h = r.bottom - r.top;
+    let k = h / 34.0;
+    let ox = r.left;
+    let (p, botao) = ponteiro();
+    let dentro = p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+    let (pos, f, cell_w) = LIQ.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.entry(id).or_default();
+        let dt = e.rel.dt();
+        let held = botao && (dentro || e.segurado);
+        let pressed = held && !e.segurado;
+        e.segurado = held;
+        let cx = |i: usize| (cells[i].left + cells[i].right) * 0.5 - ox;
+        let (first, last) = (cx(0), cx(n - 1));
+        let dragged = e.peg.alvo(held, pressed, Some(p.x - ox), e.thumb.pos.value, first, last, 8.0 * k);
+        let mudou = e.sel.is_some_and(|s| s != sel);
+        e.sel = Some(sel);
+        if mudou && e.thumb.lift.value < 0.3 {
+            e.thumb.lift.value = 0.31; // um toque: pula para dentro da lente na viagem
+        }
+        let target = dragged.unwrap_or(cx(sel.min(n - 1)));
+        let perto = (0..n).min_by(|a, b| (cx(*a) - target).abs().total_cmp(&(cx(*b) - target).abs())).unwrap_or(0);
+        let cell_w = cells[perto].right - cells[perto].left;
+        let inset = 0.5 * k;
+        let rest = v2(cell_w, h - 2.0 * inset);
+        let lifted = v2(cell_w * 1.07 + 4.0 * k, h * 1.34);
+        let follow = if dragged.is_some() && !pressed { Tuning::new(0.13, 0.9) } else { Tuning::new(0.36, 0.80) };
+        let f = e.thumb.step(dt, target, follow, held, rest, lifted);
+        if !f.movendo {
+            e.rel.parar();
+        }
+        (e.thumb.pos.value, f, cell_w)
+    });
+    let _ = cell_w;
+    pede_quadro(f.movendo);
+    let thumb = crate::liquido::thumb_rect(v2(ox + pos, (r.top + r.bottom) * 0.5), &f, app2d::sc());
+    let knob = if escuro { col(0.42, 0.42, 0.42, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) };
+    botao_liquido(thumb, &f, knob, k, escuro);
+}
+
+fn interruptor_liquido(r: RectF, ligado: bool, ativo: bool, escuro: bool) {
+    use crate::liquido::{v2, Tuning};
+    let k = (r.bottom - r.top) / 27.0;
+    let rest = v2(36.0 * k, 23.0 * k);
+    let lifted = v2(52.0 * k, 35.0 * k);
+    let pad = 2.0 * k;
+    let x0 = pad + rest.x * 0.5;
+    let x1 = (r.right - r.left) - pad - rest.x * 0.5;
+    let (p, botao) = ponteiro();
+    let dentro = p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+    let (pos, f) = LIQ.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.entry(chave_de(r, 1)).or_default();
+        let dt = e.rel.dt();
+        let held = ativo && botao && dentro;
+        let home = if ligado { x1 } else { x0 };
+        if e.on.is_none() {
+            e.thumb.pos.set(home);
+        }
+        if e.on.is_some_and(|o| o != ligado) && e.thumb.lift.value < 0.3 {
+            e.thumb.lift.value = 0.31;
+        }
+        e.on = Some(ligado);
+        let f = e.thumb.step(dt, home, Tuning::new(0.32, 0.80), held, rest, lifted);
+        if !f.movendo {
+            e.rel.parar();
+        }
+        (e.thumb.pos.value, f)
+    });
+    pede_quadro(f.movendo || botao && dentro);
+    let a = if ativo { 1.0 } else { 0.4 };
+    let t = ((pos - x0) / (x1 - x0)).clamp(0.0, 1.0);
+    let rad = (r.bottom - r.top) / 2.0;
+    fill(r, if escuro { col(1.0, 1.0, 1.0, 0.16 * a) } else { col(0.0, 0.0, 0.0, 0.12 * a) }, rad);
+    fill(r, rgb(52, 199, 89, a * t), rad);
+    let thumb = crate::liquido::thumb_rect(v2(r.left + pos, (r.top + r.bottom) * 0.5), &f, app2d::sc());
+    botao_liquido(thumb, &f, col(1.0, 1.0, 1.0, a), k, escuro);
+}
+
+/// ProgressBar do rust-glass: o valor anda numa mola (0,5 s, sem quique) e abaixo da altura vira um ponto
+fn progresso_liquido(r: RectF, frac: f32, escuro: bool) {
+    let h = r.bottom - r.top;
+    let v = LIQ.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.entry(chave_de(r, 2)).or_default();
+        let dt = e.rel.dt();
+        let mexendo = e.valor.step(frac.clamp(0.0, 1.0), crate::liquido::tuning(crate::liquido::Tuning::new(0.5, 1.0)), dt);
+        if !mexendo {
+            e.rel.parar();
+        }
+        pede_quadro(mexendo);
+        e.valor.value
+    });
+    fill(r, if escuro { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.10) }, h / 2.0);
+    if v > 0.0005 {
+        let fw = (r.right - r.left) * v;
+        let hh = h.min(fw.max(h * 0.5));
+        let cy = (r.top + r.bottom) / 2.0;
+        fill(rf(r.left, cy - hh * 0.5, r.left + fw.max(hh), cy + hh * 0.5), destaque(), hh / 2.0);
+    }
+}
+
+/// Gauge do rust-glass: o anel com o valor numa mola (0,6 s, 0,85), as pontas redondas e o rótulo no meio
+pub fn medidor(c: crate::Ponto, tamanho: f32, valor: f32, rotulo: &str, tinta: Cor) {
+    use std::f32::consts::TAU;
+    let escuro = dark();
+    let r = rf(c.x - tamanho / 2.0, c.y - tamanho / 2.0, c.x + tamanho / 2.0, c.y + tamanho / 2.0);
+    let v = LIQ.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.entry(chave_de(r, 3)).or_default();
+        let dt = e.rel.dt();
+        let mexendo = e.valor.step(valor.clamp(0.0, 1.0), crate::liquido::tuning(crate::liquido::Tuning::new(0.6, 0.85)), dt);
+        if !mexendo {
+            e.rel.parar();
+        }
+        pede_quadro(mexendo);
+        e.valor.value
+    });
+    let radius = tamanho * 0.5;
+    let w = (tamanho * 0.11).clamp(1.0, radius * 0.6);
+    let rr = radius - w * 0.5;
+    app2d::circle(c, rr, if escuro { col(1.0, 1.0, 1.0, 0.10) } else { col(0.0, 0.0, 0.0, 0.06) }, false, w);
+    if v > 0.001 {
+        let cap = w / (radius - w * 0.5);
+        let sweep = (v * TAU).min(TAU - cap * 0.35);
+        let passos = ((sweep / TAU) * 96.0).ceil().max(2.0) as usize;
+        let a0 = -TAU / 4.0;
+        let fim = Cor { r: tinta.r + (1.0 - tinta.r) * 0.2, g: tinta.g + (1.0 - tinta.g) * 0.2, b: tinta.b + (1.0 - tinta.b) * 0.2, a: tinta.a };
+        // o degradê do arco: de 20 % mais claro no começo até a tinta no fim (Painter::arc com duas cores)
+        for i in 0..passos {
+            let (t0, t1) = (i as f32 / passos as f32, (i + 1) as f32 / passos as f32);
+            let (b0, b1) = (a0 + sweep * t0, a0 + sweep * t1);
+            let cor = Cor { r: fim.r + (tinta.r - fim.r) * t0, g: fim.g + (tinta.g - fim.g) * t0, b: fim.b + (tinta.b - fim.b) * t0, a: tinta.a };
+            app2d::line(pt(c.x + rr * b0.cos(), c.y + rr * b0.sin()), pt(c.x + rr * b1.cos(), c.y + rr * b1.sin()), cor, w);
+        }
+        app2d::circle(pt(c.x + rr * a0.cos(), c.y + rr * a0.sin()), w * 0.5, fim, true, 0.0);
+        let b1 = a0 + sweep;
+        app2d::circle(pt(c.x + rr * b1.cos(), c.y + rr * b1.sin()), w * 0.5, tinta, true, 0.0);
+    }
+    let f = fmt_wa((tamanho * 0.22).max(7.0), DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    text(rotulo, &f, rf(r.left, c.y - tamanho * 0.2, r.right, c.y + tamanho * 0.2), if escuro { col(0.97, 0.97, 0.97, 1.0) } else { col(0.04, 0.04, 0.04, 1.0) });
+}
+
+/// Spinner do rust-glass: 8 traços girando a 1,1 voltas por segundo, a cauda apagando
+pub fn girador(c: crate::Ponto, tamanho: f32) {
+    use std::f32::consts::TAU;
+    let escuro = dark();
+    let t = {
+        static INICIO: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        INICIO.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
+    };
+    let n = 8;
+    let head = (t * 1.1).fract() * n as f32;
+    let cor = if escuro { col(0.97, 0.97, 0.97, 1.0) } else { col(0.04, 0.04, 0.04, 1.0) };
+    for i in 0..n {
+        let a = i as f32 / n as f32 * TAU - TAU / 4.0;
+        let age = (head - i as f32).rem_euclid(n as f32) / n as f32;
+        let k = tamanho * 0.5;
+        let (dx, dy) = (a.cos(), a.sin());
+        app2d::line(pt(c.x + dx * k * 0.46, c.y + dy * k * 0.46), pt(c.x + dx * k * 0.86, c.y + dy * k * 0.86), Cor { a: 0.12 + 0.62 * (1.0 - age).powf(1.8), ..cor }, tamanho * 0.10);
+    }
+    pede_quadro(true);
 }

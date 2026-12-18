@@ -27,6 +27,8 @@ pub mod cjk;
 pub mod ctxmenu;
 pub mod cursor;
 pub mod modernos; // comandos do menu moderno do Windows 11 (issue #559)
+pub mod liquido; // as interações e os materiais do rust-glass (molas, lente, toque, surgir)
+pub mod liquido_gpu; // o vidro do rust-glass pela GPU (glass.wgsl em HLSL)
 pub mod movimento; // molas analíticas (duracao/bounce) no modelo do liquid-rust / SwiftUI
 pub mod gpu;
 pub mod icones_online;

@@ -2278,6 +2278,38 @@ pub mod rg {
         !r.caps.iter().any(|c| !c.mesa && inter(&offset(bounds(c.hwnd()), -r.mon.left, -r.mon.top), wr_mon).is_some())
     }
 
+    /// as camadas do rust-glass de uma peça (comum::liquido_gpu): em DIPs da janela, com a escala `px` e a origem
+    /// (ox, oy) da superfície; o vidro lê a tela montada (rg.tex) no lugar da janela (wx, wy). false = o shader não deu
+    unsafe fn draw_camadas(dc: &ID2D1DeviceContext, p: &Piece, ox: f32, oy: f32, wx: f32, wy: f32, px: f32) -> bool {
+        use comum::liquido_gpu::{desenhar, Fundo};
+        let Some(tela) = rg().tex.clone() else { return false };
+        let mut old = comum::windows::Foundation::Numerics::Matrix3x2::default();
+        dc.GetTransform(&mut old);
+        dc.SetTransform(&comum::windows::Foundation::Numerics::Matrix3x2 { M11: px, M12: 0.0, M21: 0.0, M22: px, M31: ox, M32: oy });
+        let mut ok = true;
+        for (i, c) in p.camadas.iter().enumerate() {
+            match c {
+                Camada::Vidro(v, chave) => {
+                    let feito = desenhar(dc, v, Fundo::Textura { tex: &tela, desvio: (wx - ox, wy - oy) }, *chave);
+                    if !feito && i == 0 {
+                        ok = false;
+                        break;
+                    }
+                }
+                Camada::Cheio(r, rad, cor) => {
+                    if let Ok(b) = dc.CreateSolidColorBrush(cor, None) {
+                        dc.FillRoundedRectangle(&rr(*r, *rad, *rad), &b);
+                    }
+                }
+                Camada::Lente(v) => {
+                    let _ = desenhar(dc, v, Fundo::Alvo, 0);
+                }
+            }
+        }
+        dc.SetTransform(&old);
+        ok
+    }
+
     unsafe fn draw_piece_and_lentes(dc: &ID2D1DeviceContext, e: &Entry, ox: f32, oy: f32, wx: f32, wy: f32, px: f32, cromatico: i32) {
         draw_piece(dc, ox, oy, wx, wy, e.w, e.h, e.radius, px, e.tint_in, false, 0.0, 0.0);
         // ícones de vidro (Dock, estilo Transparente/Tingido): uma lente do shader atrás de cada um, lendo a
@@ -2391,7 +2423,12 @@ pub mod rg {
             } else if e.pieces.is_empty() {
                 draw_piece_and_lentes(&dc, e, ox, oy, wx, wy, px, cromatico);
             } else if let Ok(f) = dc.GetFactory() {
+                let liquido = comum::liquido::ligado();
                 for p in &e.pieces {
+                    // "Animações líquidas": a peça pelo shader do rust-glass (vidro, trilho e lente); se não der, a de sempre
+                    if liquido && !p.camadas.is_empty() && draw_camadas(&dc, p, ox, oy, wx, wy, px) {
+                        continue;
+                    }
                     let (pw, ph) = (p.r.right - p.r.left, p.r.bottom - p.r.top);
                     let g: Option<ID2D1Geometry> = if p.goo {
                         // cápsula + círculos numa peça só de "líquido"
