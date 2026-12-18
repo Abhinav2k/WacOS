@@ -883,6 +883,41 @@ fn slide_thumb(w: &Win, dst: RectF, width: f32, visible: bool) -> DWM_THUMBNAIL_
     src.right -= ((dst.right - right) * scale).round() as i32;
     thumb_props(rf(left, dst.top, right, dst.bottom), src, src.left < src.right, 255)
 }
+thread_local! {
+    /// o toque da miniatura apertada: (índice, estado, relógio, segurava)
+    static TOQUE_JANELA: std::cell::RefCell<(usize, comum::liquido::Toque, comum::liquido::Relogio, bool)> = std::cell::RefCell::new(Default::default());
+}
+/// a miniatura `i` com o toque do rust-glass (px da camada); pede quadros enquanto mexe
+fn toque_janela(hover: bool, i: usize, dst: RectF, wnd: HWND) -> RectF {
+    use comum::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    TOQUE_JANELA.with(|t| {
+        let mut t = t.borrow_mut();
+        let botao = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } as u16 & 0x8000 != 0;
+        if t.0 != i {
+            if !hover {
+                return dst; // o toque é de outra miniatura
+            }
+            *t = (i, Default::default(), Default::default(), false);
+        }
+        let mut c = POINT::default();
+        unsafe {
+            let _ = GetCursorPos(&mut c);
+        }
+        let m = s().mon;
+        let p = comum::liquido::V2 { x: (c.x - m.left) as f32, y: (c.y - m.top) as f32 };
+        let held = botao && hover;
+        let pressed = held && !t.3;
+        t.3 = held;
+        let dt = t.2.dt();
+        let a = t.1.update(&comum::liquido::Entrada { rect: dst, held, hovered: hover, pressed, pointer: Some(p), press_origin: p }, 1.0, dt);
+        if a.movendo {
+            ui::frame_clock(wnd, WM_MC_FRAME, true);
+        } else {
+            t.2.parar();
+        }
+        a.rect
+    })
+}
 fn update_thumbs() {
     update_fly();
     let st = s();
@@ -916,9 +951,15 @@ fn update_thumbs() {
         }
     }
     let main_op = if st.dragging && st.drag_desk_win.is_some() && st.drop_target == DropTarget::Desk(st.cur) { 215 } else { 255 };
-    for w in &st.wins {
+    // "Animações líquidas": a janela apertada incha e estica para o dedo (PressEffect do rust-glass na miniatura)
+    let liq = comum::liquido::ligado() && !st.dragging && !st.closing;
+    for (i, w) in st.wins.iter().enumerate() {
+        let mut dst = current(w);
+        if liq {
+            dst = toque_janela(i as i32 == st.hover, i, dst, st.wnd);
+        }
         unsafe {
-            let _ = DwmUpdateThumbnailProperties(w.th, &thumb_props(current(w), w.src, !st.comp_anim, main_op));
+            let _ = DwmUpdateThumbnailProperties(w.th, &thumb_props(dst, w.src, !st.comp_anim, main_op));
         }
     }
 }
@@ -1150,7 +1191,14 @@ unsafe fn draw(dc: &ID2D1DeviceContext, k: f32) {
             }
             let dark = ui::dark();
             for i in 0..st.desks.len() {
-                let r = desk_thumb_rect(i, k);
+                // "Animações líquidas": a Mesa apertada incha, estica para o dedo e acende (PressEffect do rust-glass)
+                let r0 = desk_thumb_rect(i, k);
+                let (r, luz_mesa) = if comum::liquido::ligado() && !st.dragging {
+                    let rt_: ID2D1RenderTarget = dc.cast().unwrap();
+                    comum::kit::aperto_em_vidro(&rt_, r0).unwrap_or((r0, 0.0))
+                } else {
+                    (r0, 0.0)
+                };
                 let desk_bmp = st
                     .desk_walls
                     .get(&st.desks[i].wall_key)
@@ -1164,6 +1212,10 @@ unsafe fn draw(dc: &ID2D1DeviceContext, k: f32) {
                             dc.FillRectangle(&r, &br);
                         }
                         Some(bm) => draw_cover_in_rect(dc, bm, r),
+                    }
+                    if luz_mesa > 0.003 {
+                        br.SetColor(&col(1.0, 1.0, 1.0, luz_mesa));
+                        dc.FillRectangle(&r, &br);
                     }
                     for (dw_idx, dw) in st.desk_wins.iter().enumerate() {
                         if dw.desk_idx != i {
