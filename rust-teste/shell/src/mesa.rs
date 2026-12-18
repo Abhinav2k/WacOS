@@ -4971,6 +4971,16 @@ pub(crate) fn show_desktop_toggle() {
         if !st.shown.iter().any(|h| IsWindow(*h).as_bool() && IsIconic(*h).as_bool()) {
             st.shown.clear();
         }
+        // issue #195: depois do Win+D, voltar a usar um app (abrir uma das minimizadas pelo Dock, ou outra) encerra o
+        // "mostrar a mesa", como no Windows. Antes o próximo Win+D devolvia as outras minimizadas em vez de mostrar a
+        // mesa, e era preciso apertar várias vezes
+        if !st.shown.is_empty() {
+            let f = GetForegroundWindow();
+            let f = if f.0.is_null() { f } else { GetAncestor(f, GA_ROOTOWNER) };
+            if !f.0.is_null() && !IsIconic(f).as_bool() && entra_no_win_d(f) {
+                st.shown.clear();
+            }
+        }
         if st.shown.is_empty() && crate::revelar::toggle() {
             return;
         }
@@ -5020,20 +5030,7 @@ pub(crate) fn show_desktop_toggle() {
         }
         let host = if st.live || live_wallpaper_now() { focus_wallpaper_desktop() } else { HWND::default() };
         unsafe extern "system" fn cb(h: HWND, mode: LPARAM) -> BOOL {
-            if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || apps::is_shell_window(h) {
-                return TRUE;
-            }
-            let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-            if (ex & WS_EX_TOOLWINDOW.0 != 0 && ex & WS_EX_APPWINDOW.0 == 0) || (!GetWindow(h, GW_OWNER).unwrap_or_default().0.is_null() && ex & WS_EX_APPWINDOW.0 == 0) {
-                return TRUE;
-            }
-            // a barra do Mac tira o WS_MINIMIZEBOX da janela que enfeita: sem isto o Win+D a deixava na tela
-            let sem_botao = GetWindowLongW(h, GWL_STYLE) as u32 & WS_MINIMIZEBOX.0 == 0 && GetPropW(h, w!("MacJanela")).is_invalid();
-            if sem_botao || GetWindowTextLengthW(h) == 0 {
-                return TRUE;
-            }
-            let c = class_of(h);
-            if is_desk_class(&c) || c == "Shell_TrayWnd" {
+            if IsIconic(h).as_bool() || !entra_no_win_d(h) {
                 return TRUE;
             }
             s().shown.push(h);
@@ -5045,6 +5042,23 @@ pub(crate) fn show_desktop_toggle() {
         crate::genio::pause(1200); // todas de uma vez, sem o gênio (várias animações juntas travavam com Win+D repetido)
         let _ = EnumWindows(Some(cb), LPARAM(mode.0 as isize));
     }
+}
+/// janela de app que o Win+D minimiza (visível, com barra de tarefas, botão de minimizar e título; nem do Shell nem a mesa)
+unsafe fn entra_no_win_d(h: HWND) -> bool {
+    if !IsWindowVisible(h).as_bool() || apps::is_shell_window(h) {
+        return false;
+    }
+    let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+    if (ex & WS_EX_TOOLWINDOW.0 != 0 && ex & WS_EX_APPWINDOW.0 == 0) || (!GetWindow(h, GW_OWNER).unwrap_or_default().0.is_null() && ex & WS_EX_APPWINDOW.0 == 0) {
+        return false;
+    }
+    // a barra do Mac tira o WS_MINIMIZEBOX da janela que enfeita: sem isto o Win+D a deixava na tela
+    let sem_botao = GetWindowLongW(h, GWL_STYLE) as u32 & WS_MINIMIZEBOX.0 == 0 && GetPropW(h, w!("MacJanela")).is_invalid();
+    if sem_botao || GetWindowTextLengthW(h) == 0 {
+        return false;
+    }
+    let c = class_of(h);
+    !(is_desk_class(&c) || c == "Shell_TrayWnd")
 }
 // ================================================================== API
 pub fn is_desk_class(cls: &str) -> bool {
