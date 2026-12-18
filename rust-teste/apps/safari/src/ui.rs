@@ -1290,7 +1290,10 @@ fn faixa_traducao(l: &Layout) {
     let tw = text_w(tf("corpoC"), &rot) + 28.0;
     let b = rf(fechar.left - 8.0 - tw, r.top + 7.0, fechar.left - 8.0, r.bottom - 7.0);
     let rad = if liquid() { (b.bottom - b.top) / 2.0 } else { 6.0 };
-    fill(b, if estado == crate::traducao::TRADUZIDA { if e { rgb(70, 70, 74, 1.0) } else { rgb(255, 255, 255, 1.0) } } else { azul() }, rad);
+    // "Mostrar Original" é vidro (com as animações líquidas); "Traduzir" fica na cor de destaque
+    if !(estado == crate::traducao::TRADUZIDA && crate::liq::botao(b, rad, e)) {
+        fill(b, if estado == crate::traducao::TRADUZIDA { if e { rgb(70, 70, 74, 1.0) } else { rgb(255, 255, 255, 1.0) } } else { azul() }, rad);
+    }
     text(&rot, tf("corpoC"), b, if estado == crate::traducao::TRADUZIDA { tc } else { rgb(255, 255, 255, 1.0) });
     hit(b, ac);
 }
@@ -1306,8 +1309,11 @@ fn barra_busca(l: &Layout) {
     fill(rf(r.left, r.bottom - 0.5, r.right, r.bottom), col(0.0, 0.0, 0.0, 0.14), 0.0);
     let tc = tinta(fundo);
     let fim = rf(r.right - 70.0, r.top + 5.0, r.right - 12.0, r.bottom - 5.0);
-    fill(fim, if e { col(1.0, 1.0, 1.0, 0.12) } else { col(1.0, 1.0, 1.0, 1.0) }, if liquid() { 12.0 } else { 5.0 });
-    stroke_rect(fim, col(0.0, 0.0, 0.0, 0.12), if liquid() { 12.0 } else { 5.0 }, 0.5);
+    // Animações líquidas: "OK" é um botão de vidro do rust-glass com o toque
+    if !crate::liq::botao(fim, (fim.bottom - fim.top) / 2.0, e) {
+        fill(fim, if e { col(1.0, 1.0, 1.0, 0.12) } else { col(1.0, 1.0, 1.0, 1.0) }, if liquid() { 12.0 } else { 5.0 });
+        stroke_rect(fim, col(0.0, 0.0, 0.0, 0.12), if liquid() { 12.0 } else { 5.0 }, 0.5);
+    }
     text(&t("Done"), tf("corpoC"), fim, tc);
     hit(fim, Acao::BuscaFim);
     let campo = rf(fim.left - 250.0, r.top + 5.0, fim.left - 10.0, r.bottom - 5.0);
@@ -1881,9 +1887,14 @@ fn ajustes(p: RectF) {
                     let on = valor == "1";
                     let sw = rf(cx - 38.0, ctl_t + 1.0, cx, ctl_t + 23.0);
                     let sr = (sw.bottom - sw.top) / 2.0;
-                    fill(sw, if on { azul() } else if e { rgb(80, 80, 84, 1.0) } else { rgb(225, 225, 228, 1.0) }, sr);
-                    let ccx = if on { sw.right - sr } else { sw.left + sr };
-                    circle(pt(ccx, (sw.top + sw.bottom) / 2.0), sr - 2.0, rgb(255, 255, 255, 1.0), true, 0.0);
+                    if crate::liq::ligado() {
+                        // Animações líquidas: o interruptor do comum::kit (o Toggle do rust-glass, a bolinha vira lente)
+                        comum::kit::interruptor(sw, on, true);
+                    } else {
+                        fill(sw, if on { azul() } else if e { rgb(80, 80, 84, 1.0) } else { rgb(225, 225, 228, 1.0) }, sr);
+                        let ccx = if on { sw.right - sr } else { sw.left + sr };
+                        circle(pt(ccx, (sw.top + sw.bottom) / 2.0), sr - 2.0, rgb(255, 255, 255, 1.0), true, 0.0);
+                    }
                     hit(sw, Acao::Ajuste(*id));
                     cx = sw.left - 12.0;
                 } else {
@@ -1892,10 +1903,13 @@ fn ajustes(p: RectF) {
                     let tw = text_w(tf("corpo"), rot) + if simples { 24.0 } else { 34.0 };
                     let b = rf(cx - tw, ctl_t, cx, ctl_t + 24.0);
                     let rb = if liquid() { 12.0 } else { 6.0 };
-                    fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(244, 244, 246, 1.0) }, rb);
-                    stroke_rect(b, col(0.0, 0.0, 0.0, 0.1), rb, 0.5);
-                    if quente(&b) {
-                        fill(b, col(0.0, 0.0, 0.0, 0.05), rb);
+                    // Animações líquidas: os botões dos Ajustes são vidro do rust-glass com o toque
+                    if !crate::liq::botao(b, rb, e) {
+                        fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(244, 244, 246, 1.0) }, rb);
+                        stroke_rect(b, col(0.0, 0.0, 0.0, 0.1), rb, 0.5);
+                        if quente(&b) {
+                            fill(b, col(0.0, 0.0, 0.0, 0.05), rb);
+                        }
                     }
                     if simples {
                         text(rot, tf("corpoC"), b, texto_c());
