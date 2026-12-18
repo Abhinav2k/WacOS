@@ -47,6 +47,21 @@ const PI: f32 = std::f32::consts::PI;
 const PITCH: f32 = SMALL + GAP;
 const SPRING_RESPONSE: f32 = 0.40;
 const SPRING_DAMPING: f32 = 0.86;
+/// "Animações líquidas": os widgets abrem espaço e assentam na mola SMOOTH do rust-glass (0,38 s, 0,86)
+fn mola_resp() -> f32 {
+    if comum::liquido::ligado() {
+        comum::liquido::Tuning::SMOOTH.response
+    } else {
+        SPRING_RESPONSE
+    }
+}
+fn mola_amort() -> f32 {
+    if comum::liquido::ligado() {
+        comum::liquido::Tuning::SMOOTH.damping
+    } else {
+        SPRING_DAMPING
+    }
+}
 
 /// Tahoe: mais redondos
 fn widget_radius() -> f32 {
@@ -2223,7 +2238,7 @@ fn frame() {
         return;
     }
     aplica_casa_pendente();
-    let dur = anim::spring_duration(SPRING_RESPONSE, SPRING_DAMPING);
+    let dur = anim::spring_duration(mola_resp(), mola_amort());
     let mut i = 0;
     // arrastando: os empurrados seguem o destino com suavização exponencial; trocar de destino no meio do caminho
     // mantém a velocidade (a mola recomeçava do zero e dava microtrancos)
@@ -2255,7 +2270,7 @@ fn frame() {
             st.moves.remove(i);
             continue;
         }
-        let p = anim::spring(t, SPRING_RESPONSE, SPRING_DAMPING);
+        let p = anim::spring(t, mola_resp(), mola_amort());
         move_win(w, (from.x as f32 + (to.x - from.x) as f32 * p).round() as i32, (from.y as f32 + (to.y - from.y) as f32 * p).round() as i32);
         i += 1;
     }

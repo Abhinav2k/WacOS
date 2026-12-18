@@ -744,7 +744,6 @@ thread_local! {
 unsafe fn ponteiro_no(rt: &ID2D1RenderTarget) -> (crate::liquido::V2, bool, windows::Win32::Foundation::HWND) {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Graphics::Gdi::ScreenToClient;
-    use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, WindowFromPoint};
     let mut p = POINT::default();
@@ -753,7 +752,10 @@ unsafe fn ponteiro_no(rt: &ID2D1RenderTarget) -> (crate::liquido::V2, bool, wind
     let sob = WindowFromPoint(p);
     let h = if sob.0.is_null() { GetActiveWindow() } else { sob };
     let _ = ScreenToClient(h, &mut p);
-    let k = (GetDpiForWindow(h) as f32 / 96.0).max(0.5);
+    // as coordenadas do alvo são DIPs do DPI dele (não o da janela: há alvos em px, com 96)
+    let (mut dx, mut dy) = (96.0f32, 96.0f32);
+    rt.GetDpi(&mut dx, &mut dy);
+    let k = (dx / 96.0).max(0.5);
     let mut m = windows::Foundation::Numerics::Matrix3x2::default();
     rt.GetTransform(&mut m);
     let (x, y) = (p.x as f32 / k, p.y as f32 / k);

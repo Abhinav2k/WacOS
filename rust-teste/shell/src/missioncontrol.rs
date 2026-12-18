@@ -228,6 +228,11 @@ fn curve(sec: f32) -> f32 {
     if st.closing && st.closing_for_switch {
         return desk_switch_close_progress(sec, st.dur_ms, false);
     }
+    if liquid::on() && comum::liquido::ligado() {
+        // "Animações líquidas": as janelas e a faixa de Mesas nas molas do popup do rust-glass (abrir 0,36 / 0,80;
+        // fechar 0,30 / 0,95, sem passar)
+        return if st.closing { (anim::spring(sec, 0.30, 0.95) / 0.999).min(1.0) } else { anim::spring(sec, 0.36, 0.80) };
+    }
     if liquid::on() {
         return if st.closing { anim::ease_in_out((sec / 0.24).min(1.0)) } else { anim::spring(sec, 0.36, 0.66) };
     }

@@ -1625,6 +1625,14 @@ unsafe fn draw_card(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal,
         return;
     }
     border(dc, br, p, r, card_r());
+    // "Animações líquidas": o cartão apertado acende e incha um pouco (PressEffect do rust-glass sobre o vidro)
+    let rt_: ID2D1RenderTarget = dc.cast().unwrap();
+    if let Some((gl, luz)) = comum::kit::aperto_em_vidro(&rt_, r) {
+        if luz > 0.003 {
+            br.SetColor(&col(1.0, 1.0, 1.0, luz));
+            dc.FillRoundedRectangle(&comum::rr(gl, card_r(), card_r()), br);
+        }
+    }
     let cy = (r.top + r.bottom) / 2.0;
     draw_icon(dc, br, g, rf(r.left + ICON_X, cy - ICON / 2.0, r.left + ICON_X + ICON, cy + ICON / 2.0));
     let hover = n().hover == key;

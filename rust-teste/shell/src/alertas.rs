@@ -799,15 +799,21 @@ fn paint() {
         backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: if golden_wide() { 16.0 } else { r_ } * k, piso: tn.a, ..Default::default() }], tn, frost);
     }
     let mo = abertura(anim::now() - st.open_at);
-    ui::gpu_motion(&st.s, mo.scale, wpx as f32 / 2.0, hpx as f32 / 2.0, mo.fade);
+    // "Animações líquidas": o alerta é uma folha que cresce da barra de título (a borda de cima) nas molas do popup do
+    // rust-glass, em vez de crescer do meio
+    let cy = if comum::liquido::ligado() && tahoe() { 0.0 } else { hpx as f32 / 2.0 };
+    ui::gpu_motion(&st.s, mo.scale, wpx as f32 / 2.0, cy, mo.fade);
     if st.glass {
-        backdrop::fade(st.back, mo.fade, mo.scale, wpx as f32 / 2.0, hpx as f32 / 2.0);
+        backdrop::fade(st.back, mo.fade, mo.scale, wpx as f32 / 2.0, cy);
     }
     sombra_alfa(st.shadow, mo.fade);
 }
 /// como o alerta aparece: no Sequoia, como no Mac, só um esmaecimento curto (60 ms), sem crescer; com a mola comum o
 /// vidro de trás surgia maior, com a borda clara, e a sombra já vinha inteira, e o alerta parecia abrir em duas etapas
 fn abertura(ms: f64) -> anim::Panel {
+    if comum::liquido::ligado() && tahoe() {
+        return anim::painel_barra(ms);
+    }
     if golden_wide() || golden() || tahoe() {
         return anim::panel_in(ms);
     }

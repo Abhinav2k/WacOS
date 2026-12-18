@@ -230,6 +230,20 @@ pub unsafe fn caixa_system1(rt: &ID2D1RenderTarget, c: Ponto, ativa: bool, hover
 }
 /// O brilho do botão (Golden Gate / Leopard) sobre o círculo já pintado com `fill`
 pub unsafe fn gloss(rt: &ID2D1RenderTarget, c: Ponto, r: f32, fill: &ID2D1SolidColorBrush) {
+    // "Animações líquidas": o botão do semáforo responde ao toque como os do rust-glass: incha, estica para o dedo e
+    // acende onde tocou (todos os apps chamam o gloss depois de pintar cada botão)
+    if let Some((g, luz)) = crate::kit::aperto_em_vidro(rt, crate::rf(c.x - r, c.y - r, c.x + r, c.y + r)) {
+        let gc = crate::pt((g.left + g.right) / 2.0, (g.top + g.bottom) / 2.0);
+        let (gw, gh) = ((g.right - g.left) / 2.0, (g.bottom - g.top) / 2.0);
+        if (gw - r).abs() > 0.05 || (gh - r).abs() > 0.05 || (gc.x - c.x).abs() > 0.05 || (gc.y - c.y).abs() > 0.05 {
+            rt.FillEllipse(&crate::ell(gc, gw, gh), fill);
+        }
+        if luz > 0.003 {
+            if let Ok(b) = rt.CreateSolidColorBrush(&crate::col(1.0, 1.0, 1.0, (luz * 3.0).min(0.45)), None) {
+                rt.FillEllipse(&crate::ell(gc, gw, gh), &b);
+            }
+        }
+    }
     if !(aqua() || leopard()) {
         return;
     }

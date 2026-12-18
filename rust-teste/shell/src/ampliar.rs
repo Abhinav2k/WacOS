@@ -898,6 +898,24 @@ pub fn start(h: HWND, from: RECT, to: RECT, flags: i32, bar: u32) -> bool {
         return false;
     }
     let t0 = anim::now();
+    // "Animações líquidas": maximizar/restaurar no meio da outra parte de onde a foto anterior está agora (interrompível)
+    let from = if comum::liquido::ligado() {
+        match s().anims.iter().rev().find(|x| x.h == h && x.end > tick()) {
+            Some(velha) => {
+                let d = move_s().max(0.05);
+                let t = (((t0 - velha.start) / 1000.0) as f32).max(0.0);
+                if t < d {
+                    let e = (anim::spring(t, d, 1.0) / anim::spring(d, d, 1.0).max(1e-3)).min(1.0);
+                    at(velha, e)
+                } else {
+                    from
+                }
+            }
+            None => from,
+        }
+    } else {
+        from
+    };
     // a cor da barra vem da DLL (lida da foto, às vezes vinha preta): as duas fotos são pintadas com ela
     let mut an = Anim { h, from, to, flags, start: t0, bar: col((bar & 0xFF) as f32 / 255.0, ((bar >> 8) & 0xFF) as f32 / 255.0, ((bar >> 16) & 0xFF) as f32 / 255.0, 1.0), ..Default::default() };
     let (mut w, mut hh) = (0, 0);
@@ -980,6 +998,8 @@ pub fn fechar(h: HWND, bar: isize) -> bool {
     if ww < 120 || hh_ < 80 {
         return false;
     }
+    // "Animações líquidas": fechou no meio da abertura: a foto parte de onde a janela estava crescendo e volta ao ícone
+    let volta = if comum::liquido::ligado() { crate::abrir::interromper(h) } else { None };
     let t0 = anim::now();
     let mut an = Anim { h, from: vis, to: vis, start: t0, ..Default::default() };
     if bar & 0x100_0000 != 0 {
@@ -1034,6 +1054,17 @@ pub fn fechar(h: HWND, bar: isize) -> bool {
         } else {
             (anim::bezier(t, 0.4, 0.0, 0.2, 1.0), 1.0 - t * t * (3.0 - 2.0 * t))
         };
+        if let Some((agora, alvo)) = volta {
+            // da forma de agora até o ícone de onde saiu, nas molas de fechar do rust-glass
+            let l = |a: i32, b: i32| a as f32 + (b - a) as f32 * q.min(1.0);
+            let r = (l(agora.left, alvo.left), l(agora.top, alvo.top), l(agora.right, alvo.right), l(agora.bottom, alvo.bottom));
+            op[k] = o;
+            ox[k] = r.0 - vx;
+            oy[k] = r.1 - vy;
+            sx[k] = (r.2 - r.0).max(1.0) / w as f32;
+            sy[k] = (r.3 - r.1).max(1.0) / hh as f32;
+            continue;
+        }
         let sc = 1.0 - 0.07 * q;
         op[k] = o;
         ox[k] = vis.left as f32 + ww as f32 * (1.0 - sc) / 2.0 - vx;
