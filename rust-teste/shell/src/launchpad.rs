@@ -2978,6 +2978,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
             if d == 0 || pn().aberta.is_some() {
                 return LRESULT(0);
             }
+            comum::liquido::rolar_em(h, -d as f32 / 120.0 * 40.0); // a luz do vidro gira um pouco (rust-glass)
             let r = RODA.get();
             let agora = GetTickCount64();
             if agora.saturating_sub(r.at) >= 250 {

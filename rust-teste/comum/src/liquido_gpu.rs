@@ -790,8 +790,8 @@ unsafe fn desenhar_em(e: &mut Estado, dc: &ID2D1DeviceContext, inst: &mut Inst, 
     }
     k.inst = i2;
     k.g0 = [cw as f32, ch as f32, cadeia.w as f32, cadeia.h as f32];
-    let luz = crate::liquido::luz();
-    k.g1 = [luz[0], luz[1], s, 0.0];
+    // a luz do vidro: a do momento em que ele foi montado (parte dele, como no rust-glass)
+    k.g1 = [v.luz.sin(), -v.luz.cos(), s, 0.0];
     let (sw, sh) = ((ow1 - ow0) as u32, (oh1 - oh0) as u32);
     let g = &mut e.gpu;
     tex(g, &d3d, 2, sw, sh, fmt, 1, true, false)?;

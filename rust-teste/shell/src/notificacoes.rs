@@ -2820,6 +2820,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
             return LRESULT(0);
         }
         WM_MOUSEWHEEL => {
+            comum::liquido::rolar_em(h, -((w.0 >> 16) as u16 as i16) as f32 / 120.0 * 60.0); // a luz do vidro gira (rust-glass)
             st.scroll_target -= ((w.0 >> 16) as u16 as i16) as f32 / 120.0 * 60.0;
             animate();
             return LRESULT(0);

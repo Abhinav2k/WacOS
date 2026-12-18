@@ -1371,6 +1371,7 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
             });
             if let Some(li) = li.filter(|&i| scrolls(&st.levels[i])) {
                 scroll_by(li, -(w_.0 as isize as i16 as f32) / 120.0 * ROW * 3.0);
+                comum::liquido::rolar_em(st.levels[li].wnd, -(w_.0 as isize as i16 as f32) / 120.0 * ROW * 3.0); // a luz gira (rust-glass)
                 if let Some((hi, idx)) = hit_at(p) {
                     if hi == li {
                         st.levels[li].hover = idx;
