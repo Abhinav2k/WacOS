@@ -1284,6 +1284,12 @@
 { L"Por 1 hora", L"На 1 час" },
 { L"Até esta noite", L"До вечера" },
 { L"Até amanhã de manhã", L"До завтрашнего утра" },
+
+{ L"Nenhum App Usando Energia Significativa", L"Нет приложений, потребляющих много энергии" },
+{ L"Usando Energia Significativa", L"Приложения, потребляющие много энергии" },
+{ L"{t} até carregar totalmente", L"До полной зарядки: {t}" },
+{ L"{m} min", L"{m} мин" },
+{ L"{h} h {m} min", L"{h} ч {m} мин" },
 { L"Pular confirmação ao abrir atalhos de apps", L"Открывать ярлыки приложений без подтверждения" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Только для ярлыков файлов .exe на рабочем столе и в Finder. Предупреждения Windows остаются включёнными." },
 { L"Executar como administrador", L"Запуск от имени администратора" },

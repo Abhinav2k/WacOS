@@ -1272,6 +1272,12 @@
 { L"Por 1 hora", L"1시간 동안" },
 { L"Até esta noite", L"오늘 저녁까지" },
 { L"Até amanhã de manhã", L"내일 아침까지" },
+
+{ L"Nenhum App Usando Energia Significativa", L"에너지를 많이 사용하는 앱 없음" },
+{ L"Usando Energia Significativa", L"에너지를 많이 사용하는 앱" },
+{ L"{t} até carregar totalmente", L"완전히 충전될 때까지 {t}" },
+{ L"{m} min", L"{m}분" },
+{ L"{h} h {m} min", L"{h}시간 {m}분" },
 { L"Pular confirmação ao abrir atalhos de apps", L"앱 바로 가기를 열 때 확인 생략" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"데스크탑과 Finder에서 .exe 파일로 연결되는 바로 가기에만 적용됩니다. Windows 경고는 계속 표시됩니다." },
 { L"Executar como administrador", L"관리자 권한으로 실행" },

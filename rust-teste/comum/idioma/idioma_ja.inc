@@ -1272,6 +1272,12 @@
 { L"Por 1 hora", L"1時間" },
 { L"Até esta noite", L"今夜まで" },
 { L"Até amanhã de manhã", L"明日の朝まで" },
+
+{ L"Nenhum App Usando Energia Significativa", L"エネルギーを著しく使用しているアプリはありません" },
+{ L"Usando Energia Significativa", L"エネルギーを著しく使用しているアプリ" },
+{ L"{t} até carregar totalmente", L"フル充電まで{t}" },
+{ L"{m} min", L"{m}分" },
+{ L"{h} h {m} min", L"{h}時間{m}分" },
 { L"Pular confirmação ao abrir atalhos de apps", L"アプリのショートカットを確認なしで開く" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"デスクトップとFinderで、.exe ファイルへのショートカットにのみ適用されます。Windows の警告は引き続き表示されます。" },
 { L"Executar como administrador", L"管理者として実行" },

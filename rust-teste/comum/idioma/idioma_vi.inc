@@ -1315,6 +1315,12 @@
 { L"Por 1 hora", L"Trong 1 giờ" },
 { L"Até esta noite", L"Đến tối nay" },
 { L"Até amanhã de manhã", L"Đến sáng mai" },
+
+{ L"Nenhum App Usando Energia Significativa", L"Không có ứng dụng nào sử dụng nhiều năng lượng" },
+{ L"Usando Energia Significativa", L"Ứng dụng sử dụng nhiều năng lượng" },
+{ L"{t} até carregar totalmente", L"{t} cho đến khi sạc đầy" },
+{ L"{m} min", L"{m} phút" },
+{ L"{h} h {m} min", L"{h} giờ {m} phút" },
 { L"Pular confirmação ao abrir atalhos de apps", L"Bỏ qua xác nhận khi mở lối tắt ứng dụng" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Chỉ áp dụng cho lối tắt đến tệp .exe trên màn hình nền và trong Finder. Windows vẫn hiển thị cảnh báo." },
 { L"Executar como administrador", L"Chạy với quyền quản trị viên" },

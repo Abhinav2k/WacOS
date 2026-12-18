@@ -1272,6 +1272,12 @@
 { L"Por 1 hora", L"Przez 1 godzinę" },
 { L"Até esta noite", L"Do wieczora" },
 { L"Até amanhã de manhã", L"Do jutra rano" },
+
+{ L"Nenhum App Usando Energia Significativa", L"Brak aplikacji zużywających dużo energii" },
+{ L"Usando Energia Significativa", L"Aplikacje zużywające dużo energii" },
+{ L"{t} até carregar totalmente", L"{t} do pełnego naładowania" },
+{ L"{m} min", L"{m} min" },
+{ L"{h} h {m} min", L"{h} godz. {m} min" },
 { L"Pular confirmação ao abrir atalhos de apps", L"Otwieraj skróty do aplikacji bez potwierdzenia" },
 { L"Na Mesa e no Finder, vale só para atalhos de arquivos .exe. Os avisos do Windows continuam ativos.", L"Dotyczy tylko skrótów do plików .exe na biurku i w Finderze. Ostrzeżenia systemu Windows pozostają włączone." },
 { L"Executar como administrador", L"Uruchom jako administrator" },
