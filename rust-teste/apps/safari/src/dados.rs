@@ -12,7 +12,7 @@ pub fn pasta() -> PathBuf {
 /// o perfil em uso: favoritos, histórico, Lista de Leitura, abas fixadas, sessão, privacidade e o vínculo com o
 /// Chrome são de cada perfil (o "Personal" fica na raiz, como antes; os outros em perfis\<nome>)
 static PERFIL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-const DO_PERFIL: &[&str] = &["ext_verificado.txt", "grupos.txt", "abas_sem_grupo.txt", "permissoes.txt", "zoom_sites.txt", "leitor_sites.txt", "favoritos.txt", "leitura.txt", "historico.txt", "fixadas.txt", "sessao.txt", "privacidade.txt", "chrome.txt", "extensoes.txt", "extensoes_pendentes.txt", "extensoes_ocultas.txt"];
+const DO_PERFIL: &[&str] = &["ext_verificado.txt", "grupos.txt", "abas_sem_grupo.txt", "permissoes.txt", "zoom_sites.txt", "leitor_sites.txt", "favoritos.txt", "leitura.txt", "historico.txt", "fixadas.txt", "sessao.txt", "privacidade.txt", "chrome.txt", "extensoes.txt", "extensoes_pendentes.txt", "extensoes_ocultas.txt", "senhas_nunca.txt", "senhas_apagadas.txt", "bloqueador_excecoes.txt"];
 
 pub fn usar_perfil(p: &str) {
     *PERFIL.lock().unwrap() = p.to_string();
@@ -426,6 +426,16 @@ pub struct Ajustes {
     pub inicial_privacidade: bool,
     pub inicial_leitura: bool,
     pub bloquear_rastreadores: bool,
+    /// bloqueador de anúncios (EasyList e EasyPrivacy, bloqueador.rs)
+    pub bloquear_anuncios: bool,
+    /// Tradução (traducao.rs): oferecer quando a página está em outro idioma; serviço "" | deepl | microsoft; região
+    /// do Microsoft Translator (a chave fica cifrada em traducao.dat)
+    pub traduzir_oferecer: bool,
+    /// Sincronizar entre computadores (sincronia.rs): a pasta da nuvem ("" = desligado) e as senhas junto
+    pub sync_pasta: String,
+    pub sync_senhas: bool,
+    pub traducao_servico: String,
+    pub traducao_regiao: String,
     pub zoom: f64,
     /// nova | sessao (o Safari abre com uma janela nova ou com as janelas da última sessão)
     pub abrir_com: String,
@@ -472,6 +482,12 @@ impl Default for Ajustes {
             inicial_privacidade: true,
             inicial_leitura: true,
             bloquear_rastreadores: true,
+            bloquear_anuncios: true,
+            traduzir_oferecer: true,
+            sync_pasta: String::new(),
+            sync_senhas: false,
+            traducao_servico: String::new(),
+            traducao_regiao: String::new(),
             zoom: 1.0,
             abrir_com: "nova".into(),
             endereco_completo: false,
@@ -514,6 +530,12 @@ pub fn ajustes() -> Ajustes {
             "inicial_privacidade" => a.inicial_privacidade = b,
             "inicial_leitura" => a.inicial_leitura = b,
             "bloquear_rastreadores" => a.bloquear_rastreadores = b,
+            "bloquear_anuncios" => a.bloquear_anuncios = b,
+            "traduzir_oferecer" => a.traduzir_oferecer = b,
+            "sync_pasta" => a.sync_pasta = v.trim().into(),
+            "sync_senhas" => a.sync_senhas = b,
+            "traducao_servico" => a.traducao_servico = v.trim().into(),
+            "traducao_regiao" => a.traducao_regiao = v.trim().into(),
             "zoom" => a.zoom = v.trim().parse().unwrap_or(1.0),
             "abrir_com" => a.abrir_com = v.trim().into(),
             "endereco_completo" => a.endereco_completo = b,
@@ -557,6 +579,12 @@ pub fn salvar_ajustes(a: &Ajustes) {
             format!("inicial_privacidade={}", b(a.inicial_privacidade)),
             format!("inicial_leitura={}", b(a.inicial_leitura)),
             format!("bloquear_rastreadores={}", b(a.bloquear_rastreadores)),
+            format!("bloquear_anuncios={}", b(a.bloquear_anuncios)),
+            format!("traduzir_oferecer={}", b(a.traduzir_oferecer)),
+            format!("sync_pasta={}", limpa(&a.sync_pasta)),
+            format!("sync_senhas={}", b(a.sync_senhas)),
+            format!("traducao_servico={}", a.traducao_servico),
+            format!("traducao_regiao={}", limpa(&a.traducao_regiao)),
             format!("zoom={}", a.zoom),
             format!("abrir_com={}", a.abrir_com),
             format!("endereco_completo={}", b(a.endereco_completo)),
@@ -947,6 +975,43 @@ pub fn grupos() -> Vec<(String, Vec<String>)> {
 }
 pub fn salvar_grupos(v: &[(String, Vec<String>)]) {
     gravar("grupos.txt", &v.iter().map(|(n, us)| std::iter::once(limpa(n)).chain(us.iter().map(|u| limpa(u))).collect::<Vec<_>>().join("\t")).collect::<Vec<_>>());
+}
+
+/// Bloqueador de conteúdo: os sites em que ele fica desligado (Visualizar > Bloqueadores de Conteúdo Neste Site)
+pub fn bloqueador_excecoes() -> Vec<String> {
+    ler("bloqueador_excecoes.txt").into_iter().filter(|x| !x.trim().is_empty()).collect()
+}
+pub fn alternar_bloqueador_excecao(site: &str) {
+    let mut v = bloqueador_excecoes();
+    if let Some(i) = v.iter().position(|x| x == site) {
+        v.remove(i);
+    } else {
+        v.push(limpa(site));
+    }
+    gravar("bloqueador_excecoes.txt", &v);
+}
+
+/// Senhas: os sites em que o usuário pediu para nunca salvar
+pub fn senha_nunca(site: &str) -> bool {
+    ler("senhas_nunca.txt").iter().any(|x| x == site)
+}
+pub fn marcar_senha_nunca(site: &str) {
+    let mut v = ler("senhas_nunca.txt");
+    if !v.iter().any(|x| x == site) {
+        v.push(limpa(site));
+        gravar("senhas_nunca.txt", &v);
+    }
+}
+/// as senhas apagadas neste PC (ids): a sincronização não as traz de volta de outro PC
+pub fn senhas_apagadas() -> Vec<String> {
+    ler("senhas_apagadas.txt").into_iter().filter(|x| !x.trim().is_empty()).collect()
+}
+pub fn anotar_senha_apagada(id: &str) {
+    let mut v = senhas_apagadas();
+    if !v.iter().any(|x| x == id) {
+        v.push(limpa(id));
+        gravar("senhas_apagadas.txt", &v);
+    }
 }
 
 /// quando as extensões foram conferidas na loja pela última vez

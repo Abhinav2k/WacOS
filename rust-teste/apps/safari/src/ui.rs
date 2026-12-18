@@ -37,6 +37,8 @@ pub struct Layout {
     pub busca: RectF,
     /// faixa "Adicionar ao Safari" numa página de extensão da Chrome Web Store
     pub loja: RectF,
+    /// faixa da tradução ("Esta página está em japonês. Traduzir para português")
+    pub traducao: RectF,
     pub pagina: RectF,
 }
 
@@ -100,7 +102,7 @@ fn liquid() -> bool {
     a().tema != Tema::Sequoia
 }
 fn tem_barra_abas() -> bool {
-    a().ajustes.layout != "compacto" && (a().abas.len() > 1 || a().ajustes.sempre_barra_abas) && a().vista != Vista::VisaoAbas
+    a().app_web.is_empty() && a().ajustes.layout != "compacto" && (a().abas.len() > 1 || a().ajustes.sempre_barra_abas) && a().vista != Vista::VisaoAbas
 }
 
 pub fn layout() -> Layout {
@@ -121,7 +123,7 @@ fn layout_base() -> Layout {
     // a barra lateral entra e sai deslizando pela esquerda
     let p = anim("lateral");
     let abertura = if a().ajustes.barra_lateral { p } else { 1.0 - p };
-    let lat = abertura > 0.001 && a().vista == Vista::Pagina;
+    let lat = abertura > 0.001 && a().vista == Vista::Pagina && a().app_web.is_empty();
     let fora = (1.0 - abertura) * (LATERAL_W + 16.0);
     let lateral = if !lat {
         rf(0.0, 0.0, 0.0, h)
@@ -136,7 +138,7 @@ fn layout_base() -> Layout {
     let ab = if tem_barra_abas() { if liquid() { 38.0 } else { 30.0 } } else { 0.0 };
     let abas = rf(x0, y, w, y + ab);
     y += ab;
-    let fv = if a().ajustes.barra_favoritos && a().vista == Vista::Pagina { 28.0 } else { 0.0 };
+    let fv = if a().ajustes.barra_favoritos && a().vista == Vista::Pagina && a().app_web.is_empty() { 28.0 } else { 0.0 };
     let favs = rf(x0, y, w, y + fv);
     y += fv;
     let bh = if a().busca.is_some() && a().vista == Vista::Pagina { 34.0 * anim("busca") } else { 0.0 };
@@ -145,8 +147,11 @@ fn layout_base() -> Layout {
     let lh = if a().vista == Vista::Pagina && !a().privado && !a().abas.is_empty() && !a().cur().inicio && crate::extensoes::id_da_loja(&a().cur().url).is_some() { 44.0 } else { 0.0 };
     let loja = rf(x0, y, w, y + lh);
     y += lh;
+    let th = if a().vista == Vista::Pagina && !a().abas.is_empty() && !a().cur().inicio && matches!(a().cur().traducao, crate::traducao::OFERECIDA | crate::traducao::TRADUZINDO | crate::traducao::TRADUZIDA) { 38.0 } else { 0.0 };
+    let traducao = rf(x0, y, w, y + th);
+    y += th;
     let pagina = rf(if lat && liquid() { (lateral.right + 8.0 * abertura).max(0.0) } else { x0 }, y, w, h);
-    Layout { w, h, lateral, barra, abas, favs, busca, loja, pagina }
+    Layout { w, h, lateral, barra, abas, favs, busca, loja, traducao, pagina }
 }
 
 // ------------------------------------------------------------------ cores
@@ -678,6 +683,18 @@ fn barra(l: &Layout) {
         chevron(ba, ca, 1, 1.0);
         x = ba.right;
     }
+    // web app: só voltar/avançar e o nome do site no meio (sem campo, abas nem botões da direita)
+    if !a().app_web.is_empty() {
+        let tb = a().cur();
+        let titulo = if tb.titulo.is_empty() { dados::dominio(&tb.url) } else { tb.titulo.clone() };
+        let esq = x + 12.0;
+        text(&titulo, tf("aba"), rf(esq.max(l.w * 0.2), 0.0, l.w - esq.max(l.w * 0.2), BARRA), tc);
+        if a().cur().carregando {
+            let p = rf(esq.max(l.w * 0.2), BARRA - 3.0, l.w - esq.max(l.w * 0.2), BARRA - 1.0);
+            fill(p, col(tc.r, tc.g, tc.b, 0.15), 1.0);
+        }
+        return;
+    }
     // --- direita
     let dir_ini;
     if liquid() {
@@ -1200,6 +1217,42 @@ fn faixa_loja(l: &Layout) {
     if !baixando {
         hit(b, if instalada { Acao::Ajuste(27) } else { Acao::InstalarExt });
     }
+}
+
+/// a faixa da tradução: o idioma da página e os botões (Traduzir / Mostrar Original) e o X
+fn faixa_traducao(l: &Layout) {
+    let r = l.traducao;
+    if r.bottom <= r.top {
+        return;
+    }
+    let fundo = cor_barra();
+    let e = luminancia(fundo) < 0.5;
+    fill(r, mistura(fundo, rgb(0, 0, 0, 1.0), if e { 0.15 } else { 0.03 }), 0.0);
+    fill(rf(r.left, r.bottom - 0.5, r.right, r.bottom), col(0.0, 0.0, 0.0, 0.14), 0.0);
+    let tc = tinta(fundo);
+    let tb = a().cur();
+    let (estado, idioma) = (tb.traducao, tb.idioma.clone());
+    glifo("\u{E8C1}", "i16", rf(r.left + 12.0, r.top, r.left + 38.0, r.bottom), azul());
+    let destino = crate::traducao::nome_do_idioma(&comum::idioma::code().to_ascii_lowercase());
+    let msg = match estado {
+        crate::traducao::TRADUZINDO => t("Translating…"),
+        crate::traducao::TRADUZIDA => t("Translated to %").replace('%', &destino),
+        _ if !idioma.is_empty() => t("This page is in %.").replace('%', &crate::traducao::nome_do_idioma(&idioma)),
+        _ => String::new(),
+    };
+    text(&msg, tf("corpo"), rf(r.left + 44.0, r.top, r.right - 260.0, r.bottom), tc);
+    let fechar = rf(r.right - 34.0, r.top + 7.0, r.right - 10.0, r.bottom - 7.0);
+    botao(fechar, Acao::FecharTraducao, "\u{E711}", "i11", fundo, true);
+    if estado == crate::traducao::TRADUZINDO {
+        return;
+    }
+    let (rot, ac) = if estado == crate::traducao::TRADUZIDA { (t("Show Original"), Acao::MostrarOriginal) } else { (t("Translate to %").replace('%', &destino), Acao::Traduzir) };
+    let tw = text_w(tf("corpoC"), &rot) + 28.0;
+    let b = rf(fechar.left - 8.0 - tw, r.top + 7.0, fechar.left - 8.0, r.bottom - 7.0);
+    let rad = if liquid() { (b.bottom - b.top) / 2.0 } else { 6.0 };
+    fill(b, if estado == crate::traducao::TRADUZIDA { if e { rgb(70, 70, 74, 1.0) } else { rgb(255, 255, 255, 1.0) } } else { azul() }, rad);
+    text(&rot, tf("corpoC"), b, if estado == crate::traducao::TRADUZIDA { tc } else { rgb(255, 255, 255, 1.0) });
+    hit(b, ac);
 }
 
 fn barra_busca(l: &Layout) {
@@ -1860,7 +1913,10 @@ fn ajustes(p: RectF) {
             caixa(&mut y, &t("Search"), &[ln(t("Search engine"), dados::nome_motor(&aj.motor).to_string(), 0), ln(t("Show suggestions while typing"), b(aj.sugestoes), 14)]);
         }
         3 => {
-            caixa(&mut y, &t("Privacy"), &[ln(t("Prevent cross-site tracking"), b(aj.bloquear_rastreadores), 4), ln(t("Clear History and Website Data"), t("Clear History…"), 12)]);
+            caixa(&mut y, &t("Privacy"), &[ln(t("Prevent cross-site tracking"), b(aj.bloquear_rastreadores), 4), ln(t("Block ads (EasyList and EasyPrivacy)"), b(aj.bloquear_anuncios), 44), ln(t("Clear History and Website Data"), t("Clear History…"), 12)]);
+            let n = crate::bloqueador::total_regras();
+            let s_ = if n > 0 { format!("{} {n}", t("Blocking rules in use:")) } else { String::new() };
+            nota(&mut y, &format!("{} {s_}", t("The lists are updated every few days. To turn blockers off for one website, use View > Content Blockers on This Website. Changes apply to new tabs.")));
         }
         4 => {
             let perfis = dados::perfis();
@@ -1948,6 +2004,18 @@ fn ajustes(p: RectF) {
                 nota(&mut y, &s_);
             }
             nota(&mut y, &t("Safari brings what's new in the linked Chrome profile every time it opens: bookmarks, sites visited and extensions. Nothing is deleted and nothing is sent back to Chrome. Passwords and cookies stay in Chrome."));
+            // entre os computadores do usuário, por uma pasta da nuvem dele
+            let pasta = if aj.sync_pasta.is_empty() { t("Off") } else { std::path::Path::new(&aj.sync_pasta).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(aj.sync_pasta.clone()) };
+            let mut v = vec![Linha { rot: t("Sync folder"), sub: a().aviso_sync.clone(), icone: None, ctls: vec![(pasta, 49)] }];
+            if !aj.sync_pasta.is_empty() {
+                v.push(ln(t("Passwords (encrypted with your passphrase)"), b(aj.sync_senhas), 50));
+                if aj.sync_senhas {
+                    v.push(ln(t("Passphrase"), if crate::sincronia::frase().is_empty() { t("Not Set") } else { "••••••••".into() }, 51));
+                }
+                v.push(ln(t("Sync now"), format!("!{}", t("Sync Now")), 52));
+            }
+            caixa(&mut y, &t("Sync Between Computers"), &v);
+            nota(&mut y, &t("Choose a folder that OneDrive, Dropbox or Google Drive keeps in sync on every computer. Safari writes this computer's bookmarks, Reading List, history and open tabs there and brings in the other computers' when it opens. Nothing is deleted. Passwords go only if you turn them on, encrypted with a passphrase you type on each computer."));
         }
         8 => {
             caixa(&mut y, &t("AutoFill"), &[ln(t("User names and passwords"), b(aj.autofill_senhas), 32), ln(t("Other forms (addresses, contact info)"), b(aj.autofill_geral), 33)]);
@@ -1959,11 +2027,41 @@ fn ajustes(p: RectF) {
                 &t("Passwords"),
                 &[
                     ln(t("Offer to save passwords"), b(aj.autofill_senhas), 32),
-                    ln(t("Remove all saved passwords"), format!("!{}", t("Remove All…")), 34),
+                    ln(t("Import passwords from a CSV file (Chrome, Edge, Firefox)"), format!("!{}", t("Import…")), 43),
                     ln(t("Remove all AutoFill data"), format!("!{}", t("Remove All…")), 35),
                 ],
             );
-            nota(&mut y, &t("Saved passwords are kept by the web engine for this profile, filled in on the sign-in page. Passwords from Chrome can't be imported: Chrome encrypts them for itself."));
+            // a lista: só depois do Windows Hello (ou da senha da conta), por 5 minutos
+            if crate::senhas::aberta() {
+                let v = crate::senhas::lista_ordenada();
+                let mut linhas: Vec<Linha> = v
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        let i = i as u16;
+                        let mostra = crate::senhas::mostrando(&s.id);
+                        let sub = format!("{} — {}", if s.usuario.is_empty() { "—".to_string() } else { s.usuario.clone() }, if mostra { s.senha.clone() } else { "••••••••".to_string() });
+                        Linha {
+                            rot: s.site.clone(),
+                            sub,
+                            icone: None,
+                            ctls: vec![
+                                (format!("!{}", t("Delete")), 16000 + i),
+                                (format!("!{}", t("Edit…")), 14000 + i),
+                                (format!("!{}", if mostra { t("Hide") } else { t("Show") }), 12000 + i),
+                                (format!("!{}", t("Copy")), 10000 + i),
+                            ],
+                        }
+                    })
+                    .collect();
+                if linhas.is_empty() {
+                    linhas.push(ln(t("No saved passwords."), String::new(), 0));
+                }
+                caixa(&mut y, &t("Saved Passwords"), &linhas);
+            } else {
+                caixa(&mut y, &t("Saved Passwords"), &[ln(t("Unlock with Windows Hello to see your passwords."), format!("!{}", t("Unlock…")), 42)]);
+            }
+            nota(&mut y, &t("Safari keeps passwords encrypted for your Windows account and fills them in on the sign-in page. To bring passwords from Chrome, export them in Chrome (Settings > Passwords > Export) and import the CSV file here."));
         }
         10 => {
             caixa(
@@ -2019,13 +2117,58 @@ fn ajustes(p: RectF) {
                     ln(t("Save articles for offline reading automatically"), b(aj.leitura_offline), 31),
                 ],
             );
+            // Tradução dentro da página: o serviço e a chave do usuário
+            let servico = match aj.traducao_servico.as_str() {
+                "deepl" => "DeepL".to_string(),
+                "microsoft" => "Microsoft Translator".to_string(),
+                _ => t("Google Translate (opens the page)"),
+            };
+            let mut v = vec![ln(t("Offer to translate pages in other languages"), b(aj.traduzir_oferecer), 45), ln(t("Translation service"), servico, 46)];
+            if !aj.traducao_servico.is_empty() {
+                v.push(ln(t("API key"), if crate::traducao::chave().is_empty() { t("Not Set") } else { "••••••••".into() }, 47));
+            }
+            if aj.traducao_servico == "microsoft" {
+                v.push(ln(t("Region"), if aj.traducao_regiao.is_empty() { t("Global") } else { aj.traducao_regiao.clone() }, 48));
+            }
+            caixa(&mut y, &t("Translation"), &v);
+            nota(&mut y, &t("With a DeepL or Microsoft Translator key, Safari translates the page in place. The page's text is sent to the service only when you click Translate. Without a key, the page opens through Google Translate."));
         }
     }
     a().rolagem_total = (y - y_ini + 40.0 - (corpo.bottom - corpo.top)).max(0.0);
     pop_clip();
 }
 
+/// a frase das senhas sincronizadas (campo mascarado; Enter guarda e sincroniza)
+fn pedir_frase(r: RectF) {
+    field_open(r, "", 13.0, false, |texto, tecla| {
+        if tecla == 0x0D && !texto.is_empty() {
+            crate::sincronia::guardar_frase(&texto);
+            crate::sincronia::sincronizar(true);
+            crate::invalidar();
+        }
+    });
+    let fh = app2d::s().field.h;
+    if !fh.0.is_null() {
+        unsafe {
+            let _ = SendMessageW(fh, 0x00CC /* EM_SETPASSWORDCHAR */, WPARAM(0x25CF), LPARAM(0));
+        }
+    }
+}
+
 pub fn mudar_ajuste(k: u16, r: RectF) {
+    // Senhas: os botões da lista (copiar, mostrar, editar, apagar) e o desbloqueio
+    if k >= 10000 {
+        crate::senhas::acao_ajustes(k, r);
+        return;
+    }
+    if k == 42 {
+        crate::senhas::desbloquear(r);
+        return;
+    }
+    if k == 43 {
+        crate::senhas::escolher_csv();
+        return;
+    }
     let aj = &mut a().ajustes;
     match k {
         0 => {
@@ -2046,6 +2189,86 @@ pub fn mudar_ajuste(k: u16, r: RectF) {
         2 => aj.sempre_barra_abas = !aj.sempre_barra_abas,
         3 => aj.cor_na_barra = !aj.cor_na_barra,
         4 => aj.bloquear_rastreadores = !aj.bloquear_rastreadores,
+        45 => aj.traduzir_oferecer = !aj.traduzir_oferecer,
+        49 => {
+            // a pasta: as nuvens achadas, outra pasta ou desligado
+            let nuvens = crate::sincronia::nuvens();
+            let atual = aj.sync_pasta.clone();
+            let mut itens: Vec<Item> = nuvens.iter().enumerate().map(|(i, (nome, p))| Item::new(format!("{nome} — {p}"), 10 + i as i32).checked(*p == atual)).collect();
+            if !itens.is_empty() {
+                itens.push(Item::sep());
+            }
+            itens.push(Item::new(t("Choose Folder…"), 1));
+            itens.push(Item::new(t("Off"), 2).checked(atual.is_empty()));
+            match menu_em(r, &itens) {
+                1 => {
+                    if let Some(p) = crate::extensoes::escolher_pasta_pub() {
+                        a().ajustes.sync_pasta = p;
+                    }
+                }
+                2 => a().ajustes.sync_pasta = String::new(),
+                k if k >= 10 => {
+                    if let Some((_, p)) = nuvens.get((k - 10) as usize) {
+                        a().ajustes.sync_pasta = p.clone();
+                    }
+                }
+                _ => {}
+            }
+            dados::salvar_ajustes(&a().ajustes);
+            crate::sincronia::sincronizar(true);
+        }
+        50 => {
+            aj.sync_senhas = !aj.sync_senhas;
+            if aj.sync_senhas && crate::sincronia::frase().is_empty() {
+                pedir_frase(r);
+            }
+        }
+        51 => {
+            pedir_frase(r);
+            return;
+        }
+        52 => crate::sincronia::sincronizar(true),
+        46 => {
+            let atual = aj.traducao_servico.clone();
+            let itens = [
+                Item::new(t("Google Translate (opens the page)"), 1).checked(atual.is_empty()),
+                Item::new("DeepL".to_string(), 2).checked(atual == "deepl"),
+                Item::new("Microsoft Translator".to_string(), 3).checked(atual == "microsoft"),
+            ];
+            match menu_em(r, &itens) {
+                1 => a().ajustes.traducao_servico = String::new(),
+                2 => a().ajustes.traducao_servico = "deepl".into(),
+                3 => a().ajustes.traducao_servico = "microsoft".into(),
+                _ => {}
+            }
+        }
+        47 => {
+            // a chave colada no campo (Enter guarda; vazio apaga)
+            app2d::field_open(r, "", 13.0, false, |texto, tecla| {
+                if tecla == 0x0D {
+                    crate::traducao::guardar_chave(&texto);
+                    crate::invalidar();
+                }
+            });
+            return;
+        }
+        48 => {
+            let reg = aj.traducao_regiao.clone();
+            app2d::field_open(r, &reg, 13.0, false, |texto, tecla| {
+                if tecla == 0x0D {
+                    a().ajustes.traducao_regiao = texto.trim().to_string();
+                    dados::salvar_ajustes(&a().ajustes);
+                    crate::invalidar();
+                }
+            });
+            return;
+        }
+        44 => {
+            aj.bloquear_anuncios = !aj.bloquear_anuncios;
+            if aj.bloquear_anuncios {
+                crate::bloqueador::iniciar();
+            }
+        }
         5 => aj.barra_favoritos = !aj.barra_favoritos,
         6 => aj.inicial_frequentes = !aj.inicial_frequentes,
         7 => aj.inicial_privacidade = !aj.inicial_privacidade,
@@ -2371,6 +2594,12 @@ fn fuso_local() -> i64 {
     let bias = tz.Bias + if r == 2 { tz.DaylightBias } else { 0 };
     -(bias as i64) * 60
 }
+/// agora, na hora local ("18/12/2026 14:05")
+pub fn hora_agora() -> String {
+    let s = dados::agora() + fuso_local();
+    let hm = s.rem_euclid(86400);
+    format!("{} {:02}:{:02}", data_de(s), hm / 3600, hm % 3600 / 60)
+}
 fn data_de(s: i64) -> String {
     // dias desde 1970 -> data civil
     let z = s.div_euclid(86400) + 719468;
@@ -2639,6 +2868,7 @@ fn corpo() {
     }
     barra_busca(&l);
     faixa_loja(&l);
+    faixa_traducao(&l);
     barra_favoritos(&l);
     barra_abas(&l);
     barra(&l);

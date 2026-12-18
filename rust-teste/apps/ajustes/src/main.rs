@@ -5,7 +5,7 @@
 //! desfocada por baixo da busca e da barra de ferramentas no Tahoe, a sombra própria e o acrílico do DWM atrás da
 //! lateral do Sequoia); aqui a lateral e o painel de vidro do Tahoe levam a cor do vidro, chapada, e a barra de cima é
 //! opaca. A rolagem anda num temporizador (o C++ espera cada quadro do compositor com o DwmFlush numa thread).
-//!   WacOSSettings.exe [--pagina=<id>|ms-settings:...] [--nova-janela] [--foto <pasta> [--tema=sequoia|tahoe|golden|leopard|system1] [--escuro]]
+//!   WacOSSettings.exe [--pagina=<id>|ms-settings:...] [--nova-janela] [--foto <pasta> [--tema=sequoia|tahoe|golden|leopard|system1] [--escuro] [--ajuste=chave=valor]]
 #![windows_subsystem = "windows"]
 
 mod acessibilidade;
@@ -4989,6 +4989,10 @@ fn main() {
             s.insert("system1".into(), if t == "system1" { "1" } else { "0" }.into());
             // os botões da janela (semaforo) leem o tema do arquivo: na foto ele fica fixo na memória também
             semaforo::forcar(semaforo::Estado { liquid: lg == "1", aqua: lg == "1" && gg == "1", leopard: leo_ == "1", system1: t == "system1", ..Default::default() });
+        }
+        // --ajuste=chave=valor (pode repetir): a foto com um ajuste trocado, só na memória
+        for (k, v) in args.iter().filter_map(|x| x.strip_prefix("--ajuste=")?.split_once('=')) {
+            SETTINGS.get().insert(k.into(), v.into());
         }
         let esc = args.iter().any(|x| x == "--escuro");
         FOTO_ESCURO.store(esc, Ordering::Relaxed);
