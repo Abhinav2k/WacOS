@@ -401,6 +401,8 @@ struct Gpu {
     cb: Option<ID3D11Buffer>,
     /// 0: a cópia do alvo; 1: a cadeia com os mipmaps; 2: a saída; 3: o miolo em meia resolução; 4: o fundo desenhado
     tex: [Option<Tex>; 5],
+    /// o segundo contexto do D2D para desenhar o fundo (Fundo::Desenhar)
+    dc2: Option<(ID2D1Device, ID2D1DeviceContext)>,
     /// as medidas (1 x 1, R32G32) e as cópias para ler na CPU, em anel
     medida: Option<(ID3D11Texture2D, ID3D11RenderTargetView)>,
     leitura: Vec<(ID3D11Texture2D, u64, bool)>,
@@ -644,18 +646,25 @@ unsafe fn desenhar_em(e: &mut Estado, dc: &ID2D1DeviceContext, inst: &mut Inst, 
             dc.GetDpi(&mut dx, &mut dy);
             let mut old = windows::Foundation::Numerics::Matrix3x2::default();
             dc.GetTransform(&mut old);
-            let antigo = dc.GetTarget()?;
-            dc.SetTarget(&bmp);
-            dc.SetDpi(96.0, 96.0);
-            dc.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
+            // um segundo contexto do mesmo dispositivo: o principal pode estar dentro de camadas (PushLayer), onde
+            // trocar o alvo não vale; pincéis e bitmaps do dispositivo servem nos dois
+            let dev = dc.GetDevice()?;
+            if g.dc2.as_ref().map(|(d, _)| d != &dev).unwrap_or(true) {
+                g.dc2 = Some((dev.clone(), dev.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?));
+            }
+            let dc2 = g.dc2.as_ref().unwrap().1.clone();
+            dc2.SetTarget(&bmp);
+            dc2.SetDpi(96.0, 96.0);
+            dc2.BeginDraw();
+            dc2.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
             // as mesmas coordenadas do contexto, com a origem no canto da área lida
             let k = dx / 96.0;
-            dc.SetTransform(&windows::Foundation::Numerics::Matrix3x2 { M11: old.M11 * k, M12: old.M12 * k, M21: old.M21 * k, M22: old.M22 * k, M31: old.M31 * k - x0, M32: old.M32 * k - y0 });
-            f(dc);
-            dc.SetTarget(&antigo);
-            dc.SetDpi(dx, dy);
-            dc.SetTransform(&old);
-            dc.Flush(None, None)?;
+            dc2.SetTransform(&windows::Foundation::Numerics::Matrix3x2 { M11: old.M11 * k, M12: old.M12 * k, M21: old.M21 * k, M22: old.M22 * k, M31: old.M31 * k - x0, M32: old.M32 * k - y0 });
+            f(&dc2);
+            let fim = dc2.EndDraw(None, None);
+            dc2.SetTarget(None);
+            fim?;
+            let t4 = g.tex[4].as_ref().unwrap();
             fonte_srv = t4.srv.clone();
             (fw, fh) = (t4.w, t4.h);
         }
@@ -822,6 +831,11 @@ unsafe fn medir(e: &mut Estado, d3d: &ID3D11Device, ctx: &ID3D11DeviceContext, k
 /// A última medida do fundo de `chave`: (luminância média, desvio)
 pub fn medida(chave: u64) -> Option<(f32, f32)> {
     ESTADO.with(|e| e.borrow().medidas.iter().find(|x| x.0 == chave).map(|x| (x.1, x.2)))
+}
+
+/// o shader foi recusado nesta sessão (quem desenha em camadas volta ao desenho de sempre)
+pub fn falhou() -> bool {
+    ESTADO.with(|e| e.borrow().gpu.falhou)
 }
 
 /// o contexto tem um alvo do Direct3D (o vidro pela GPU funciona nele)
