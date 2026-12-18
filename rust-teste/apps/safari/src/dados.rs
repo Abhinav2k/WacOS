@@ -380,6 +380,11 @@ pub fn limpar_historico() {
     let _ = std::fs::remove_file(arq("historico.txt"));
     let _ = std::fs::remove_file(arq("privacidade.txt"));
 }
+/// History > Clear History… com um período: tira as visitas a partir de `desde` (segundos desde 1970)
+pub fn limpar_historico_desde(desde: i64) {
+    let ficam: Vec<String> = ler("historico.txt").into_iter().filter(|x| x.split('\t').next().and_then(|q| q.parse::<i64>().ok()).is_some_and(|q| q < desde)).collect();
+    gravar("historico.txt", &ficam);
+}
 /// os sites mais visitados (por domínio), para a Página Inicial
 pub fn frequentes(h: &[Link], n: usize) -> Vec<Link> {
     let mut cont: HashMap<String, (usize, Link)> = HashMap::new();

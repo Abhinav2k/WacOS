@@ -814,6 +814,19 @@ pub fn limpar_dados() {
     }
 }
 
+/// os dados dos sites (cookies, cache, armazenamento) gravados a partir de `desde` (segundos desde 1970)
+pub fn limpar_dados_desde(desde: i64) {
+    let Some(wv) = a().abas.iter().find_map(|t| t.wv.clone()) else { return };
+    unsafe {
+        if let Ok(p) = wv.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) {
+            if let Ok(p2) = p.cast::<ICoreWebView2Profile2>() {
+                let ate = dados::agora() as f64 + 60.0;
+                let _ = p2.ClearBrowsingDataInTimeRange(COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_PROFILE, desde as f64, ate, &ClearBrowsingDataCompletedHandler::create(Box::new(|_| Ok(()))));
+            }
+        }
+    }
+}
+
 pub fn fechar(ctl: &ICoreWebView2Controller) {
     unsafe {
         let _ = ctl.Close();

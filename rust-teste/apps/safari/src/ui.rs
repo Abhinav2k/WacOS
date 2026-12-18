@@ -3174,6 +3174,28 @@ pub fn editar_busca() {
 }
 
 // ------------------------------------------------------------------ menus (vidro do WacOS)
+/// History > Clear History…: o período, como no Safari
+pub fn menu_limpar_historico() {
+    let itens = [
+        Item::new(t("Clear the Last Hour"), 1),
+        Item::new(t("Clear Today"), 2),
+        Item::new(t("Clear Today and Yesterday"), 3),
+        Item::sep(),
+        Item::new(t("Clear All History"), 4),
+    ];
+    let agora = dados::agora();
+    let fuso = fuso_local();
+    let meia_noite = (agora + fuso).div_euclid(86400) * 86400 - fuso;
+    let desde = match menu_em(*RET_CAMPO.get(), &itens) {
+        1 => agora - 3600,
+        2 => meia_noite,
+        3 => meia_noite - 86400,
+        4 => 0,
+        _ => return,
+    };
+    crate::limpar_historico_desde(desde);
+}
+
 fn menu_em(r: RectF, itens: &[Item]) -> i32 {
     let s_ = sc();
     let p = to_screen(a().hwnd, (r.left * s_) as i32, ((r.bottom + 4.0) * s_) as i32);
