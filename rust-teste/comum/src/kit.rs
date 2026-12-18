@@ -746,10 +746,12 @@ unsafe fn ponteiro_no(rt: &ID2D1RenderTarget) -> (crate::liquido::V2, bool, wind
     use windows::Win32::Graphics::Gdi::ScreenToClient;
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetAsyncKeyState, VK_LBUTTON};
-    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-    let h = GetActiveWindow();
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, WindowFromPoint};
     let mut p = POINT::default();
     let _ = GetCursorPos(&mut p);
+    // a janela sob o ponteiro (painéis do Shell sem foco, apps): senão a ativa desta thread
+    let sob = WindowFromPoint(p);
+    let h = if sob.0.is_null() { GetActiveWindow() } else { sob };
     let _ = ScreenToClient(h, &mut p);
     let k = (GetDpiForWindow(h) as f32 / 96.0).max(0.5);
     let mut m = windows::Foundation::Numerics::Matrix3x2::default();
@@ -757,6 +759,33 @@ unsafe fn ponteiro_no(rt: &ID2D1RenderTarget) -> (crate::liquido::V2, bool, wind
     let (x, y) = (p.x as f32 / k, p.y as f32 / k);
     let v = crate::liquido::V2 { x: (x - m.M31) / m.M11.max(0.01), y: (y - m.M32) / m.M22.max(0.01) };
     (v, GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000 != 0, h)
+}
+/// O toque do rust-glass num botão que é um preenchimento sobre um painel de vidro (Button do rust-glass: "vidro sobre
+/// vidro turva os dois", então o botão é cor e acende ao apertar): a forma inchada/esticada e quanto clarear
+/// (0,05 × hover + 0,08 × aperto). None = as animações líquidas estão desligadas (o desenho de sempre)
+pub unsafe fn aperto_em_vidro(rt: &ID2D1RenderTarget, r: RectF) -> Option<(RectF, f32)> {
+    if !liquido_on() {
+        return None;
+    }
+    let (p, botao, janela) = ponteiro_no(rt);
+    let dentro = p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+    let a = TOQUES.with(|t| {
+        let mut t = t.borrow_mut();
+        let e = t.entry(chave_de(r, 10)).or_default();
+        let held = botao && (dentro || e.segurado);
+        let pressed = held && !e.segurado;
+        e.segurado = held;
+        let dt = e.rel.dt();
+        let a = e.toque.update(&crate::liquido::Entrada { rect: r, held, hovered: dentro, pressed, pointer: Some(p), press_origin: p }, 1.0, dt);
+        if !a.movendo {
+            e.rel.parar();
+        }
+        a
+    });
+    if a.movendo {
+        let _ = windows::Win32::Graphics::Gdi::InvalidateRect(janela, None, false);
+    }
+    Some((a.rect, 0.05 * a.hover + 0.08 * a.amount.max(0.0)))
 }
 /// Um botão, campo ou cartão de vidro do rust-glass: o material `m`, o toque (cresce, estica para o dedo, acende onde
 /// tocou: PressEffect) quando `aperta`, e o claro/escuro do tema. No alvo do Direct3D lê o que já está desenhado; no
