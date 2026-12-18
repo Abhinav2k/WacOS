@@ -5,7 +5,13 @@
 //!    três ficam empilhados, como no Mac), o Ajuda virando o (?) do canto e as caixas de seleção virando opções; o botão
 //!    padrão e o de cancelar são os do original; a resposta volta como o clique no botão original (WM_COMMAND com o id
 //!    dele, sem depender do idioma);
-//!  - qualquer pergunta de fora pelo `perguntar` (título, texto, "Mostrar Detalhes", opções, N botões).
+//!  - qualquer pergunta de fora pelo `perguntar` (título, texto, "Mostrar Detalhes", opções, N botões);
+//!  - os TaskDialog (TaskDialogIndirect, o SHMessageBoxCheck do Windows 11: um DirectUIHWND de classe "TaskDialog"
+//!    dentro do #32770) e a "Este app não pode ser executado no PC" (Shell_Dialog): lidos pela UI Automation numa
+//!    thread (MainInstruction, ContentText, Expanded*, RadioButton_N, VerificationCheckBox, CommandButton_N /
+//!    CommandLink_N, FootnoteText). A resposta do TaskDialog volta pelas mensagens documentadas dele
+//!    (TDM_CLICK_RADIO_BUTTON, TDM_CLICK_VERIFICATION, TDM_CLICK_BUTTON com o id); a das outras, pelo Invoke e pelo
+//!    Toggle da UI Automation nos elementos originais.
 //! A original sai da tela e fica esperando; se ela some sozinha, o alerta some junto. E as perguntas do próprio Shell
 //! (Esvaziar Lixeira, Desligar...). Desenhos do Sequoia, do Tahoe (macOS 26), do Golden Gate (macOS 27) e do Leopard.
 #![allow(dead_code)]
@@ -46,6 +52,12 @@ const S_RAIO: f32 = 10.0;
 const S_RAIO_BTN: f32 = 6.0;
 const WM_AL_CHECK: u32 = WM_APP + 70;
 const WM_AL_FRAME: u32 = WM_APP + 71;
+/// a thread da UI Automation terminou de ler uma caixa (wParam = a caixa, lParam = Box<Option<Lido>>)
+const WM_AL_LIDO: u32 = WM_APP + 73;
+/// TaskDialog: as mensagens documentadas de responder por fora
+const TDM_CLICK_BUTTON: u32 = WM_USER + 102;
+const TDM_CLICK_RADIO_BUTTON: u32 = WM_USER + 110;
+const TDM_CLICK_VERIFICATION: u32 = WM_USER + 113;
 // Tahoe (guia macOS26-Theme-Reference, seções 14 e 31): 260 de largura, ícone de 32 no meio em cima, título 13 em negrito
 // e texto 11 centralizados, botões de 28 empilhados em largura total com 6 entre eles e 16 de margem; cantos de 26
 const T_PAD: f32 = 20.0;
@@ -172,6 +184,10 @@ struct S {
     ajuda_r: RectF,
     /// as teclas de acesso do original ("&Sim" = S): a tecla e o lugar do botão
     atalhos: Vec<(u16, i32)>,
+    /// caixas que a thread da UI Automation está lendo (fora da tela, invisíveis): a caixa, quando começou e onde estava
+    lendo: Vec<(isize, u32, RECT)>,
+    /// o fundo escuro (Shell_Dim) que a "Este app não pode ser executado" põe na tela, tirado junto com ela
+    dims: Vec<(isize, isize)>,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn g() -> &'static mut S {
@@ -1841,6 +1857,415 @@ fn devolve(dlg: HWND) {
         }
     }
 }
+// ---------------------------------------------------------------- caixas lidas pela UI Automation
+
+/// a caixa fica invisível (alfa 0) até o alerta decidir; a marca "ShellAlertaVeu" guarda se ela já era em camadas (a
+/// mesma marca vale para a DLL das janelas, que faz isso de dentro do programa). Programa elevado: não deixa (false)
+pub fn veu(h: HWND) -> bool {
+    unsafe {
+        if !GetPropW(h, w!("ShellAlertaVeu")).is_invalid() {
+            return true;
+        }
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let had = ex & WS_EX_LAYERED.0 as isize != 0;
+        if !had && SetWindowLongPtrW(h, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as isize) == 0 {
+            return false;
+        }
+        if SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA).is_err() {
+            if !had {
+                SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+            }
+            return false;
+        }
+        let _ = SetPropW(h, w!("ShellAlertaVeu"), HANDLE((1 | if had { 2 } else { 0 }) as *mut _));
+    }
+    true
+}
+/// tira o véu (a caixa volta a aparecer, como era)
+pub fn desvela(h: HWND) {
+    unsafe {
+        let v = GetPropW(h, w!("ShellAlertaVeu"));
+        if v.is_invalid() || !IsWindow(h).as_bool() {
+            return;
+        }
+        let _ = RemovePropW(h, w!("ShellAlertaVeu"));
+        let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
+        if v.0 as isize & 2 == 0 {
+            SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) & !(WS_EX_LAYERED.0 as isize));
+        }
+    }
+}
+fn devolve_dims(dlg: HWND) {
+    let st = g();
+    let k = dlg.0 as isize;
+    for (_, d) in st.dims.iter().filter(|x| x.0 == k) {
+        devolve(HWND(*d as *mut _));
+    }
+    st.dims.retain(|x| x.0 != k);
+}
+/// não deu para pôr o alerta: a original (e o fundo escuro dela) volta como era
+fn devolve_tudo(dlg: HWND) {
+    if unsafe { IsWindow(dlg).as_bool() } {
+        devolve(dlg);
+        desvela(dlg);
+    }
+    devolve_dims(dlg);
+}
+/// #32770 com o DirectUIHWND de um TaskDialog (e nada das janelas de arquivos, folhas de propriedades e formulários)
+fn e_task(h: HWND) -> bool {
+    let mut tem = false;
+    for c in children(h) {
+        let cls = class_of(c);
+        if cls == "DirectUIHWND" {
+            tem |= unsafe { GetParent(c) }.is_ok_and(|p| p == h);
+        } else if ["DUIViewWndClassName", "SHELLDLL_DefView", "Edit", "ComboBox", "ComboBoxEx32", "SysTabControl32", "SysListView32", "SysTreeView32", "msctls_progress32"].contains(&cls.as_str()) || cls.starts_with("RichEdit") {
+            return false;
+        }
+    }
+    tem
+}
+unsafe extern "system" fn dims_cb(h: HWND, l: LPARAM) -> BOOL {
+    let (pid, v) = &mut *(l.0 as *mut (u32, Vec<HWND>));
+    let mut p = 0u32;
+    GetWindowThreadProcessId(h, Some(&mut p));
+    if p == *pid && IsWindowVisible(h).as_bool() && class_of(h) == "Shell_Dim" {
+        v.push(h);
+    }
+    TRUE
+}
+/// a caixa vai ser lida pela UI Automation (TaskDialog, Shell_Dialog): fica invisível e sai da tela já, e a thread lê
+fn comecar_leitura(dlg: HWND) -> bool {
+    let st = g();
+    let k = dlg.0 as isize;
+    if st.lendo.iter().any(|x| x.0 == k) || st.target == dlg {
+        return true;
+    }
+    if aberto() || unsafe { !GetPropW(dlg, w!("ShellAlertaPego")).is_invalid() } {
+        return false;
+    }
+    if !veu(dlg) {
+        return false; // elevado: fica a do Windows
+    }
+    let Some(wr) = tira_da_tela(dlg) else {
+        desvela(dlg);
+        return false;
+    };
+    if class_of(dlg) == "Shell_Dialog" {
+        // o fundo escuro que ela põe na tela inteira sai junto
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(dlg, Some(&mut pid)) };
+        let mut achou: (u32, Vec<HWND>) = (pid, Vec::new());
+        unsafe {
+            let _ = EnumWindows(Some(dims_cb), LPARAM(&mut achou as *mut _ as isize));
+        }
+        for d in achou.1 {
+            if tira_da_tela(d).is_some() {
+                st.dims.push((k, d.0 as isize));
+            }
+        }
+    }
+    if !mandar(Trabalho::Ler(k)) {
+        devolve_tudo(dlg);
+        return false;
+    }
+    st.lendo.push((k, unsafe { comum::windows::Win32::System::SystemInformation::GetTickCount() }, wr));
+    unsafe { SetTimer(st.wnd, 6, 500, None) };
+    true
+}
+/// como a resposta volta para a caixa original
+enum Volta {
+    /// TaskDialog: o id de cada botão; de cada opção, o id do botão de opção (-1 = a caixa de seleção) e como estava
+    Task { ids: Vec<i32>, radios: Vec<i32>, ini: Vec<bool> },
+    /// as outras: o id e o nome (UI Automation) de cada botão e de cada opção, e como as opções estavam
+    Uia { botoes: Vec<(String, String)>, opcoes: Vec<(String, String)>, ini: Vec<bool> },
+}
+struct Lido {
+    p: Pergunta,
+    volta: Volta,
+    tipo: &'static str,
+}
+enum Trabalho {
+    Ler(isize),
+    Agir { dlg: isize, botao: Option<(String, String)>, marcar: Vec<(String, String)> },
+}
+static LEITOR: std::sync::Mutex<Option<std::sync::mpsc::Sender<Trabalho>>> = std::sync::Mutex::new(None);
+static LEITOR_JANELA: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+fn mandar(t: Trabalho) -> bool {
+    LEITOR.lock().ok().and_then(|f| f.as_ref().map(|s| s.send(t).is_ok())).unwrap_or(false)
+}
+/// a thread da UI Automation: lê as caixas e aperta os botões delas, sem parar a thread da interface (um programa
+/// ocupado faria o Shell esperar até o prazo da UI Automation)
+fn iniciar_leitor() {
+    let (tx, rx) = std::sync::mpsc::channel::<Trabalho>();
+    *LEITOR.lock().unwrap() = Some(tx);
+    std::thread::spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let Ok(u) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) else { return };
+        if let Ok(u2) = u.cast::<IUIAutomation2>() {
+            let _ = u2.SetConnectionTimeout(800);
+            let _ = u2.SetTransactionTimeout(1500);
+        }
+        while let Ok(t) = rx.recv() {
+            match t {
+                Trabalho::Ler(dlg) => {
+                    let r = ler_uia(&u, HWND(dlg as *mut _));
+                    let b = Box::into_raw(Box::new(r));
+                    let w_ = HWND(LEITOR_JANELA.load(std::sync::atomic::Ordering::SeqCst) as *mut _);
+                    if PostMessageW(w_, WM_AL_LIDO, WPARAM(dlg as usize), LPARAM(b as isize)).is_err() {
+                        drop(Box::from_raw(b));
+                    }
+                }
+                Trabalho::Agir { dlg, botao, marcar } => agir_uia(&u, HWND(dlg as *mut _), botao, marcar),
+            }
+        }
+        CoUninitialize();
+    });
+}
+/// um elemento lido (tudo de uma vez, pelo cache da UI Automation)
+struct El {
+    id: String,
+    nome: String,
+    tipo: i32,
+    hwnd: isize,
+    foco: bool,
+    /// o estado do MSAA (0x1 indisponível, 0x10 marcado, 0x100 padrão)
+    estado: u32,
+    marcado: bool,
+    tecla: u16,
+}
+unsafe fn raiz_uia(u: &IUIAutomation, dlg: HWND) -> Option<IUIAutomationElement> {
+    let du = FindWindowExW(dlg, None, w!("DirectUIHWND"), None).ok().filter(|h| !h.0.is_null())?;
+    u.ElementFromHandle(du).ok()
+}
+unsafe fn ler_todos(u: &IUIAutomation, root: &IUIAutomationElement) -> (Vec<El>, Vec<IUIAutomationElement>) {
+    let (mut els, mut objs) = (Vec::new(), Vec::new());
+    let (Ok(c), Ok(tc)) = (u.CreateCacheRequest(), u.CreateTrueCondition()) else { return (els, objs) };
+    for p in [
+        UIA_NamePropertyId,
+        UIA_AutomationIdPropertyId,
+        UIA_ControlTypePropertyId,
+        UIA_NativeWindowHandlePropertyId,
+        UIA_HasKeyboardFocusPropertyId,
+        UIA_LegacyIAccessibleStatePropertyId,
+        UIA_ToggleToggleStatePropertyId,
+        UIA_SelectionItemIsSelectedPropertyId,
+        UIA_AccessKeyPropertyId,
+    ] {
+        let _ = c.AddProperty(p);
+    }
+    let Ok(arr) = root.FindAllBuildCache(TreeScope_Descendants, &tc, &c) else { return (els, objs) };
+    for i in 0..arr.Length().unwrap_or(0) {
+        let Ok(e) = arr.GetElement(i) else { continue };
+        let num = |p: UIA_PROPERTY_ID| e.GetCachedPropertyValue(p).ok().and_then(|v| i32::try_from(&v).ok());
+        let estado = num(UIA_LegacyIAccessibleStatePropertyId).unwrap_or(0) as u32;
+        let sel = e.GetCachedPropertyValue(UIA_SelectionItemIsSelectedPropertyId).ok().and_then(|v| bool::try_from(&v).ok()).unwrap_or(false);
+        // a tecla de acesso ("Alt+y")
+        let ak = e.CachedAccessKey().map(|b| b.to_string()).unwrap_or_default();
+        let tecla = ak.rsplit('+').next().filter(|t| t.chars().count() == 1).and_then(|t| t.chars().next()).map(|ch| {
+            let v = VkKeyScanW(ch as u16);
+            if v == -1 { 0 } else { (v as u16) & 0xFF }
+        });
+        els.push(El {
+            id: e.CachedAutomationId().map(|b| b.to_string()).unwrap_or_default(),
+            nome: e.CachedName().map(|b| b.to_string()).unwrap_or_default(),
+            tipo: e.CachedControlType().map(|t| t.0).unwrap_or(0),
+            hwnd: e.CachedNativeWindowHandle().map(|h| h.0 as isize).unwrap_or(0),
+            foco: e.CachedHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false),
+            estado,
+            marcado: num(UIA_ToggleToggleStatePropertyId) == Some(1) || sel || estado & 0x10 != 0,
+            tecla: tecla.unwrap_or(0),
+        });
+        objs.push(e);
+    }
+    (els, objs)
+}
+unsafe fn invocar(e: &IUIAutomationElement) -> bool {
+    e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).is_ok_and(|inv| inv.Invoke().is_ok())
+}
+/// a pergunta da caixa (na thread da UI Automation)
+unsafe fn ler_uia(u: &IUIAutomation, dlg: HWND) -> Option<Lido> {
+    if !IsWindow(dlg).as_bool() {
+        return None;
+    }
+    let root = raiz_uia(u, dlg)?;
+    let classe = root.CurrentClassName().map(|b| b.to_string()).unwrap_or_default();
+    let (els, objs) = ler_todos(u, &root);
+    let mut p = Pergunta { icone: exe_of(dlg), ..Default::default() };
+    if classe == "TaskDialog" {
+        let mut detalhes: String = els.iter().filter(|e| e.id.starts_with("Expanded") && e.tipo == UIA_TextControlTypeId.0).map(|e| e.nome.clone()).collect::<Vec<_>>().join("\n\n");
+        if detalhes.is_empty() {
+            // a informação expandida só existe aberta: abre na original (fora da tela, invisível), lê e fecha de novo
+            if let Some(k) = els.iter().position(|e| e.id == "ExpandoButton") {
+                if invocar(&objs[k]) {
+                    std::thread::sleep(std::time::Duration::from_millis(60));
+                    let (e2, o2) = ler_todos(u, &root);
+                    detalhes = e2.iter().filter(|e| e.id.starts_with("Expanded") && e.tipo == UIA_TextControlTypeId.0).map(|e| e.nome.clone()).collect::<Vec<_>>().join("\n\n");
+                    if let Some(k2) = e2.iter().position(|e| e.id == "ExpandoButton") {
+                        invocar(&o2[k2]);
+                    }
+                }
+            }
+        }
+        let (mut instr, mut conteudo, mut rodape) = (String::new(), String::new(), String::new());
+        let (mut ids, mut radios, mut padrao, mut foco) = (Vec::new(), Vec::new(), None, None);
+        for e in &els {
+            match e.id.as_str() {
+                "MainInstruction" => instr = e.nome.clone(),
+                "ContentText" => conteudo = e.nome.clone(),
+                "FootnoteText" => rodape = e.nome.clone(),
+                "VerificationCheckBox" => {
+                    p.opcoes.push(Opcao { texto: e.nome.clone(), marcado: e.marcado, radio: false });
+                    radios.push(-1);
+                }
+                x if x.starts_with("RadioButton_") => {
+                    p.opcoes.push(Opcao { texto: e.nome.clone(), marcado: e.marcado, radio: true });
+                    radios.push(x[12..].parse().unwrap_or(0));
+                }
+                x if x.starts_with("CommandButton_") || x.starts_with("CommandLink_") => {
+                    let id: i32 = x.rsplit('_').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                    // o padrão: o estilo do botão (BS_DEFPUSHBUTTON, BS_DEFCOMMANDLINK) ou o estado "padrão" do MSAA
+                    let estilo = if e.hwnd != 0 { GetWindowLongW(HWND(e.hwnd as *mut _), GWL_STYLE) as u32 & 0xF } else { 0 };
+                    if estilo == 1 || estilo == 0xF || e.estado & 0x100 != 0 {
+                        padrao.get_or_insert(ids.len());
+                    }
+                    if e.foco {
+                        foco.get_or_insert(ids.len());
+                    }
+                    // o link de comando tem a nota numa segunda linha: fica só o rótulo
+                    p.botoes.push((rotulo(e.nome.lines().next().unwrap_or("").trim()), e.tecla));
+                    ids.push(id);
+                }
+                _ => {}
+            }
+        }
+        if ids.is_empty() {
+            return None;
+        }
+        if instr.is_empty() {
+            p.titulo = conteudo;
+        } else {
+            p.titulo = instr;
+            p.info = conteudo;
+        }
+        if !rodape.is_empty() {
+            p.info = if p.info.is_empty() { rodape } else { format!("{}\n\n{rodape}", p.info) };
+        }
+        p.detalhes = detalhes;
+        p.padrao = padrao.or(foco).unwrap_or(0);
+        p.cancelar = ids.iter().position(|&i| i == IDCANCEL_);
+        // sem o Cancelar, o X (TDF_ALLOW_DIALOG_CANCELLATION) ainda fecha com Esc
+        p.esc_livre = p.cancelar.is_none() && GetWindowLongW(dlg, GWL_STYLE) as u32 & WS_SYSMENU.0 != 0;
+        let ini = p.opcoes.iter().map(|o| o.marcado).collect();
+        return Some(Lido { p, volta: Volta::Task { ids, radios, ini }, tipo: "TaskDialog" });
+    }
+    // as outras (a "Este app não pode ser executado no PC"): os textos, os botões e as opções que houver
+    let textos: Vec<&El> = els.iter().filter(|e| e.tipo == UIA_TextControlTypeId.0 && !e.nome.trim().is_empty()).collect();
+    let ti = textos.iter().position(|e| e.id == "Title" || e.id == "MainInstruction").unwrap_or(0);
+    p.titulo = textos.get(ti).map(|e| e.nome.clone()).unwrap_or_else(|| caption(dlg));
+    p.info = textos.iter().enumerate().filter(|(i, e)| *i != ti && e.nome != p.titulo).map(|(_, e)| e.nome.trim().to_string()).collect::<Vec<_>>().join("\n\n");
+    let (mut botoes, mut opcoes) = (Vec::new(), Vec::new());
+    for e in &els {
+        if e.nome.trim().is_empty() || e.estado & 0x1 != 0 {
+            continue; // sem nome ou desabilitado
+        }
+        if e.tipo == UIA_ButtonControlTypeId.0 {
+            if e.foco || e.estado & 0x100 != 0 {
+                p.padrao = botoes.len();
+            }
+            let l = e.nome.to_lowercase();
+            if e.id.to_lowercase().contains("cancel") || ["cancel", "cancelar", "close", "fechar"].contains(&l.as_str()) {
+                p.cancelar = Some(botoes.len());
+            }
+            p.botoes.push((rotulo(&e.nome), e.tecla));
+            botoes.push((e.id.clone(), e.nome.clone()));
+        } else if e.tipo == UIA_CheckBoxControlTypeId.0 || e.tipo == UIA_RadioButtonControlTypeId.0 {
+            p.opcoes.push(Opcao { texto: e.nome.clone(), marcado: e.marcado, radio: e.tipo == UIA_RadioButtonControlTypeId.0 });
+            opcoes.push((e.id.clone(), e.nome.clone()));
+        }
+    }
+    if botoes.is_empty() || p.titulo.is_empty() {
+        return None;
+    }
+    let ini = p.opcoes.iter().map(|o| o.marcado).collect();
+    Some(Lido { p, volta: Volta::Uia { botoes, opcoes, ini }, tipo: "caixa do Windows" })
+}
+/// a resposta numa caixa que não é TaskDialog: Toggle/Select nas opções que mudaram e Invoke no botão (UI Automation)
+unsafe fn agir_uia(u: &IUIAutomation, dlg: HWND, botao: Option<(String, String)>, marcar: Vec<(String, String)>) {
+    if !IsWindow(dlg).as_bool() {
+        return;
+    }
+    let Some(root) = raiz_uia(u, dlg) else { return };
+    let (els, objs) = ler_todos(u, &root);
+    let acha = |k: &(String, String)| els.iter().position(|e| e.id == k.0 && e.nome == k.1);
+    for k in &marcar {
+        if let Some(i) = acha(k) {
+            if let Ok(t) = objs[i].GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) {
+                let _ = t.Toggle();
+            } else if let Ok(s_) = objs[i].GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) {
+                let _ = s_.Select();
+            }
+        }
+    }
+    match botao.as_ref().and_then(|b| acha(b)) {
+        Some(i) => {
+            invocar(&objs[i]);
+        }
+        None => {
+            let _ = PostMessageW(dlg, WM_CLOSE, WPARAM(0), LPARAM(0)); // Esc sem botão: fechar
+        }
+    }
+}
+/// a thread leu a caixa: o alerta do Mac no lugar dela, ou ela volta (não deu para ler, ou já há outro alerta)
+fn lido(k: isize, r: Option<Lido>) {
+    let st = g();
+    let dlg = HWND(k as *mut _);
+    let Some(pos) = st.lendo.iter().position(|x| x.0 == k) else { return };
+    let (_, _, wr) = st.lendo.remove(pos);
+    let Some(l) = r.filter(|_| unsafe { IsWindow(dlg).as_bool() } && !aberto()) else {
+        log!("alertas: a caixa não deu para ler ou já há um alerta; fica a do Windows");
+        devolve_tudo(dlg);
+        return;
+    };
+    let n = l.p.botoes.len();
+    let radio: Vec<bool> = l.p.opcoes.iter().map(|o| o.radio).collect();
+    let f: Box<dyn FnOnce(i32, Vec<bool>)> = match l.volta {
+        Volta::Task { ids, radios, ini } => Box::new(move |idx, marc| unsafe {
+            let d = HWND(k as *mut _);
+            if !IsWindow(d).as_bool() {
+                return;
+            }
+            for (j, &id) in radios.iter().enumerate() {
+                let m = marc.get(j).copied().unwrap_or(ini[j]);
+                if m == ini[j] {
+                    continue;
+                }
+                if id == -1 {
+                    let _ = PostMessageW(d, TDM_CLICK_VERIFICATION, WPARAM(m as usize), LPARAM(0));
+                } else if m {
+                    let _ = PostMessageW(d, TDM_CLICK_RADIO_BUTTON, WPARAM(id as usize), LPARAM(0));
+                }
+            }
+            let id = usize::try_from(idx).ok().and_then(|i| ids.get(i).copied()).unwrap_or(IDCANCEL_);
+            let _ = PostMessageW(d, TDM_CLICK_BUTTON, WPARAM(id as usize), LPARAM(0));
+        }),
+        Volta::Uia { botoes, opcoes, ini } => Box::new(move |idx, marc| {
+            // as que mudaram (o botão de opção só quando foi escolhido: desmarcar é escolher outro)
+            let marcar = opcoes.iter().enumerate().filter(|(j, _)| marc.get(*j).is_some_and(|&m| m != ini[*j] && (m || !radio[*j]))).map(|(_, o)| o.clone()).collect();
+            let botao = usize::try_from(idx).ok().and_then(|i| botoes.get(i).cloned());
+            mandar(Trabalho::Agir { dlg: k, botao, marcar });
+        }),
+    };
+    unsafe {
+        let _ = SetPropW(dlg, w!("ShellAlertaPego"), HANDLE(1 as *mut _));
+    }
+    let tipo = l.tipo;
+    if !perguntar(l.p, dlg, Some(((wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2)), f, None) {
+        devolve_tudo(dlg);
+        return;
+    }
+    log!("alertas: {tipo} de {} no alerta do Mac ({n} botão(ões))", caption(dlg));
+}
+
 /// a largura do texto e as fontes do título e da mensagem do tema atual
 fn formatos() -> (f32, IDWriteTextFormat, IDWriteTextFormat) {
     let inner = if leo() {
@@ -2152,7 +2577,10 @@ unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, _
     // fora do evento: a UI Automation não pode rodar dentro dele
     if is_delete_dialog(h) {
         let _ = PostMessageW(g().wnd, WM_AL_CHECK, WPARAM(0), LPARAM(h.0 as isize));
-    } else if class_of(h) == "#32770" && shell::setting("alertas_mac", "1") != "0" {
+    } else if shell::setting("alertas_mac", "1") == "0" {
+    } else if class_of(h) == "Shell_Dialog" || (class_of(h) == "#32770" && e_task(h)) {
+        let _ = PostMessageW(g().wnd, WM_AL_CHECK, WPARAM(2), LPARAM(h.0 as isize)); // lida pela UI Automation
+    } else if class_of(h) == "#32770" {
         let _ = PostMessageW(g().wnd, WM_AL_CHECK, WPARAM(1), LPARAM(h.0 as isize)); // talvez uma caixa de mensagem
     }
 }
@@ -2184,12 +2612,19 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         WM_AL_CHECK => {
             let t = HWND(l.0 as *mut _);
             if IsWindow(t).as_bool() {
-                if w_.0 == 1 {
+                if w_.0 == 2 {
+                    comecar_leitura(t);
+                } else if w_.0 == 1 {
                     take_message(t, false);
                 } else {
                     take(t);
                 }
             }
+            LRESULT(0)
+        }
+        WM_AL_LIDO => {
+            let b = Box::from_raw(l.0 as *mut Option<Lido>);
+            lido(w_.0 as isize, *b);
             LRESULT(0)
         }
         WM_AL_FRAME => {
@@ -2220,12 +2655,27 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                     }
                 }
                 5 => passa_contagem(),
+                6 => {
+                    // a leitura que não voltou em 3 s: a original volta para a tela
+                    let agora = comum::windows::Win32::System::SystemInformation::GetTickCount();
+                    let velhas: Vec<isize> = st.lendo.iter().filter(|x| agora.wrapping_sub(x.1) > 3000).map(|x| x.0).collect();
+                    for d in velhas {
+                        log!("alertas: a leitura da caixa não voltou; fica a do Windows");
+                        st.lendo.retain(|x| x.0 != d);
+                        devolve_tudo(HWND(d as *mut _));
+                    }
+                    if st.lendo.is_empty() {
+                        let _ = KillTimer(h, 6);
+                    }
+                }
                 3 => {
                     let _ = KillTimer(h, 3);
                     if IsWindow(st.pendente).as_bool() {
                         // não fechou com a resposta: devolve à tela para o usuário responder nela
                         log!("alertas: a confirmação original não respondeu; voltou para a tela");
                         let _ = SetWindowPos(st.pendente, HWND_TOP, st.pendente_pos.left, st.pendente_pos.top, 0, 0, SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
+                        desvela(st.pendente);
+                        devolve_dims(st.pendente);
                     }
                     st.pendente = HWND::default();
                 }
@@ -2335,6 +2785,10 @@ unsafe extern "system" fn volta_cb(h: HWND, _: LPARAM) -> BOOL {
         let _ = SetWindowPos(h, HWND_TOP, x.0 as isize as i32 - 40000, y.0 as isize as i32 - 40000, 0, 0, SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
         log!("alertas: caixa deixada fora da tela por um Shell anterior voltou");
     }
+    // e as que ele deixou invisíveis (alfa 0) esperando o alerta
+    if IsWindowVisible(h).as_bool() {
+        desvela(h);
+    }
     TRUE
 }
 pub fn create(hi: HINSTANCE) -> bool {
@@ -2368,6 +2822,8 @@ pub fn create(hi: HINSTANCE) -> bool {
             let _ = u2.SetTransactionTimeout(1000);
         }
         st.hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio());
+        LEITOR_JANELA.store(st.wnd.0 as isize, std::sync::atomic::Ordering::SeqCst);
+        iniciar_leitor();
     }
     true
 }
@@ -2383,8 +2839,14 @@ pub fn stop() {
             let mut r = RECT::default();
             let _ = GetWindowRect(st.wnd, &mut r);
             let _ = SetWindowPos(st.target, HWND_TOP, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
+            desvela(st.target);
+            devolve_dims(st.target);
+        }
+        for d in std::mem::take(&mut st.lendo) {
+            devolve_tudo(HWND(d.0 as *mut _));
         }
     }
+    *LEITOR.lock().unwrap() = None; // a thread da UI Automation sai
     st.uia = None;
 }
 /// modo foto: o alerta de Esvaziar Lixeira (ou, com `tres`, uma caixa de três botões) no meio da tela
