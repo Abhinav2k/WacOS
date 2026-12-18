@@ -1546,6 +1546,27 @@ unsafe fn gradient(rt: &ID2D1RenderTarget, stops: &[(f32, Cor)], a: Ponto, b: Po
     let sc = rt.CreateGradientStopCollection(&st, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
     rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: a, endPoint: b }, None, &sc).ok()
 }
+/// a largura máxima do nome do app em negrito (issue #651): cabe qualquer nome de app de verdade
+const NOME_APP_MAX_W: f32 = 280.0;
+/// o texto inteiro, ou cortado com "…" para caber em max_w
+fn cortar_largura(tf: &IDWriteTextFormat, t: &str, max_w: f32) -> String {
+    if ui::text_width(tf, t) <= max_w {
+        return t.to_string();
+    }
+    let cs: Vec<char> = t.chars().collect();
+    let com_reticencias = |n: usize| format!("{}…", cs[..n].iter().collect::<String>().trim_end());
+    // busca binária no número de letras que cabem com o "…"
+    let (mut lo, mut hi) = (0usize, cs.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if ui::text_width(tf, &com_reticencias(mid)) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    com_reticencias(lo)
+}
 unsafe fn txt(rt: &ID2D1RenderTarget, t: &str, tf: &IDWriteTextFormat, r: RectF, b: &ID2D1SolidColorBrush) {
     let w_ = w(t);
     // Sequoia: as maiúsculas de 6 a 15 numa barra de 24 (1 acima do centro), como no print do Mac
@@ -1995,7 +2016,9 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         draw_logo(rt, &br, x + 17.0, hh / 2.0);
     }
     x += logo_w;
-    let app_name = s().app_name.clone();
+    // issue #651: o nome vem da descrição do .exe, que em alguns programas é uma frase inteira ("A free,
+    // creator-focused screen recorder with..."); sem limite ele passava por baixo dos ícones da direita
+    let app_name = cortar_largura(&tf_b, &s().app_name, NOME_APP_MAX_W);
     // Sequoia: 11 de cada lado do nome do app e dos menus (23 entre os títulos), o texto no meio do fundo; o nome
     // começa a 54,5 da borda, então o fundo dele começa 3,5 antes do fim do da maçã (só um aparece por vez)
     let menu_pad = if seq { 11.0 } else { 10.0 };
