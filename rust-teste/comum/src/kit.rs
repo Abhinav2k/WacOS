@@ -799,12 +799,15 @@ pub unsafe fn vidro_liquido(rt: &ID2D1RenderTarget, r: RectF, rad: f32, escuro: 
         g.formas[0].rect = a.rect;
         a.aplicar(&mut g);
     }
+    // onde o que está atrás é transparente (a janela de vidro da Composição), a cor da janela por baixo
+    crate::liquido_gpu::base(if escuro { [30.0 / 255.0, 30.0 / 255.0, 32.0 / 255.0] } else { [246.0 / 255.0, 246.0 / 255.0, 247.0 / 255.0] });
     if let Ok(dc) = windows::core::Interface::cast::<ID2D1DeviceContext>(rt) {
         if crate::liquido_gpu::disponivel(&dc) {
-            return crate::liquido_gpu::desenhar(&dc, &g, crate::liquido_gpu::Fundo::Alvo, 0);
+            let ok = crate::liquido_gpu::desenhar(&dc, &g, crate::liquido_gpu::Fundo::Alvo, 0);
+            crate::liquido_gpu::base([0.0; 3]);
+            return ok;
         }
     }
-    crate::liquido_gpu::base(if escuro { [30.0 / 255.0, 30.0 / 255.0, 32.0 / 255.0] } else { [246.0 / 255.0, 246.0 / 255.0, 247.0 / 255.0] });
     let ok = crate::liquido_gpu::desenhar_sem_d3d_parado(rt, &g);
     crate::liquido_gpu::base([0.0; 3]);
     ok

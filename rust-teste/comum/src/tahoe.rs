@@ -486,6 +486,11 @@ pub unsafe fn capsule(dc: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, r: Rect
     if radius < 0.0 {
         radius = (r.bottom - r.top) / 2.0;
     }
+    // "Animações líquidas": as cápsulas de vidro das barras (Voltar/Avançar, grupos de botões) são o vidro do rust-glass;
+    // a cápsula inteira incha em volta do botão apertado (ButtonGroup)
+    if crate::liquido::ligado() && crate::tema::vidro() && crate::kit::vidro_liquido(dc, r, radius, dark, crate::liquido::Material::REGULAR, true) {
+        return;
+    }
     for i in (1..=3).rev() {
         let k = i as f32 * 1.2 * lift;
         br.SetColor(&col(0.0, 0.0, 0.0, if dark { 0.06 } else { 0.035 } * lift));
