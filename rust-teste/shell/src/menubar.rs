@@ -3021,6 +3021,7 @@ fn show_at(hit: i32, items: &[Item]) -> i32 {
         let _ = SetForegroundWindow(s().owner); // o menu fecha se a janela dona não estiver na frente
     }
     s().trocando = false; // a troca que abriu este menu terminou
+    ABRIU_MENU.store(true, Ordering::SeqCst);
     let id = ctxmenu::show_items(s().owner, p, items);
     s().closed_hit = hit;
     s().closed_hit_at = unsafe { GetTickCount() };
@@ -3043,6 +3044,10 @@ fn devolve_frente() {
         }
     }
 }
+/// o clique abriu um menu (show_at): quem devolve a frente ao app é o próprio menu ao fechar. Sem isso, passando de um
+/// título para outro, o clique que abriu o menu anterior chamava fim_da_troca depois que ele fechou para a troca e
+/// devolvia a frente ao app por ~40 ms antes do próximo menu: a janela do app piscava ativa/inativa a cada título
+static ABRIU_MENU: AtomicBool = AtomicBool::new(false);
 /// a troca de título não abriu menu nenhum (menu vazio, barra mudou): a dona não pode ficar na frente
 fn fim_da_troca() {
     if s().trocando {
@@ -3675,8 +3680,9 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                     return LRESULT(0);
                 }
             }
+            ABRIU_MENU.store(false, Ordering::SeqCst);
             click(p, m == WM_RBUTTONUP);
-            if !LENDO_MENU.load(Ordering::SeqCst) {
+            if !LENDO_MENU.load(Ordering::SeqCst) && !ABRIU_MENU.swap(false, Ordering::SeqCst) {
                 fim_da_troca(); // lendo o menu do app, quem decide é a WM_BARMENU
             }
             s().cur = keep;
