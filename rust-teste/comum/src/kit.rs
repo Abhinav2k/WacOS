@@ -348,7 +348,8 @@ pub fn segmentos(id: u64, r: RectF, rotulos: &[&str], sel: usize) -> Vec<RectF> 
     let w = (r.right - r.left - 4.0) / n;
     let areas: Vec<RectF> = (0..rotulos.len()).map(|i| rf(r.left + 2.0 + w * i as f32, r.top + 2.0, r.left + 2.0 + w * (i as f32 + 1.0), r.bottom - 2.0)).collect();
     if liquido_on() {
-        segmentos_liquido(id, r, &areas, sel, escuro);
+        segmentos_liquido(id, r, &areas, sel, escuro, rotulos, radius);
+        return areas;
     } else if let Some(a) = areas.get(sel) {
         destaque_animado(id, *a, if escuro { col(1.0, 1.0, 1.0, 0.20) } else { col(1.0, 1.0, 1.0, 1.0) }, (radius - 2.0).max(4.0));
     }
@@ -440,25 +441,36 @@ fn pede_quadro(mexendo: bool) {
     }
 }
 /// o vidro do botão: a lente do shader quando o alvo é do Direct3D; senão o corpo (sólido em repouso, leitoso levantado)
-fn botao_liquido(rect: RectF, f: &crate::liquido::ThumbFrame, knob: Cor, k: f32, escuro: bool) {
-    let g = crate::liquido::thumb_glass(rect, f, crate::liquido::Cor4::de(knob), k, escuro);
+/// o vidro do botão pelo shader: no alvo do Direct3D lê o que já está desenhado; no HwndRenderTarget do app2d o
+/// `fundo` desenha o que fica atrás (num contexto próprio) e o vidro volta pela CPU. Se o shader falhar neste quadro,
+/// o botão sólido (nunca some)
+fn botao_liquido(g: &crate::liquido::Vidro, fundo: &mut dyn FnMut(&ID2D1DeviceContext)) {
     unsafe {
         if let Ok(dc) = windows::core::Interface::cast::<ID2D1DeviceContext>(rt()) {
-            if crate::liquido_gpu::disponivel(&dc) && crate::liquido_gpu::desenhar(&dc, &g, crate::liquido_gpu::Fundo::Alvo, 0) {
+            if crate::liquido_gpu::disponivel(&dc) && crate::liquido_gpu::desenhar(&dc, g, crate::liquido_gpu::Fundo::Alvo, 0) {
                 return;
             }
         }
+        let escuro = dark();
+        crate::liquido_gpu::base(if escuro { [30.0 / 255.0, 30.0 / 255.0, 32.0 / 255.0] } else { [246.0 / 255.0, 246.0 / 255.0, 247.0 / 255.0] });
+        let ok = crate::liquido_gpu::desenhar_sem_d3d(rt(), g, fundo);
+        crate::liquido_gpu::base([0.0; 3]);
+        if ok {
+            return;
+        }
     }
-    let lift = f.lift.clamp(0.0, 1.0);
-    let rad = (rect.bottom - rect.top) / 2.0;
-    // a sombra do material em repouso (0,15) e o corpo que clareia ao levantar (thumb_glass: tinta some a 1,35 × lift)
-    fill(RectF { top: rect.top + 2.5 * k, bottom: rect.bottom + 2.5 * k, ..rect }, col(0.0, 0.0, 0.0, 0.15 * (1.0 - lift) + 0.17 * lift), rad);
-    let a = (1.0 - lift * 1.35).max(0.0).powf(1.2);
-    fill(rect, Cor { a: knob.a * a.max(0.22), ..knob }, rad);
-    stroke_rect(inflate(rect, -0.5), col(1.0, 1.0, 1.0, 0.55 * (0.3 + 0.7 * lift)), rad, 1.0);
+    let r = g.formas[0].rect;
+    let rad = (r.bottom - r.top).min(r.right - r.left) / 2.0;
+    fill(r, g.material.tint.map(|t| t.alpha(1.0).d2d()).unwrap_or(col(1.0, 1.0, 1.0, 1.0)), rad);
+}
+/// preenche num contexto qualquer (o fundo desenhado à parte para o vidro)
+unsafe fn encher(dc: &ID2D1DeviceContext, r: RectF, c: Cor, rad: f32) {
+    if let Ok(b) = dc.CreateSolidColorBrush(&c, None) {
+        dc.FillRoundedRectangle(&rr(r, rad, rad), &b);
+    }
 }
 
-fn segmentos_liquido(id: u64, r: RectF, cells: &[RectF], sel: usize, escuro: bool) {
+fn segmentos_liquido(id: u64, r: RectF, cells: &[RectF], sel: usize, escuro: bool, rotulos: &[&str], radius: f32) {
     use crate::liquido::{v2, Tuning};
     let n = cells.len();
     if n == 0 {
@@ -501,7 +513,43 @@ fn segmentos_liquido(id: u64, r: RectF, cells: &[RectF], sel: usize, escuro: boo
     pede_quadro(f.movendo);
     let thumb = crate::liquido::thumb_rect(v2(ox + pos, (r.top + r.bottom) * 0.5), &f, app2d::sc());
     let knob = if escuro { col(0.42, 0.42, 0.42, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) };
-    botao_liquido(thumb, &f, knob, k, escuro);
+    // widgets/segmented.rs: a trilha, os rótulos, o prato do botão (claro ao levantar) e por cima a lente sem tinta
+    let lift = f.lift.clamp(0.0, 1.0);
+    let clear = crate::liquido::lerp(0.68, 0.92, crate::liquido::tinta_acima_do_padrao());
+    let prato = Cor { a: crate::liquido::lerp(1.0, clear, lift), ..knob };
+    let trilha = if escuro { col(1.0, 1.0, 1.0, 0.10) } else { col(0.0, 0.0, 0.0, 0.06) };
+    let fmt_ = fmt_wa(12.0, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER);
+    let cor_t = if escuro { rgb(255, 255, 255, 1.0) } else { rgb(0, 0, 0, 0.85) };
+    let rd = (thumb.bottom - thumb.top) / 2.0;
+    fill(thumb, prato, rd);
+    for (t, c) in rotulos.iter().zip(cells) {
+        text(t, &fmt_, *c, cor_t);
+    }
+    let mut g = crate::liquido::thumb_glass(thumb, &f, crate::liquido::Cor4::de(knob), k, escuro);
+    let m = &mut g.material;
+    m.tint = None;
+    m.blur = 0.0;
+    m.refraction *= 0.72;
+    m.depth *= 0.55;
+    m.dispersion *= 0.06;
+    m.dark_edge *= 0.10;
+    m.inner_glow *= 1.9;
+    m.shadow *= 0.48;
+    m.shadow_radius *= 1.0 + 0.7 * lift;
+    m.shadow_y *= 1.0 + 0.9 * lift;
+    m.shadow_tint *= 0.3;
+    m.saturation = 1.0;
+    m.light_range.0 = 0.0;
+    m.dark_range.0 = 0.0;
+    botao_liquido(&g, &mut |dc| unsafe {
+        encher(dc, r, trilha, radius);
+        encher(dc, thumb, prato, rd);
+        if let Ok(b) = dc.CreateSolidColorBrush(&cor_t, None) {
+            for (t, c) in rotulos.iter().zip(cells) {
+                dc.DrawText(&crate::util::w(t), &fmt_, c, &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            }
+        }
+    });
 }
 
 fn interruptor_liquido(r: RectF, ligado: bool, ativo: bool, escuro: bool) {
@@ -540,7 +588,12 @@ fn interruptor_liquido(r: RectF, ligado: bool, ativo: bool, escuro: bool) {
     fill(r, if escuro { col(1.0, 1.0, 1.0, 0.16 * a) } else { col(0.0, 0.0, 0.0, 0.12 * a) }, rad);
     fill(r, rgb(52, 199, 89, a * t), rad);
     let thumb = crate::liquido::thumb_rect(v2(r.left + pos, (r.top + r.bottom) * 0.5), &f, app2d::sc());
-    botao_liquido(thumb, &f, col(1.0, 1.0, 1.0, a), k, escuro);
+    let g = crate::liquido::thumb_glass(thumb, &f, crate::liquido::Cor4 { r: 1.0, g: 1.0, b: 1.0, a }, k, escuro);
+    let (off, on) = (if escuro { col(1.0, 1.0, 1.0, 0.16 * a) } else { col(0.0, 0.0, 0.0, 0.12 * a) }, rgb(52, 199, 89, a * t));
+    botao_liquido(&g, &mut |dc| unsafe {
+        encher(dc, r, off, rad);
+        encher(dc, r, on, rad);
+    });
 }
 
 /// ProgressBar do rust-glass: o valor anda numa mola (0,5 s, sem quique) e abaixo da altura vira um ponto

@@ -939,3 +939,123 @@ pub unsafe fn desfocar_revelando(dc: &ID2D1DeviceContext, r: RectF, raio: f32, b
     v.esconder = 1.0 - mostrar.clamp(0.0, 1.0);
     desenhar(dc, &v, Fundo::Alvo, 0)
 }
+
+/// o palco dos alvos sem Direct3D (HwndRenderTarget): um dispositivo próprio, o contexto do D2D nele e a textura
+/// onde o fundo e o vidro são montados antes de voltar ao alvo pela CPU
+struct Palco {
+    d3d: ID3D11Device,
+    dc: ID2D1DeviceContext,
+    tex: Option<(ID3D11Texture2D, ID2D1Bitmap1, ID3D11Texture2D, u32, u32)>,
+    /// o bitmap do alvo de quem chamou (refeito quando o alvo ou o tamanho muda)
+    saida: Option<(ID2D1RenderTarget, ID2D1Bitmap, u32, u32)>,
+    buf: Vec<u8>,
+}
+thread_local! {
+    static PALCO: RefCell<Option<Palco>> = const { RefCell::new(None) };
+}
+unsafe fn palco_novo() -> Result<Palco> {
+    let d3d = match crate::gpu::compartilhado() {
+        Some(d) => d,
+        None => {
+            let mut d = None;
+            D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d), None, None)?;
+            d.ok_or(Error::from(E_FAIL))?
+        }
+    };
+    let f: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+    let dxgi: IDXGIDevice = d3d.cast()?;
+    let dev = f.CreateDevice(&dxgi)?;
+    let dc = dev.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+    Ok(Palco { d3d, dc, tex: None, saida: None, buf: Vec::new() })
+}
+
+/// O vidro `v` num alvo sem Direct3D (o HwndRenderTarget do app2d): `fundo` desenha o que fica atrás dele (no
+/// contexto que recebe, nas mesmas coordenadas do alvo, com pincéis criados nele), o shader monta o vidro numa
+/// textura própria e o resultado volta ao alvo pela CPU (só a área do vidro, poucos KB). false = não deu.
+pub unsafe fn desenhar_sem_d3d(rt: &ID2D1RenderTarget, v: &Vidro, fundo: &mut dyn FnMut(&ID2D1DeviceContext)) -> bool {
+    let r = (|| -> Result<()> {
+        let mut m = windows::Foundation::Numerics::Matrix3x2::default();
+        rt.GetTransform(&mut m);
+        let (mut dx, mut dy) = (96.0f32, 96.0f32);
+        rt.GetDpi(&mut dx, &mut dy);
+        let k = dx / 96.0;
+        let s = m.M11 * k;
+        let (ox, oy) = (m.M31 * k, m.M32 * k);
+        let cob = v.cobertura();
+        let marg = (v.material.refraction + v.material.outer_refraction + 1.6 * v.material.pinch) * s + 40.0 * s;
+        let sz = rt.GetPixelSize();
+        let x0 = (cob.left * s + ox - marg).floor().max(0.0);
+        let y0 = (cob.top * s + oy - marg).floor().max(0.0);
+        let x1 = (cob.right * s + ox + marg).ceil().min(sz.width as f32);
+        let y1 = (cob.bottom * s + oy + marg).ceil().min(sz.height as f32);
+        if x1 - x0 < 1.0 || y1 - y0 < 1.0 {
+            return Ok(());
+        }
+        let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
+        PALCO.with(|p| -> Result<()> {
+            let mut p = p.borrow_mut();
+            if p.is_none() {
+                *p = Some(palco_novo()?);
+            }
+            let pc = p.as_mut().unwrap();
+            if pc.tex.as_ref().map(|t| t.3 < w || t.4 < h).unwrap_or(true) {
+                let (aw, ah) = (w.div_ceil(64) * 64, h.div_ceil(64) * 64);
+                let desc = D3D11_TEXTURE2D_DESC { Width: aw, Height: ah, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT, BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32, ..Default::default() };
+                let mut t = None;
+                pc.d3d.CreateTexture2D(&desc, None, Some(&mut t))?;
+                let t: ID3D11Texture2D = t.ok_or(Error::from(E_FAIL))?;
+                let sd = D3D11_TEXTURE2D_DESC { Usage: D3D11_USAGE_STAGING, BindFlags: 0, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, ..desc };
+                let mut st = None;
+                pc.d3d.CreateTexture2D(&sd, None, Some(&mut st))?;
+                let sf: IDXGISurface = t.cast()?;
+                let bp = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET, colorContext: std::mem::ManuallyDrop::new(None) };
+                let bmp = pc.dc.CreateBitmapFromDxgiSurface(&sf, Some(&bp))?;
+                pc.tex = Some((t, bmp, st.ok_or(Error::from(E_FAIL))?, aw, ah));
+            }
+            let (tex, bmp, st, _, _) = pc.tex.clone().unwrap();
+            // o fundo e o vidro no palco, com a origem no canto da área
+            let dc = pc.dc.clone();
+            dc.SetTarget(&bmp);
+            dc.SetDpi(96.0, 96.0);
+            dc.BeginDraw();
+            dc.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
+            dc.SetTransform(&windows::Foundation::Numerics::Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: ox - x0, M32: oy - y0 });
+            fundo(&dc);
+            let ok = desenhar(&dc, v, Fundo::Alvo, 0);
+            let fim = dc.EndDraw(None, None);
+            dc.SetTarget(None);
+            fim?;
+            if !ok {
+                return Err(E_FAIL.into());
+            }
+            // de volta pela CPU
+            let ctx = pc.d3d.GetImmediateContext()?;
+            let caixa = D3D11_BOX { left: 0, top: 0, front: 0, right: w, bottom: h, back: 1 };
+            ctx.CopySubresourceRegion(&st, 0, 0, 0, 0, &tex, 0, Some(&caixa));
+            let mut mp = D3D11_MAPPED_SUBRESOURCE::default();
+            ctx.Map(&st, 0, D3D11_MAP_READ, 0, Some(&mut mp))?;
+            let pitch = mp.RowPitch as usize;
+            let n = w as usize * 4;
+            pc.buf.resize(n * h as usize, 0);
+            for y in 0..h as usize {
+                std::ptr::copy_nonoverlapping((mp.pData as *const u8).add(y * pitch), pc.buf.as_mut_ptr().add(y * n), n);
+            }
+            ctx.Unmap(&st, 0);
+            if pc.saida.as_ref().map(|(r0, _, bw, bh)| r0 != rt || *bw != w || *bh != h).unwrap_or(true) {
+                let bp = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+                let b = rt.CreateBitmap(D2D_SIZE_U { width: w, height: h }, None, 0, &bp)?;
+                pc.saida = Some((rt.clone(), b, w, h));
+            }
+            let b = pc.saida.as_ref().unwrap().1.clone();
+            b.CopyFromMemory(None, pc.buf.as_ptr() as *const _, n as u32)?;
+            let mut old = windows::Foundation::Numerics::Matrix3x2::default();
+            rt.GetTransform(&mut old);
+            rt.SetTransform(&windows::Foundation::Numerics::Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 });
+            let kk = 1.0 / k;
+            rt.DrawBitmap(&b, Some(&RectF { left: x0 * kk, top: y0 * kk, right: x1 * kk, bottom: y1 * kk }), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
+            rt.SetTransform(&old);
+            Ok(())
+        })
+    })();
+    r.is_ok()
+}
