@@ -1376,7 +1376,7 @@
 { L"Uma música com o nome bem comprido", L"一首名字非常长的歌曲" },
 { L"Usa o papel de parede da mesa", L"使用桌面墙纸" },
 { L"Usado:", L"已用：" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"适用于预览和 WacOS 锁定屏幕。预览会实时打开，不会锁定也不会退出登录（按 Esc 关闭）。" },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"这些选项只影响 WacOS 预览（按 Esc 关闭）。使用 Win+L 锁定 Windows 时不会使用这些选项。" },
 { L"Visual da Tela Bloqueada do WacOS", L"WacOS 锁定屏幕外观" },
 { L"Visualizador de Eventos", L"事件查看器" },
 { L"Você tem", L"你有" },

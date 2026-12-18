@@ -389,7 +389,7 @@ pub fn tela_bloqueada() -> Page {
         rebuild();
     }));
     p.groups.push(g0(topo));
-    p.groups.push(g(visual_wacos(), "Visual da Tela Bloqueada do WacOS", "Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha)."));
+    p.groups.push(g(visual_wacos(), "Visual da Tela Bloqueada do WacOS", "Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções."));
     let msg = mensagem();
     let tem_msg = !msg.is_empty();
     let mut m = button("Mostrar mensagem quando bloqueado", "Definir…", move || {

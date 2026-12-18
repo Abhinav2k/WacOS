@@ -371,7 +371,7 @@
 { L"O que você digita vai para o Google para sugerir pesquisas", L"What you type is sent to Google to suggest searches" },
 { L"Sacudir o ponteiro do mouse para localizá-lo", L"Shake mouse pointer to locate" },
 { L"Visual da Tela Bloqueada do WacOS", L"WacOS Lock Screen Appearance" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"Applies to the preview and to the WacOS lock screen. The preview opens live, without locking or signing you out (Esc closes it)." },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"These options only change the WacOS preview (Esc closes it). Locking Windows with Win+L does not use these options." },
 { L"Imagem de fundo", L"Background image" },
 { L"Trocar…", L"Change…" },
 { L"Usa o papel de parede da mesa", L"Uses the desktop wallpaper" },

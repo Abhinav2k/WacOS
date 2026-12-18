@@ -1424,7 +1424,7 @@
 { L"Toca efeitos sonoros ao abrir ou usar a Siri e o Spotlight (usa sons\\siri\\*.wav se presentes).", L"Siri ve Spotlight açılırken veya kullanılırken ses efektleri çalar (varsa sons\\siri\\*.wav dosyalarını kullanır)." },
 { L"Trocar…", L"Değiştir…" },
 { L"Usa o papel de parede da mesa", L"Masaüstü duvar kâğıdını kullanır" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"Önizlemede ve WacOS kilit ekranında geçerlidir. Önizleme, kilitlemeden veya oturumu kapatmadan canlı olarak açılır (Esc ile kapanır)." },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"Bu seçenekler yalnızca WacOS önizlemesini değiştirir (Esc ile kapanır). Win+L ile Windows kilitlendiğinde bu seçenekler kullanılmaz." },
 { L"Visual da Tela Bloqueada do WacOS", L"WacOS Kilit Ekranı Görünümü" },
 { L"Voltar ao papel de parede da mesa", L"Masaüstü duvar kâğıdına dön" },
 { L"Por 1 hora", L"1 saat boyunca" },

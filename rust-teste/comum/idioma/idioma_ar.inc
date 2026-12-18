@@ -1460,7 +1460,7 @@
 { L"Trabalhando", L"قيد العمل" },
 { L"Trocar…", L"تغيير…" },
 { L"Usa o papel de parede da mesa", L"يستخدم خلفية سطح المكتب" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"ينطبق على المعاينة وعلى شاشة القفل في WacOS. تُفتح المعاينة مباشرةً، دون القفل أو تسجيل الخروج (يغلقها مفتاح Esc)." },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"تغيّر هذه الخيارات معاينة WacOS فقط (اضغط Esc لإغلاقها). لا يستخدم قفل Windows عبر Win+L هذه الخيارات." },
 { L"Visual da Tela Bloqueada do WacOS", L"مظهر شاشة القفل في WacOS" },
 { L"Voltar ao papel de parede da mesa", L"العودة إلى خلفية سطح المكتب" },
 { L"nenhuma aberta", L"لا شيء مفتوح" },

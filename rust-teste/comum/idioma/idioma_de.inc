@@ -1230,7 +1230,7 @@
 { L"Uma música com o nome bem comprido", L"Ein Titel mit einem wirklich sehr langen Namen" },
 { L"Usa o papel de parede da mesa", L"Nutzt das Schreibtisch-Hintergrundbild" },
 { L"Usado:", L"Belegt:" },
-{ L"Vale na prévia e na tela bloqueada do WacOS. A prévia abre ao vivo, sem bloquear nem sair da sessão (Esc fecha).", L"Gilt für die Vorschau und den WacOS-Sperrbildschirm. Die Vorschau öffnet sich live, ohne zu sperren oder abzumelden (Esc schließt sie)." },
+{ L"Estas opções só mudam a prévia do WacOS (Esc para fechar). O bloqueio do Windows com Win+L não usa estas opções.", L"Diese Optionen ändern nur die WacOS-Vorschau (Esc schließt sie). Beim Sperren von Windows mit Win+L gelten diese Optionen nicht." },
 { L"Visual da Tela Bloqueada do WacOS", L"Aussehen des WacOS-Sperrbildschirms" },
 { L"Visualizador de Eventos", L"Ereignisanzeige" },
 { L"Você tem", L"Du hast" },
