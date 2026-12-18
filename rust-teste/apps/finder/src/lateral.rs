@@ -355,6 +355,7 @@ pub fn finder_settings() {
     items.push(Item::new(tr("Cache de miniaturas"), 53).checked(s().thumbnail_cache));
     items.push(Item::new("Calculate All Folder Sizes", 54).checked(s().calc_folder_sizes));
     items.push(Item::new("Show Git Status Badges", 55).checked(s().git_badges));
+    items.push(Item::new("Async File Queue", 56).checked(s().async_file_ops));
     let mut wr = RECT::default();
     unsafe {
         let _ = GetWindowRect(s().hwnd, &mut wr);
@@ -412,6 +413,9 @@ pub fn finder_settings() {
         s().git_badges = !s().git_badges;
         crate::opcoes::save_options();
         crate::power::on_folder_loaded();
+    } else if id == 56 {
+        s().async_file_ops = !s().async_file_ops;
+        crate::opcoes::save_options();
     }
     crate::invalidate();
 }

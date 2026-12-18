@@ -394,8 +394,13 @@ pub enum UndoOp {
     Trash(Vec<String>),
     /// renomear: (novo, antigo)
     Rename(String, String),
+    /// mover em lote: pares (origem, destino)
+    BatchMove(Vec<(String, String)>),
+    /// copiar/duplicar em lote: caminhos criados
+    BatchCopy(Vec<String>),
 }
 pub fn push_undo(op: UndoOp) {
+    s().redo.clear();
     s().undo.push(op);
     if s().undo.len() > 30 {
         s().undo.remove(0);
@@ -581,6 +586,43 @@ pub fn undo() {
                 s().select_after_reload = file_name(&orig[0]);
             }
             reload();
+        }
+        UndoOp::BatchMove(pairs) => {
+            match crate::fileops::undo_batch_move(&pairs) {
+                Ok(rev) => {
+                    s().redo.push(UndoOp::BatchMove(rev.iter().map(|(a, b)| (b.clone(), a.clone())).collect()));
+                    reload();
+                }
+                Err(_) => flash(&tr("Não foi possível desfazer a movimentação")),
+            }
+        }
+        UndoOp::BatchCopy(created) => {
+            let n = crate::fileops::undo_batch_copy(&created);
+            if n > 0 {
+                reload();
+            } else {
+                flash(&tr("Não foi possível desfazer a cópia"));
+            }
+        }
+    }
+}
+pub fn redo() {
+    if s().rename_idx >= 0 {
+        return;
+    }
+    let Some(op) = s().redo.pop() else {
+        unsafe {
+            let _ = MessageBeep(MB_OK);
+        }
+        return;
+    };
+    if let UndoOp::BatchMove(pairs) = op {
+        match crate::fileops::undo_batch_move(&pairs.iter().map(|(a, b)| (b.clone(), a.clone())).collect::<Vec<_>>()) {
+            Ok(_) => {
+                s().undo.push(UndoOp::BatchMove(pairs));
+                reload();
+            }
+            Err(_) => flash(&tr("Não foi possível refazer a movimentação")),
         }
     }
 }
