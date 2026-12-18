@@ -1517,15 +1517,23 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             acoes::show_context_menu(sp, kb, false);
             return LRESULT(0);
         }
+        WM_CAPTURECHANGED | WM_CANCELMODE if COL_SCROLL_DRAG.get().is_some() => {
+            *COL_SCROLL_DRAG.get() = None;
+            if m == WM_CANCELMODE && GetCapture() == h {
+                let _ = ReleaseCapture();
+            }
+            invalidate();
+            return LRESULT(0);
+        }
         WM_MOUSEHWHEEL => {
             let mp = app2d::screen_to_client(h, l);
             let p = pt(mp.x as f32 / s().scale, mp.y as f32 / s().scale);
-            if s().view == View::Columns && !s().ql && inr(&content_rect(), p) {
+            if s().view == View::Columns && !s().ql && inr(&content_rect(), p) && col_max_x() > 0.0 {
                 let delta = hiword(w.0) as u16 as i16 as f32;
-                col_scroll_to(col_scroll_x() + delta / WHEEL_DELTA as f32 * 80.0);
+                col_scroll_to(col_scroll_x() + col_wheel_delta(delta));
                 invalidate();
+                return LRESULT(0);
             }
-            return LRESULT(0);
         }
         WM_MOUSEWHEEL => {
             on_wheel(h, w, l);
@@ -1689,8 +1697,19 @@ fn apply_tags(r: &[(String, u32)]) {
     }
     invalidate();
 }
-/// arrastando a divisória das colunas (issue #60): (arrastando, x de onde começou, largura de quando começou)
+fn col_wheel_delta(delta: f32) -> f32 {
+    delta / WHEEL_DELTA as f32 * 80.0
+}
+
+#[test]
+fn horizontal_scroll_preserves_small_touchpad_deltas() {
+    assert_eq!(col_wheel_delta(30.0), 20.0);
+    assert_eq!(col_wheel_delta(-30.0), -20.0);
+    assert_eq!(col_wheel_delta(120.0), 80.0);
+}
+
 static COL_SCROLL_DRAG: Global<Option<f32>> = Global::new(None);
+/// arrastando a divisória das colunas (issue #60): (arrastando, x de onde começou, largura de quando começou)
 static COL_DRAG: Global<(bool, f32, f32)> = Global::new((false, 0.0, 0.0));
 /// lista: o botão desceu no espaço vazio de uma linha (fora do ícone e do nome); arrastando, vira retângulo de seleção
 static PRESS_BAND: Global<bool> = Global::new(false);
@@ -2186,8 +2205,8 @@ unsafe fn on_wheel(h: HWND, w: WPARAM, l: LPARAM) {
         return; // foto do Quick Look: zoom
     }
     let notches = delta as f32 / WHEEL_DELTA as f32;
-    if s().view == View::Columns && !s().ql && inr(&content_rect(), p) && key(VK_SHIFT) {
-        col_scroll_to(col_scroll_x() - notches * 80.0);
+    if s().view == View::Columns && !s().ql && inr(&content_rect(), p) && key(VK_SHIFT) && col_max_x() > 0.0 {
+        col_scroll_to(col_scroll_x() - col_wheel_delta(delta as f32));
         invalidate();
         return;
     }

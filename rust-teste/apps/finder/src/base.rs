@@ -891,10 +891,24 @@ pub fn col_max_x() -> f32 {
 }
 /// Posicao escolhida pelo usuario, ou a ultima coluna por padrao.
 pub fn col_scroll_x() -> f32 {
-    s().col_offset.unwrap_or_else(col_max_x).clamp(0.0, col_max_x())
+    let max = col_max_x();
+    s().col_offset.unwrap_or(max).clamp(0.0, max)
+}
+// Na borda direita, a próxima coluna ou prévia deve continuar visível.
+fn column_offset(x: f32, max: f32) -> Option<f32> {
+    (max > 0.0 && x < max).then(|| x.max(0.0))
 }
 pub fn col_scroll_to(x: f32) {
-    s().col_offset = Some(x.clamp(0.0, col_max_x()));
+    s().col_offset = column_offset(x, col_max_x());
+}
+
+#[test]
+fn horizontal_scroll_follows_right_edge_and_clamps_left() {
+    assert_eq!(column_offset(0.0, 0.0), None);
+    assert_eq!(column_offset(-20.0, 90.0), Some(0.0));
+    assert_eq!(column_offset(32.5, 90.0), Some(32.5));
+    assert_eq!(column_offset(90.0, 90.0), None);
+    assert_eq!(column_offset(110.0, 90.0), None);
 }
 /// Faixa e indicador da barra horizontal, em coordenadas da janela.
 pub fn col_scrollbar() -> Option<(RectF, RectF)> {
