@@ -4,7 +4,7 @@
 // tela (papel de parede embaixo, as janelas por cima) e, para cada peça de vidro, o recorte atrás dela passa por:
 //   desfoque leve (Transparência) -> vibrância (saturação 1,8) -> mapa de deslocamento com perfil de lente convexa
 //   (lei de Snell numa borda squircle) -> aberração cromática (vermelho e azul dobram diferente)
-// e por cima: a tinta da peça, um véu branco de 5 %, um ruído de 2,5 % e o brilho especular da borda.
+// e por cima: a tinta da peça, um véu branco de 5 %, um ruído de dithering de ±1 tom e o brilho especular da borda.
 // As janelas do Shell (o próprio vidro) nunca entram na montagem: o vidro não vê a si mesmo e aparece nas gravações.
 pub mod rg {
     use super::*;
@@ -2163,11 +2163,15 @@ pub mod rg {
         // véu branco de 5 % por dentro (some com a transparência no mínimo)
         fill(col(1.0, 1.0, 1.0, 0.05 * (2.0 * s.tint_k).min(1.0)));
         if let Some(n) = &r.noise {
-            // ruído de 2,5 %: some com os degraus de cor do desfoque (pincel guardado por contexto)
+            // ruído de dithering: some com os degraus de cor do desfoque (pincel guardado por contexto). Era 2,5 % (±3 tons)
+            // e com a textura de 96 dpi esticada pela escala da tela; no fundo escuro o vidro parecia granulado. Agora ±1 tom
+            // (0,8 %), um grão por pixel da tela e sem interpolar
             let cached_nb = r.noise_brush.as_ref().and_then(|(cached_dc, nb)| (cached_dc == dc).then(|| nb.clone()));
             let nb = cached_nb.or_else(|| {
-                let bp = D2D1_BITMAP_BRUSH_PROPERTIES { extendModeX: D2D1_EXTEND_MODE_WRAP, extendModeY: D2D1_EXTEND_MODE_WRAP, interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR };
-                let brp = D2D1_BRUSH_PROPERTIES { opacity: 0.025, transform: mat::ident() };
+                let (mut dx, mut dy) = (96.0f32, 96.0f32);
+                unsafe { dc.GetDpi(&mut dx, &mut dy) };
+                let bp = D2D1_BITMAP_BRUSH_PROPERTIES { extendModeX: D2D1_EXTEND_MODE_WRAP, extendModeY: D2D1_EXTEND_MODE_WRAP, interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR };
+                let brp = D2D1_BRUSH_PROPERTIES { opacity: 0.008, transform: mat::scale(96.0 / dx.max(1.0), 96.0 / dy.max(1.0), 0.0, 0.0) };
                 let nrt: ID2D1RenderTarget = dc.cast().ok()?;
                 let created = nrt.CreateBitmapBrush(n, Some(&bp), Some(&brp)).ok()?;
                 r.noise_brush = Some((dc.clone(), created.clone()));
