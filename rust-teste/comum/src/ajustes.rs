@@ -101,6 +101,8 @@ pub fn com_trava_nomeada<T, F: FnOnce() -> T>(nome: &str, espera_ms: u32, f: F) 
     }
 }
 
+pub const FINDER_INSTANT_SEARCH: &str = "finder_busca_instantanea";
+
 /// `%APPDATA%\Shell\ajustes.txt` (o mesmo caminho do Shell). None se a variável não existir.
 pub fn caminho_padrao() -> Option<PathBuf> {
     let appdata = std::env::var_os("APPDATA")?;

@@ -1192,6 +1192,17 @@ fn general_page(personal: bool) -> Page {
     .collect();
     padrao.splice(apos..apos, abrir_com);
     p.groups.push(g(padrao, "Apps Padrão", ""));
+    p.groups.push(g(vec![
+        toggle(
+            &tr_pick("Busca instantânea", "Instant Search"),
+            || setting(ajustes::FINDER_INSTANT_SEARCH, "0") == "1",
+            |on| set_setting(ajustes::FINDER_INSTANT_SEARCH, if on { "1" } else { "0" }),
+            &tr_pick(
+                "Usa o Everything quando disponível e adiciona filtros de busca. Vale na próxima busca do Finder.",
+                "Uses Everything when available and adds search filters. Applies to the next Finder search.",
+            ),
+        ),
+    ], "Finder", ""));
     let mut wacos = vec![
         toggle("Abrir ao entrar no Windows", shell_auto_start_cached, set_shell_auto_start_async, ""),
         toggle("Manter o Finder pronto em segundo plano", || setting("finder_reserva", "1") == "1", |on| set_setting("finder_reserva", if on { "1" } else { "0" }), "Desative para liberar a memória da janela de reserva. As pastas podem demorar mais para abrir."),

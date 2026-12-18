@@ -29,6 +29,7 @@ mod escolher;
 mod estado;
 mod nuvem;
 mod fileops;
+mod everything;
 mod info;
 mod lateral;
 mod listing;
@@ -1705,8 +1706,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             return LRESULT(0);
         }
         WM_APP_SEARCH => {
-            let b = Box::from_raw(l.0 as *mut busca::SearchBatch);
-            busca::on_search_batch(w.0 as i32, *b);
+            busca::on_search_ready(w.0 as i32);
             return LRESULT(0);
         }
         WM_DEVICECHANGE => {
@@ -1800,6 +1800,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             return LRESULT(0);
         }
         WM_DESTROY => {
+            busca::bump_search_gen();
             listing::cancel();
             listing::cancel_tag_view();
             listing::cancel_sidebar();
