@@ -928,6 +928,8 @@ fn abas_compactas(esq: f32, dir: f32, fundo: Cor) {
 fn barra_abas(l: &Layout) {
     let r = l.abas;
     if r.bottom <= r.top {
+        // a barra de abas sumiu (sobrou 1 aba): a prévia que estava aberta some junto
+        esconder_previa();
         return;
     }
     push_clip(r);
@@ -1312,6 +1314,8 @@ fn lateral(l: &Layout) {
                 }
                 v
             }
+            // a janela privada não usa Grupos de Abas (trocar fecharia as abas privadas e gravaria o grupo)
+            Secao::Grupos if a().privado => Vec::new(),
             Secao::Grupos => {
                 let mut v: Vec<(String, String, Acao, bool)> = vec![(t("No Group"), String::new(), Acao::Grupo(usize::MAX), a().grupo.is_empty())];
                 for (k, (g, _)) in dados::grupos().into_iter().enumerate() {
@@ -1582,7 +1586,8 @@ fn visao_abas(p: RectF) {
     fill(bf, if e { col(1.0, 1.0, 1.0, 0.08) } else { col(1.0, 1.0, 1.0, 0.9) }, 11.5);
     stroke_rect(bf, col(0.0, 0.0, 0.0, 0.12), 11.5, 0.5);
     icone_lupa(rf(bf.left + 4.0, bf.top, bf.left + 24.0, bf.bottom), cinza_c());
-    text(&if a().filtro.is_empty() { t("Search Tabs") } else { a().filtro.clone() }, tf("corpo"), rf(bf.left + 26.0, bf.top, bf.right - 8.0, bf.bottom), cinza_c());
+    // só o texto de exemplo: o filtro é o da busca do Histórico (aparecia aqui o que foi buscado lá)
+    text(&t("Search Tabs"), tf("corpo"), rf(bf.left + 26.0, bf.top, bf.right - 8.0, bf.bottom), cinza_c());
     let (cw, ch, gap, cab) = (238.0, 170.0, 19.0, 26.0);
     let area = rf(p.left + 48.0, p.top + 60.0, p.right - 48.0, p.bottom);
     let cols = (((area.right - area.left + gap) / (cw + gap)).floor() as usize).max(1);
@@ -1622,6 +1627,8 @@ fn visao_abas(p: RectF) {
                     fill(corpo, if e { rgb(40, 40, 42, 1.0) } else { rgb(246, 246, 246, 1.0) }, 0.0);
                 }
                 rt().PopLayer();
+                // devolve a geometria da máscara (no ManuallyDrop ela vazava uma por cartão a cada quadro)
+                let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
             }
         }
         if i == a().atual {
@@ -2200,27 +2207,9 @@ pub fn mudar_ajuste(k: u16, r: RectF) {
             a().painel = 5;
         }
         100..=139 => crate::extensoes::ativar((k - 100) as usize),
-        140..=179 => {
-            let i = (k - 140) as usize;
-            if let Some(x) = a().extensoes.get(i) {
-                let q = format!("{} “{}”?", t("Remove the extension"), x.nome);
-                if message_box(&q, "Safari", MB_OKCANCEL | MB_ICONQUESTION) == IDOK {
-                    crate::extensoes::remover(i);
-                }
-            }
-        }
+        140..=179 => remover_extensao((k - 140) as usize),
         180..=199 => importar_chrome((k - 180) as usize, r),
-        220..=299 => {
-            if let Some(x) = a().extensoes.get((k - 220) as usize) {
-                let mut v = dados::extensoes_ocultas();
-                if v.contains(&x.id) {
-                    v.retain(|y| *y != x.id);
-                } else {
-                    v.push(x.id.clone());
-                }
-                dados::salvar_extensoes_ocultas(&v);
-            }
-        }
+        220..=299 => alternar_extensao_oculta((k - 220) as usize),
         200..=219 => {
             if let Some(p) = dados::perfis().get((k - 200) as usize) {
                 let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -2730,9 +2719,24 @@ fn mudou() {
     endereco_mudou();
     crate::invalidar();
 }
+/// a 1ª metade de um caractere fora do BMP (emoji): o WM_CHAR manda as duas metades do UTF-16 separadas
+static METADE_ALTA: Global<u32> = Global::new(0);
 /// WM_CHAR com o campo aberto
 pub fn caracter(ch: u32) -> bool {
     let Some(c) = CAMPO.get().as_mut() else { return false };
+    if (0xD800..0xDC00).contains(&ch) {
+        *METADE_ALTA.get() = ch;
+        return true;
+    }
+    let ch = if (0xDC00..0xE000).contains(&ch) {
+        let alta = std::mem::take(METADE_ALTA.get());
+        if alta == 0 {
+            return true;
+        }
+        0x10000 + ((alta - 0xD800) << 10) + (ch - 0xDC00)
+    } else {
+        ch
+    };
     let Some(ch) = char::from_u32(ch) else { return true };
     if ch < ' ' || ch == '\u{7f}' {
         return true; // Enter, Esc, Backspace e os Ctrl+letra vêm pelo WM_KEYDOWN
@@ -2746,7 +2750,8 @@ pub fn caracter(ch: u32) -> bool {
 }
 /// WM_KEYDOWN com o campo aberto: true = tratada aqui
 pub fn tecla_campo(vk: u16) -> bool {
-    let ctrl = crate::ctrl_pressionado();
+    // AltGr chega como Ctrl+Alt: com ele a tecla é um caractere (vem pelo WM_CHAR), não Ctrl+A/C/X/V
+    let ctrl = crate::ctrl_pressionado() && !crate::altgr();
     let shift = unsafe { (comum::windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x10) as u16 & 0x8000) != 0 };
     match vk {
         0x0D => {
@@ -2959,7 +2964,10 @@ fn desenhar_campo_aberto(cor_texto: Cor) {
         fill(rf(x0, cy - 9.0, x1, cy + 9.0), cor_sel, 3.0);
     }
     let s: String = c.txt.iter().collect();
-    text(&s, f, rf(r.left - c.rol, r.top, r.left - c.rol + 4000.0, r.bottom), cor_texto);
+    // a caixa do texto do tamanho dele: numa caixa fixa o formato corta com "…" e um endereço longo (rolado para
+    // o fim) sumia
+    let total = text_w(f, &s) + 40.0;
+    text(&s, f, rf(r.left - c.rol, r.top, r.left - c.rol + total.max(w), r.bottom), cor_texto);
     // o cursor pisca (e fica aceso logo depois de digitar)
     let t = crate::tick().wrapping_sub(*PISCA.get());
     if i == j && (t / 530) % 2 == 0 {
@@ -3012,7 +3020,8 @@ pub fn endereco_mudou() {
         v.push(Sugestao { tipo: 2, titulo: if l.titulo.is_empty() { dados::dominio(&l.url) } else { l.titulo.clone() }, url: l.url.clone() });
     }
     // completa o domínio do principal resultado enquanto digita (só ao acrescentar letras, nunca ao apagar)
-    if cresceu && !q.contains(' ') && !q.contains('/') {
+    // (com espaço no fim também não: "goo " é o começo de uma busca, não de "google.com")
+    if cresceu && !q.contains(' ') && !q.contains('/') && texto.trim_start() == q {
         if let Some(l) = topo {
             let d = dados::dominio(&l.url);
             let d = d.trim_start_matches("www.");
@@ -3535,7 +3544,7 @@ pub fn editar_favorito(op: u8, i: usize, r: RectF) {
     }
 }
 
-pub fn favoritos_geral(op: u8, r: RectF) {
+pub fn favoritos_geral(op: u16, r: RectF) {
     match op {
         0 => {
             // a pasta nova aparece com um favorito de exemplo? Não: pasta vazia não existe no arquivo, então ela
@@ -3556,9 +3565,9 @@ pub fn favoritos_geral(op: u8, r: RectF) {
         }
         1 => crate::comando(cmd::IMPORTAR_HTML),
         2 => crate::comando(cmd::EXPORTAR_HTML),
-        x if (10..30).contains(&x) => {
+        x if (1000..2000).contains(&x) => {
             let pastas = dados::pastas(&a().favoritos);
-            let Some(p) = pastas.get((x - 10) as usize).cloned() else { return };
+            let Some(p) = pastas.get((x - 1000) as usize).cloned() else { return };
             let p0 = p.clone();
             field_open(rf(r.left, r.top + 2.0, r.right, r.bottom - 2.0), &p0, 14.0, true, move |texto, tecla| {
                 let novo = texto.trim().to_string();
@@ -3572,9 +3581,9 @@ pub fn favoritos_geral(op: u8, r: RectF) {
                 }
             });
         }
-        x if (30..50).contains(&x) => {
+        x if (2000..3000).contains(&x) => {
             let pastas = dados::pastas(&a().favoritos);
-            let Some(p) = pastas.get((x - 30) as usize).cloned() else { return };
+            let Some(p) = pastas.get((x - 2000) as usize).cloned() else { return };
             let q = format!("{} “{}”?", t("Delete the folder and its bookmarks"), p);
             if message_box(&q, "Safari", MB_OKCANCEL | MB_ICONQUESTION) == IDOK {
                 a().favoritos.retain(|f| f.pasta != p);
@@ -3597,7 +3606,7 @@ fn editar_favoritos(p: RectF) {
     text(&t("Bookmarks"), tf("titulo"), rf(x0, y, x0 + w_ * 0.4, y + 32.0), texto_c());
     // botões: pasta nova, importar, exportar
     let mut bx = x0 + w_;
-    for (rot, op) in [(t("Export…"), 2u8), (t("Import…"), 1), (t("New Folder"), 0)] {
+    for (rot, op) in [(t("Export…"), 2u16), (t("Import…"), 1), (t("New Folder"), 0)] {
         let tw = text_w(tf("corpoC"), &rot) + 26.0;
         let b = rf(bx - tw, y + 4.0, bx, y + 28.0);
         fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(255, 255, 255, 1.0) }, if liquid() { 12.0 } else { 6.0 });
@@ -3625,8 +3634,11 @@ fn editar_favoritos(p: RectF) {
                 }
                 text(&rot, tf("peqC"), b, azul());
             }
-            hit(ren, Acao::FavGeral(10 + k as u8));
-            hit(del, Acao::FavGeral(30 + k as u8));
+            // faixas de 1000 (com 10+k e 30+k a 21ª pasta "Renomear" apagava a 1ª)
+            if k < 1000 {
+                hit(ren, Acao::FavGeral(1000 + k as u16));
+                hit(del, Acao::FavGeral(2000 + k as u16));
+            }
         }
         y += 32.0;
         let pasta = if k.is_some() { nome.clone() } else { String::new() };
@@ -3746,7 +3758,7 @@ pub fn menu_grupos(r: RectF) {
                 dados::salvar_grupos(&g);
                 // as abas já estão na janela: só muda o grupo
                 if a().grupo.is_empty() {
-                    dados::salvar_abas_sem_grupo(&[]);
+                    a().sem_grupo.clear();
                 }
                 a().grupo = nome;
                 crate::reconstruir_menu();
@@ -3831,6 +3843,26 @@ fn importar_chrome(i: usize, r: RectF) {
     crate::reconstruir_menu();
 }
 
+fn remover_extensao(i: usize) {
+    if let Some(x) = a().extensoes.get(i) {
+        let q = format!("{} “{}”?", t("Remove the extension"), x.nome);
+        if message_box(&q, "Safari", MB_OKCANCEL | MB_ICONQUESTION) == IDOK {
+            crate::extensoes::remover(i);
+        }
+    }
+}
+fn alternar_extensao_oculta(i: usize) {
+    if let Some(x) = a().extensoes.get(i) {
+        let mut v = dados::extensoes_ocultas();
+        if v.contains(&x.id) {
+            v.retain(|y| *y != x.id);
+        } else {
+            v.push(x.id.clone());
+        }
+        dados::salvar_extensoes_ocultas(&v);
+    }
+}
+
 pub fn menu_extensao(i: usize, r: RectF) {
     let Some(x) = a().extensoes.get(i).cloned() else { return };
     let itens = [
@@ -3843,14 +3875,22 @@ pub fn menu_extensao(i: usize, r: RectF) {
         Item::sep(),
         Item::new(t("Manage Extensions…"), 4),
     ];
-    match menu_em(r, &itens) {
+    let escolha = menu_em(r, &itens);
+    // a lista pode ter mudado enquanto o menu estava aberto: acha a extensão de novo pelo id
+    let i = a().extensoes.iter().position(|e| e.id == x.id).unwrap_or(usize::MAX);
+    match escolha {
         1 => crate::extensoes::abrir_opcoes(i),
         2 => crate::extensoes::ativar(i),
-        3 => mudar_ajuste(140 + i as u16, r),
+        // direto, sem passar pelos números dos Ajustes: com 40+ extensões 140+i e 220+i caíam em outros ajustes
+        // (importar do Chrome, abrir outro perfil, permissões de site)
+        3 => remover_extensao(i),
         4 => crate::comando(cmd::EXTENSOES),
-        5 => mudar_ajuste(220 + i as u16, r),
+        5 => alternar_extensao_oculta(i),
         _ => {}
     }
+    crate::reconstruir_menu();
+    crate::posicionar();
+    crate::invalidar();
 }
 
 pub fn menu_perfis(r: RectF) {
@@ -3887,6 +3927,9 @@ pub fn menu_perfis(r: RectF) {
 pub fn menu_aba(i: usize) {
     let Some(tb) = a().abas.get(i) else { return };
     let url = tb.url.clone();
+    // o menu é modal e a página continua rodando: guarda o id e acha a aba de novo depois (ela pode ter fechado
+    // ou mudado de lugar com window.close() ou uma aba nova)
+    let id = tb.id;
     let r = a().hits.iter().find(|(_, ac)| *ac == Acao::Aba(i)).map(|x| x.0).unwrap_or(rf(0.0, 0.0, 0.0, 0.0));
     let itens = vec![
         Item::new(t("New Tab"), 1),
@@ -3899,32 +3942,37 @@ pub fn menu_aba(i: usize) {
         Item::new(t("Close Tab"), 6),
         Item::new(t("Close Other Tabs"), 7).disabled(a().abas.len() < 2),
     ];
-    match menu_em(r, &itens) {
-        1 => crate::comando(cmd::NOVA_ABA),
-        2 => {
+    let escolha = menu_em(r, &itens);
+    let agora = a().abas.iter().position(|t| t.id == id);
+    match (escolha, agora) {
+        (1, _) => crate::comando(cmd::NOVA_ABA),
+        (2, _) => {
             crate::nova_aba(Some(&url), true);
         }
-        3 => {
+        (3, Some(i)) => {
+            // a janela nova herda a privacidade e o perfil desta
             let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-            shell_open(&exe, Some(&format!("\"{url}\"")));
+            shell_open(&exe, Some(format!("{} \"{url}\"", crate::args_desta_janela()).trim_start()));
             crate::fechar_aba(i);
         }
-        4 => {
+        (4, _) => {
             clipboard_set_text(a().hwnd, &url);
         }
-        5 => {
+        (5, Some(i)) => {
             let titulo = a().abas[i].titulo.clone();
             if !a().leitura.iter().any(|f| f.url == url) {
                 a().leitura.insert(0, dados::Link { titulo, url, quando: dados::agora(), ..Default::default() });
                 dados::salvar_leitura(&a().leitura);
             }
         }
-        6 => crate::fechar_aba(i),
-        7 => {
-            let id = a().abas[i].id;
-            while a().abas.len() > 1 {
-                let k = if a().abas[0].id == id { 1 } else { 0 };
-                crate::fechar_aba(k);
+        (6, Some(i)) => crate::fechar_aba(i),
+        (7, Some(_)) => {
+            // como no Safari: as fixadas ficam (fechar elas apagava o pin de vez)
+            let outras: Vec<u32> = a().abas.iter().filter(|t| t.id != id && !t.fixada).map(|t| t.id).collect();
+            for x in outras {
+                if let Some(k) = a().abas.iter().position(|t| t.id == x) {
+                    crate::fechar_aba(k);
+                }
             }
         }
         _ => {}
@@ -4067,7 +4115,10 @@ pub fn abrir_link(k: u8, i: usize, direito: bool) {
 
 // ------------------------------------------------------------------ prévia da aba (passar o mouse)
 static PREVIA: Global<(Option<usize>, u32, HWND)> = Global::new((None, 0, HWND(std::ptr::null_mut())));
+/// a prévia que está na tela (aba, tamanho da imagem, largura, posição): igual, nada é refeito a cada pintura
+static PREVIA_FEITA: Global<Option<(usize, usize, i32, i32, i32)>> = Global::new(None);
 pub fn esconder_previa() {
+    *PREVIA_FEITA.get() = None;
     let p = PREVIA.get();
     p.0 = None;
     if !p.2 .0.is_null() {
@@ -4101,6 +4152,11 @@ fn previa_aba() {
     let Some(png) = a().abas.get(i).and_then(|t| t.miniatura.clone()) else { return };
     let s_ = sc();
     let (w, h) = ((260.0 * s_) as i32, (170.0 * s_) as i32);
+    let pt0 = to_screen(a().hwnd, ((r.left + r.right) / 2.0 * s_) as i32 - w / 2, ((r.bottom + 6.0) * s_) as i32);
+    let chave = (i, png.len(), w, pt0.x, pt0.y);
+    if *PREVIA_FEITA.get() == Some(chave) {
+        return;
+    }
     let Some(mut px) = png_bgra_wh(&png, w as u32, h as u32) else { return };
     // cantos arredondados (alfa pré-multiplicado: fora do canto tudo zero)
     let rad = 10.0 * s_;
@@ -4124,7 +4180,6 @@ fn previa_aba() {
         if p.2 .0.is_null() {
             return;
         }
-        let pt0 = to_screen(a().hwnd, ((r.left + r.right) / 2.0 * s_) as i32 - w / 2, ((r.bottom + 6.0) * s_) as i32);
         let dc = comum::windows::Win32::Graphics::Gdi::GetDC(None);
         let mem = comum::windows::Win32::Graphics::Gdi::CreateCompatibleDC(dc);
         let bi = comum::windows::Win32::Graphics::Gdi::BITMAPINFO {
@@ -4145,6 +4200,7 @@ fn previa_aba() {
         let _ = comum::windows::Win32::Graphics::Gdi::DeleteDC(mem);
         comum::windows::Win32::Graphics::Gdi::ReleaseDC(None, dc);
         let _ = ShowWindow(p.2, SW_SHOWNOACTIVATE);
+        *PREVIA_FEITA.get() = Some(chave);
     }
 }
 
