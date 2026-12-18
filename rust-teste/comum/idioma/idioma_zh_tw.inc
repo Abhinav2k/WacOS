@@ -2882,6 +2882,7 @@
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"和 Mac 一樣，佔滿整個螢幕的視窗也保持圓角。" },
 { L"Vidro pela GPU (DirectX)", L"GPU 玻璃 (DirectX)" },
 { L"Lente líquida", L"Liquid lens" },
+{ L"Agrupar", L"群組" },
 { L"Adicionado à barra de menus", L"已加入選單列" },
 { L"Animações líquidas", L"液態動畫" },
 { L"Molas, o botão dos controles que vira lente e estica, a luz do toque, gotas que se fundem e menus que crescem de onde foram abertos, como no rust-glass. Desligado, as animações de antes.", L"彈簧、變成可拉伸透鏡的滑桿、按下處的光、融合的水滴，以及從開啟位置長出的選單，與 rust-glass 相同。關閉則使用以前的動畫。" },
