@@ -2,6 +2,8 @@
 //! (janelas que apareceriam na barra de tarefas) e os recentes. Abrir, ativar, ocultar, encerrar, fixar, abrir ao iniciar.
 #![allow(dead_code)]
 
+mod dock_target;
+
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1830,7 +1832,8 @@ pub fn launch_no_occlusion(target: &str, args: &str, exe_hint: &str) -> bool {
             }
         } else if low.ends_with(".exe") {
             exe = t.clone();
-        } else if exe.is_empty() && !hint.is_empty() {
+        } else if exe.is_empty() && !hint.is_empty() && !is_shared_browser_exe(&lower(&hint)) {
+            // O exe sozinho abriria o perfil padrão no lugar de um perfil ou app da Web.
             exe = hint;
         }
     }
@@ -2270,11 +2273,11 @@ fn chrome_launch(a: &App, local: &str, args: &str) -> Option<(String, String)> {
 
 fn launch_now(mut a: App, args: &str) {
     if a.pinned {
-        let id0 = a.id.clone();
+        let (id0, launch0, exe0) = (a.id.clone(), a.launch.clone(), a.exe.clone());
         if heal(&mut a) {
             let (id, exe, launch) = (a.id.clone(), a.exe.clone(), a.launch.clone());
             shell::na_interface(Box::new(move || {
-                if let Some(x) = list().iter_mut().find(|x| x.id == id0) {
+                if let Some(x) = list().iter_mut().find(|x| x.pinned && x.id == id0 && x.launch == launch0 && x.exe == exe0) {
                     x.id = id;
                     x.exe = exe;
                     x.launch = launch;
@@ -2310,7 +2313,35 @@ fn launch_now(mut a: App, args: &str) {
     if shell::open_calculator(&format!("{}|{}|{}", a.id, a.launch, a.exe)) {
         return;
     }
+    let flags;
+    let mut previous = None;
+    let local = if a.id.starts_with("aumid:yandex.userdata.") {
+        crate::menubar::known_folder(&FOLDERID_LocalAppData)
+    } else {
+        String::new()
+    };
+    let args = match dock_target::resolve(&a, &local) {
+        Some(dock_target::Repair::Target(target)) => {
+            previous = Some(std::mem::replace(&mut a.launch, target));
+            args
+        }
+        Some(dock_target::Repair::Profile(profile)) => {
+            // O perfil fica no ID da janela, inclusive depois de fechar o navegador.
+            a.launch = a.exe.clone();
+            flags = dock_target::with_profile(&profile, args);
+            &flags
+        }
+        None => args,
+    };
+    let accepted = || {
+        if let Some(old) = &previous {
+            if a.pinned {
+                dock_target::save_target(&a, old, &a.launch);
+            }
+        }
+    };
     if launch_no_occlusion(&a.launch, args, &a.exe) {
+        accepted();
         return;
     }
     let lw = format!("{}|{}", a.launch, a.exe).to_lowercase();
@@ -2332,10 +2363,15 @@ fn launch_now(mut a: App, args: &str) {
         String::new()
     };
     let (lw2, aw, dw) = (wz(&alvo), wz(args), wz(&pasta));
-    unsafe {
-        ShellExecuteW(None, w!("open"), pc(&lw2), if args.is_empty() { PCWSTR::null() } else { pc(&aw) }, if pasta.is_empty() { PCWSTR::null() } else { pc(&dw) }, SW_SHOWNORMAL);
+    let result = unsafe {
+        ShellExecuteW(None, w!("open"), pc(&lw2), if args.is_empty() { PCWSTR::null() } else { pc(&aw) }, if pasta.is_empty() { PCWSTR::null() } else { pc(&dw) }, SW_SHOWNORMAL)
+    };
+    if result.0 as isize > 32 {
+        accepted();
+        log!("dock: abrindo {}", a.name);
+    } else {
+        log!("dock: falha ao abrir {} (ShellExecuteW: {})", a.name, result.0 as isize);
     }
-    log!("dock: abrindo {}", a.name);
 }
 /// h (ou uma janela dela, como um diálogo) é a da frente
 fn na_frente(h: HWND) -> bool {
@@ -2529,6 +2565,9 @@ pub fn quit(a: &mut App) {
 }
 pub fn set_pinned(id: &str, pin: bool) {
     if let Some(a) = find_by_id(id) {
+        if pin && !a.pinned {
+            dock_target::on_pin(a);
+        }
         a.pinned = pin;
         if !pin && a.wins.is_empty() {
             list().retain(|x| x.id != id);
@@ -2573,10 +2612,19 @@ pub fn pin_path(path: &str, at: i32) -> bool {
     } else {
         low.clone()
     };
-    if let Some(a) = list().iter().find(|a| !a.finder && (a.id == id || (!t.is_empty() && !chrome_exe(&t) && same_app_exe(&lower(&a.exe), &t)))) {
+    if let Some(a) = list().iter_mut().find(|a| !a.finder && (a.id == id || (!t.is_empty() && !is_shared_browser_exe(&t) && same_app_exe(&lower(&a.exe), &t)))) {
+        // Ao soltar um atalho, guarde o atalho escolhido, não o ID temporário da janela.
+        let replace = lnk && (a.id == id || !a.pinned) && a.launch != path;
+        if replace {
+            a.launch = path.into();
+            a.exe = t;
+            a.chrome_icon = if chrome_exe(&a.exe) { chrome_link_icon(path) } else { String::new() };
+        }
         if !a.pinned {
             let i = a.id.clone();
             fixa_em(&i, at);
+        } else if replace {
+            save();
         }
         return true;
     }
@@ -2615,13 +2663,6 @@ pub fn pin_apps_folder(parsing: &str, name: &str, at: i32) -> bool {
         return false;
     }
     let id = format!("aumid:{}", lower(parsing));
-    if let Some(a) = list().iter().find(|a| !a.finder && a.id == id) {
-        if !a.pinned {
-            let i = a.id.clone();
-            fixa_em(&i, at);
-        }
-        return true;
-    }
     let mut exe = String::new();
     let full = format!("shell:AppsFolder\\{parsing}");
     unsafe {
@@ -2635,6 +2676,20 @@ pub fn pin_apps_folder(parsing: &str, name: &str, at: i32) -> bool {
                 }
             }
         }
+    }
+    if let Some(a) = list().iter_mut().find(|a| !a.finder && a.id == id) {
+        // Fixar de novo pelo Launchpad corrige o destino sem mudar a posição.
+        a.launch = full;
+        if !exe.is_empty() {
+            a.exe = exe;
+        }
+        if !a.pinned {
+            let i = a.id.clone();
+            fixa_em(&i, at);
+        } else {
+            save();
+        }
+        return true;
     }
     let x = App { id, launch: full, exe, name: name.to_string(), pinned: true, ..Default::default() };
     let pinned_end = list().iter().rposition(|a| a.finder || a.pinned).map(|i| i + 1).unwrap_or(0);
