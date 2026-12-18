@@ -33,7 +33,7 @@ thread_local! {
 
 /// começa o conteúdo: `dc` = o contexto da cena (None = sem Composição: o desenho de sempre)
 pub fn comecar(dc: Option<ID2D1DeviceContext>) {
-    let ok = dc.is_some() && liquido::ligado() && !liquido::reduzir_transparencia() && !comum::liquido_gpu::falhou();
+    let ok = dc.is_some() && liquido::ligado() && !comum::liquido_gpu::falhou();
     DC.with(|d| *d.borrow_mut() = if ok { dc } else { None });
     QUADRO.with(|q| q.set(q.get() + 1));
 }
