@@ -193,6 +193,21 @@ pub mod rg {
         fn hwnd(&self) -> HWND {
             HWND(self.h as *mut _)
         }
+        /// volta ao ritmo cheio já (sem esperar o próximo quadro, que no ritmo de "fora das peças" demora até 250 ms):
+        /// a janela vai aparecer atrás do vidro agora (veio para a frente, ou o seletor do Alt+Tab vai abrir em cima)
+        fn ritmo_cheio(&self) {
+            self.toque_at.store(tick64(), Ordering::Relaxed);
+            self.relevant.store(true, Ordering::Relaxed);
+            let ms = if crate::leve::economia() && !SEM_RITMO.load(Ordering::Relaxed) { 33 } else { 0 };
+            if self.ritmo.load(Ordering::Relaxed) == ms {
+                return;
+            }
+            let s = self.m.lock().unwrap().session.clone(); // a chamada fica fora da trava (como no FrameArrived)
+            if let Some(s) = s {
+                let _ = s.SetMinUpdateInterval(TimeSpan { Duration: ms as i64 * 10_000 });
+                self.ritmo.store(ms, Ordering::Relaxed);
+            }
+        }
         /// fecha numa thread à parte: o Close da sessão espera uma trava interna da captura do Windows e, com o
         /// compositor encrencado, demora segundos ou não volta (o vigia via o Shell parado e o reiniciava)
         fn close(&self) {
@@ -969,6 +984,35 @@ pub mod rg {
             post_frame(0);
         }
     }
+    /// Alt+Tab (o atraso do vidro, 18/12): a área de uma peça que vai aparecer AGORA, montada antes de ela aparecer. A
+    /// montagem só cobre as peças à mostra, e o seletor desenha o vidro antes de se mostrar: o primeiro quadro dele lia a
+    /// parte do fundo montada da última vez que esteve aberto (a janela da frente de antes) e só o próximo evento
+    /// (um quadro de janela, o temporizador) remontava ali. Com isto o vidro já sai com o fundo de agora.
+    static ABRINDO: Mutex<Option<RECT>> = Mutex::new(None);
+    /// monta já o fundo de `area` (tela, px) como se a peça já estivesse à mostra, e põe as janelas atrás dela no ritmo
+    /// cheio. Chamar logo antes de desenhar o vidro de uma peça que vai aparecer (seletor::show)
+    pub fn montar_area_agora(area: RECT) {
+        let r = rg();
+        if !r.active || !r.ok || r.busy {
+            return;
+        }
+        let t0 = crate::anim::now();
+        let a = offset(area, -r.mon.left, -r.mon.top);
+        for c in &r.caps {
+            if inter(&offset(bounds(c.hwnd()), -r.mon.left, -r.mon.top), &a).is_some() {
+                c.ritmo_cheio();
+            }
+        }
+        *ABRINDO.lock().unwrap() = Some(area);
+        CAP_DIRTY.store(true, Ordering::SeqCst);
+        ALL_DIRTY.store(true, Ordering::SeqCst);
+        poll(true);
+        *ABRINDO.lock().unwrap() = None;
+        static LOGS: AtomicI32 = AtomicI32::new(0);
+        if LOGS.fetch_add(1, Ordering::Relaxed) < 5 {
+            log!("vidro real: fundo montado antes de abrir em {:.1} ms", crate::anim::now() - t0);
+        }
+    }
     /// as áreas das peças e as reservadas (só para escolher o que fica capturado: a montagem do fundo continua só onde
     /// há peça à mostra, e quando a peça aparece a montagem já acha os quadros guardados)
     fn areas_captura(menu: Option<&MenuFrame>) -> Vec<RECT> {
@@ -986,6 +1030,12 @@ pub mod rg {
         let r_ = rg();
         let all = RECT { left: 0, top: 0, right: r_.tex_w as i32, bottom: r_.tex_h as i32 };
         let mut v: Vec<RECT> = menu.into_iter().map(|m| m.area).collect();
+        if let Some(a) = *ABRINDO.lock().unwrap() {
+            // a peça que vai aparecer agora (montar_area_agora)
+            if let Some(a) = inter(&offset(a, -r_.mon.left, -r_.mon.top), &all) {
+                v.push(a);
+            }
+        }
         for e in st().entries.values() {
             if !e.real || !unsafe { IsWindowVisible(e.hwnd).as_bool() } || covered_by_fullscreen(e.hwnd) {
                 continue;
@@ -1557,6 +1607,15 @@ pub mod rg {
         }
         if ev != EVENT_SYSTEM_FOREGROUND && (obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || GetAncestor(h, GA_ROOT) != h) {
             return;
+        }
+        if ev == EVENT_SYSTEM_FOREGROUND {
+            // a janela que veio para a frente (Alt+Tab, clique) se redesenha ativa: o quadro novo dela tem de chegar já,
+            // não no ritmo de 4 ou 10 por segundo de quando estava longe das peças
+            let raiz = GetAncestor(h, GA_ROOT);
+            let raiz = if raiz.0.is_null() { h } else { raiz };
+            if let Some(c) = rg().caps.iter().find(|c| c.h == raiz.0 as isize) {
+                c.ritmo_cheio();
+            }
         }
         post_frame(0);
     }
