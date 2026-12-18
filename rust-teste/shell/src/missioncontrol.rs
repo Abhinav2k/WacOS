@@ -866,14 +866,21 @@ fn desk_label_rect(i: usize, k: f32) -> RectF {
     }
     rf(x, 10.0, x + tw(&st.desks[i].name) + 24.0, 38.0)
 }
-/// barra aberta: miniaturas das mesas
+/// barra aberta: miniaturas das mesas (limitadas para caber na barra em monitores verticais ou estreitos)
+fn calc_desk_thumb_rect(i: usize, n: usize, wd: f32, hd: f32) -> RectF {
+    let count = n.max(1) as f32;
+    let aspect = (hd / wd.max(1.0)).clamp(0.25, 4.0);
+    let available = (wd - 120.0).max(0.0);
+    let gap = 24.0_f32.min((wd * 0.03).max(8.0)).min(available / (2.0 * count));
+    let width = 180.0_f32.min(112.0 / aspect).min((available - (count - 1.0) * gap) / count);
+    let height = width * aspect;
+    let total = count * width + (count - 1.0) * gap;
+    let x = (wd - total) / 2.0 + i as f32 * (width + gap);
+    let top = 26.0 + (112.0 - height) * 0.35;
+    rf(x, top, x + width, top + height)
+}
 fn desk_thumb_rect(i: usize, k: f32) -> RectF {
-    let n = s().desks.len().max(1) as f32;
-    let (tw_, gap) = (180.0, 24.0);
-    let th = tw_ * hh() / ww();
-    let total = n * tw_ + (n - 1.0) * gap;
-    let x = ww() / k / 2.0 - total / 2.0 + i as f32 * (tw_ + gap);
-    rf(x, 26.0, x + tw_, 26.0 + th)
+    calc_desk_thumb_rect(i, s().desks.len(), ww() / k, hh() / k)
 }
 fn plus_rect(k: f32) -> RectF {
     rf(ww() / k - 58.0, 8.0, ww() / k - 18.0, 48.0)
@@ -1544,6 +1551,12 @@ fn comp_reset(wall_op: f32) {
         if let Some(f) = &st.wall_fx {
             let _ = f.SetOpacity2(wall_op);
         }
+        if wall_op <= 0.0 {
+            if let Some(b) = &st.black_sc {
+                let _ = b.SetScaleX2(0.0);
+                let _ = b.SetScaleY2(0.0);
+            }
+        }
         solta_efeito_barra();
         if let Some(cd) = &st.cd {
             let _ = cd.Commit();
@@ -1799,7 +1812,7 @@ fn finish() {
     st.x_for = HWND::default();
     st.x_hot = false;
     if st.cd.is_some() && st.cwins.is_some() {
-        comp_reset(1.0);
+        comp_reset(0.0);
     }
     crate::ilha::set_overview(false);
     crate::menubar::set_overview(HMONITOR::default());
@@ -2486,6 +2499,76 @@ fn primary_mon() -> RECT {
         mi.rcMonitor
     }
 }
+fn mon_of_window(h: HWND) -> RECT {
+    unsafe {
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi);
+        mi.rcMonitor
+    }
+}
+fn app_has_window_on_mon(expose_id: &str, mon: RECT) -> bool {
+    let target_hmon = unsafe { MonitorFromRect(&mon, MONITOR_DEFAULTTONEAREST) };
+    apps::list().iter().filter(|a| apps::expose_id_of(&a.id, &a.exe) == expose_id).any(|a| {
+        a.wins.iter().any(|w_| unsafe {
+            if !IsWindowVisible(w_.hwnd).as_bool() {
+                return false;
+            }
+            if IsIconic(w_.hwnd).as_bool() {
+                let mut p = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+                return GetWindowPlacement(w_.hwnd, &mut p).is_ok() && MonitorFromRect(&p.rcNormalPosition, MONITOR_DEFAULTTONEAREST) == target_hmon;
+            }
+            let r = efb(w_.hwnd).unwrap_or_else(|| {
+                let mut r = RECT::default();
+                let _ = GetWindowRect(w_.hwnd, &mut r);
+                r
+            });
+            let mut x = RECT::default();
+            IntersectRect(&mut x, &r, &mon).as_bool()
+        })
+    })
+}
+fn pick_expose_app(mon: RECT) -> Option<(String, String, RECT)> {
+    if apps::refresh() {
+        dock::update();
+    }
+    unsafe {
+        let fg = GetForegroundWindow();
+        let root = if fg.0.is_null() { HWND::default() } else { GetAncestor(fg, GA_ROOTOWNER) };
+        let fg_app = if !root.0.is_null() && !apps::is_shell_window(root) {
+            apps::of_window(root).map(|ap| (apps::expose_id_of(&ap.id, &ap.exe), ap.name.clone(), root))
+        } else {
+            None
+        };
+        if let Some((ref id, ref name, _)) = fg_app {
+            if app_has_window_on_mon(id, mon) {
+                return Some((id.clone(), name.clone(), mon));
+            }
+        }
+        // foreground app has no window on the cursor monitor: pick the topmost visible app on the cursor monitor
+        let mut h = GetTopWindow(None).unwrap_or_default();
+        while !h.0.is_null() {
+            if IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && !apps::is_shell_window(h) {
+                let cls = class_of(h);
+                if !mesa::is_desk_class(&cls) && cls != "Shell_TrayWnd" {
+                    let r = efb(h).unwrap_or_else(|| {
+                        let mut r = RECT::default();
+                        let _ = GetWindowRect(h, &mut r);
+                        r
+                    });
+                    let mut x = RECT::default();
+                    if r.right - r.left >= 60 && r.bottom - r.top >= 40 && IntersectRect(&mut x, &r, &mon).as_bool() {
+                        if let Some(ap) = apps::of_window(h) {
+                            return Some((apps::expose_id_of(&ap.id, &ap.exe), ap.name.clone(), mon));
+                        }
+                    }
+                }
+            }
+            h = GetWindow(h, GW_HWNDNEXT).unwrap_or_default();
+        }
+        // cursor monitor has no app windows at all: fall back to foreground app on its own monitor
+        fg_app.map(|(id, name, h)| (id, name, mon_of_window(h)))
+    }
+}
 /// antes da primeira abertura (o Shell já pronto e parado): o fundo do compositor (o papel de parede no tamanho da tela)
 /// e o das miniaturas das Mesas. Antes, a primeira abertura lia e desenhava tudo na hora.
 pub fn warm() {
@@ -2715,17 +2798,8 @@ pub fn is_blocking_reveal() -> bool {
     MC_BLOCKING_REVEAL.load(std::sync::atomic::Ordering::Acquire)
 }
 pub fn toggle_front_app() {
-    unsafe {
-        let fg = GetForegroundWindow();
-        let root = if fg.0.is_null() { HWND::default() } else { GetAncestor(fg, GA_ROOTOWNER) };
-        if apps::refresh() {
-            dock::update();
-        }
-        if !root.0.is_null() && !apps::is_shell_window(root) {
-            if let Some(ap) = apps::of_window(root) {
-                toggle_app(&apps::expose_id_of(&ap.id, &ap.exe), &ap.name.clone());
-            }
-        }
+    if let Some((id, name, mon)) = pick_expose_app(ui::cursor_monitor_rect()) {
+        toggle_app_on_monitor(&id, &name, mon);
     }
 }
 pub fn scrub_begin(app_expose: bool) {
@@ -2746,26 +2820,19 @@ pub fn scrub_begin(app_expose: bool) {
             return;
         }
     }
-    if app_expose {
-        unsafe {
-            let fg = GetForegroundWindow();
-            let root = if fg.0.is_null() { HWND::default() } else { GetAncestor(fg, GA_ROOTOWNER) };
-            if !root.0.is_null() && !apps::is_shell_window(root) {
-                if let Some(ap) = apps::of_window(root) {
-                    st.app_id = apps::expose_id_of(&ap.id, &ap.exe);
-                    st.app_name = ap.name.clone();
-                } else {
-                    return;
-                }
-            } else {
-                return;
-            }
-        }
+    let target_mon = if app_expose {
+        let Some((id, name, mon)) = pick_expose_app(ui::cursor_monitor_rect()) else {
+            return;
+        };
+        st.app_id = id;
+        st.app_name = name;
+        mon
     } else {
         st.app_id.clear();
-    }
+        ui::cursor_monitor_rect()
+    };
     st.app_next = false;
-    st.mon = primary_mon();
+    st.mon = target_mon;
     sync_gpu_gen(st);
     load_desks();
     let path = current_desk_wall_path();
@@ -2784,12 +2851,14 @@ pub fn scrub_begin(app_expose: bool) {
     layout(0.0);
     st.comp = false;
     if st.cd.is_some() && st.cwins.is_some() {
-        comp_reset(1.0);
+        comp_reset(0.0);
     }
     st.open = true;
     st.closing = false;
     st.closing_for_switch = false;
     MC_BLOCKING_REVEAL.store(false, std::sync::atomic::Ordering::Release);
+    crate::ilha::set_overview(true);
+    crate::menubar::set_overview(unsafe { MonitorFromRect(&st.mon, MONITOR_DEFAULTTONEAREST) });
     MC_OPEN.store(true, std::sync::atomic::Ordering::Release);
     st.hover = -1;
     L_DOWN.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -2833,9 +2902,12 @@ pub fn scrub_end(vel_norm_per_sec: f32) {
     ui::frame_clock(st.wnd, WM_MC_FRAME, true);
 }
 pub fn toggle_app(app_id: &str, app_name: &str) {
+    toggle_app_on_monitor(app_id, app_name, ui::cursor_monitor_rect());
+}
+fn toggle_app_on_monitor(app_id: &str, app_name: &str, mon: RECT) {
     let st = s();
     if st.open && !st.closing {
-        let same = st.app_id == app_id;
+        let same = st.app_id == app_id && st.mon == mon;
         close(HWND::default());
         if same {
             return;
@@ -2845,13 +2917,16 @@ pub fn toggle_app(app_id: &str, app_name: &str) {
     st.app_id = app_id.to_string();
     st.app_name = app_name.to_string();
     st.app_next = true; // esta abertura é do app; a próxima (Win+Tab) volta a ser o Mission Control
-    toggle();
+    toggle_on_monitor(mon);
 }
 /// o botão esquerdo desceu nesta janela (um "subir" vindo de fora não é clique, issue #99)
 static L_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MC_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MC_BLOCKING_REVEAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn toggle() {
+    toggle_on_monitor(ui::cursor_monitor_rect());
+}
+fn toggle_on_monitor(mon: RECT) {
     if crate::liquid::system1() {
         return; // System 1: o Mac de 1984 não tinha este painel (nada moderno no tema)
     }
@@ -2868,7 +2943,7 @@ pub fn toggle() {
         st.app_id.clear();
     }
     st.app_next = false;
-    st.mon = primary_mon();
+    st.mon = mon;
     sync_gpu_gen(st);
     // papel de parede (o Mission Control mostra a mesa vazia por trás das janelas)
     load_desks();
@@ -2883,6 +2958,9 @@ pub fn toggle() {
     let tem_cartoes = st.wins.iter().any(|w| w.placeholder);
     st.comp = !tem_cartoes && !app_expose() && shell::setting("mc_motor", "composicao") == "composicao" && comp_init();
     if !st.comp {
+        if st.cd.is_some() && st.cwins.is_some() {
+            comp_reset(0.0);
+        }
         ensure_wall_cached(st, &path);
     }
     for i in 0..st.wins.len() {
@@ -2915,14 +2993,7 @@ pub fn toggle() {
             for w in st.wins.iter_mut() {
                 free_snap(w);
             }
-            unsafe {
-                if let Some(f) = &st.wall_fx {
-                    let _ = f.SetOpacity2(1.0);
-                }
-                if let Some(cd) = &st.cd {
-                    let _ = cd.Commit();
-                }
-            }
+            comp_reset(0.0);
             ensure_wall_cached(st, &path);
         }
         log!("mission control: preparo do compositor {:.1} ms", anim::now() - t0);
@@ -3115,5 +3186,23 @@ mod missioncontrol_tests {
         assert!(p_mid > p0 && p_mid < 1.0);
         assert_eq!(p_end, 1.0);
         assert_eq!(desk_switch_close_progress(0.30, 160.0, false), 1.0);
+    }
+
+    #[test]
+    fn desk_thumb_rect_fits_landscape_portrait_and_many_spaces() {
+        // Landscape 1600x1000
+        let r_land = calc_desk_thumb_rect(0, 3, 1600.0, 1000.0);
+        assert!(r_land.bottom + 30.0 <= 190.0, "landscape thumb should fit in 190 DIP bar");
+        assert!((r_land.right - r_land.left) > (r_land.bottom - r_land.top));
+
+        // Portrait 900x1600 (previously overflowed to 346 DIP!)
+        let r_port = calc_desk_thumb_rect(0, 3, 900.0, 1600.0);
+        assert!(r_port.bottom + 30.0 <= 190.0, "portrait thumb must fit in 190 DIP bar, got bottom={}", r_port.bottom);
+        assert!((r_port.bottom - r_port.top) > (r_port.right - r_port.left));
+
+        // Many spaces on narrow portrait monitor
+        let first = calc_desk_thumb_rect(0, 8, 900.0, 1600.0);
+        let last = calc_desk_thumb_rect(7, 8, 900.0, 1600.0);
+        assert!(first.left >= 0.0 && last.right <= 900.0 - 50.0, "strip must stay inside narrow screen");
     }
 }
