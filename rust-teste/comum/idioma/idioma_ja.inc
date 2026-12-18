@@ -914,6 +914,7 @@
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"Mac と同じように、画面いっぱいのウインドウも角が丸いままになります。" },
 { L"Vidro pela GPU (DirectX)", L"GPU によるガラス (DirectX)" },
 { L"Lente líquida", L"Liquid lens" },
+{ L"Adicionado à barra de menus", L"メニューバーに追加しました" },
 { L"Animações líquidas", L"リキッドアニメーション" },
 { L"Molas, o botão dos controles que vira lente e estica, a luz do toque, gotas que se fundem e menus que crescem de onde foram abertos, como no rust-glass. Desligado, as animações de antes.", L"スプリング、伸びるレンズに変わるつまみ、押した場所の光、融合するしずく、開いた場所から広がるメニュー（rust-glass と同じ）。オフにすると以前のアニメーション。" },
 { L"Aumentar contraste", L"コントラストを上げる" },

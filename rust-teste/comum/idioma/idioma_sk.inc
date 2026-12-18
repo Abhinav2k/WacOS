@@ -2947,6 +2947,7 @@
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"Ako na Macu si okno cez celú obrazovku ponechá zaoblené rohy." },
 { L"Vidro pela GPU (DirectX)", L"GPU sklo (DirectX)" },
 { L"Lente líquida", L"Liquid lens" },
+{ L"Adicionado à barra de menus", L"Pridané do lišty ponúk" },
 { L"Animações líquidas", L"Tekuté animácie" },
 { L"Molas, o botão dos controles que vira lente e estica, a luz do toque, gotas que se fundem e menus que crescem de onde foram abertos, como no rust-glass. Desligado, as animações de antes.", L"Pružiny, ovládače, ktoré sa menia na naťahujúcu sa šošovku, svetlo pri stlačení, splývajúce kvapky a ponuky rastúce z miesta otvorenia, ako v rust-glass. Vypnuté: predchádzajúce animácie." },
 { L"Aumentar contraste", L"Zvýšiť kontrast" },

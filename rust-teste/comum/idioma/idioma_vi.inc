@@ -980,6 +980,7 @@
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"Như trên Mac, cửa sổ chiếm toàn màn hình vẫn giữ góc bo tròn." },
 { L"Vidro pela GPU (DirectX)", L"Kính bằng GPU (DirectX)" },
 { L"Lente líquida", L"Liquid lens" },
+{ L"Adicionado à barra de menus", L"Đã thêm vào thanh menu" },
 { L"Animações líquidas", L"Hoạt ảnh lỏng" },
 { L"Molas, o botão dos controles que vira lente e estica, a luz do toque, gotas que se fundem e menus que crescem de onde foram abertos, como no rust-glass. Desligado, as animações de antes.", L"Lò xo, núm điều khiển biến thành thấu kính co giãn, ánh sáng nơi bạn nhấn, giọt hòa vào nhau và menu mọc ra từ nơi mở, như rust-glass. Tắt: hoạt ảnh trước đây." },
 { L"Aumentar contraste", L"Tăng độ tương phản" },

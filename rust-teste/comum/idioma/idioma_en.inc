@@ -1204,6 +1204,7 @@
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"Like on the Mac, a window that fills the whole screen keeps its rounded corners." },
 { L"Vidro pela GPU (DirectX)", L"GPU glass (DirectX)" },
 { L"Lente líquida", L"Liquid lens" },
+{ L"Adicionado à barra de menus", L"Added to the menu bar" },
 { L"Animações líquidas", L"Liquid animations" },
 { L"Molas, o botão dos controles que vira lente e estica, a luz do toque, gotas que se fundem e menus que crescem de onde foram abertos, como no rust-glass. Desligado, as animações de antes.", L"Springs, control knobs that turn into a stretching lens, light where you press, drops that fuse and menus that grow from where they were opened, as in rust-glass. Off, the previous animations." },
 { L"Aumentar contraste", L"Increase contrast" },

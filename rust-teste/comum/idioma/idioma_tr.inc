@@ -1151,6 +1151,7 @@
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"Mac'te olduğu gibi, tüm ekranı kaplayan pencere de yuvarlak köşelerini korur." },
 { L"Vidro pela GPU (DirectX)", L"GPU ile cam (DirectX)" },
 { L"Lente líquida", L"Liquid lens" },
+{ L"Adicionado à barra de menus", L"Menü çubuğuna eklendi" },
 { L"Animações líquidas", L"Sıvı animasyonlar" },
 { L"Molas, o botão dos controles que vira lente e estica, a luz do toque, gotas que se fundem e menus que crescem de onde foram abertos, como no rust-glass. Desligado, as animações de antes.", L"Yaylar, esneyen bir merceğe dönüşen düğmeler, basılan yerde ışık, birleşen damlalar ve açıldıkları yerden büyüyen menüler (rust-glass gibi). Kapalıyken önceki animasyonlar." },
 { L"Aumentar contraste", L"Kontrastı artır" },

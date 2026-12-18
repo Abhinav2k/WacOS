@@ -1351,6 +1351,7 @@
 { L"Como no Mac, a janela que ocupa a tela toda continua com os cantos arredondados.", L"كما في Mac، تبقى زوايا النافذة التي تملأ الشاشة مستديرة." },
 { L"Vidro pela GPU (DirectX)", L"زجاج عبر GPU (DirectX)" },
 { L"Lente líquida", L"Liquid lens" },
+{ L"Adicionado à barra de menus", L"أضيف إلى شريط القوائم" },
 { L"Animações líquidas", L"الرسوم المتحركة السائلة" },
 { L"Molas, o botão dos controles que vira lente e estica, a luz do toque, gotas que se fundem e menus que crescem de onde foram abertos, como no rust-glass. Desligado, as animações de antes.", L"نوابض، ومقابض تتحول إلى عدسة تتمدد، وضوء حيث تضغط، وقطرات تندمج، وقوائم تنمو من مكان فتحها، كما في rust-glass. عند الإيقاف، الرسوم المتحركة السابقة." },
 { L"Aumentar contraste", L"زيادة التباين" },

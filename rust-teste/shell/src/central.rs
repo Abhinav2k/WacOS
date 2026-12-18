@@ -4457,6 +4457,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
                 if em_cima {
                     log!("central: {} posto na barra de menus", a.chave);
                     shell::set_setting(a.chave, "1");
+                    crate::bolha::toast(&tr("Adicionado à barra de menus"));
                 }
                 crate::menubar::vao_fim(em_cima); // no lugar do vão aberto
                 return LRESULT(0);
