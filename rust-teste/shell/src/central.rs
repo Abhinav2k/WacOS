@@ -2807,10 +2807,19 @@ fn liq_slider(ki: usize, tr_: RectF, v: f32, cy: f32, id: HitId, k_px: f32, piec
     let th = tr_.bottom - tr_.top;
     let thumb = liquido::thumb_rect(V2 { x: px, y: cy }, &f, k_px);
     let glass = liquido::thumb_glass(thumb, &f, liquido::Cor4::WHITE, k, l.escuro > 0.5);
+    // como no macOS 26/27 (e no Slider do rust-glass): parado, o trilho fica sem botão; a lente aparece com o ponteiro
+    // em cima ou arrastando (k_hover/k_press, o mesmo fade do caminho sem o vidro) pela presença do vidro. Sem ela à
+    // vista o preenchimento vai até o valor real, como no caminho sem o vidro
+    let vis = cs.k_hover[ki].max(cs.k_press[ki]).clamp(0.0, 1.0);
+    let fx = tr_.left + v.clamp(0.0, 1.0) * (tr_.right - tr_.left);
+    let fill = fx + (px - fx) * vis;
     if let Some(p) = pieces.last_mut() {
         p.camadas.push(backdrop::Camada::Cheio(tr_, th / 2.0, tahoe_track()));
-        p.camadas.push(backdrop::Camada::Cheio(rf(tr_.left, tr_.top, px.max(tr_.left + th), tr_.bottom), th / 2.0, col(1.0, 1.0, 1.0, 1.0)));
-        p.camadas.push(backdrop::Camada::Lente(glass));
+        p.camadas.push(backdrop::Camada::Cheio(rf(tr_.left, tr_.top, fill.max(tr_.left + th), tr_.bottom), th / 2.0, col(1.0, 1.0, 1.0, 1.0)));
+        if vis > 0.001 {
+            let pr = glass.presence;
+            p.camadas.push(backdrop::Camada::Lente(glass.presence(pr * vis)));
+        }
     }
 }
 /// 0..1: quanto o bloco apertado cresceu (escala ~1,06, mola ágil)
