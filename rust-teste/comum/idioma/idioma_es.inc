@@ -1388,3 +1388,4 @@
 { L"O atalho precisa ter de 1 a 32 caracteres, sem espaços.", L"La abreviatura debe tener de 1 a 32 caracteres, sin espacios." },
 { L"O texto que entra no lugar do atalho.", L"El texto que ocupa el lugar de la abreviatura." },
 { L"Não foi possível salvar a lista.", L"No se pudo guardar la lista." },
+{ L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"Con Siri desactivada, Spotlight vuelve al estilo de macOS Tahoe: la cápsula con la lupa, sin micrófono y sin preguntas a Siri." },

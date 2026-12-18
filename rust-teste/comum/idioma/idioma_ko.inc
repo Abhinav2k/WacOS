@@ -1388,3 +1388,4 @@
 { L"O atalho precisa ter de 1 a 32 caracteres, sem espaços.", L"단축어는 공백 없이 1~32자여야 합니다." },
 { L"O texto que entra no lugar do atalho.", L"단축어 대신 들어갈 문구입니다." },
 { L"Não foi possível salvar a lista.", L"목록을 저장할 수 없습니다." },
+{ L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"Siri를 끄면 Spotlight가 macOS Tahoe 스타일로 돌아갑니다. 돋보기가 있는 캡슐이며 마이크와 Siri 질문은 없습니다." },

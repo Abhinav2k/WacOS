@@ -43,7 +43,7 @@ use crate::indice;
 use crate::voz;
 use crate::launchpad;
 use crate::quicklook;
-use crate::{anim, apps, backdrop, dock, liquid, log, menubar, shell, ui, vidro};
+use crate::{anim, apps, backdrop, dock, log, menubar, shell, ui, vidro};
 
 #[path = "apps_grade.rs"]
 mod grade;
@@ -5619,4 +5619,23 @@ mod qol_tests {
         let c = BackdropKey { h: 340f32.to_bits(), ..a };
         assert!(a != c);
     }
+}
+
+// ---- Golden Gate sem Siri. No macOS 27, com a Siri desligada (Ajustes > Siri > Desligar Siri), o Spotlight deixa a
+// barra escura "Search or Ask" com o microfone e volta a ser o do macOS 26: a cápsula de vidro com a lupa, "Busca do
+// Spotlight" e os quatro círculos de modo (medidas e fontes em Documents\macOS27-Theme-Reference\SPOTLIGHT-SEM-SIRI.md).
+// No WacOS a Siri desligada é o serviço "Desligada" (siri_provedor=0) em Ajustes > Apple Intelligence e Siri.
+// Para o resto do arquivo o tema Golden Gate só vale com a Siri ligada: este `liquid` cobre o crate::liquid e troca
+// só o golden(); sem a Siri, o desenho cai no caminho do Tahoe, e o material do vidro continua o do Golden Gate
+// (backdrop::current().golden), daí o "quase" igual ao 26.
+mod liquid {
+    pub use crate::liquid::*;
+    /// Golden Gate com a Siri ligada: a barra "Pesquisar ou Perguntar" e o painel separado
+    pub fn golden() -> bool {
+        crate::liquid::golden() && super::siri_ligada()
+    }
+}
+/// a Siri do WacOS tem um serviço escolhido (siri_provedor ≠ 0); "Desligada" é o 0
+fn siri_ligada() -> bool {
+    shell::setting("siri_provedor", "0").trim().parse::<usize>().unwrap_or(0) != 0
 }

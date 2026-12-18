@@ -1388,3 +1388,4 @@
 { L"O atalho precisa ter de 1 a 32 caracteres, sem espaços.", L"Das Kürzel muss 1 bis 32 Zeichen ohne Leerzeichen haben." },
 { L"O texto que entra no lugar do atalho.", L"Der Text, der das Kürzel ersetzt." },
 { L"Não foi possível salvar a lista.", L"Die Liste konnte nicht gesichert werden." },
+{ L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"Ist Siri deaktiviert, kehrt Spotlight zum Stil von macOS Tahoe zurück: die Kapsel mit der Lupe, ohne Mikrofon und ohne Fragen an Siri." },

@@ -1388,3 +1388,4 @@
 { L"O atalho precisa ter de 1 a 32 caracteres, sem espaços.", L"Skrót musi mieć od 1 do 32 znaków, bez spacji." },
 { L"O texto que entra no lugar do atalho.", L"Tekst, który zajmie miejsce skrótu." },
 { L"Não foi possível salvar a lista.", L"Nie można zachować listy." },
+{ L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"Gdy Siri jest wyłączona, Spotlight wraca do stylu macOS Tahoe: kapsuła z lupą, bez mikrofonu i bez pytań do Siri." },
