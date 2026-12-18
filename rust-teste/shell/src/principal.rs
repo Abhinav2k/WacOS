@@ -2832,6 +2832,19 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     if m == WM_COPYDATA && l.0 != 0 {
         let cd = &*(l.0 as *const COPYDATASTRUCT);
         match cd.dwData {
+            0x4143_4944 => {
+                // 'DICA': a dica de um controle dentro de um app nosso (vazio = esconde); a do rust-glass em vidro
+                if !remetente_wacos(w_) {
+                    return LRESULT(0);
+                }
+                let t = copydata_text(cd, 1024).unwrap_or_default();
+                if t.trim().is_empty() {
+                    crate::dica::esconde();
+                } else {
+                    crate::dica::quer(h, &t, ui::dark());
+                }
+                return LRESULT(1);
+            }
             0x474F_4C4A => {
                 // 'JLOG': a WacOSWindow.dll conta uma mudança da barra do Mac numa janela (aceita/recusa, lado, motivo)
                 if let Some(t) = copydata_text(cd, 1024) {
