@@ -1892,6 +1892,7 @@ pub fn quit(why: &str) {
     }
     if why != "reiniciar" {
         sai_por_inteiro();
+        crate::sem_windows::devolver_tudo(); // os valores do registro de antes (telas do Windows, DontShowUI)
         gestos::sair(); // o touchpad volta a ter o gesto do Windows
         crate::mouse_atalhos::stop();
     }
