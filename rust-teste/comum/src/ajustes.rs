@@ -379,17 +379,34 @@ pub fn ler_padrao() -> BTreeMap<String, String> {
 /// Ajustes > Aparência > Cor de destaque em RGB; None no azul e no multicor (cada lugar fica com o próprio azul).
 /// Lida do arquivo no máximo a cada 2 s: os menus pedem a cor a cada quadro
 pub fn destaque_rgb() -> Option<(f32, f32, f32)> {
-    const CORES: [(&str, u32); 8] = [("roxo", 0x953D96), ("rosa", 0xF74F9E), ("vermelho", 0xE0383E), ("laranja", 0xF7821B), ("amarelo", 0xFCB827), ("verde", 0x62BA46), ("grafite", 0x8C8C8C), ("lavanda", 0x98A8D9)];
-    static C: std::sync::Mutex<Option<(std::time::Instant, Option<(f32, f32, f32)>)>> = std::sync::Mutex::new(None);
-    if let Some((t, v)) = *C.lock().unwrap() {
-        if t.elapsed().as_secs() < 2 {
+    static C: std::sync::Mutex<Option<(std::time::Instant, bool, Option<(f32, f32, f32)>)>> = std::sync::Mutex::new(None);
+    let escuro = crate::app2d::dark();
+    if let Some((t, e, v)) = *C.lock().unwrap() {
+        if t.elapsed().as_secs() < 2 && e == escuro {
             return v;
         }
     }
     let d = setting("destaque", "azul");
-    let v = CORES.iter().find(|(n, _)| *n == d).map(|(_, c)| (((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0));
-    *C.lock().unwrap() = Some((std::time::Instant::now(), v));
+    let v = if d == "azul" { None } else { destaque_hex(&d, escuro) }.map(|c| (((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0));
+    *C.lock().unwrap() = Some((std::time::Instant::now(), escuro, v));
     v
+}
+/// as cores de destaque do macOS 15 (o controlAccentColor lido no Sequoia, em sRGB): nome, tema claro, tema escuro. No
+/// escuro o vermelho, o roxo e o amarelo ficam mais vivos e o grafite mais escuro; a lavanda não existe no Mac
+pub const DESTAQUES: [(&str, u32, u32); 9] = [
+    ("azul", 0x007AFF, 0x007AFF),
+    ("roxo", 0x953D96, 0xA550A7),
+    ("rosa", 0xF74F9E, 0xF74F9E),
+    ("vermelho", 0xE0383E, 0xFF5257),
+    ("laranja", 0xF7821B, 0xF7821B),
+    ("amarelo", 0xFFC726, 0xFFC600),
+    ("verde", 0x62BA46, 0x62BA46),
+    ("grafite", 0x989898, 0x8C8C8C),
+    ("lavanda", 0x98A8D9, 0x98A8D9),
+];
+/// a cor de destaque (0xRRGGBB) pelo nome do ajuste "destaque", no tema claro ou escuro
+pub fn destaque_hex(nome: &str, escuro: bool) -> Option<u32> {
+    DESTAQUES.iter().find(|d| d.0 == nome).map(|d| if escuro { d.2 } else { d.1 })
 }
 /// shell::Setting(chave, padrão) lendo o arquivo na hora
 pub fn setting(chave: &str, padrao: &str) -> String {

@@ -824,9 +824,9 @@ pub fn accent() -> Cor {
     if s1_theme() {
         return col(0.0, 0.0, 0.0, 1.0); // System 1: o destaque é o preto da inversão
     }
-    const COLS: [(&str, u32); 9] = [("azul", 0x007AFF), ("roxo", 0x953D96), ("rosa", 0xF74F9E), ("vermelho", 0xE0383E), ("laranja", 0xF7821B), ("amarelo", 0xFCB827), ("verde", 0x62BA46), ("grafite", 0x8C8C8C), ("lavanda", 0x98A8D9)];
+    // as cores do macOS 15, com o tom do escuro no tema escuro (comum::ajustes::DESTAQUES)
     let d = setting("destaque", "azul");
-    COLS.iter().find(|(n, _)| *n == d).map(|(_, c)| gg_rgb(*c)).unwrap_or(gg_rgb(if a().dark { 0x0A84FF } else { 0x007AFF }))
+    comum::ajustes::destaque_hex(&d, a().dark).map(gg_rgb).unwrap_or(gg_rgb(if a().dark { 0x0A84FF } else { 0x007AFF }))
 }
 /// ms-settings:..., arquivos, URLs
 pub fn open_uri(u: &str) {
