@@ -404,6 +404,18 @@ pub const DESTAQUES: [(&str, u32, u32); 9] = [
     ("grafite", 0x989898, 0x8C8C8C),
     ("lavanda", 0x98A8D9, 0x98A8D9),
 ];
+/// o fundo do item escolhido nos menus do Sequoia: o Mac não pinta com a cor de destaque, e sim com um tom mais escuro
+/// e mais saturado. Medido no macOS 15 só no vermelho (escuro 218,41,44; claro 194,21,26); nas outras cores fica a
+/// própria cor de destaque
+pub fn destaque_menu_rgb(escuro: bool) -> Option<(f32, f32, f32)> {
+    let rgb = |c: u32| (((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0);
+    // destaque_rgb guarda a leitura do arquivo (os menus pedem a cor a cada quadro)
+    let v = destaque_rgb();
+    if v.is_some() && (v == Some(rgb(0xFF5257)) || v == Some(rgb(0xE0383E))) {
+        return Some(rgb(if escuro { 0xDA292C } else { 0xC2151A }));
+    }
+    v
+}
 /// a cor de destaque (0xRRGGBB) pelo nome do ajuste "destaque", no tema claro ou escuro
 pub fn destaque_hex(nome: &str, escuro: bool) -> Option<u32> {
     DESTAQUES.iter().find(|d| d.0 == nome).map(|d| if escuro { d.2 } else { d.1 })
