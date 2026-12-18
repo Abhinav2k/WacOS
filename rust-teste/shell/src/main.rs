@@ -21,6 +21,9 @@ mod paineis; // Cor e Fonte do Windows -> Painel de Cores e de Fontes do Mac (co
 mod projetar; // Win+P -> projetar no menu do Mac (projetar_mac=1)
 mod winx; // Win+X -> o menu do Mac com os mesmos itens (winx_mac=1)
 mod executar; // a Executar (Win+R) do Windows no visual do Mac (executar_mac=1)
+mod sem_windows; // valores do registro do usuário que escondem telas do Windows (esconder_telas_windows, crash_mac)
+mod falhas; // "X fechou inesperadamente." no lugar do "X parou de funcionar" (crash_mac)
+mod emoji_ponte; // Win+. / Win+; para o nosso painel de emojis (por enquanto o do Windows)
 mod apps;
 mod atalhos;
 mod bloqueio;

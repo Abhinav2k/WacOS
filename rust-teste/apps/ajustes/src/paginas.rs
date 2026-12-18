@@ -1170,6 +1170,13 @@ fn general_page(personal: bool) -> Page {
         &tr_pick("Mostra o caminho até cada opção e destaca o controle ao abrir um resultado.",
                  "Show the path to each setting and highlight the control when you open a result."),
     )]));
+    // pedido de 18/12/2026 ("chega de ver qualquer coisa do Windows"): o Shell aplica e devolve os valores de antes
+    p.groups.push(g0(vec![toggle(
+        "Esconder as telas do Windows",
+        || setting("esconder_telas_windows", "1") == "1",
+        |v| set_setting("esconder_telas_windows", if v { "1" } else { "0" }),
+        "Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.",
+    )]));
     // Idioma do WacOS (idioma=<código> no ajustes.txt): o Shell troca na hora; este app também; os outros ao abrir
     let langs: Vec<String> = idioma::MENU_ORDER.iter().map(|&l| idioma::INFO[l].native.to_string()).collect();
     let mut lang = popup_v("Idioma", langs, || {

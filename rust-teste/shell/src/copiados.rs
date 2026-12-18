@@ -2,7 +2,7 @@
 //! no visual do Spotlight, com imagens; não na Ilha; o Raycast faz isso"). Com `historico_copiar=1` o Shell guarda os
 //! textos e as imagens copiados (até 100) e o Win+V abre um painel de vidro como o do Spotlight: busca no alto, a lista à
 //! esquerda e a prévia à direita (como o Raycast). Enter cola no app que estava na frente, Ctrl+Enter só copia, Del
-//! apaga. Desligado (padrão), nada é guardado e o Win+V continua sendo o do Windows.
+//! apaga. Ligado por padrão (18/12/2026); desligado, nada é guardado e o Win+V continua sendo o do Windows.
 //! Privacidade: o que os gerenciadores de senha marcam como fora do histórico (ExcludeClipboardContentFromMonitorProcessing,
 //! CanIncludeInClipboardHistory=0) não entra; o índice (com os textos) fica cifrado pelo DPAPI da conta, como as cópias
 //! da Ilha; desligar o ajuste apaga o histórico, como o do Windows.
@@ -1408,7 +1408,7 @@ pub fn sync() {
     if st.wnd.0.is_null() {
         return;
     }
-    let on = shell::setting("historico_copiar", "0") == "1" && !shell::foto();
+    let on = shell::setting("historico_copiar", "1") == "1" && !shell::foto();
     LIGADO.store(on, Ordering::Relaxed);
     unsafe {
         if on && !st.ouvindo {

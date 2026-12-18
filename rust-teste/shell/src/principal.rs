@@ -668,6 +668,30 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_SIRI, 0, 0); // Win+S: a Siri
         return LRESULT(1);
     }
+    if st.win_down && vk == VK_F23.0 as u32 && (SIRI_PRONTA.load(Ordering::Relaxed) || crate::sem_windows::esconder()) {
+        // a tecla Copilot (o teclado manda Win+Shift+F23): a Siri; sem a Siri, com as telas do Windows escondidas, nada
+        if down && st.mac_key_vk != vk && SIRI_PRONTA.load(Ordering::Relaxed) {
+            post(WM_APP_SIRI, 0, 0);
+        }
+        st.mac_key_vk = if down { vk } else { 0 };
+        eat(st);
+        return LRESULT(1);
+    }
+    if st.win_down && down && vk == 'G' as u32 && !shift && !ctrl && !alt && crate::sem_windows::esconder() {
+        // Win+G: a Game Bar do Windows fica escondida (esconder_telas_windows); não há um painel nosso no lugar
+        st.mac_key_vk = vk;
+        eat(st);
+        return LRESULT(1);
+    }
+    if st.win_down && down && !ctrl && !alt && (vk == VK_OEM_PERIOD.0 as u32 || vk == VK_OEM_1.0 as u32) && crate::emoji_ponte::nosso() {
+        // Win+. / Win+;: o nosso painel de emojis (emoji_ponte.rs; até ele existir, a tecla segue e o Windows abre o dele)
+        if st.mac_key_vk != vk {
+            crate::shell::na_interface(Box::new(crate::emoji_ponte::abrir));
+        }
+        st.mac_key_vk = vk;
+        eat(st);
+        return LRESULT(1);
+    }
     if st.win_down && down && !st.win_combo && vk == 'J' as u32 && !shift && !ctrl && !alt && crate::ilha::ia_on() {
         eat(st);
         crate::ilha::assistente(); // Win+J: a IA da Ilha ouve (pedido de 01/12/2026, "estilo Jarvis"); de novo enquanto ouve, desiste
@@ -782,6 +806,16 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
     if st.cap_key != 0 && vk == st.cap_key && !down {
         st.cap_key = 0; // fim do atalho da Captura de Tela: a tecla solta também é nossa
+        return LRESULT(1);
+    }
+    if is(VK_SNAPSHOT) && down && !st.win_down && !alt && !ctrl && CAPTURA_EXE.load(Ordering::Relaxed) && crate::sem_windows::esconder() {
+        // Print Screen: a nossa Captura de Tela (os controles, como Shift+Cmd+5) no lugar da Ferramenta de Captura do
+        // Windows (esconder_telas_windows; o PrintScreenKeyForSnippingEnabled fica 0). Com Shift: a tela inteira.
+        // Alt+PrtSc (só a janela, na área de transferência) segue para o Windows
+        if st.cap_key != vk {
+            st.cap_key = vk;
+            post(WM_APP_CAPTURA, if shift { 3 } else { 5 }, 0);
+        }
         return LRESULT(1);
     }
     if st.win_down && down && shift && !alt && ['3' as u32, '4' as u32, '5' as u32, 'S' as u32].contains(&vk) && CAPTURA_EXE.load(Ordering::Relaxed) {
@@ -1858,6 +1892,7 @@ pub fn quit(why: &str) {
     }
     if why != "reiniciar" {
         sai_por_inteiro();
+        crate::sem_windows::devolver_tudo(); // os valores do registro de antes (telas do Windows, DontShowUI)
         gestos::sair(); // o touchpad volta a ter o gesto do Windows
         crate::mouse_atalhos::stop();
     }
@@ -2599,6 +2634,8 @@ fn ajustes_mudaram() {
     gestos::sync();
     crate::cantos_tela::sync();
     crate::copiados::sync();
+    crate::sem_windows::sync();
+    crate::falhas::sync();
     crate::mouse_atalhos::reload();
     if !shell::so_dock() && !jogo::ativo() {
         revelar::start();
@@ -2611,6 +2648,11 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     }
     if let Some(r) = menus::vidro_msg(m, w_, l) {
         return r; // menu de contexto de um app nosso pedindo o vidro
+    }
+    if m == crate::paineis::msg_pedido() {
+        // um app nosso pediu o Painel de Cores (no lugar do ChooseColor do Windows)
+        crate::paineis::abrir_direto(HWND(w_.0 as *mut _), l.0 as u32);
+        return LRESULT(0);
     }
     if m == WM_WTSSESSION_CHANGE && matches!(w_.0 as u32, WTS_SESSION_LOCK | WTS_SESSION_UNLOCK) {
         if w_.0 as u32 == WTS_SESSION_LOCK {
@@ -3551,6 +3593,8 @@ pub fn rodar(args: &[String]) -> i32 {
         crate::mydockfinder::start();
         jogo::gancho_posicao(on_win_event, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         crate::configuracoes::iniciar();
+        crate::sem_windows::iniciar(); // telas do Windows escondidas e o DontShowUI (crash_mac)
+        crate::falhas::sync();
         SetTimer(g_msg, 1, 1000, None);
         SetTimer(g_msg, 2, 200, None);
         log!("pronto: {} apps no Dock", apps::list().len());

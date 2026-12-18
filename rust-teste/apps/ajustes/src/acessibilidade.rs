@@ -738,6 +738,7 @@ fn colorref_to_rgb(cr: COLORREF) -> u32 {
     (r << 16) | (g << 8) | b
 }
 
+/// só sem o Shell rodando (cor_mac::escolher devolveu false): o ChooseColor do Windows
 fn pick_color(initial_rgb: u32) -> Option<u32> {
     use comum::windows::Win32::UI::Controls::Dialogs::{
         ChooseColorW, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW,
@@ -878,11 +879,18 @@ fn pointer_color_row(label: &'static str, is_outline: bool) -> Row {
     on_click_at(row, move |_p, _rr| {
         let (fill, outline) = current_pointer_colors();
         let cur = if is_outline { outline } else { fill };
-        if let Some(chosen) = pick_color(cur) {
+        // a cor nova vale sobre as cores de quando a resposta chega (o painel do Mac não prende o Ajustes)
+        let aplica = move |chosen: u32| {
+            let (fill, outline) = current_pointer_colors();
             if is_outline {
                 apply_pointer_colors(fill, chosen);
             } else {
                 apply_pointer_colors(chosen, outline);
+            }
+        };
+        if !crate::cor_mac::escolher(cur, Box::new(aplica)) {
+            if let Some(chosen) = pick_color(cur) {
+                aplica(chosen);
             }
         }
     })
