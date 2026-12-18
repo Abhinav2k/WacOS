@@ -999,7 +999,9 @@ pub fn fechar(h: HWND, bar: isize) -> bool {
         return false;
     }
     // "Animações líquidas": fechou no meio da abertura: a foto parte de onde a janela estava crescendo e volta ao ícone
-    let volta = if comum::liquido::ligado() { crate::abrir::interromper(h) } else { None };
+    // (só olha agora: a miniatura sai depois que a foto deu certo; se a foto da janela escondida falhar, o fechar é o de
+    // sempre e a miniatura sai sozinha quando a janela some)
+    let volta = if comum::liquido::ligado() { crate::abrir::agora(h) } else { None };
     let t0 = anim::now();
     let mut an = Anim { h, from: vis, to: vis, start: t0, ..Default::default() };
     if bar & 0x100_0000 != 0 {
@@ -1013,6 +1015,9 @@ pub fn fechar(h: HWND, bar: isize) -> bool {
     let mut layer = Layer::default();
     if !make_layer(&mut layer, h, vis, an.flags, &mut w, &mut hh, &mut bar_c, None) {
         return false;
+    }
+    if volta.is_some() {
+        let _ = crate::abrir::interromper(h); // a foto existe: a miniatura da abertura sai e a foto volta ao ícone
     }
     // o mesmo canto das molduras das janelas (corner_radius da DLL): 16 pt no Tahoe e no Golden Gate, 12 pt no Sequoia;
     // maximizada não tem canto. Se o recorte não der certo, a animação segue sem ele
