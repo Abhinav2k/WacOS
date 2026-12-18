@@ -395,16 +395,35 @@ fn sombra(r: RectF, rad: f32, forte: f32) {
         fill(rf(r.left - k * 0.3, r.top + k * 0.5, r.right + k * 0.3, r.bottom + k), col(0.0, 0.0, 0.0, 0.025 * forte), rad + k);
     }
 }
+/// o aro do Liquid Glass do WacOS (comum::vidro::borda, o mesmo da Central de Controle e dos menus): o fio claro
+/// em volta e o brilho especular nos cantos, que vira para o lado do ponteiro quando ele chega perto (como no macOS 26)
+fn aro_vidro(r: RectF, rad: f32, e: bool, forca: f32) {
+    if r.right - r.left < 4.0 || r.bottom - r.top < 4.0 {
+        return;
+    }
+    let (mx, my) = a().mouse;
+    // (-1, -1): o ponteiro saiu da janela
+    let (lx, ly) = if mx >= 0.0 && my >= 0.0 && in_rect(&inflate(r, 24.0), mx, my) {
+        (((mx - r.left) / (r.right - r.left)).clamp(0.0, 1.0), ((my - r.top) / (r.bottom - r.top)).clamp(0.0, 1.0))
+    } else {
+        (-1.0, -1.0)
+    };
+    let spec = if lx >= 0.0 { 1.25 } else { 1.0 };
+    unsafe {
+        comum::vidro::borda(rt(), r, rad, 1.0, e, forca, true, spec, lx, ly);
+    }
+}
 /// cápsula de vidro (Tahoe e Golden Gate) sobre a barra de cor `fundo`
 fn capsula(r: RectF, fundo: Cor) {
     let rad = (r.bottom - r.top) / 2.0;
     let e = luminancia(fundo) < 0.5;
     match a().tema {
         Tema::Tahoe => {
-            // vidro mais presente: corpo claro, sombra e o contorno especular
+            // Liquid Glass (Safari 26): sombra curta e difusa, corpo claro que deixa passar a cor da barra (a do site),
+            // o aro especular do WacOS e um fio escuro bem fino por fora para separar do fundo
             sombra(r, rad, if e { 2.5 } else { 1.4 });
             fill(r, if e { mistura(fundo, rgb(255, 255, 255, 1.0), 0.13) } else { mistura(fundo, rgb(255, 255, 255, 1.0), 0.85) }, rad);
-            stroke_rect(inflate(r, -0.5), if e { col(1.0, 1.0, 1.0, 0.18) } else { col(1.0, 1.0, 1.0, 0.9) }, rad - 0.5, 1.0);
+            aro_vidro(r, rad, e, 1.0);
             stroke_rect(r, if e { col(0.0, 0.0, 0.0, 0.35) } else { col(0.0, 0.0, 0.0, 0.07) }, rad, 0.5);
         }
         _ => {
@@ -789,6 +808,9 @@ fn campo_endereco(campo: RectF, fundo: Cor, golden: bool) {
             sombra(campo, rad, 1.0);
         }
         fill(campo, cor_fundo_campo, rad);
+        if a().tema == Tema::Tahoe {
+            aro_vidro(campo, rad, true, 0.8);
+        }
     } else if liquid() {
         capsula(campo, fundo);
         cor_fundo_campo = if a().tema == Tema::Tahoe {
@@ -986,7 +1008,8 @@ fn barra_abas_dentro(l: &Layout) {
                     sombra(ab, rr_, 1.0);
                     fill(ab, if e { mistura(fundo, rgb(255, 255, 255, 1.0), 0.16) } else { rgb(255, 255, 255, 1.0) }, rr_);
                     if a().tema == Tema::Tahoe {
-                        stroke_rect(inflate(ab, -0.5), col(1.0, 1.0, 1.0, if e { 0.15 } else { 0.9 }), rr_ - 0.5, 1.0);
+                        // a aba ativa é uma gota de vidro dentro da canaleta
+                        aro_vidro(ab, rr_, e, 0.9);
                     }
                 } else {
                     if quente(&ab) {
@@ -1250,7 +1273,8 @@ fn lateral(l: &Layout) {
         }
         stroke_rect(r, if e { col(1.0, 1.0, 1.0, 0.1) } else { col(0.0, 0.0, 0.0, 0.08) }, rad, 0.5);
         if a().tema == Tema::Tahoe {
-            stroke_rect(inflate(r, -0.75), col(1.0, 1.0, 1.0, if e { 0.12 } else { 0.85 }), rad - 0.75, 1.0);
+            // o painel flutuante de vidro: o mesmo aro especular das cápsulas (forte nos cantos, segue o ponteiro)
+            aro_vidro(r, rad, e, 1.0);
         }
         semaforos(25.75, 0.0);
     } else {
