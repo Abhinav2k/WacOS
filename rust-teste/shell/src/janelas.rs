@@ -712,8 +712,8 @@ fn copias_dir() -> String {
     }
     d
 }
-/// a carregadora (WacOSGancho.dll) entra no gancho com o nome fixo de bin\, sem cópia: ela é a do C++ (determinística,
-/// muda quase nunca) e só lê no mapa qual WacOSWindow usar, então o caminho no gancho é sempre o mesmo e não gasta
+/// a carregadora (WacOSGancho.dll) entra no gancho com o nome fixo de bin\, sem cópia: ela é a de rust-teste\gancho
+/// (determinística, muda quase nunca) e só lê no mapa qual WacOSWindow usar, então o caminho no gancho é sempre o mesmo e não gasta
 /// outro lugar da tabela de ganchos. Presa em algum programa, o WacOSSetup a renomeia para a pasta de antigos e copia a
 /// nova (copy_one), e os programas que já têm a velha continuam com ela, que lê o mesmo mapa.
 fn carregadora(file: &str) -> String {

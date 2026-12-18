@@ -55,7 +55,9 @@ try {
     $perfil = @()
     if (-not $Debug) { $perfil += '--release' }
     if ($alvo) { $perfil += @('--target', $alvo) }
-    & cargo build @perfil --workspace
+    # ARM64: a carregadora do gancho não entra no pacote (ver abaixo), então nem é compilada
+    $fora = @(if ($Arm64) { '--exclude'; 'wacos-gancho' })
+    & cargo build @perfil --workspace @fora
     if ($LASTEXITCODE) { throw 'cargo build (64 bits) falhou' }
     # as DLLs que entram nos programas dos outros: perfil dll (panic = "unwind", o pânico não derruba o programa)
     $pdll = if ($Debug) { @() } else { @('--profile', 'dll') }
@@ -65,6 +67,10 @@ try {
     if (-not $Arm64) {
         & cargo build @pdll --target i686-pc-windows-msvc -p wacos-janelas -p wacos-dialogo
         if ($LASTEXITCODE) { throw 'cargo build da WacOSWindow32.dll falhou' }
+        # a carregadora do gancho de 32 bits (a de 64 sai no build do workspace): perfil release, panic = "abort" (no_std)
+        $prel = @(if (-not $Debug) { '--release' })  # @(...): um item só não vira string (o splat passaria letra por letra)
+        & cargo build @prel --target i686-pc-windows-msvc -p wacos-gancho
+        if ($LASTEXITCODE) { throw 'cargo build da WacOSGancho32.dll falhou' }
     }
 } finally { Pop-Location }
 
@@ -91,13 +97,15 @@ if (-not $Arm64) {
 $ferr = Join-Path $dist 'ferramentas'
 New-Item -ItemType Directory -Force $ferr | Out-Null
 foreach ($n in 'DialogoTeste', 'BandejaTeste', 'MenuTeste', 'perfil', 'svg2png') { Copy-Item (Join-Path $t64 "$n.exe") $ferr -Force }
-# a carregadora do gancho fica a do C++ (determinística, ver memória dll-janelas-build): só é copiada se existir
-# (num worktree o bin\ fica só no checkout principal: procura nele também)
-$principal = Split-Path (git -C $repo rev-parse --path-format=absolute --git-common-dir) -Parent
-foreach ($g in $(if ($Arm64) { @() } else { 'WacOSGancho.dll', 'WacOSGancho32.dll' })) {
-    $c = @("$repo\bin\$g", "$principal\bin\$g") | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($c) { Copy-Item $c $bin -Force } else { Write-Warning "sem $g do C++ (rode build.cmd janelas no repositório principal)" }
+# a carregadora do gancho (rust-teste\gancho, no_std e sem CRT, determinística): WacOSGancho.dll (64 bits) e
+# WacOSGancho32.dll (o mesmo código no alvo i686). No ARM64 o pacote segue sem ela, como antes (o Shell cai no gancho
+# direto pela WacOSWindow.dll quando não acha a carregadora)
+if (-not $Arm64) {
+    Copy-Item (Join-Path $t64 'WacOSGancho.dll') $bin -Force
+    Copy-Item (Join-Path $tgt "i686-pc-windows-msvc\$sai\WacOSGancho.dll") (Join-Path $bin 'WacOSGancho32.dll') -Force
 }
+# num worktree o icones\ completo pode estar só no checkout principal: procura nele também (abaixo)
+$principal = Split-Path (git -C $repo rev-parse --path-format=absolute --git-common-dir) -Parent
 # os papéis de parede interativos do WacOS (Ajustes > Papel de Parede > Interativos do WacOS), dentro de bin\ para o
 # instalador e a atualização levarem junto
 robocopy (Join-Path $aqui 'recursos\papeis') (Join-Path $bin 'papeis') /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
