@@ -1,0 +1,123 @@
+//! "Esconder as telas do Windows" (esconder_telas_windows, padrão ligado; pedido de 18/12/2026: "chega de ver qualquer
+//! coisa do Windows") e "crash_mac" (padrão ligado): valores do registro do usuário (só HKCU, nada da máquina toda)
+//! aplicados pelo Shell ao abrir e quando os ajustes mudam. O valor de antes de cada um fica no ajustes.txt
+//! (antes_<id>; "x" = não existia) e volta exatamente como era quando o ajuste é desligado. Só guarda o de antes de
+//! um valor que o Shell de fato trocou.
+//!  - esconder_telas_windows: a sugestão de janelas do encaixe (Snap Assist) e a barra do encaixe no alto da tela, a
+//!    Game Bar e a gravação em segundo plano (GameDVR), o botão dos Widgets, o Copilot (a política de usuário
+//!    documentada TurnOffWindowsCopilot e o botão), o Print Screen abrindo a Ferramenta de Captura (o PrtSc vai para a
+//!    nossa Captura de Tela pelo gancho do teclado). O Mixer de Volume do Windows (sndvol.exe) fecha ao aparecer e
+//!    abre o menu Som da barra de menus no lugar. O aviso de reinício do Windows Update só tem políticas da máquina
+//!    (HKLM): fica de fora. Os Widgets também só têm política da máquina (Dsh\AllowNewsAndInterests): fica só o botão.
+//!  - crash_mac: Windows Error Reporting\DontShowUI=1, sem o "X parou de funcionar"; o Shell mostra o alerta do Mac
+//!    "X fechou inesperadamente." (falhas.rs).
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+use comum::windows::core::*;
+use comum::windows::Win32::Foundation::*;
+use comum::windows::Win32::System::Registry::*;
+use comum::windows::Win32::UI::Accessibility::*;
+use comum::windows::Win32::UI::WindowsAndMessaging::*;
+use comum::*;
+
+use crate::{apps, log, menubar, shell, som};
+
+struct Reg {
+    /// a chave do valor de antes no ajustes.txt: antes_<id>
+    id: &'static str,
+    chave: &'static str,
+    nome: &'static str,
+    valor: u32,
+}
+const CRASH: [Reg; 1] = [Reg { id: "wer_dontshowui", chave: "Software\\Microsoft\\Windows\\Windows Error Reporting", nome: "DontShowUI", valor: 1 }];
+
+/// lido no sync (o gancho do teclado não lê ajustes)
+static ESCONDER: AtomicBool = AtomicBool::new(false);
+
+pub fn esconder_ligado() -> bool {
+    shell::setting("esconder_telas_windows", "1") == "1"
+}
+pub fn crash_ligado() -> bool {
+    shell::setting("crash_mac", "1") == "1"
+}
+/// para o gancho do teclado: o PrtSc vai para a nossa Captura e o Win+G (Game Bar) é engolido
+pub fn esconder() -> bool {
+    ESCONDER.load(Ordering::Relaxed)
+}
+
+fn ler(chave: &str, nome: &str) -> Option<u32> {
+    let mut v = 0u32;
+    let mut cb = 4u32;
+    let (k, n) = (wz(chave), wz(nome));
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, pc(&k), pc(&n), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut cb)).ok().ok()? };
+    Some(v)
+}
+fn gravar(chave: &str, nome: &str, v: u32) -> bool {
+    let (k, n) = (wz(chave), wz(nome));
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, pc(&k), pc(&n), REG_DWORD.0, Some(&v as *const _ as *const _), 4).is_ok() }
+}
+fn apagar(chave: &str, nome: &str) {
+    let (k, n) = (wz(chave), wz(nome));
+    unsafe {
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, pc(&k), pc(&n));
+    }
+}
+/// liga (grava o valor, guardando o de antes) ou desliga (devolve o de antes); true se mudou algo no registro
+fn aplica(lista: &[Reg], on: bool) -> bool {
+    let mut mudou = false;
+    for r in lista {
+        let k = format!("antes_{}", r.id);
+        let antes = shell::setting(&k, "");
+        if on {
+            let atual = ler(r.chave, r.nome);
+            if atual == Some(r.valor) {
+                continue;
+            }
+            if gravar(r.chave, r.nome, r.valor) {
+                if antes.is_empty() {
+                    shell::set_setting(&k, &atual.map(|v| v.to_string()).unwrap_or_else(|| "x".into()));
+                }
+                log!("sem_windows: {}\\{} = {} (antes: {:?})", r.chave, r.nome, r.valor, atual);
+                mudou = true;
+            } else {
+                log!("sem_windows: {}\\{} não pôde ser gravado; fica como está", r.chave, r.nome);
+            }
+        } else if !antes.is_empty() {
+            if antes == "x" {
+                apagar(r.chave, r.nome);
+            } else if let Ok(v) = antes.parse::<u32>() {
+                gravar(r.chave, r.nome, v);
+            }
+            shell::set_setting(&k, "");
+            log!("sem_windows: {}\\{} devolvido ({antes})", r.chave, r.nome);
+            mudou = true;
+        }
+    }
+    mudou
+}
+/// o Explorador e os outros releem a barra de tarefas e as políticas (numa thread: o broadcast pode demorar)
+fn avisa() {
+    std::thread::spawn(|| unsafe {
+        for t in ["TraySettings", "Policy", "WindowsThemeElement"] {
+            let w = wz(t);
+            let mut r = 0usize;
+            let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w.as_ptr() as isize), SMTO_ABORTIFHUNG, 2000, Some(&mut r));
+        }
+    });
+}
+/// na partida e quando o ajustes.txt muda
+pub fn sync() {
+    if shell::foto() {
+        return;
+    }
+    let esc = esconder_ligado();
+    ESCONDER.store(esc, Ordering::Relaxed);
+    aplica(&CRASH, crash_ligado());
+}
+
+/// na partida: aplica os valores
+pub fn iniciar() {
+    sync();
+}

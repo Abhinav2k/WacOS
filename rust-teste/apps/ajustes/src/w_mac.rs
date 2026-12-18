@@ -565,6 +565,7 @@ pub fn janelas_windows_mac() -> Group {
         flag_ajuste("Propriedades dos arquivos", "propriedades_mac", "1", "Abre o Obter Informações do Finder"),
         flag_ajuste("Cores", "cores_mac", "1", "O Painel de Cores do Mac no lugar da janela Cor"),
         flag_ajuste("Fontes", "fontes_mac", "1", "O Painel de Fontes do Mac no lugar da janela Fonte"),
+        flag_ajuste("Apps que fecham inesperadamente", "crash_mac", "1", "O alerta do Mac no lugar do \"parou de funcionar\" do Windows"),
     ], "Janelas do Windows no visual do Mac", "Ficam de fora no tema Leopard.")
 }
 

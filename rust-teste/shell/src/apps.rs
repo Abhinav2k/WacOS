@@ -314,7 +314,7 @@ pub fn relabel() {
     }
 }
 /// nome amigável do programa (descrição do arquivo), ou o nome do .exe
-fn exe_name(exe: &str) -> String {
+pub fn exe_name(exe: &str) -> String {
     let o = our_name(exe);
     if !o.is_empty() {
         return o;

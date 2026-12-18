@@ -2599,6 +2599,8 @@ fn ajustes_mudaram() {
     gestos::sync();
     crate::cantos_tela::sync();
     crate::copiados::sync();
+    crate::sem_windows::sync();
+    crate::falhas::sync();
     crate::mouse_atalhos::reload();
     if !shell::so_dock() && !jogo::ativo() {
         revelar::start();
@@ -3556,6 +3558,8 @@ pub fn rodar(args: &[String]) -> i32 {
         crate::mydockfinder::start();
         jogo::gancho_posicao(on_win_event, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         crate::configuracoes::iniciar();
+        crate::sem_windows::iniciar(); // telas do Windows escondidas e o DontShowUI (crash_mac)
+        crate::falhas::sync();
         SetTimer(g_msg, 1, 1000, None);
         SetTimer(g_msg, 2, 200, None);
         log!("pronto: {} apps no Dock", apps::list().len());
