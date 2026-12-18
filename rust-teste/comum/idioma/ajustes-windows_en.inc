@@ -107,6 +107,8 @@
 { L"Sincronizar o relógio agora", L"Sync clock now" },
 { L"Compatibilidade por app", L"Per-app compatibility" },
 { L"Usar animações nativas", L"Use native window animations" },
+{ L"Executar o Shell como administrador", L"Run the shell as administrator" },
+{ L"Vale na próxima abertura. Atalhos em apps elevados precisam da tarefa WacOS-Admin. Com a opção desligada, abra o WacOS pelo Menu Iniciar normal.", L"Applies the next time WacOS opens. Shortcuts over elevated apps require the WacOS-Admin task. With this off, open WacOS from the standard Start menu." },
 { L"Usar menus nativos sem o vidro do WacOS", L"Use native menus without WacOS glass" },
 { L"As exceções valem para todos os programas com o mesmo nome de arquivo. Os botões do Mac têm uma lista separada.", L"Exceptions apply to every program with the same file name. Mac buttons have a separate list." },
 { L"Sincronizar", L"Sync" },

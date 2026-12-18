@@ -1173,6 +1173,9 @@ fn general_page(personal: bool) -> Page {
     p.groups.push(g(padrao, "Apps Padrão", ""));
     p.groups.push(g(vec![
         toggle("Abrir ao entrar no Windows", shell_auto_start_cached, set_shell_auto_start_async, ""),
+        toggle("Executar o Shell como administrador", || setting("executar_admin", "0") == "1", |on| {
+            set_setting("executar_admin", if on { "1" } else { "0" });
+        }, "Vale na próxima abertura. Atalhos em apps elevados precisam da tarefa WacOS-Admin. Com a opção desligada, abra o WacOS pelo Menu Iniciar normal."),
         toggle("Manter o Finder pronto em segundo plano", || setting("finder_reserva", "1") == "1", |on| set_setting("finder_reserva", if on { "1" } else { "0" }), "Desative para liberar a memória da janela de reserva. As pastas podem demorar mais para abrir."),
         // pedido no Discord (04/12): cada pasta abre na visão em que foi deixada (o Finder lê na hora)
         toggle("Lembrar a visão de cada pasta no Finder", || setting("finder_vista_por_pasta", "0") == "1", |on| set_setting("finder_vista_por_pasta", if on { "1" } else { "0" }), "Ícones, lista, colunas ou galeria, por pasta. As pastas sem escolha abrem na visão padrão."),

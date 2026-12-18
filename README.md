@@ -201,7 +201,11 @@ If the fonts, alert sounds or Tahoe cursor are missing (for example, in a packag
 sounds from [extratone/macOSsystemsounds](https://github.com/extratone/macOSsystemsounds), and the cursor from its
 DeviantArt page, which you download yourself.
 
-WacOS installs for your user only (no administrator rights) in `%LOCALAPPDATA%\Programs\WacOS`.
+WacOS installs per user in `%LOCALAPPDATA%\Programs\WacOS`. To use the shell with standard user rights,
+turn off **Run the shell as administrator** in System Settings → General, then exit and open WacOS from Start.
+When launching from a standard user session, `WacOSShell.exe --sem-admin` also skips automatic elevation for that launch.
+Windows reserves global keyboard hooks over elevated apps for elevated processes. The optional **WacOS-Admin**
+scheduled task enables that integration. Windows may also prompt separately if you enable DWM window corners.
 Everything it changes is logged in `instalacao.log` there. To uninstall, use **Settings > Apps > Installed apps >
 WacOS > Uninstall** (or open `WacOSSetup.exe` again). The old `instalar.cmd` / `desinstalar.cmd` scripts are still in
 the package for advanced use.
