@@ -1964,8 +1964,24 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
                     // balança uns 2 graus, cada um no seu ritmo (no novo, desacelera no fim até parar)
                     let tt = ((now - if st.jiggle { st.jiggle_at } else { st.novos_at }) / 1000.0) as f32;
                     let amp = if st.jiggle { 2.0 } else { 2.0 * ((5.0 - tt) / 0.5).clamp(0.0, 1.0) };
+                    // "Animações líquidas": o tremor entra numa mola BOUNCY do rust-glass (0,48 / 0,68), passando um pouco
+                    let amp = if st.jiggle && comum::liquido::ligado() { amp * anim::spring(tt, 0.48, 0.68) } else { amp };
                     let ang = amp * (tt * 6.2832 * 3.4 + k as f32 * 1.7).sin();
                     dc.SetTransform(&mat::mul(&mat::rot(ang, c.x, c.y), &zb));
+                }
+                // "Animações líquidas": o ícone apertado incha e estica para o dedo (PressEffect do rust-glass)
+                let mut volta_t = None;
+                if comum::liquido::ligado() && !st.jiggle && pg == st.page {
+                    if let Some((gl, _)) = comum::kit::aperto_em_vidro(&rt, dr) {
+                        if (gl.right - gl.left - art).abs() > 0.05 || (gl.left - dr.left).abs() > 0.05 {
+                            let mut zz = mat::ident();
+                            dc.GetTransform(&mut zz);
+                            let (sx, sy) = ((gl.right - gl.left) / art.max(1.0), (gl.bottom - gl.top) / art.max(1.0));
+                            let m = mat::mul(&mat::scale(sx, sy, c.x, c.y), &mat::trans((gl.left + gl.right) / 2.0 - c.x, (gl.top + gl.bottom) / 2.0 - c.y));
+                            dc.SetTransform(&mat::mul(&m, &zz));
+                            volta_t = Some(zz);
+                        }
+                    }
                 }
                 if let Some(b) = bmp(&rt, ai) {
                     // PR #518 (Enesuygurs): tremendo, a tela inteira é redesenhada a cada quadro e o cúbico de alta
@@ -1989,6 +2005,9 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
                 if idx as i32 == st.press {
                     br.SetColor(&col(0.0, 0.0, 0.0, 0.35));
                     dc.FillRoundedRectangle(&comum::rr(dr, art * 0.2, art * 0.2), &br);
+                }
+                if let Some(zz) = volta_t {
+                    dc.SetTransform(&zz);
                 }
                 let lr = rf(c.x - g.step / 2.0 + 6.0, c.y + 57.0 * g.k, c.x + g.step / 2.0 - 6.0, c.y + 77.0 * g.k);
                 let nome = nome_de(&st.all[ai]);
