@@ -107,6 +107,8 @@
 { L"Usar o formato de 24 horas", L"使用 24 小時制" },
 { L"Compatibilidade por app", L"個別 App 相容性" },
 { L"Usar animações nativas", L"使用系統原生視窗動畫" },
+{ L"Executar o Shell como administrador", L"以系統管理員身分執行桌面殼層" },
+{ L"Vale na próxima abertura. Atalhos em apps elevados precisam da tarefa WacOS-Admin. Com a opção desligada, abra o WacOS pelo Menu Iniciar normal.", L"下次啟動 WacOS 時生效。在系統管理員應用程式中使用快速鍵需要 WacOS-Admin 工作。關閉後，從一般開始功能表啟動 WacOS。" },
 { L"Usar menus nativos sem o vidro do WacOS", L"使用原生選單，停用 WacOS 選單玻璃效果" },
 { L"As exceções valem para todos os programas com o mesmo nome de arquivo. Os botões do Mac têm uma lista separada.", L"例外設定適用於檔名相同的所有程式。Mac 視窗按鈕可單獨設定。" },
 { L"Sincronizar o relógio agora", L"立即同步時鐘" },

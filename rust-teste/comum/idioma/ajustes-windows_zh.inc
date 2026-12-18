@@ -107,6 +107,8 @@
 { L"Sincronizar o relógio agora", L"立即同步时钟" },
 { L"Compatibilidade por app", L"单个应用兼容性" },
 { L"Usar animações nativas", L"使用系统原生窗口动画" },
+{ L"Executar o Shell como administrador", L"以管理员身份运行桌面外壳" },
+{ L"Vale na próxima abertura. Atalhos em apps elevados precisam da tarefa WacOS-Admin. Com a opção desligada, abra o WacOS pelo Menu Iniciar normal.", L"下次启动 WacOS 时生效。在管理员应用中使用快捷键需要 WacOS-Admin 任务。关闭后，从普通开始菜单启动 WacOS。" },
 { L"Usar menus nativos sem o vidro do WacOS", L"使用原生菜单，禁用 WacOS 菜单玻璃效果" },
 { L"As exceções valem para todos os programas com o mesmo nome de arquivo. Os botões do Mac têm uma lista separada.", L"例外设置适用于文件名相同的所有程序。Mac 窗口按钮可单独设置。" },
 { L"Sincronizar", L"同步" },

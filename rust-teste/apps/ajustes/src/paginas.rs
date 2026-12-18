@@ -917,6 +917,23 @@ fn shell_auto_start_cached() -> bool {
     }
     AUTO_START.load(Ordering::SeqCst) == 1
 }
+/// a tarefa WacOS-Admin existe? Lido uma vez numa thread, como o AUTO_START (o schtasks não roda no desenho)
+static ADMIN_TASK: AtomicI32 = AtomicI32::new(-1); // -1 não lido, -2 lendo, 0/1
+fn admin_task_cached() -> bool {
+    if crate::modo_foto() {
+        return false;
+    }
+    if ADMIN_TASK.compare_exchange(-1, -2, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+        std::thread::spawn(|| {
+            let tem = run_hidden("schtasks.exe /Query /TN WacOS-Admin", 5000) == 0;
+            ADMIN_TASK.store(tem as i32, Ordering::SeqCst);
+            if tem {
+                rebuild();
+            }
+        });
+    }
+    ADMIN_TASK.load(Ordering::SeqCst) == 1
+}
 fn set_shell_auto_start_async(on: bool) {
     AUTO_START.store(on as i32, Ordering::SeqCst);
     std::thread::spawn(move || {
@@ -1175,7 +1192,7 @@ fn general_page(personal: bool) -> Page {
     .collect();
     padrao.splice(apos..apos, abrir_com);
     p.groups.push(g(padrao, "Apps Padrão", ""));
-    p.groups.push(g(vec![
+    let mut wacos = vec![
         toggle("Abrir ao entrar no Windows", shell_auto_start_cached, set_shell_auto_start_async, ""),
         toggle("Manter o Finder pronto em segundo plano", || setting("finder_reserva", "1") == "1", |on| set_setting("finder_reserva", if on { "1" } else { "0" }), "Desative para liberar a memória da janela de reserva. As pastas podem demorar mais para abrir."),
         // pedido no Discord (04/12): cada pasta abre na visão em que foi deixada (o Finder lê na hora)
@@ -1204,7 +1221,15 @@ fn general_page(personal: bool) -> Page {
         button("Reiniciar o WacOS", "Reiniciar", shell_reiniciar, "Fecha e abre de novo a barra de menus, o Dock, a mesa e o vidro, sem sair do Windows. Os seus apps continuam abertos."),
         button("Alternar entre Windows e WacOS", "Alternar agora", alternar_desktop, "Fecha ou abre o Shell nesta sessão, sem alterar a inicialização."),
         button("Parar de usar o WacOS", "Desligar…", turn_shell_off, "Fecha o Shell e devolve a barra de tarefas e o Explorador do Windows"),
-    ], "WacOS", "Só o Dock e a barra de menus: a área de trabalho, as pastas, o Alt+Tab, a tecla Windows, a captura de tela e as barras de título ficam com o Windows."));
+    ];
+    // só com a tarefa WacOS-Admin instalada (sem ela o Shell não tem como se elevar), ou se já estava ligado (para
+    // poder desligar)
+    if setting("executar_admin", "0") == "1" || admin_task_cached() {
+        wacos.insert(1, toggle("Executar o Shell como administrador", || setting("executar_admin", "0") == "1", |on| {
+            set_setting("executar_admin", if on { "1" } else { "0" });
+        }, "Vale na próxima abertura. Atalhos em apps elevados precisam da tarefa WacOS-Admin. Com a opção desligada, abra o WacOS pelo Menu Iniciar normal."));
+    }
+    p.groups.push(g(wacos, "WacOS", "Só o Dock e a barra de menus: a área de trabalho, as pastas, o Alt+Tab, a tecla Windows, a captura de tela e as barras de título ficam com o Windows."));
     p.groups.push(crate::backup::group());
     let _ = set_shell_do_windows;
     p
