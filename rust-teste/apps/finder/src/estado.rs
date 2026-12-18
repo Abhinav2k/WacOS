@@ -304,6 +304,7 @@ pub struct S {
     pub path_bar: bool,
     /// issue #302: Enter abre o item, F2 renomeia (como no Explorador); padrão: Enter renomeia, como no Mac
     pub enter_abre: bool,
+    pub browse_zip: bool,
     /// Alt segurado revela a barra de caminho por um instante (Option no Mac, issue #152)
     pub alt_path: bool,
     pub path_bar_user: bool,
@@ -525,6 +526,7 @@ pub fn init(f: Fonts, ui_family: String, icon_family: String, body_weight: DWRIT
         fmt_cache: HashMap::new(),
         path_bar: false,
         enter_abre: false,
+        browse_zip: false,
         alt_path: false,
         path_bar_user: false,
         path_segs: Vec::new(),

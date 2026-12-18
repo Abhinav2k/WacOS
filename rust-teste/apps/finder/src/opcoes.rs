@@ -173,6 +173,7 @@ pub fn save_options() {
     l.push(format!("calcFolderSizes={}", b(s.calc_folder_sizes)));
     l.push(format!("gitBadges={}", b(s.git_badges)));
     l.push(format!("asyncFileOps={}", b(s.async_file_ops)));
+    l.push(format!("browseZip={}", b(s.browse_zip)));
     l.push(format!("lateralNuvem={}\nlateralLocais={}\nlateralEtiquetas={}", b(s.side_cloud), b(s.side_drives), b(s.side_tags)));
     if s.group_dl >= 0 {
         l.push(format!("grupoDownloads={}", s.group_dl));
@@ -208,6 +209,7 @@ fn rect_of(v: &str) -> Option<RECT> {
     (n.len() == 4).then(|| RECT { left: n[0], top: n[1], right: n[2], bottom: n[3] })
 }
 pub fn load_options() {
+    s().browse_zip = false;
     for line in app2d::read_lines(&options_file()) {
         let Some((k, val)) = line.split_once('=') else { continue };
         let v: f64 = val.trim().parse().unwrap_or(0.0);
@@ -245,6 +247,7 @@ pub fn load_options() {
             "calcFolderSizes" => s.calc_folder_sizes = v != 0.0,
             "gitBadges" => s.git_badges = v != 0.0,
             "asyncFileOps" => s.async_file_ops = v != 0.0,
+            "browseZip" => s.browse_zip = v != 0.0,
             "lateralNuvem" => s.side_cloud = v != 0.0,
             "lateralLocais" => s.side_drives = v != 0.0,
             "lateralEtiquetas" => s.side_tags = v != 0.0,
