@@ -1814,7 +1814,21 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
     // "Animações líquidas": o campo de busca e as categorias são vidro do rust-glass (as categorias com o toque)
     let liq = tahoe && comum::liquido::ligado();
     if tahoe {
-        if !(liq && comum::kit::vidro_liquido(&rt, sr, rad, true, comum::liquido::Material::REGULAR, false)) {
+        // o fundo de verdade (o papel de parede desfocado do Launchpad, sem o zoom da entrada): o campo pode estar dentro
+        // da camada do fade, onde o shader não enxerga o alvo
+        let fundo_bmp = st.backdrop.clone();
+        let (zw, zh, zz) = (g.w, g.h, z);
+        let mut fundo = |d: &ID2D1DeviceContext| {
+            if let Some(b) = &fundo_bmp {
+                let mut t = mat::ident();
+                d.GetTransform(&mut t);
+                d.SetTransform(&mat::mul(&mat::scale(1.0 / zz, 1.0 / zz, zw / 2.0, zh / 2.0), &t));
+                d.DrawBitmap(b, Some(&rf(0.0, 0.0, zw, zh)), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None);
+                d.SetTransform(&t);
+            }
+        };
+        let f_: Option<&mut dyn FnMut(&ID2D1DeviceContext)> = if fundo_bmp.is_some() { Some(&mut fundo) } else { None };
+        if !(liq && comum::kit::vidro_liquido_fundo(&rt, sr, rad, true, comum::liquido::Material::REGULAR, false, f_)) {
             liquid::tile(&rt, sr, rad, true, 1.2);
         }
         for (i, cr) in cat_rects(g).iter().enumerate() {

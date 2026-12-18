@@ -793,6 +793,11 @@ pub unsafe fn aperto_em_vidro(rt: &ID2D1RenderTarget, r: RectF) -> Option<(RectF
 /// tocou: PressEffect) quando `aperta`, e o claro/escuro do tema. No alvo do Direct3D lê o que já está desenhado; no
 /// HwndRenderTarget o vidro sobre a cor da janela (guardado enquanto não muda). false = não deu (o desenho de sempre)
 pub unsafe fn vidro_liquido(rt: &ID2D1RenderTarget, r: RectF, rad: f32, escuro: bool, m: crate::liquido::Material, aperta: bool) -> bool {
+    vidro_liquido_fundo(rt, r, rad, escuro, m, aperta, None)
+}
+/// `vidro_liquido` com o fundo de verdade desenhado por quem chama (no contexto que recebe, nas coordenadas do alvo):
+/// para vidro dentro de camadas do D2D ou em janelas que não têm o que está atrás no próprio alvo
+pub unsafe fn vidro_liquido_fundo(rt: &ID2D1RenderTarget, r: RectF, rad: f32, escuro: bool, m: crate::liquido::Material, aperta: bool, mut fundo: Option<&mut dyn FnMut(&ID2D1DeviceContext)>) -> bool {
     use crate::liquido::{Corner, Entrada, Vidro};
     if crate::liquido_gpu::falhou() || r.right - r.left < 4.0 || r.bottom - r.top < 4.0 {
         return false;
@@ -834,10 +839,19 @@ pub unsafe fn vidro_liquido(rt: &ID2D1RenderTarget, r: RectF, rad: f32, escuro: 
     crate::liquido_gpu::base(if escuro { [30.0 / 255.0, 30.0 / 255.0, 32.0 / 255.0] } else { [246.0 / 255.0, 246.0 / 255.0, 247.0 / 255.0] });
     if let Ok(dc) = windows::core::Interface::cast::<ID2D1DeviceContext>(rt) {
         if crate::liquido_gpu::disponivel(&dc) {
-            let ok = crate::liquido_gpu::desenhar(&dc, &g, crate::liquido_gpu::Fundo::Alvo, 0);
+            let f = match fundo.as_mut() {
+                Some(f) => crate::liquido_gpu::Fundo::Desenhar(*f),
+                None => crate::liquido_gpu::Fundo::Alvo,
+            };
+            let ok = crate::liquido_gpu::desenhar(&dc, &g, f, 0);
             crate::liquido_gpu::base([0.0; 3]);
             return ok;
         }
+    }
+    if let Some(f) = fundo {
+        let ok = crate::liquido_gpu::desenhar_sem_d3d(rt, &g, f);
+        crate::liquido_gpu::base([0.0; 3]);
+        return ok;
     }
     let ok = crate::liquido_gpu::desenhar_sem_d3d_parado(rt, &g);
     crate::liquido_gpu::base([0.0; 3]);
