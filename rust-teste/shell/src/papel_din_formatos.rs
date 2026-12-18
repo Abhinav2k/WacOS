@@ -208,10 +208,6 @@ pub fn bibliotecas_steam() -> Vec<String> {
     }
     steams
 }
-/// as pastas do Workshop do Wallpaper Engine (steamapps\workshop\content\431960) que existem
-pub fn pastas_workshop() -> Vec<String> {
-    bibliotecas_steam().into_iter().map(|s| format!("{s}\\steamapps\\workshop\\content\\431960")).filter(|p| std::path::Path::new(p).is_dir()).collect()
-}
 pub fn projetos_instalados() -> Vec<(String, String, String)> {
     let mut pastas: Vec<String> = Vec::new();
     let steams = bibliotecas_steam();

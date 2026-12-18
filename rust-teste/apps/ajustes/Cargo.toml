@@ -14,5 +14,4 @@ path = "src/main.rs"
 comum = { package = "wacos-comum", path = "../../comum" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-webview2-com = "0.33" # Papel de Parede > Wallpaper Engine Space (site_papeis.rs)
 windows-core = "0.58"

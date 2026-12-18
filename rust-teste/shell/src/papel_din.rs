@@ -418,9 +418,6 @@ struct Config {
     escuro: bool,
     lat: f64,
     lon: f64,
-    /// esperando o Steam baixar um papel do Workshop (Ajustes > Wallpaper Engine Space): "novo:<unix>" = o próximo que
-    /// aparecer depois dessa hora; "<id>:<unix>" = aquele item
-    espera: String,
 }
 struct Ctrl {
     cfg: Option<Config>,
@@ -475,7 +472,6 @@ fn ler_config() -> Config {
         pausar_cobertura: shell::setting("papel_dinamico_pausar_cobertura", "1") != "0",
         pausar_economia: shell::setting("papel_dinamico_pausar_economia", "1") != "0",
         pausado: shell::setting("papel_dinamico_pausado", "0") == "1",
-        espera: shell::setting("papel_dinamico_espera", "").trim().to_string(),
         escuro: crate::ui::dark(),
         lat: num("tempoLat").unwrap_or(0.0),
         // sem cidade no Tempo: a longitude sai do fuso horário (15° por hora)
@@ -704,8 +700,6 @@ fn iniciar_motor() -> bool {
 }
 fn ajustar_timer(ms: u32) {
     let st = ctrl();
-    // esperando um download do Workshop: confere a cada 3 s
-    let ms = if st.cfg.as_ref().is_some_and(|c| !c.espera.is_empty()) { if ms == 0 { 3000 } else { ms.min(3000) } } else { ms };
     if st.timer_ms == ms {
         return;
     }
@@ -737,9 +731,6 @@ fn desejado(c: &Config, falhou: bool) -> Estado {
 pub fn tique() {
     let st = ctrl();
     let Some(c) = st.cfg.clone() else { return };
-    if !c.espera.is_empty() && espera_workshop(&c.espera) {
-        return; // virou o papel novo: os ajustes mudaram e o tique já rodou de novo
-    }
     let tipo = st.fonte.as_ref().map(|f| f.tipo);
     // o motor saiu (dormiu, desistiu ou caiu)
     if let Some(ch) = st.filho.as_mut() {
@@ -822,76 +813,6 @@ pub fn tique() {
     // pausado no Ajustes ou desistiu, e já sem motor: nada a conferir até os ajustes mudarem
     let parado_de_vez = (c.pausado || st.falhou) && st.filho.is_none();
     ajustar_timer(if parado_de_vez { 0 } else if st.filho.is_some() { 500 } else { 1000 });
-}
-/// o Steam terminou de baixar o papel pedido? Vira o papel dinâmico (true). Desiste depois de 1 hora
-fn espera_workshop(e: &str) -> bool {
-    let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let (alvo, desde) = match e.rsplit_once(':') {
-        Some((a, t)) => (a.to_string(), t.parse::<u64>().unwrap_or(agora)),
-        None => (e.to_string(), agora),
-    };
-    if agora.saturating_sub(desde) > 3600 {
-        log!("papel dinâmico: 1 hora esperando o Steam baixar {alvo}; desisti");
-        shell::set_setting("papel_dinamico_espera", "");
-        ajustes_mudaram();
-        return false;
-    }
-    let Some(p) = achar_baixado(&alvo, desde, &fmt::pastas_workshop()) else { return false };
-    log!("papel dinâmico: o Steam baixou {p}; vira o papel de parede");
-    shell::set_setting("papel_dinamico", &p);
-    shell::set_setting("papel_dinamico_espera", "");
-    ajustes_mudaram();
-    true
-}
-/// o item pedido (ou "novo": o mais novo criado depois de `desde`) já baixado e completo numa das pastas do Workshop
-fn achar_baixado(alvo: &str, desde: u64, pastas: &[String]) -> Option<String> {
-    let pronto = |p: &str| std::path::Path::new(&format!("{p}\\project.json")).exists() && fmt::resolver(p).is_ok();
-    let mut achado: Option<String> = None;
-    for w in pastas {
-        if alvo == "novo" {
-            // o que apareceu depois do pedido (o Steam cria a pasta quando o download termina)
-            let Ok(rd) = std::fs::read_dir(&w) else { continue };
-            let mut melhor: Option<(u64, String)> = None;
-            for d in rd.filter_map(|x| x.ok()) {
-                let t = d.metadata().and_then(|m| m.created()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|x| x.as_secs()).unwrap_or(0);
-                let p = d.path().to_string_lossy().into_owned();
-                if t + 5 >= desde && pronto(&p) && melhor.as_ref().map_or(true, |m| t > m.0) {
-                    melhor = Some((t, p));
-                }
-            }
-            if let Some((_, p)) = melhor {
-                achado = Some(p);
-            }
-        } else {
-            let p = format!("{w}\\{alvo}");
-            if pronto(&p) {
-                achado = Some(p);
-            }
-        }
-        if achado.is_some() {
-            break;
-        }
-    }
-    achado
-}
-#[cfg(test)]
-mod testes_espera {
-    #[test]
-    fn acha_o_item_baixado_pelo_id_e_o_novo_pela_hora() {
-        let base = std::env::temp_dir().join(format!("wacos-espera-{}", std::process::id()));
-        let ws = base.join("431960");
-        let item = ws.join("3655429099");
-        std::fs::create_dir_all(&item).unwrap();
-        std::fs::write(item.join("clip.gif"), b"GIF89a").unwrap();
-        std::fs::write(item.join("project.json"), r#"{"type":"video","file":"clip.gif","title":"x"}"#).unwrap();
-        let pastas = vec![ws.to_string_lossy().into_owned()];
-        let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-        assert!(super::achar_baixado("3655429099", agora, &pastas).is_some());
-        assert!(super::achar_baixado("111", agora, &pastas).is_none());
-        assert!(super::achar_baixado("novo", agora - 60, &pastas).is_some());
-        assert!(super::achar_baixado("novo", agora + 3600, &pastas).is_none());
-        let _ = std::fs::remove_dir_all(&base);
-    }
 }
 /// HEIC dinâmico: a imagem da hora (ou do Sol, ou do tema); a nova sai num processo à parte
 fn heic_tique(c: &Config) {
@@ -1085,7 +1006,7 @@ pub fn teste(caminho: &str, saida: &str) -> i32 {
         t0.elapsed().as_millis()
     };
     // dentro da tela as janelas de verdade cobrem a área de teste: a pausa por cobertura não vale
-    let base = Config { caminho: caminho.to_string(), som: false, pausar_cobertura: x0 < 0, pausar_economia: false, pausado: false, escuro: false, lat: -23.5, lon: -46.6, espera: String::new() };
+    let base = Config { caminho: caminho.to_string(), som: false, pausar_cobertura: x0 < 0, pausar_economia: false, pausado: false, escuro: false, lat: -23.5, lon: -46.6 };
     aplicar_config(base.clone());
     let Some(tipo) = ctrl().fonte.as_ref().map(|f| f.tipo) else {
         anota!("FALHA: formato não reconhecido: {caminho}");
