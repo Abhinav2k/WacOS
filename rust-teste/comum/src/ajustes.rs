@@ -73,6 +73,34 @@ fn travar(nome: &str, espera_ms: u32) -> io::Result<TravaAjustes> {
     }
 }
 
+/// Runs `f` under an arbitrary named mutex, returning an error if the lock cannot be acquired.
+pub fn com_trava_nomeada<T, F: FnOnce() -> T>(nome: &str, espera_ms: u32, f: F) -> io::Result<T> {
+    let nome: Vec<u16> = nome.encode_utf16().chain(std::iter::once(0)).collect();
+    let h = match unsafe { CreateMutexW(None, false, PCWSTR(nome.as_ptr())) } {
+        Ok(h) => h,
+        Err(e) => {
+            avisar(&format!("trava não criada ({e})"));
+            return Err(io::Error::other(e.to_string()));
+        }
+    };
+    let espera = unsafe { WaitForSingleObject(h, espera_ms) }.0;
+    match espera {
+        0 | 0x80 => {
+            let _trava = TravaAjustes(Some(h));
+            Ok(f())
+        }
+        _ => {
+            let erro = if espera == 0x102 { "outro processo segura a trava".to_string() } else { io::Error::last_os_error().to_string() };
+            unsafe {
+                let _ = CloseHandle(h);
+            }
+            avisar(&format!("sem a trava em {espera_ms} ms ({erro})"));
+            let kind = if espera == 0x102 { io::ErrorKind::TimedOut } else { io::ErrorKind::Other };
+            Err(io::Error::new(kind, erro))
+        }
+    }
+}
+
 /// `%APPDATA%\Shell\ajustes.txt` (o mesmo caminho do Shell). None se a variável não existir.
 pub fn caminho_padrao() -> Option<PathBuf> {
     let appdata = std::env::var_os("APPDATA")?;
