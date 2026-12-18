@@ -1615,7 +1615,8 @@ unsafe fn draw_battery(
         if !accent_outline {
             br.SetColor(&col(fg.r, fg.g, fg.b, 0.55));
         }
-        rt.FillRoundedRectangle(&rr(rf(body.right + 0.5, cy - 2.0, body.right + 3.0, cy + 2.0), 0.8, 0.8), br);
+        // a ponta tem 1,5 x 4 e fica 1 pt depois do contorno, como no print do Mac a 2x
+        rt.FillRoundedRectangle(&rr(rf(body.right + 1.5, cy - 2.0, body.right + 3.0, cy + 2.0), 0.75, 0.75), br);
     } else {
         rt.FillRoundedRectangle(&rr(rf(body.right + 1.4, cy - 2.3, body.right + 3.0, cy + 2.3), 0.8, 0.8), br);
     }
@@ -1956,9 +1957,10 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             rt.DrawRoundedRectangle(&comum::rr(rf(r.left + 1.5, 2.5, r.right - 1.5, hh - 2.5), rad - 0.5, rad - 0.5), &br, 0.8, None);
             return;
         }
-        // Sequoia (prints do Mac): o fundo do item aberto ocupa a altura toda da barra, canto 3
+        // Sequoia (prints do Mac): o fundo do item aberto ocupa a altura toda da barra, canto 4 (medido a 2x no menu da
+        // Bateria aberto)
         br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.20) } else { col(0.0, 0.0, 0.0, 0.10) });
-        rt.FillRoundedRectangle(&comum::rr(rf(r.left, 0.0, r.right, hh), 3.0, 3.0), &br);
+        rt.FillRoundedRectangle(&comum::rr(rf(r.left, 0.0, r.right, hh), 4.0, 4.0), &br);
     };
     let add = |r: RectF, k: Kind, i: i32| {
         lit_now.set(false);
@@ -2362,7 +2364,9 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 let bx = slot(largura_bateria(&tf_n), Kind::Batt, 0, &mut r);
                 // Sequoia: 12 de altura com o contorno (print do Mac)
                 let meia = if tema_seq() { 5.5 } else { 6.0 };
-                let body = rf(bx.left, hh / 2.0 - meia, bx.left + body_width, hh / 2.0 + meia);
+                // Sequoia: o contorno começa na borda da caixa (o traço de 1 pt passa 0,5 do corpo)
+                let x0 = bx.left + if tema_seq() && !inside { 0.5 } else { 0.0 };
+                let body = rf(x0, hh / 2.0 - meia, x0 + body_width, hh / 2.0 + meia);
                 draw_battery(rt, &br, body, fg_or_lit(), battery, inside);
                 if let Some(label) = label {
                     txt(rt, &label, &tf_n, rf(bx.left + icon_width + 4.0, bx.top, bx.right, bx.bottom), &br);
@@ -2985,8 +2989,10 @@ fn render_principal() {
 /// a largura do ícone da bateria no estilo escolhido (o mesmo no desenho e no vão do arrasto)
 fn largura_bateria(tf: &IDWriteTextFormat) -> f32 {
     let estilo = EstiloBateria::ler(&shell::setting(BARRA_BATERIA_ESTILO, ""), liquid::golden());
-    // Sequoia: a ponta vai até 3 pt depois do corpo (draw_battery); a caixa fica justa, como os símbolos
-    let icon_width = (if estilo == EstiloBateria::Interno { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 }) + if tema_seq() { 3.0 } else { 3.5 };
+    // Sequoia: o contorno passa 0,5 do corpo e a ponta vai até 3 pt depois dele (draw_battery): 24,5 de desenho e mais 0,5
+    // à direita, para o fundo do item aberto ficar a 10 e 10,5 do desenho, como no print do Mac a 2x
+    let icon_width = (if estilo == EstiloBateria::Interno { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 })
+        + if tema_seq() && estilo != EstiloBateria::Interno { 4.0 } else if tema_seq() { 3.0 } else { 3.5 };
     if estilo == EstiloBateria::Separado {
         icon_width + 4.0 + ui::text_width(tf, &format!("{}%", s().st.battery.map_or(0, |battery| battery.percent))).ceil()
     } else {
