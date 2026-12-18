@@ -1082,12 +1082,28 @@ fn editando() -> bool {
 fn pn_animando() -> bool {
     let now = anim::now();
     let p = pn();
-    (p.aberta.is_some() && now - p.at < 260.0)
-        || p.fechando.as_ref().is_some_and(|f| now - f.at < 200.0)
+    let liq = comum::liquido::ligado() && !anim::reduce_motion();
+    (p.aberta.is_some() && now - p.at < if liq { 900.0 } else { 260.0 })
+        || p.fechando.as_ref().is_some_and(|f| now - f.at < if liq { 520.0 } else { 200.0 })
         || VOANDO.get().as_ref().is_some_and(|v| now - v.at < VOO_MS + 30.0)
 }
 fn painel_e(now: f64) -> f32 {
     let p = pn();
+    if comum::liquido::ligado() && !anim::reduce_motion() {
+        // "Animações líquidas": a pasta abre e fecha nas molas do popup do rust-glass (0,36 / 0,80 e 0,30 / 0,95)
+        if p.aberta.is_some() {
+            return anim::spring(((now - p.at) / 1000.0) as f32, 0.36, 0.80);
+        } else if let Some(f) = &p.fechando {
+            let t = ((now - f.at) / 1000.0) as f32;
+            let e = f.de_e * (1.0 - anim::spring(t, 0.30, 0.95));
+            if t > 0.5 {
+                p.fechando = None;
+                return 0.0;
+            }
+            return e.max(0.0);
+        }
+        return 0.0;
+    }
     if p.aberta.is_some() {
         if anim::reduce_motion() { 1.0 } else { anim::ease(((now - p.at) / 200.0).clamp(0.0, 1.0) as f32) }
     } else if let Some(f) = &p.fechando {
