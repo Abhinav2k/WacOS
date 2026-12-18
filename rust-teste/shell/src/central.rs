@@ -78,6 +78,8 @@ const T_G: f32 = 12.0;
 const T_CAP: f32 = 64.0;
 const T_BAR: f32 = 64.0;
 const T_EDIT: f32 = 24.0;
+/// do fim do Som ao "Editar Controles": 16 pt (macOS 26: Som termina em 486 e o botão começa em 502)
+const T_EDIT_GAP: f32 = 16.0;
 const T_CELL: f32 = (T_W - 2.0 * T_M - 3.0 * T_G) / 4.0;
 const EDIT_ROWS: i32 = 2;
 // botão do slider (seção 30): 20 × 16 em repouso; apertado cresce para 25 × 20 e vira vidro
@@ -196,7 +198,7 @@ static CTLS: &[Ctl] = &[
     Ctl { id: "organizador", name: "Organizador Visual", cat: "Mesa e Finder", w: 1, h: 1, sym: "proprio.organizador", fb: 0xE7C4 },
     Ctl { id: "espelhar", name: "Espelhar Tela", cat: "Tela e Brilho", w: 1, h: 1, sym: "rectangle.on.rectangle", fb: 0xEC15 },
     Ctl { id: "escuro", name: "Modo Escuro", cat: "Tela e Brilho", w: 1, h: 1, sym: "circle.lefthalf.filled", fb: 0xE793 },
-    Ctl { id: "captura", name: "Captura de Tela", cat: "Captura de Tela", w: 1, h: 1, sym: "camera.fill", fb: 0xE722 },
+    Ctl { id: "captura", name: "Captura de Tela", cat: "Captura de Tela", w: 1, h: 1, sym: "proprio.captura", fb: 0xE722 },
     Ctl { id: "foco", name: "Foco", cat: "Foco", w: 2, h: 1, sym: "moon.fill", fb: 0xE708 },
     Ctl { id: "tela", name: "Tela", cat: "Tela e Brilho", w: 4, h: 1, sym: "sun.max", fb: 0xE706 },
     Ctl { id: "som", name: "Som", cat: "Sons", w: 4, h: 1, sym: "speaker.wave.3.fill", fb: 0xE767 },
@@ -493,7 +495,8 @@ fn panel_w() -> f32 {
 fn panel_h() -> f32 {
     if tahoe() {
         let (_, h) = layout_cc();
-        let base = h + if c().editing { EDIT_ROWS as f32 * (T_CAP + T_G) } else { 0.0 } + T_G + T_EDIT + T_M;
+        // editando, o Mac não mostra o botão embaixo (o OK fica na galeria; Finder-Control-Center-Edit.png)
+        let base = h + if c().editing { EDIT_ROWS as f32 * (T_CAP + T_G) + T_M } else { T_EDIT_GAP + T_EDIT + T_M };
         return if c().detail.is_some() { base.max(T_M + detail_h() + T_M) } else { base };
     }
     M + CONN_H + G + BLOCK + G + BLOCK + G + BLOCK + G + EDIT + M
@@ -1689,6 +1692,34 @@ unsafe fn sym_peso(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, name: &st
         }
         return;
     }
+    // Captura de Tela: o "camera.viewfinder" da Central do macOS 26 (não está entre os SVG de icones\simbolos): a
+    // câmera cheia no meio e os quatro cantos de visor em volta, na camada secundária (01_central_de_controle.png)
+    if name == "proprio.captura" {
+        let (cx, cy, hh) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0, (r.right - r.left).min(r.bottom - r.top));
+        let (h, a, wd) = (hh * 0.5, hh * 0.22, hh * 0.085 + peso * 2.0);
+        let props = D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default() };
+        let ss = ui::d2d().CreateStrokeStyle(&props, None).ok();
+        br.SetColor(&col(cl.r, cl.g, cl.b, cl.a * 0.55));
+        for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let (x0, y0) = (cx + sx * (h - wd / 2.0), cy + sy * (h - wd / 2.0));
+            if let Ok(g) = ui::d2d().CreatePathGeometry() {
+                if let Ok(sk) = g.Open() {
+                    sk.BeginFigure(pt(x0, y0 - sy * a), D2D1_FIGURE_BEGIN_HOLLOW);
+                    sk.AddLines(&[pt(x0, y0), pt(x0 - sx * a, y0)]);
+                    sk.EndFigure(D2D1_FIGURE_END_OPEN);
+                    let _ = sk.Close();
+                    dc.DrawGeometry(&g, br, wd, ss.as_ref());
+                }
+            }
+        }
+        br.SetColor(&cl);
+        let rt: ID2D1RenderTarget = dc.cast().unwrap();
+        let q = hh * 0.31;
+        if !simbolo::draw(&rt, "camera.fill", rf(cx - q, cy - q, cx + q, cy + q), &br.cast().unwrap()) {
+            dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rf(cx - q, cy - q * 0.7, cx + q, cy + q * 0.7), radiusX: q * 0.2, radiusY: q * 0.2 }, br);
+        }
+        return;
+    }
     // Bluetooth e Calculadora: desenhados aqui com a altura e o peso dos símbolos SF (issue #8)
     if name == "proprio.bluetooth" || name == "proprio.calculadora" {
         let (cx, cy, hh) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0, (r.right - r.left).min(r.bottom - r.top));
@@ -1924,6 +1955,11 @@ fn track_color() -> Cor {
     } else {
         col(0xE8 as f32 / 255.0, 0xE8 as f32 / 255.0, 0xE8 as f32 / 255.0, 1.0)
     }
+}
+/// a parte vazia do trilho no Tahoe e no Golden Gate: 25 % de branco por cima do vidro nos dois modos (macOS 26
+/// escuro: 100 sobre 49; macOS 27 claro: 197 sobre 178). O cinza opaco do Sequoia (0x23 no escuro) sumia no vidro
+fn tahoe_track() -> Cor {
+    col(1.0, 1.0, 1.0, 0.25)
 }
 fn motion() -> anim::Panel {
     if c().foto.is_some() {
@@ -2772,7 +2808,7 @@ fn liq_slider(ki: usize, tr_: RectF, v: f32, cy: f32, id: HitId, k_px: f32, piec
     let thumb = liquido::thumb_rect(V2 { x: px, y: cy }, &f, k_px);
     let glass = liquido::thumb_glass(thumb, &f, liquido::Cor4::WHITE, k, l.escuro > 0.5);
     if let Some(p) = pieces.last_mut() {
-        p.camadas.push(backdrop::Camada::Cheio(tr_, th / 2.0, track_color()));
+        p.camadas.push(backdrop::Camada::Cheio(tr_, th / 2.0, tahoe_track()));
         p.camadas.push(backdrop::Camada::Cheio(rf(tr_.left, tr_.top, px.max(tr_.left + th), tr_.bottom), th / 2.0, col(1.0, 1.0, 1.0, 1.0)));
         p.camadas.push(backdrop::Camada::Lente(glass));
     }
@@ -2834,6 +2870,30 @@ fn tahoe_tint() -> Cor {
         col(0.27, 0.27, 0.28, 0.33)
     }
 }
+/// as fontes da Central do Tahoe e do Golden Gate, medidas nas capturas (CONTROL-CENTER.md, "Tipografia"): títulos
+/// em semibold de 12 ("Bluetooth" 57 pt, "Foco" 28, "Not Playing" 67), subtítulos em regular de 11 que quebram em
+/// linhas de 14 pt ("Contatos" 47) e "Editar Controles" em regular de 12 (90 pt). Antes: 13 semibold e 11 medium
+fn tahoe_fmts() -> (IDWriteTextFormat, IDWriteTextFormat, IDWriteTextFormat) {
+    thread_local!(static F: std::cell::RefCell<Option<(IDWriteTextFormat, IDWriteTextFormat, IDWriteTextFormat)>> = const { std::cell::RefCell::new(None) });
+    F.with(|f| {
+        f.borrow_mut()
+            .get_or_insert_with(|| {
+                let t = ui::fmt(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+                let s = ui::fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL);
+                let e = ui::format(12.0, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+                unsafe {
+                    trimming(&t);
+                    let _ = s.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+                    let _ = comum::cjk::quebrar(&s, DWRITE_WORD_WRAPPING_WRAP);
+                    let _ = s.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, 14.0, 11.0);
+                    trimming(&s);
+                    trimming(&e);
+                }
+                (t, s, e)
+            })
+            .clone()
+    })
+}
 #[allow(clippy::too_many_lines)]
 unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pieces: &mut Vec<backdrop::Piece>) {
     let cs = c();
@@ -2879,6 +2939,7 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
     let grow = press_grow();
     let em_foto = cs.foto.is_some();
     let (tf_bold, tf_small, tf_tile) = (cs.tf_bold.clone().unwrap(), cs.tf_small.clone().unwrap(), cs.tf_tile.clone().unwrap());
+    let (tf_title, tf_sub, tf_edit) = tahoe_fmts();
     let rt = rt_of(dc);
     // uma peça de vidro: vidro (Composição; na foto, o fundo desfocado) e contorno (D2D)
     let piece = |mut r: RectF, mut rad: f32, pieces: &mut Vec<backdrop::Piece>| {
@@ -2926,12 +2987,18 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         if on {
             br.SetColor(&col(1.0, 1.0, 1.0, 0.98));
             dc.FillEllipse(&ell(cc, r, r), &br);
+        } else if r <= 24.0 {
+            // o círculo da cápsula desligada (o Foco das capturas) não some: 23 % de branco no escuro (macOS 26: 101
+            // sobre 55) e 15 % de preto no claro (macOS 27: 155 sobre 182)
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.23) } else { col(0.0, 0.0, 0.0, 0.15) });
+            dc.FillEllipse(&ell(cc, r, r), &br);
         }
-        // tamanho do símbolo (pedido do broco no Discord: "the icons are huge"). Medido nas capturas do macOS 26/27:
-        // num botão de 64 o símbolo ocupa ~27 pt (era 0,56 do raio = 36 pt) e no círculo de 36 das cápsulas ~18 pt
-        // (era 23,5); a mesma proporção da galeria do Editar Controles (22 pt num círculo de 52)
-        let s = if r > 24.0 { r * 0.42 } else { r * 0.50 };
-        sym(dc, &br, sy, fb, rf(cc.x - s, cc.y - s, cc.x + s, cc.y + s), if on { on_color } else { wt() });
+        // tamanho do símbolo, como um SF Symbol num tamanho de fonte fixo: os redondos têm a mesma altura e os largos
+        // ficam mais largos. Medido nas capturas do macOS 26/27: no botão de 64 o Modo Escuro tem 22 pt e o
+        // Organizador e o Espelhamento 28 × 20–22 (antes tudo cabia num quadrado de 27); no círculo de 36 das
+        // cápsulas o Wi-Fi tem 19 de largura e o Bluetooth 20 de altura (era um quadrado de 18)
+        let (sw, sh) = if r > 24.0 { (14.0, 11.0) } else { (10.0, 10.0) };
+        sym(dc, &br, sy, fb, rf(cc.x - sw, cc.y - sh, cc.x + sw, cc.y + sh), if on { on_color } else { wt() });
     };
     let hit = |id: HitId, r: RectF, arg: i32| c().hits.push(Hit { id, r, arg });
     let wifi_sub = if st.radio[0] == 0 {
@@ -2955,17 +3022,38 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         let cc = pt(r.left + T_CAP / 2.0, (r.top + r.bottom) / 2.0);
         // círculo de 36 pt dentro da cápsula de 64 (capturas do macOS 26 e 27: 14 pt de folga em cima e embaixo; era 42)
         circle_btn(cc, 18.0, on, sy, fb, on_color);
+        // o texto a 56 pt da borda e até 12 pt do fim (CONTROL-CENTER.md: 140 − 56 − 12 = 72 pt). O subtítulo quebra em
+        // até duas linhas, como o "Apenas / Contatos" e o "Contacts / Only" das capturas, em vez de cortar em "…"; o
+        // bloco título + subtítulo fica no meio da altura (linhas de 16 e 14 pt)
+        let (tx, tr_x) = (r.left + 56.0, r.right - 12.0);
         if sub.is_empty() {
-            text(dc, &br, title, rf(cc.x + 28.0, r.top, r.right - 10.0, r.bottom), &tf_bold, wt());
+            text(dc, &br, title, rf(tx, r.top, tr_x, r.bottom), &tf_title, wt());
         } else {
-            text(dc, &br, title, rf(cc.x + 28.0, cc.y - 16.0, r.right - 10.0, cc.y + 1.0), &tf_bold, wt());
+            let ws = w(sub);
+            let lay = ui::dw().CreateTextLayout(&ws, &tf_sub, (tr_x - tx).max(1.0), 1000.0).ok();
+            let mut m = DWRITE_TEXT_METRICS::default();
+            let linhas = lay.as_ref().map(|l| {
+                let _ = l.GetMetrics(&mut m);
+                m.lineCount.clamp(1, 2)
+            });
+            let n = linhas.unwrap_or(1) as f32;
+            let top = cc.y - (16.0 + 14.0 * n) / 2.0;
+            text(dc, &br, title, rf(tx, top, tr_x, top + 16.0), &tf_title, wt());
+            if let Some(l) = &lay {
+                let _ = l.SetMaxHeight(14.0 * n);
+            }
             // vibrancy (seção 1.2): o texto secundário escuro é "plus-lighter"
+            let cor = if dark { col(1.0, 1.0, 1.0, 0.55) } else { wt2() };
+            br.SetColor(&cor);
             if dark {
                 dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);
-                text(dc, &br, sub, rf(cc.x + 28.0, cc.y + 1.0, r.right - 10.0, cc.y + 16.0), &tf_small, col(1.0, 1.0, 1.0, 0.55));
+            }
+            match &lay {
+                Some(l) => dc.DrawTextLayout(pt(tx, top + 16.0), l, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP),
+                None => text(dc, &br, sub, rf(tx, top + 16.0, tr_x, top + 30.0), &tf_small, cor),
+            }
+            if dark {
                 dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
-            } else {
-                text(dc, &br, sub, rf(cc.x + 28.0, cc.y + 1.0, r.right - 10.0, cc.y + 16.0), &tf_small, wt2());
             }
         }
         hit(btn, rf(cc.x - 22.0, cc.y - 22.0, cc.x + 22.0, cc.y + 22.0), -1);
@@ -2981,58 +3069,84 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         hit(id, rf(cc.x - cr, cc.y - cr, cc.x + cr, cc.y + cr), arg);
     };
     let now_playing = |med: RectF, pieces: &mut Vec<backdrop::Piece>| {
-        piece(med, 30.0, pieces);
-        let art = rf(med.left + 16.0, med.top + 14.0, med.left + 62.0, med.top + 60.0);
+        // canto de 31 pt (medido nas duas capturas: o arco do contorno cabe num círculo de 31–31,5) e capa de 40 pt a
+        // 14 pt da borda e do alto, canto 9 (AX do macOS 26: "Capas de Álbuns" em x+14; macOS 27: quadro vazio de 40)
+        piece(med, 31.0, pieces);
+        let art = rf(med.left + 14.0, med.top + 14.0, med.left + 54.0, med.top + 54.0);
         if c().art.is_some() && st.has_media {
-            draw_art(dc, art, 9.0, 46.0);
+            draw_art(dc, art, 9.0, 40.0);
         } else {
             br.SetColor(&col(1.0, 1.0, 1.0, 0.16));
             dc.FillRoundedRectangle(&comum::rr(art, 9.0, 9.0), &br);
         }
+        // título e artista num bloco de 31 pt a 64 pt do alto (AX: texto em y+64, 31 de altura, 112 de largura);
+        // sem artista o título fica no meio do bloco ("Not Playing" centrado a 79,5 pt no macOS 27)
         let title = if st.has_media && !st.title.is_empty() { st.title.clone() } else { tr("Nada Tocando") };
-        text(dc, &br, &title, rf(med.left + 16.0, med.top + 66.0, med.right - 12.0, med.top + 84.0), &tf_bold, wt());
-        if st.has_media {
-            text(dc, &br, &st.artist, rf(med.left + 16.0, med.top + 84.0, med.right - 12.0, med.top + 100.0), &tf_small, wt2());
+        let (tl, trr) = (med.left + 14.0, med.right - 14.0);
+        if st.has_media && !st.artist.is_empty() {
+            text(dc, &br, &title, rf(tl, med.top + 64.0, trr, med.top + 80.0), &tf_title, wt());
+            text(dc, &br, &st.artist, rf(tl, med.top + 80.0, trr, med.top + 95.0), &tf_small, wt2());
+        } else {
+            text(dc, &br, &title, rf(tl, med.top + 71.5, trr, med.top + 87.5), &tf_title, wt());
         }
-        let (my, mcx) = (med.bottom - 22.0, (med.left + med.right) / 2.0);
+        // os três botões de 30 pt com o centro a 30, 70 e 110 pt da borda e a 111 do alto (AX do macOS 26; no 27 os
+        // mesmos 29/70/111); ◀◀ e ▶▶ de 22 × 12 e o ▶ de 16 × 19 (Finder-Control-Center.png)
+        let (my, mcx) = (med.top + 111.0, (med.left + med.right) / 2.0);
         let ctl = if st.has_media { wt() } else { wt2() };
         // não há "backward.fill" no pacote de símbolos: caía no glifo da Segoe (|◁ vazado), diferente do ▶▶ cheio ao
         // lado (Discord). O "forward.fill" espelhado, como na Ilha e no widget de música.
         let mut old = Matrix3x2::default();
         dc.GetTransform(&mut old);
-        dc.SetTransform(&comum::util::mat::mul(&comum::util::mat::scale(-1.0, 1.0, mcx - 36.0, my), &old));
-        sym(dc, &br, "forward.fill", 0xE893, rf(mcx - 46.0, my - 7.0, mcx - 26.0, my + 7.0), ctl);
+        dc.SetTransform(&comum::util::mat::mul(&comum::util::mat::scale(-1.0, 1.0, mcx - 40.0, my), &old));
+        sym(dc, &br, "forward.fill", 0xE893, rf(mcx - 51.0, my - 6.0, mcx - 29.0, my + 6.0), ctl);
         dc.SetTransform(&old);
-        sym(dc, &br, if st.playing { "pause.fill" } else { "play.fill" }, 0xE768, rf(mcx - 8.0, my - 9.0, mcx + 8.0, my + 9.0), ctl);
-        sym(dc, &br, "forward.fill", 0xE893, rf(mcx + 26.0, my - 7.0, mcx + 46.0, my + 7.0), ctl);
-        hit(HitId::Prev, rf(mcx - 54.0, my - 18.0, mcx - 20.0, my + 18.0), -1);
-        hit(HitId::Play, rf(mcx - 18.0, my - 18.0, mcx + 18.0, my + 18.0), -1);
-        hit(HitId::Next, rf(mcx + 20.0, my - 18.0, mcx + 54.0, my + 18.0), -1);
+        if st.playing {
+            sym(dc, &br, "pause.fill", 0xE768, rf(mcx - 7.0, my - 8.0, mcx + 7.0, my + 8.0), ctl);
+        } else {
+            sym(dc, &br, "play.fill", 0xE768, rf(mcx - 8.0, my - 9.5, mcx + 8.0, my + 9.5), ctl);
+        }
+        sym(dc, &br, "forward.fill", 0xE893, rf(mcx + 29.0, my - 6.0, mcx + 51.0, my + 6.0), ctl);
+        hit(HitId::Prev, rf(mcx - 55.0, my - 15.0, mcx - 25.0, my + 15.0), -1);
+        hit(HitId::Play, rf(mcx - 15.0, my - 15.0, mcx + 15.0, my + 15.0), -1);
+        hit(HitId::Next, rf(mcx + 25.0, my - 15.0, mcx + 55.0, my + 15.0), -1);
     };
     let draw_track = |tr_: RectF, kx: f32| {
-        br.SetColor(&track_color());
-        dc.FillRoundedRectangle(&comum::rr(tr_, 2.5, 2.5), &br);
+        let rr = (tr_.bottom - tr_.top) / 2.0;
+        br.SetColor(&tahoe_track());
+        dc.FillRoundedRectangle(&comum::rr(tr_, rr, rr), &br);
         br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
-        dc.FillRoundedRectangle(&comum::rr(rf(tr_.left, tr_.top, kx.max(tr_.left + 5.0), tr_.bottom), 2.5, 2.5), &br);
+        dc.FillRoundedRectangle(&comum::rr(rf(tr_.left, tr_.top, kx.max(tr_.left + 2.0 * rr), tr_.bottom), rr, rr), &br);
     };
     // Tela e Som: blocos largos com trilho fino e ícone nas duas pontas
     #[allow(clippy::too_many_arguments)]
     let bar = |r: RectF, label: &str, head: HitId, track: HitId, v: f32, sl: &str, fl: u16, sr: &str, fr: u16, output: bool, pieces: &mut Vec<backdrop::Piece>| {
-        piece(r, 26.0, pieces);
-        text(dc, &br, label, rf(r.left + 16.0, r.top + 8.0, r.right - 16.0, r.top + 28.0), &tf_bold, wt());
+        // medidas do AX do macOS 26 (CONTROL-CENTER.md, "Tela e Som"): canto 24 (arco do contorno nas duas
+        // capturas; era 26); rótulo a 16 pt e centrado a 18,5 do alto; trilho de 4 pt centrado a 42 do alto.
+        // Tela: sol pequeno de 16 com o centro a 23, trilho de 36 até 37 do fim, sol grande de 17 a 23,5 do fim.
+        // Som: alto-falante de 10 × 14 em 16–26, trilho de 34 até 77 do fim, alto-falante com ondas de 21 × 16 em
+        // 50–71 do fim e o AirPlay de 26 com o centro a 27 do fim
+        piece(r, 24.0, pieces);
+        text(dc, &br, label, rf(r.left + 16.0, r.top + 10.5, r.right - 16.0, r.top + 26.5), &tf_title, wt());
         hit(head, rf(r.left, r.top, r.right - if output { 50.0 } else { 0.0 }, r.top + 28.0), -1);
-        let (cy, right) = (r.top + 43.0, r.right - if output { 48.0 } else { 16.0 });
-        sym(dc, &br, sl, fl, rf(r.left + 14.0, cy - 6.5, r.left + 27.0, cy + 6.5), wt());
-        sym(dc, &br, sr, fr, rf(right - 16.0, cy - 8.0, right, cy + 8.0), wt());
-        let tr_ = rf(r.left + 36.0, cy - 2.5, right - 26.0, cy + 2.5);
+        let cy = r.top + 42.0;
+        let tr_ = if output {
+            sym(dc, &br, sl, fl, rf(r.left + 16.0, cy - 7.0, r.left + 26.0, cy + 7.0), wt());
+            sym(dc, &br, sr, fr, rf(r.right - 71.0, cy - 8.0, r.right - 50.0, cy + 8.0), wt());
+            rf(r.left + 34.0, cy - 2.0, r.right - 77.0, cy + 2.0)
+        } else {
+            sym(dc, &br, sl, fl, rf(r.left + 15.0, cy - 8.0, r.left + 31.0, cy + 8.0), wt());
+            sym(dc, &br, sr, fr, rf(r.right - 32.0, cy - 8.5, r.right - 15.0, cy + 8.5), wt());
+            rf(r.left + 36.0, cy - 2.0, r.right - 37.0, cy + 2.0)
+        };
         let kx = tr_.left + KN_W / 2.0 + v.clamp(0.0, 1.0) * (tr_.right - tr_.left - KN_W);
         let ki = if track == HitId::Bright { 0 } else { 1 };
         let cs = c();
         if liq {
             liq_slider(ki, tr_, v, cy, track, k, pieces);
         } else {
-        // macOS 27: o botão aparece com o ponteiro em cima (fade) e arrastando vira lente (issue #20)
-        let k_vis = if liquid::golden() { cs.k_hover[ki].max(cs.k_press[ki]) } else { 1.0 };
+        // macOS 27 e 26: o botão aparece com o ponteiro em cima (fade) e arrastando vira lente (issue #20). No Tahoe
+        // também não há botão parado (01_central_de_controle.png: Tela e Som só com o trilho)
+        let k_vis = cs.k_hover[ki].max(cs.k_press[ki]);
         // sem o botão à vista o preenchimento vai até o valor real: em 100% enche o trilho todo,
         // em vez de parar no centro do botão escondido e deixar uma ponta escura (issues #643 #650)
         let fx = tr_.left + v.clamp(0.0, 1.0) * (tr_.right - tr_.left);
@@ -3077,11 +3191,12 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         }
         hit(track, rf(tr_.left - 2.0, cy - 14.0, tr_.right + 2.0, cy + 14.0), -1);
         if output {
-            let oc = pt(r.right - 26.0, cy);
-            br.SetColor(&col(1.0, 1.0, 1.0, 0.20));
-            dc.FillEllipse(&ell(oc, 14.0, 14.0), &br);
-            sym(dc, &br, "airplay.audio", 0xE7F5, rf(oc.x - 8.0, oc.y - 8.0, oc.x + 8.0, oc.y + 8.0), wt());
-            hit(HitId::Output, rf(oc.x - 16.0, oc.y - 16.0, oc.x + 16.0, oc.y + 16.0), -1);
+            // círculo de 26 pt com 25 % de branco nos dois modos (macOS 26 escuro e 27 claro); símbolo de 14
+            let oc = pt(r.right - 27.0, cy);
+            br.SetColor(&col(1.0, 1.0, 1.0, 0.25));
+            dc.FillEllipse(&ell(oc, 13.0, 13.0), &br);
+            sym(dc, &br, "airplay.audio", 0xE7F5, rf(oc.x - 7.0, oc.y - 7.0, oc.x + 7.0, oc.y + 7.0), wt());
+            hit(HitId::Output, rf(oc.x - 15.0, oc.y - 15.0, oc.x + 15.0, oc.y + 15.0), -1);
         }
     };
     if cs.detail.is_none() {
@@ -3315,16 +3430,15 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         }
         let mut y_end = body_h;
         if cs.editing {
-            // lugares vazios (círculos apagados) onde os controles novos entram
+            // lugares vazios onde os controles novos entram: círculos cheios de 64 pt, lisos, sem contorno
+            // (Finder-Control-Center-Edit.png: ~20 % de branco por cima do fundo; eram de 60 pt com um fio)
             for rr in 0..EDIT_ROWS {
                 for kk in 0..4 {
                     let cx = T_M + kk as f32 * (T_CELL + T_G) + T_CELL / 2.0;
                     let cyy = y_end + T_G + rr as f32 * (T_CAP + T_G) + T_CAP / 2.0;
-                    let cr = T_CAP / 2.0 - 2.0;
-                    br.SetColor(&col(1.0, 1.0, 1.0, if dark { 0.06 } else { 0.14 }));
+                    let cr = T_CAP / 2.0;
+                    br.SetColor(&col(1.0, 1.0, 1.0, if dark { 0.10 } else { 0.20 }));
                     dc.FillEllipse(&ell(pt(cx, cyy), cr, cr), &br);
-                    br.SetColor(&col(1.0, 1.0, 1.0, if dark { 0.14 } else { 0.30 }));
-                    dc.DrawEllipse(&ell(pt(cx, cyy), cr - 0.5, cr - 0.5), &br, 1.0, None);
                 }
             }
             y_end += EDIT_ROWS as f32 * (T_CAP + T_G);
@@ -3333,26 +3447,28 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                 if cs.drag_active && cs.drag_id == sl.c.id {
                     continue;
                 }
-                let rr = if sl.c.w == 1 && sl.c.h == 1 { (sl.r.right - sl.r.left) / 2.0 } else { 26f32.min((sl.r.bottom - sl.r.top) / 2.0) };
-                let mc = pt(sl.r.left + rr * 0.29 + 2.0, sl.r.top + rr * 0.29 + 2.0);
-                br.SetColor(&col(0.42, 0.42, 0.45, 0.96));
+                // o "−" de 20 pt com o centro a 8 pt da borda e do alto de qualquer bloco (AX do macOS 26: "Remover"
+                // 20 × 20 em x−2, y−2); círculo claro liso com o traço escuro de 8 × 1,5 (Finder-Control-Center-Edit.png)
+                let mc = pt(sl.r.left + 8.0, sl.r.top + 8.0);
+                br.SetColor(&if dark { col(0.36, 0.36, 0.38, 1.0) } else { col(0.81, 0.79, 0.79, 1.0) });
                 dc.FillEllipse(&ell(mc, 10.0, 10.0), &br);
-                br.SetColor(&col(1.0, 1.0, 1.0, 0.9));
-                dc.DrawEllipse(&ell(mc, 10.0, 10.0), &br, 1.0, None);
-                dc.FillRectangle(&rf(mc.x - 5.0, mc.y - 1.0, mc.x + 5.0, mc.y + 1.0), &br);
+                br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.92) } else { col(0.12, 0.12, 0.12, 0.92) });
+                dc.FillRoundedRectangle(&comum::rr(rf(mc.x - 4.0, mc.y - 0.75, mc.x + 4.0, mc.y + 0.75), 0.75, 0.75), &br);
                 hit(HitId::Remove, rf(mc.x - 13.0, mc.y - 13.0, mc.x + 13.0, mc.y + 13.0), sl.idx as i32);
             }
         }
-        // Editar Controles (pílula de 112 × 24); editando: Concluído
-        let y7 = y_end + T_G;
-        let ed_label = tr(if cs.editing { "Concluído" } else { "Editar Controles" });
-        let ew = 112.0;
-        let ed = rf(w_ / 2.0 - ew / 2.0, y7, w_ / 2.0 + ew / 2.0, y7 + T_EDIT);
-        piece(ed, T_EDIT / 2.0, pieces);
-        let _ = tf_tile.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        text(dc, &br, &ed_label, ed, &tf_tile, wt());
-        let _ = tf_tile.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-        hit(HitId::Edit, ed, -1);
+        // Editar Controles: pílula de 24 pt, 16 pt abaixo do último bloco, na largura do texto (regular de 12) mais
+        // 11 pt de cada lado: "Editar Controles" 112 pt (macOS 26), "Edit Controls" 94 pt (macOS 27). Editando, o Mac
+        // não mostra o botão (o OK fica na galeria)
+        if !cs.editing {
+            let y7 = y_end + T_EDIT_GAP;
+            let ed_label = tr("Editar Controles");
+            let ew = (ui::text_width(&tf_edit, &ed_label) + 22.0).ceil().min(w_ - 2.0 * T_M);
+            let ed = rf(w_ / 2.0 - ew / 2.0, y7, w_ / 2.0 + ew / 2.0, y7 + T_EDIT);
+            piece(ed, T_EDIT / 2.0, pieces);
+            text(dc, &br, &ed_label, ed, &tf_edit, wt());
+            hit(HitId::Edit, ed, -1);
+        }
     }
     if camada_topo {
         dc.PopLayer();
