@@ -94,6 +94,9 @@ struct Level {
     rel: comum::liquido::Relogio,
     /// ainda crescendo (o relógio T_LIQ redesenha)
     morf: bool,
+    /// o destaque de cada item numa mola (MenuItem do rust-glass: animate_bool com Tuning::SNAP)
+    hov: Vec<comum::liquido::Spring>,
+    hov_rel: comum::liquido::Relogio,
 }
 #[derive(Default)]
 struct MenuVidro {
@@ -493,6 +496,13 @@ unsafe fn paint_on(l: &Level, rt: &ID2D1DeviceContext) {
         if hot && s1 {
             br.SetColor(&text);
             rt.FillRectangle(&rf(0.0, it.r.top, l.w, it.r.bottom), &br);
+        } else if l.liq && l.hov.get(i).is_some_and(|h| h.value > 0.003) {
+            let a = l.hov[i].value.clamp(0.0, 1.0);
+            let mut c_ = ui::destaque_ou(if golden { col(0.0, 122.0 / 255.0, 1.0, 1.0) } else { col(0.04, 0.40, 0.95, 1.0) });
+            c_.a *= a;
+            br.SetColor(&c_);
+            let (inn, rad) = if golden { (5.5, 7.0) } else { (INSET, 4.0) };
+            rt.FillRoundedRectangle(&rr(rf(inn, it.r.top, l.w - inn, it.r.bottom), rad, rad), &br);
         } else if hot {
             br.SetColor(&ui::destaque_ou(if golden { col(0.0, 122.0 / 255.0, 1.0, 1.0) } else { col(0.04, 0.40, 0.95, 1.0) })); // cor de destaque do Mac
             let (inn, rad) = if golden { (5.5, 7.0) } else { (INSET, 4.0) };
@@ -575,6 +585,26 @@ fn paint(l: &mut Level) {
     } else {
         None
     };
+    if l.liq {
+        // o destaque acende e apaga numa mola rápida, sem quique
+        if l.hov.len() != l.items.len() {
+            l.hov = (0..l.items.len()).map(|i| comum::liquido::Spring::new((i as i32 == l.hover) as u32 as f32)).collect();
+        }
+        let dt = l.hov_rel.dt();
+        let mut mexe = false;
+        for (i, sp) in l.hov.iter_mut().enumerate() {
+            let alvo = (i as i32 == l.hover && !l.items[i].disabled) as u32 as f32;
+            mexe |= sp.step(alvo, comum::liquido::tuning(comum::liquido::Tuning::SNAP), dt);
+        }
+        if mexe {
+            l.morf = true;
+            unsafe {
+                SetTimer(s().host, T_LIQ, 16, None);
+            }
+        } else {
+            l.hov_rel.parar();
+        }
+    }
     let Some(rt) = ui::gpu_begin(&mut l.s, wpx, hpx, l.scale) else { return };
     unsafe {
         match quadro {
@@ -1043,7 +1073,7 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
     let st = s();
     st.last_native = native;
     st.next_id += 1;
-    let mut l = Box::new(Level { id: st.next_id, native, menu, wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: false, clipped: false, items: Vec::new(), hover: -1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: 1.0, liq: false, surgir: Default::default(), rel: Default::default(), morf: false });
+    let mut l = Box::new(Level { id: st.next_id, native, menu, wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: false, clipped: false, items: Vec::new(), hover: -1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: 1.0, liq: false, surgir: Default::default(), rel: Default::default(), morf: false, hov: Vec::new(), hov_rel: Default::default() });
     read_items(&mut l);
     unsafe {
         if l.items.is_empty() || shell::native_for(native, "native_menu_apps") {
@@ -1590,7 +1620,7 @@ pub fn stop() {
 /// modo foto: um menu de exemplo (Abrir, Copiar, um marcado, um desativado, um submenu) no meio da tela
 pub fn foto(tela_w: f32, tela_h: f32) {
     let k = ui::foto_scale();
-    let mut l = Level { id: 1, native: HWND::default(), menu: HMENU::default(), wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: true, clipped: true, items: Vec::new(), hover: 1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: k , liq: false, surgir: Default::default(), rel: Default::default(), morf: false};
+    let mut l = Level { id: 1, native: HWND::default(), menu: HMENU::default(), wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: true, clipped: true, items: Vec::new(), hover: 1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: k , liq: false, surgir: Default::default(), rel: Default::default(), morf: false, hov: Vec::new(), hov_rel: Default::default()};
     let it = |label: &str, sc: &str| Item { label: tr(label), shortcut: sc.into(), ..Default::default() };
     l.items = vec![
         it("Abrir", "Ctrl+O"),
