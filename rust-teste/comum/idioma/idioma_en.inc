@@ -1379,3 +1379,5 @@
 { L"Mostrar o Dock", L"Show the Dock" },
 { L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"The 1984 Mac had no Dock: the disks stay on the desktop and the Finder opens from them. When on, the Dock comes back in black and white." },
 { L"Entrada", L"Input" },
+{ L"Só a tecla Windows", L"Windows key only" },
+{ L"Com Só a tecla Windows, apertar a tecla Windows abre o Spotlight no lugar do Launchpad.", L"With Windows key only, pressing the Windows key opens Spotlight instead of Launchpad." },
