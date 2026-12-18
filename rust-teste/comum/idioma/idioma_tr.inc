@@ -1565,3 +1565,6 @@
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"Windows’un \"çalışmayı durdurdu\" iletisi yerine Mac uyarısı" },
 { L"Esconder as telas do Windows", L"Windows ekranlarını gizle" },
 { L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"Pencere yaslama önerilerini ve yaslama çubuğunu, Game Bar’ı, Pencere Öğeleri düğmesini ve Copilot’u kaldırır, Print Screen tuşunun Ekran Resmi’ni açmasını sağlar ve Ses Karıştırıcı’yı Ses menüsüyle değiştirir. Kapalıyken her şey önceki haline döner." },
+// o "Mostrar Detalhes" do alerta do Mac (a informação expandida das caixas do Windows)
+{ L"Mostrar Detalhes", L"Ayrıntıları Göster" },
+{ L"Ocultar Detalhes", L"Ayrıntıları Gizle" },

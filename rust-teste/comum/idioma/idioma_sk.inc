@@ -3112,3 +3112,6 @@
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"Upozornenie Macu namiesto hlásenia Windows „prestal pracovať“" },
 { L"Esconder as telas do Windows", L"Skryť obrazovky Windows" },
 { L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"Odstráni návrhy prichytenia okien a lištu prichytenia, Game Bar, tlačidlo Miniaplikácie a Copilot, kláves Print Screen otvorí Snímku obrazovky a Mixér hlasitosti nahradí ponuka Zvuk. Po vypnutí sa všetko vráti do pôvodného stavu." },
+// o "Mostrar Detalhes" do alerta do Mac (a informação expandida das caixas do Windows)
+{ L"Mostrar Detalhes", L"Zobraziť podrobnosti" },
+{ L"Ocultar Detalhes", L"Skryť podrobnosti" },

@@ -3485,3 +3485,6 @@
 { L"O alerta do Mac no lugar do \"parou de funcionar\" do Windows", L"以 Mac 提示代替 Windows 的「已停止運作」" },
 { L"Esconder as telas do Windows", L"隱藏 Windows 畫面" },
 { L"Tira a sugestão de janelas e a barra do encaixe, a Game Bar, o botão dos Widgets e o Copilot, faz o Print Screen abrir a Captura de Tela e troca o Mixer de Volume pelo menu Som. Desligado, tudo volta como estava antes.", L"移除視窗貼齊建議和貼齊列、Game Bar、小工具按鈕和 Copilot，讓 Print Screen 打開「截圖」，並以「聲音」選單取代音量混音程式。關閉後，一切恢復原樣。" },
+// o "Mostrar Detalhes" do alerta do Mac (a informação expandida das caixas do Windows)
+{ L"Mostrar Detalhes", L"顯示詳細資訊" },
+{ L"Ocultar Detalhes", L"隱藏詳細資訊" },
