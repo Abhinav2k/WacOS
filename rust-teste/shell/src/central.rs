@@ -3430,16 +3430,15 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         }
         let mut y_end = body_h;
         if cs.editing {
-            // lugares vazios (círculos apagados) onde os controles novos entram
+            // lugares vazios onde os controles novos entram: círculos cheios de 64 pt, lisos, sem contorno
+            // (Finder-Control-Center-Edit.png: ~20 % de branco por cima do fundo; eram de 60 pt com um fio)
             for rr in 0..EDIT_ROWS {
                 for kk in 0..4 {
                     let cx = T_M + kk as f32 * (T_CELL + T_G) + T_CELL / 2.0;
                     let cyy = y_end + T_G + rr as f32 * (T_CAP + T_G) + T_CAP / 2.0;
-                    let cr = T_CAP / 2.0 - 2.0;
-                    br.SetColor(&col(1.0, 1.0, 1.0, if dark { 0.06 } else { 0.14 }));
+                    let cr = T_CAP / 2.0;
+                    br.SetColor(&col(1.0, 1.0, 1.0, if dark { 0.10 } else { 0.20 }));
                     dc.FillEllipse(&ell(pt(cx, cyy), cr, cr), &br);
-                    br.SetColor(&col(1.0, 1.0, 1.0, if dark { 0.14 } else { 0.30 }));
-                    dc.DrawEllipse(&ell(pt(cx, cyy), cr - 0.5, cr - 0.5), &br, 1.0, None);
                 }
             }
             y_end += EDIT_ROWS as f32 * (T_CAP + T_G);
@@ -3448,13 +3447,13 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                 if cs.drag_active && cs.drag_id == sl.c.id {
                     continue;
                 }
-                let rr = if sl.c.w == 1 && sl.c.h == 1 { (sl.r.right - sl.r.left) / 2.0 } else { 26f32.min((sl.r.bottom - sl.r.top) / 2.0) };
-                let mc = pt(sl.r.left + rr * 0.29 + 2.0, sl.r.top + rr * 0.29 + 2.0);
-                br.SetColor(&col(0.42, 0.42, 0.45, 0.96));
+                // o "−" de 20 pt com o centro a 8 pt da borda e do alto de qualquer bloco (AX do macOS 26: "Remover"
+                // 20 × 20 em x−2, y−2); círculo claro liso com o traço escuro de 8 × 1,5 (Finder-Control-Center-Edit.png)
+                let mc = pt(sl.r.left + 8.0, sl.r.top + 8.0);
+                br.SetColor(&if dark { col(0.36, 0.36, 0.38, 1.0) } else { col(0.81, 0.79, 0.79, 1.0) });
                 dc.FillEllipse(&ell(mc, 10.0, 10.0), &br);
-                br.SetColor(&col(1.0, 1.0, 1.0, 0.9));
-                dc.DrawEllipse(&ell(mc, 10.0, 10.0), &br, 1.0, None);
-                dc.FillRectangle(&rf(mc.x - 5.0, mc.y - 1.0, mc.x + 5.0, mc.y + 1.0), &br);
+                br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.92) } else { col(0.12, 0.12, 0.12, 0.92) });
+                dc.FillRoundedRectangle(&comum::rr(rf(mc.x - 4.0, mc.y - 0.75, mc.x + 4.0, mc.y + 0.75), 0.75, 0.75), &br);
                 hit(HitId::Remove, rf(mc.x - 13.0, mc.y - 13.0, mc.x + 13.0, mc.y + 13.0), sl.idx as i32);
             }
         }
