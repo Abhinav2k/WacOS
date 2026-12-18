@@ -2537,9 +2537,18 @@ fn since() -> f32 {
 /// a ponta recua (40 ms); em ~100 ms são quatro contas grudadas, com 65 % da altura; o fio solta da cápsula em ~170 ms,
 /// as contas se separam em ~200-240 ms e param em ~300 ms, sem quicar. Sem espera no começo: as da direita atrasam
 /// um pouco, o que afina a cauda para a ponta
+/// "Animações líquidas" com o vidro real: os círculos são as gotas do SplitButton do rust-glass
+fn liq_gotas() -> bool {
+    comum::liquido::ligado() && liquid::on() && !liquid::leopard() && backdrop::real()
+}
 fn circ_e(i: i32) -> f32 {
     if !s().reveal {
         return 0.0;
+    }
+    if liq_gotas() {
+        // cada gota sai um pouco depois da anterior: mola 0,40 + 0,055 × i s, amortecimento 0,72 (SplitButton)
+        let t = comum::liquido::tuning(comum::liquido::Tuning::new(0.40 + 0.055 * i as f32, 0.72));
+        return anim::spring(since(), t.response, t.damping);
     }
     let t = since() - i as f32 * 0.015;
     if t <= 0.0 {
@@ -2551,7 +2560,7 @@ fn circ_e(i: i32) -> f32 {
     }
 }
 fn goo_animating() -> bool {
-    s().reveal && anim::now() - s().reveal_at < 650.0
+    s().reveal && anim::now() - s().reveal_at < if liq_gotas() { 1400.0 } else { 650.0 }
 }
 fn pill_w() -> f32 {
     let st = s();
@@ -2574,6 +2583,16 @@ fn circle_rect(i: i32) -> RectF {
 /// o círculo i agora (DIP): começa agrupado logo depois da ponta da cápsula (a gota), cresce e vai para o lugar
 fn circle_now(i: i32, cdx: f32) -> RectF {
     let fh = s().field_h;
+    if liq_gotas() {
+        // SplitButton: a gota sai da ponta da cápsula com 45 % do tamanho e anda até o lugar (pode passar e voltar)
+        let c = circle_rect(i);
+        let t = circ_e(i);
+        let xf = (c.left + c.right) / 2.0 + cdx;
+        let x0 = cap_end(pill_w() + cdx) - fh / 2.0;
+        let cx = x0 + (xf - x0) * t;
+        let r = fh * (0.45 + 0.55 * t.clamp(0.0, 1.0)) / 2.0;
+        return rf(cx - r, fh / 2.0 - r, cx + r, fh / 2.0 + r);
+    }
     let c = circle_rect(i);
     let (e, r) = (circ_e(i), fh / 2.0);
     let xf = (c.left + c.right) / 2.0 + cdx;
@@ -2863,7 +2882,15 @@ pub fn paint() {
                         v = v.com(rf(cx - r, cy - r, cx + r, cy + r), Corner::Capsule, None);
                     }
                 }
-                v.fuse = if goo_animating() { 22.0 } else { 0.0 };
+                // a atração só existe com as gotas em movimento: nenhuma dentro da principal, nenhuma depois de
+                // separadas (SplitButton: 22 × smoothstep(0, 0,25, a da frente) × (1 − smoothstep(0,55, 0,96, a de trás)))
+                let (mut lead, mut tail) = (0.0f32, 1.0f32);
+                for i in 0..4 {
+                    let t = circ_e(i).clamp(0.0, 1.0);
+                    lead = lead.max(t);
+                    tail = tail.min(t);
+                }
+                v.fuse = 22.0 * comum::liquido::smoothstep(0.0, 0.25, lead) * (1.0 - comum::liquido::smoothstep(0.55, 0.96, tail));
                 pcs.push(backdrop::Piece { r: rf(0.0, 0.0, st.w * k, h * k), radius: h / 2.0 * k, camadas: vec![backdrop::Camada::Vidro(v, 0)], ..Default::default() });
             } else if goo_animating() && ca > 0.04 {
                 let mut g = backdrop::Piece { r: rf(0.0, 0.0, st.w * k, h * k), radius: h / 2.0 * k, goo: true, cap: rf(0.0, 0.0, cw * k, h * k), cap_r: h / 2.0 * k, broken: st.broken, ..Default::default() };
@@ -2947,7 +2974,10 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, in_glass: bool, fade: f32, scale: f3
     if compact_ {
         // cápsula + 4 círculos: contorno fino em cada peça e os símbolos
         let ce = cap_end(pw);
-        if goo_animating() && ca > 0.01 {
+        // o vidro do rust-glass já desenha a borda das gotas: sem o contorno de cima
+        let liq_borda = liq_gotas();
+        if liq_borda {
+        } else if goo_animating() && ca > 0.01 {
             let cs: Vec<D2D1_ELLIPSE> = (0..4)
                 .map(|i| {
                     let c = circle_now(i, cdx);
@@ -2984,7 +3014,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, in_glass: bool, fade: f32, scale: f3
                 }
                 let c = circle_now(i, cdx);
                 let cr = (c.bottom - c.top) / 2.0;
-                if !goo_animating() {
+                if !goo_animating() && !liq_borda {
                     if !backdrop::real() {
                         liquid::tile(&rt, c, cr, dark, 1.4);
                     }
