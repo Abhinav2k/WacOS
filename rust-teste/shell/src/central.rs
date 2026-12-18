@@ -78,6 +78,8 @@ const T_G: f32 = 12.0;
 const T_CAP: f32 = 64.0;
 const T_BAR: f32 = 64.0;
 const T_EDIT: f32 = 24.0;
+/// do fim do Som ao "Editar Controles": 16 pt (macOS 26: Som termina em 486 e o botão começa em 502)
+const T_EDIT_GAP: f32 = 16.0;
 const T_CELL: f32 = (T_W - 2.0 * T_M - 3.0 * T_G) / 4.0;
 const EDIT_ROWS: i32 = 2;
 // botão do slider (seção 30): 20 × 16 em repouso; apertado cresce para 25 × 20 e vira vidro
@@ -493,7 +495,8 @@ fn panel_w() -> f32 {
 fn panel_h() -> f32 {
     if tahoe() {
         let (_, h) = layout_cc();
-        let base = h + if c().editing { EDIT_ROWS as f32 * (T_CAP + T_G) } else { 0.0 } + T_G + T_EDIT + T_M;
+        // editando, o Mac não mostra o botão embaixo (o OK fica na galeria; Finder-Control-Center-Edit.png)
+        let base = h + if c().editing { EDIT_ROWS as f32 * (T_CAP + T_G) + T_M } else { T_EDIT_GAP + T_EDIT + T_M };
         return if c().detail.is_some() { base.max(T_M + detail_h() + T_M) } else { base };
     }
     M + CONN_H + G + BLOCK + G + BLOCK + G + BLOCK + G + EDIT + M
@@ -3389,16 +3392,18 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                 hit(HitId::Remove, rf(mc.x - 13.0, mc.y - 13.0, mc.x + 13.0, mc.y + 13.0), sl.idx as i32);
             }
         }
-        // Editar Controles (pílula de 112 × 24); editando: Concluído
-        let y7 = y_end + T_G;
-        let ed_label = tr(if cs.editing { "Concluído" } else { "Editar Controles" });
-        let ew = 112.0;
-        let ed = rf(w_ / 2.0 - ew / 2.0, y7, w_ / 2.0 + ew / 2.0, y7 + T_EDIT);
-        piece(ed, T_EDIT / 2.0, pieces);
-        let _ = tf_tile.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        text(dc, &br, &ed_label, ed, &tf_tile, wt());
-        let _ = tf_tile.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-        hit(HitId::Edit, ed, -1);
+        // Editar Controles: pílula de 24 pt, 16 pt abaixo do último bloco, na largura do texto (regular de 12) mais
+        // 11 pt de cada lado: "Editar Controles" 112 pt (macOS 26), "Edit Controls" 94 pt (macOS 27). Editando, o Mac
+        // não mostra o botão (o OK fica na galeria)
+        if !cs.editing {
+            let y7 = y_end + T_EDIT_GAP;
+            let ed_label = tr("Editar Controles");
+            let ew = (ui::text_width(&tf_edit, &ed_label) + 22.0).ceil().min(w_ - 2.0 * T_M);
+            let ed = rf(w_ / 2.0 - ew / 2.0, y7, w_ / 2.0 + ew / 2.0, y7 + T_EDIT);
+            piece(ed, T_EDIT / 2.0, pieces);
+            text(dc, &br, &ed_label, ed, &tf_edit, wt());
+            hit(HitId::Edit, ed, -1);
+        }
     }
     if camada_topo {
         dc.PopLayer();
