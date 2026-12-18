@@ -781,7 +781,9 @@ struct GanchoChromium {
     func: u32,
     sig: [u8; 16],
 }
-const G_GANCHOS: [GanchoChromium; 15] = [
+const G_GANCHOS: [GanchoChromium; 16] = [
+    // Helium 0.23.3.1 (Chromium 159.0.8154.107, x64): a mesma assinatura e o mesmo slot da 0.23.1.1.
+    GanchoChromium { dll: "chrome.dll", vt: 0x1013d150, slot: 123, func: 0x34e4530, sig: [0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10] },
     // Helium 0.23.1.1 (Chromium 159.0.8154.58), informado no PR #347.
     GanchoChromium { dll: "chrome.dll", vt: 0x10144848, slot: 123, func: 0x34af9c0, sig: [0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10] },
     // Chrome 157.0.8103.79 (chrome.dll.pdb 57DD8BAFFD89996F4C4C44205044422E1): vftable 0x100845a0, slot 123
