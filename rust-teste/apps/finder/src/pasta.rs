@@ -7,6 +7,7 @@ use std::ffi::c_void;
 use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
 use comum::windows::Win32::System::Com::*;
+use comum::windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use comum::windows::Win32::System::SystemInformation::GetTickCount;
 use comum::windows::Win32::UI::Shell::Common::*;
 use comum::windows::Win32::UI::Shell::PropertiesSystem::*;
@@ -1314,7 +1315,16 @@ pub fn empty_trash() {
         if SHQueryRecycleBinW(PCWSTR::null(), &mut q).is_ok() && q.i64NumItems == 0 {
             return;
         }
-        let _ = SHEmptyRecycleBinW(s().hwnd, PCWSTR::null(), 0); // a confirmação do Windows vira o alerta do Mac (Shell)
+        // o Shell mostra o alerta do Mac (o mesmo do menu da Lixeira no Dock) e esvazia; a confirmação do Windows
+        // ("Birden Çok Öğe Sil") aparecia aqui. Sem o Shell, a do Windows
+        if let Some(sh) = find_window("ShellMensagens") {
+            let cd = COPYDATASTRUCT { dwData: 0x4F58_494C, cbData: 0, lpData: std::ptr::null_mut() };
+            let mut r = 0usize;
+            if SendMessageTimeoutW(sh, WM_COPYDATA, WPARAM(s().hwnd.0 as usize), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 1000, Some(&mut r)).0 != 0 && r == 1 {
+                return;
+            }
+        }
+        let _ = SHEmptyRecycleBinW(s().hwnd, PCWSTR::null(), 0);
     }
 }
 pub fn refresh_tag_view() {
