@@ -198,7 +198,7 @@ static CTLS: &[Ctl] = &[
     Ctl { id: "organizador", name: "Organizador Visual", cat: "Mesa e Finder", w: 1, h: 1, sym: "proprio.organizador", fb: 0xE7C4 },
     Ctl { id: "espelhar", name: "Espelhar Tela", cat: "Tela e Brilho", w: 1, h: 1, sym: "rectangle.on.rectangle", fb: 0xEC15 },
     Ctl { id: "escuro", name: "Modo Escuro", cat: "Tela e Brilho", w: 1, h: 1, sym: "circle.lefthalf.filled", fb: 0xE793 },
-    Ctl { id: "captura", name: "Captura de Tela", cat: "Captura de Tela", w: 1, h: 1, sym: "camera.fill", fb: 0xE722 },
+    Ctl { id: "captura", name: "Captura de Tela", cat: "Captura de Tela", w: 1, h: 1, sym: "proprio.captura", fb: 0xE722 },
     Ctl { id: "foco", name: "Foco", cat: "Foco", w: 2, h: 1, sym: "moon.fill", fb: 0xE708 },
     Ctl { id: "tela", name: "Tela", cat: "Tela e Brilho", w: 4, h: 1, sym: "sun.max", fb: 0xE706 },
     Ctl { id: "som", name: "Som", cat: "Sons", w: 4, h: 1, sym: "speaker.wave.3.fill", fb: 0xE767 },
@@ -1692,6 +1692,34 @@ unsafe fn sym_peso(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, name: &st
         }
         return;
     }
+    // Captura de Tela: o "camera.viewfinder" da Central do macOS 26 (não está entre os SVG de icones\simbolos): a
+    // câmera cheia no meio e os quatro cantos de visor em volta, na camada secundária (01_central_de_controle.png)
+    if name == "proprio.captura" {
+        let (cx, cy, hh) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0, (r.right - r.left).min(r.bottom - r.top));
+        let (h, a, wd) = (hh * 0.5, hh * 0.22, hh * 0.085 + peso * 2.0);
+        let props = D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default() };
+        let ss = ui::d2d().CreateStrokeStyle(&props, None).ok();
+        br.SetColor(&col(cl.r, cl.g, cl.b, cl.a * 0.55));
+        for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let (x0, y0) = (cx + sx * (h - wd / 2.0), cy + sy * (h - wd / 2.0));
+            if let Ok(g) = ui::d2d().CreatePathGeometry() {
+                if let Ok(sk) = g.Open() {
+                    sk.BeginFigure(pt(x0, y0 - sy * a), D2D1_FIGURE_BEGIN_HOLLOW);
+                    sk.AddLines(&[pt(x0, y0), pt(x0 - sx * a, y0)]);
+                    sk.EndFigure(D2D1_FIGURE_END_OPEN);
+                    let _ = sk.Close();
+                    dc.DrawGeometry(&g, br, wd, ss.as_ref());
+                }
+            }
+        }
+        br.SetColor(&cl);
+        let rt: ID2D1RenderTarget = dc.cast().unwrap();
+        let q = hh * 0.31;
+        if !simbolo::draw(&rt, "camera.fill", rf(cx - q, cy - q, cx + q, cy + q), &br.cast().unwrap()) {
+            dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rf(cx - q, cy - q * 0.7, cx + q, cy + q * 0.7), radiusX: q * 0.2, radiusY: q * 0.2 }, br);
+        }
+        return;
+    }
     // Bluetooth e Calculadora: desenhados aqui com a altura e o peso dos símbolos SF (issue #8)
     if name == "proprio.bluetooth" || name == "proprio.calculadora" {
         let (cx, cy, hh) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0, (r.right - r.left).min(r.bottom - r.top));
@@ -2959,12 +2987,18 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         if on {
             br.SetColor(&col(1.0, 1.0, 1.0, 0.98));
             dc.FillEllipse(&ell(cc, r, r), &br);
+        } else if r <= 24.0 {
+            // o círculo da cápsula desligada (o Foco das capturas) não some: 23 % de branco no escuro (macOS 26: 101
+            // sobre 55) e 15 % de preto no claro (macOS 27: 155 sobre 182)
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.23) } else { col(0.0, 0.0, 0.0, 0.15) });
+            dc.FillEllipse(&ell(cc, r, r), &br);
         }
-        // tamanho do símbolo (pedido do broco no Discord: "the icons are huge"). Medido nas capturas do macOS 26/27:
-        // num botão de 64 o símbolo ocupa ~27 pt (era 0,56 do raio = 36 pt) e no círculo de 36 das cápsulas ~18 pt
-        // (era 23,5); a mesma proporção da galeria do Editar Controles (22 pt num círculo de 52)
-        let s = if r > 24.0 { r * 0.42 } else { r * 0.50 };
-        sym(dc, &br, sy, fb, rf(cc.x - s, cc.y - s, cc.x + s, cc.y + s), if on { on_color } else { wt() });
+        // tamanho do símbolo, como um SF Symbol num tamanho de fonte fixo: os redondos têm a mesma altura e os largos
+        // ficam mais largos. Medido nas capturas do macOS 26/27: no botão de 64 o Modo Escuro tem 22 pt e o
+        // Organizador e o Espelhamento 28 × 20–22 (antes tudo cabia num quadrado de 27); no círculo de 36 das
+        // cápsulas o Wi-Fi tem 19 de largura e o Bluetooth 20 de altura (era um quadrado de 18)
+        let (sw, sh) = if r > 24.0 { (14.0, 11.0) } else { (10.0, 10.0) };
+        sym(dc, &br, sy, fb, rf(cc.x - sw, cc.y - sh, cc.x + sw, cc.y + sh), if on { on_color } else { wt() });
     };
     let hit = |id: HitId, r: RectF, arg: i32| c().hits.push(Hit { id, r, arg });
     let wifi_sub = if st.radio[0] == 0 {
