@@ -8,8 +8,9 @@
 #![allow(dead_code)]
 
 use std::ffi::c_void;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
@@ -1075,7 +1076,8 @@ struct Clock {
     hwnd: isize,
     msg: u32,
     on: AtomicBool,
-    wake: isize,
+    closed: AtomicBool,
+    wake: OwnedHandle,
     pending: AtomicBool,
     acks: AtomicBool,
     posted_at: AtomicU32,
@@ -1094,22 +1096,43 @@ fn ms_set(a: &std::sync::atomic::AtomicU64, v: f64) {
 fn ms_get(a: &std::sync::atomic::AtomicU64) -> f64 {
     f64::from_bits(a.load(Ordering::Relaxed))
 }
-static CLOCKS: Global<Vec<&'static Clock>> = Global::new(Vec::new());
+// A lista e a thread possuem o relógio. O evento só fecha quando a última
+// referência sai, nunca enquanto a thread está em WaitForSingleObject.
+static CLOCKS: Mutex<Vec<Arc<Clock>>> = Mutex::new(Vec::new());
+fn clocks() -> std::sync::MutexGuard<'static, Vec<Arc<Clock>>> {
+    CLOCKS.lock().unwrap_or_else(|e| e.into_inner())
+}
+fn find_clock(hwnd: HWND, msg: u32) -> Option<Arc<Clock>> {
+    clocks().iter().find(|c| c.hwnd == hwnd.0 as isize && c.msg == msg).cloned()
+}
+unsafe extern "system" fn clock_window(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, id: usize, _: usize) -> LRESULT {
+    if msg == WM_NCDESTROY {
+        let _ = RemoveWindowSubclass(hwnd, Some(clock_window), id);
+        // Uma janela pode ter vários relógios. Acorde também os pausados,
+        // sem esperar pela composição da tela na thread da interface.
+        clocks().retain(|c| {
+            if c.hwnd != hwnd.0 as isize {
+                return true;
+            }
+            c.closed.store(true, Ordering::Release);
+            let _ = SetEvent(HANDLE(c.wake.as_raw_handle()));
+            false
+        });
+    }
+    DefSubclassProc(hwnd, msg, w, l)
+}
 /// no começo do tratamento do quadro: o próximo só vem depois deste (sem fila)
 pub fn frame_ack(hwnd: HWND, msg: u32) {
-    for c in CLOCKS.get().iter() {
-        if c.hwnd == hwnd.0 as isize && c.msg == msg {
-            c.acks.store(true, Ordering::Relaxed);
-            c.pending.store(false, Ordering::Relaxed);
-            if crate::desempenho::ligado() {
-                let agora = crate::anim::now();
-                let (ult, ped) = (ms_get(&c.ultimo), ms_get(&c.pedido));
-                ms_set(&c.ultimo, agora);
-                ms_set(&c.pedido, 0.0);
-                crate::desempenho::quadro(&c.nome, if ult > 0.0 { agora - ult } else { 0.0 }, (agora - ms_get(&c.aviso)).max(0.0), if ped > 0.0 { agora - ped } else { 0.0 });
-            }
-            timer_vez(c);
-            return;
+    if let Some(c) = find_clock(hwnd, msg) {
+        c.acks.store(true, Ordering::Relaxed);
+        c.pending.store(false, Ordering::Relaxed);
+        timer_vez(&c);
+        if crate::desempenho::ligado() {
+            let agora = crate::anim::now();
+            let (ult, ped) = (ms_get(&c.ultimo), ms_get(&c.pedido));
+            ms_set(&c.ultimo, agora);
+            ms_set(&c.pedido, 0.0);
+            crate::desempenho::quadro(&c.nome, if ult > 0.0 { agora - ult } else { 0.0 }, (agora - ms_get(&c.aviso)).max(0.0), if ped > 0.0 { agora - ped } else { 0.0 });
         }
     }
 }
@@ -1131,12 +1154,9 @@ unsafe extern "system" fn quadro_saiu(code: i32, w: WPARAM, l: LPARAM) -> LRESUL
     if code >= 0 && w.0 == PM_REMOVE.0 as usize && l.0 != 0 {
         let m = &*(l.0 as *const MSG);
         if m.message >= WM_USER {
-            for c in CLOCKS.get().iter() {
-                if c.hwnd == m.hwnd.0 as isize && c.msg == m.message {
-                    c.pending.store(false, Ordering::Relaxed);
-                    timer_vez(c);
-                    break;
-                }
+            if let Some(c) = find_clock(m.hwnd, m.message) {
+                c.pending.store(false, Ordering::Relaxed);
+                timer_vez(&c);
             }
         }
     }
@@ -1147,31 +1167,37 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
     if em_foto() || hwnd.0.is_null() {
         return;
     }
-    for c in CLOCKS.get().iter() {
-        if c.hwnd == hwnd.0 as isize && c.msg == msg {
-            if on && !c.on.load(Ordering::Relaxed) {
-                ms_set(&c.pedido, crate::anim::now());
-                ms_set(&c.ultimo, 0.0);
-                c.on.store(true, Ordering::Relaxed);
-                unsafe {
-                    let _ = SetEvent(HANDLE(c.wake as *mut c_void));
-                }
-            } else if !on {
-                c.on.store(false, Ordering::Relaxed);
+    if let Some(c) = find_clock(hwnd, msg) {
+        if on && !c.on.load(Ordering::Relaxed) {
+            ms_set(&c.pedido, crate::anim::now());
+            ms_set(&c.ultimo, 0.0);
+            c.on.store(true, Ordering::Release);
+            unsafe {
+                let _ = SetEvent(HANDLE(c.wake.as_raw_handle()));
             }
-            return;
+        } else if !on {
+            c.on.store(false, Ordering::Release);
         }
+        return;
     }
     if !on {
         return;
     }
     unsafe {
-        let wake = CreateEventW(None, false, false, PCWSTR::null()).unwrap_or_default();
-        let c: &'static Clock = Box::leak(Box::new(Clock {
+        let owner = GetWindowThreadProcessId(hwnd, None);
+        if owner == 0 {
+            return;
+        }
+        let Ok(wake) = CreateEventW(None, false, false, PCWSTR::null()) else {
+            log!("relógio de quadros: falha ao criar evento");
+            return;
+        };
+        let c = Arc::new(Clock {
             hwnd: hwnd.0 as isize,
             msg,
             on: AtomicBool::new(true),
-            wake: wake.0 as isize,
+            closed: AtomicBool::new(false),
+            wake: OwnedHandle::from_raw_handle(wake.0),
             pending: AtomicBool::new(false),
             acks: AtomicBool::new(false),
             posted_at: AtomicU32::new(0),
@@ -1181,10 +1207,11 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
             aviso: std::sync::atomic::AtomicU64::new(0),
             yield_: AtomicBool::new(false),
             yielded_at: AtomicU32::new(0),
-        }));
+        });
         thread_local!(static GANCHO: std::cell::Cell<isize> = const { std::cell::Cell::new(0) });
         let me = GetCurrentThreadId();
-        if GetWindowThreadProcessId(hwnd, None) == me {
+        let watched = owner == me && SetWindowSubclass(hwnd, Some(clock_window), 1, 0).as_bool();
+        if owner == me {
             if GANCHO.with(|g| g.get()) == 0 {
                 if let Ok(h) = SetWindowsHookExW(WH_GETMESSAGE, Some(quadro_saiu), None, me) {
                     GANCHO.with(|g| g.set(h.0 as isize));
@@ -1192,8 +1219,15 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
             }
             c.acks.store(GANCHO.with(|g| g.get()) != 0, Ordering::Relaxed);
         }
-        CLOCKS.get().push(c);
-        std::thread::spawn(move || {
+        {
+            let mut list = clocks();
+            if list.iter().any(|other| other.hwnd == c.hwnd && other.msg == msg) {
+                return;
+            }
+            list.push(c.clone());
+        }
+        let entry = Arc::clone(&c);
+        let worker = std::thread::Builder::new().spawn(move || {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
             let (mut since, mut frames, mut vsync, mut passo) = (GetTickCount(), 0u32, 0u32, 1u32);
             // modo leve: numa tela rápida, um quadro a cada `passo` da tela (~60 por segundo)
@@ -1211,9 +1245,14 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
                 mede_passo(&mut passo);
             }
             let h = HWND(c.hwnd as *mut c_void);
-            loop {
-                if !c.on.load(Ordering::Relaxed) {
-                    WaitForSingleObject(HANDLE(c.wake as *mut c_void), INFINITE);
+            while !c.closed.load(Ordering::Acquire) {
+                if !c.on.load(Ordering::Acquire) {
+                    // SetWindowSubclass exige a thread dona. Só no caminho
+                    // alternativo verifique a janela durante a pausa.
+                    let wait = WaitForSingleObject(HANDLE(c.wake.as_raw_handle()), if watched { INFINITE } else { 1000 });
+                    if wait == WAIT_FAILED || (!watched && GetWindowThreadProcessId(h, None) != owner) {
+                        break;
+                    }
                     since = GetTickCount();
                     frames = 0;
                     vsync = 0;
@@ -1225,7 +1264,10 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
                     continue;
                 }
                 let _ = DwmFlush();
-                if !c.on.load(Ordering::Relaxed) {
+                if c.closed.load(Ordering::Acquire) || GetWindowThreadProcessId(h, None) != owner {
+                    break;
+                }
+                if !c.on.load(Ordering::Acquire) {
                     continue;
                 }
                 if c.yield_.swap(false, Ordering::Relaxed) {
@@ -1236,10 +1278,6 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
                     if (vsync - 1) % passo != 0 {
                         continue; // modo leve: pula este quadro da tela
                     }
-                }
-                if !IsWindow(h).as_bool() {
-                    c.on.store(false, Ordering::Relaxed);
-                    continue;
                 }
                 // issue #490: na bateria, um relógio ligado há mais de 2 s (visualizador, mola que não assenta, painel
                 // animado) vai a ~30 quadros por segundo; as animações curtas (abrir, Dock) continuam inteiras
@@ -1259,7 +1297,94 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
                     log!("relógio de quadros: msg {} ligado há {} s", c.msg, GetTickCount().wrapping_sub(since) / 1000);
                 }
             }
+            // Uma janela nova já pode ter reutilizado o mesmo HWND.
+            clocks().retain(|other| !Arc::ptr_eq(other, &c));
         });
+        if let Err(e) = worker {
+            clocks().retain(|other| !Arc::ptr_eq(other, &entry));
+            log!("relógio de quadros: falha ao iniciar thread: {e}");
+        }
+    }
+}
+#[cfg(test)]
+mod frame_clock_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn window() -> HWND {
+        unsafe {
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WINDOW_STYLE(0),
+                0, 0, 0, 0, HWND_MESSAGE, None, None, None).unwrap()
+        }
+    }
+
+    fn wait_until(mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !done() {
+            assert!(Instant::now() < deadline, "frame clock timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn pause_reuses_clock_and_resume_posts_frames() {
+        let h = window();
+        let msg = WM_APP + 41;
+        frame_clock(h, msg, false);
+        assert!(find_clock(h, msg).is_none());
+        frame_clock(h, msg, true);
+        let first = find_clock(h, msg).unwrap();
+        for _ in 0..3 {
+            wait_until(|| unsafe { PeekMessageW(&mut MSG::default(), h, msg, msg, PM_REMOVE).as_bool() });
+            frame_ack(h, msg);
+            frame_clock(h, msg, false);
+            assert!(!first.on.load(Ordering::Acquire));
+            frame_clock(h, msg, true);
+            assert!(Arc::ptr_eq(&first, &find_clock(h, msg).unwrap()));
+        }
+        unsafe { DestroyWindow(h).unwrap() };
+        assert!(first.closed.load(Ordering::Acquire));
+        assert!(find_clock(h, msg).is_none());
+    }
+
+    #[test]
+    fn destroy_releases_active_and_paused_clocks_only_for_that_window() {
+        let other = window();
+        let msg = WM_APP + 42;
+        frame_clock(other, msg, true);
+        for _ in 0..6 {
+            let h = window();
+            frame_clock(h, msg, true);
+            frame_clock(h, msg, false);
+            frame_clock(h, msg + 1, true);
+            let paused = Arc::downgrade(&find_clock(h, msg).unwrap());
+            let active = Arc::downgrade(&find_clock(h, msg + 1).unwrap());
+            unsafe { DestroyWindow(h).unwrap() };
+            assert!(find_clock(h, msg).is_none() && find_clock(h, msg + 1).is_none());
+            wait_until(|| paused.upgrade().is_none() && active.upgrade().is_none());
+            assert!(find_clock(other, msg).is_some());
+        }
+        unsafe { DestroyWindow(other).unwrap() };
+    }
+
+    #[test]
+    fn paused_clock_exits_when_another_thread_owns_the_window() {
+        let (created, hwnd) = std::sync::mpsc::channel();
+        let (close, done) = std::sync::mpsc::channel();
+        let owner = std::thread::spawn(move || {
+            let h = window();
+            created.send(h.0 as isize).unwrap();
+            let _ = done.recv_timeout(Duration::from_secs(3));
+            unsafe { DestroyWindow(h).unwrap() };
+        });
+        let h = HWND(hwnd.recv().unwrap() as *mut c_void);
+        let msg = WM_APP + 43;
+        frame_clock(h, msg, true);
+        frame_clock(h, msg, false);
+        let paused = Arc::downgrade(&find_clock(h, msg).unwrap());
+        close.send(()).unwrap();
+        owner.join().unwrap();
+        wait_until(|| paused.upgrade().is_none());
     }
 }
 // ---------------------------------------------------------------------------
