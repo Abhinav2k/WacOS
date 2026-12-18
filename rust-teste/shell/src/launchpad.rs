@@ -302,7 +302,7 @@ fn page_now() -> f32 {
     st.page_from + (st.page as f32 - st.page_from) * anim::spring(t, r, z)
 }
 fn sliding() -> bool {
-    s().page_at > 0.0 && anim::now() - s().page_at < PAGE_ANIM_MS
+    s().page_at > 0.0 && anim::now() - s().page_at < page_anim_ms()
 }
 /// troca sem animação (busca, categoria, abrir)
 fn settle() {
