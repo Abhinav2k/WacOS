@@ -311,7 +311,9 @@ float4 ps_vidro(V i) : SV_Target {
 // G2.xy..G3.xy = a parte válida da cópia, G3.zw = 1/tamanho da textura da cópia
 float4 ps_copia(V i) : SV_Target {
     float2 q = clamp(i.pos.xy, G2.xy + 0.5, G3.xy - 0.5);
-    return float4(T0.SampleLevel(S0, q * G3.zw, 0).rgb, 1);
+    // G1.rgb: a cor de baixo onde o fundo é transparente (pré-multiplicado por cima dela)
+    float4 c = T0.SampleLevel(S0, q * G3.zw, 0);
+    return float4(c.rgb + G1.rgb * (1.0 - c.a), 1);
 }
 // blur.wgsl fs: o filtro tenda (G3.xy = 1/tamanho do destino)
 float4 ps_tenda(V i) : SV_Target {
@@ -350,6 +352,12 @@ float4 ps_medida(V i) : SV_Target {
 "#;
 
 type D3DCompileFn = unsafe extern "system" fn(*const core::ffi::c_void, usize, PCSTR, *const core::ffi::c_void, *mut core::ffi::c_void, PCSTR, PCSTR, u32, u32, *mut Option<ID3DBlob>, *mut Option<ID3DBlob>) -> HRESULT;
+
+/// A cor opaca que fica por baixo do fundo copiado onde ele é transparente (o fundo da janela atrás de uma cena
+/// desenhada à parte); preto = como está
+pub fn base(c: [f32; 3]) {
+    BASE.with(|b| b.set(c));
+}
 
 /// a última falha (para o log de quem usa)
 pub fn erro() -> String {
@@ -417,6 +425,8 @@ struct Estado {
     medidas: Vec<(u64, f32, f32)>,
 }
 thread_local! {
+    /// a cor de baixo do fundo copiado (onde ele é transparente)
+    static BASE: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
     static ESTADO: RefCell<Estado> = RefCell::new(Estado::default());
 }
 
@@ -681,6 +691,8 @@ unsafe fn desenhar_em(e: &mut Estado, dc: &ID2D1DeviceContext, inst: &mut Inst, 
     ctx.PSSetConstantBuffers(0, Some(&[g.cb.clone()]));
     let mut k = Consts { inst: *inst, g0: [0.0; 4], g1: [0.0; 4], g2: [0.0; 4], g3: [0.0; 4] };
     k.g2 = [valido[0], valido[1], 0.0, 0.0];
+    let base = BASE.with(|b| b.get());
+    k.g1 = [base[0], base[1], base[2], 1.0];
     k.g3 = [valido[2], valido[3], 1.0 / fw as f32, 1.0 / fh as f32];
     passada(&ctx, g, g.ps_copia.as_ref().unwrap(), &[Some(fonte_srv.clone()), None], cadeia.niveis[0].1.as_ref().unwrap(), 0.0, 0.0, cadeia.w as f32, cadeia.h as f32, &k);
     for m in 1..MIPS as usize {
