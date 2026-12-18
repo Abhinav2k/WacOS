@@ -223,12 +223,18 @@ const MEDIO_H: f32 = 158.0;
 const K_MEDIO_MENU: u64 = 0xA100_0000_0000_0050;
 /// a janela: o maior tamanho (aberta) com folga para a mola e a sombra; com a ilha compacta/média/grande, cresce junto
 fn wmax() -> f32 {
-    if ia().grande {
+    let w = if ia().grande {
         WMAX0.max(panel_w() + 38.0 + 40.0)
     } else if ia().medio {
         WMAX0.max(MEDIO_W + 38.0 + 40.0)
     } else {
         WMAX0
+    };
+    // "Animações líquidas": folga para o estique do rust-glass (até ~16 % mais larga) e para a gota da 2ª atividade
+    if comum::liquido::ligado() {
+        w * (1.0 + comum::liquido::ThumbFlex::THUMB.amount) + 2.0 * (PILL_H + 10.0)
+    } else {
+        w
     }
 }
 fn hmax() -> f32 {
