@@ -7,12 +7,15 @@
 # -Unica (01/12/2026, o usuário decidiu publicar só o Rust): compila como a edição única (comum::edicao::UNICA:
 # Programs\WacOS, tarefa "WacOS", atualiza pelo GitHub), numa pasta de compilação à parte (target-unica, para não
 # misturar com o beta), saída em dist\WacOS-Unica\bin, sem o WacOSTroca. O tools\publicar.ps1 -SoRust empacota daqui.
-param([switch]$SemRecursos, [switch]$Debug, [switch]$Zip, [string]$Versao, [switch]$Unica)
+param([switch]$SemRecursos, [switch]$Debug, [switch]$Zip, [string]$Versao, [switch]$Unica, [switch]$Arm64)
 $ErrorActionPreference = 'Stop'
 $aqui = $PSScriptRoot
 $repo = Split-Path $aqui -Parent
 $res = Join-Path $aqui 'target\res'
-$dist = Join-Path $aqui $(if ($Unica) { 'dist\WacOS-Unica' } else { 'dist\WacOS-Rust' })
+$dist = Join-Path $aqui $(if ($Arm64) { 'dist\WacOS-Unica-arm64' } elseif ($Unica) { 'dist\WacOS-Unica' } else { 'dist\WacOS-Rust' })
+# -Arm64: pacote nativo ARM64 (Windows on Arm): alvo aarch64, rc do SDK arm64; as DLLs de gancho são ARM64,
+# então apps x64 emulados e de 32 bits ficam sem o gancho de janela (a tabela de assinaturas do Chromium é x86_64)
+$alvo = if ($Arm64) { 'aarch64-pc-windows-msvc' } else { $null }
 $tgt = Join-Path $aqui $(if ($Unica) { 'target-unica' } else { 'target' })
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 # os caminhos do código (C:\Users\<conta>\...) ficam dentro dos .exe nas mensagens de pânico: trocados por um
@@ -29,7 +32,7 @@ else { Remove-Item Env:WACOS_EDICAO_UNICA -ErrorAction SilentlyContinue; Remove-
 if (-not $SemRecursos) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\recursos.ps1') -Out $res | Out-Null
     # o rc.exe mais novo do Windows SDK
-    $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" -ErrorAction SilentlyContinue |
+    $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\$(if ($Arm64) { 'arm64' } else { 'x64' })\rc.exe" -ErrorAction SilentlyContinue |
         Sort-Object { [version]($_.Directory.Parent.Name) } -ErrorAction SilentlyContinue | Select-Object -Last 1
     if (-not $rc) { throw 'rc.exe do Windows SDK não encontrado (instale o Windows 10/11 SDK)' }
     $inc = Join-Path (Split-Path (Split-Path (Split-Path $rc.FullName))) '..\Include'
@@ -51,20 +54,24 @@ Push-Location $aqui
 try {
     $perfil = @()
     if (-not $Debug) { $perfil += '--release' }
+    if ($alvo) { $perfil += @('--target', $alvo) }
     & cargo build @perfil --workspace
     if ($LASTEXITCODE) { throw 'cargo build (64 bits) falhou' }
     # as DLLs que entram nos programas dos outros: perfil dll (panic = "unwind", o pânico não derruba o programa)
     $pdll = if ($Debug) { @() } else { @('--profile', 'dll') }
+    if ($alvo) { $pdll += @('--target', $alvo) }
     & cargo build @pdll -p wacos-janelas -p wacos-dialogo
     if ($LASTEXITCODE) { throw 'cargo build das DLLs (64 bits) falhou' }
-    & cargo build @pdll --target i686-pc-windows-msvc -p wacos-janelas -p wacos-dialogo
-    if ($LASTEXITCODE) { throw 'cargo build da WacOSWindow32.dll falhou' }
+    if (-not $Arm64) {
+        & cargo build @pdll --target i686-pc-windows-msvc -p wacos-janelas -p wacos-dialogo
+        if ($LASTEXITCODE) { throw 'cargo build da WacOSWindow32.dll falhou' }
+    }
 } finally { Pop-Location }
 
 $sai = if ($Debug) { 'debug' } else { 'release' }
 $sdll = if ($Debug) { 'debug' } else { 'dll' }
-$t64 = Join-Path $tgt $sai
-$d64 = Join-Path $tgt $sdll
+$t64 = if ($alvo) { Join-Path $tgt "$alvo\$sai" } else { Join-Path $tgt $sai }
+$d64 = if ($alvo) { Join-Path $tgt "$alvo\$sdll" } else { Join-Path $tgt $sdll }
 $t32 = Join-Path $tgt "i686-pc-windows-msvc\$sdll"
 $bin = Join-Path $dist 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
@@ -75,9 +82,11 @@ Get-ChildItem $t64 -Filter 'WacOS*.exe' | Where-Object { -not ($Unica -and $fora
 if ($Unica) { foreach ($n in $foraDaRelease) { Remove-Item (Join-Path $bin $n) -Force -ErrorAction SilentlyContinue } }
 Copy-Item (Join-Path $d64 'WacOSWindow.dll') $bin -Force
 Copy-Item (Join-Path $d64 'DialogoMac.dll') $bin -Force
-Copy-Item (Join-Path $t32 'WacOSWindow.dll') (Join-Path $bin 'WacOSWindow32.dll') -Force
-# o Abrir/Salvar do Mac nos programas de 32 bits (WOW6432Node), como a DialogoMac32.dll do C++
-Copy-Item (Join-Path $t32 'DialogoMac.dll') (Join-Path $bin 'DialogoMac32.dll') -Force
+if (-not $Arm64) {
+    Copy-Item (Join-Path $t32 'WacOSWindow.dll') (Join-Path $bin 'WacOSWindow32.dll') -Force
+    # o Abrir/Salvar do Mac nos programas de 32 bits (WOW6432Node), como a DialogoMac32.dll do C++
+    Copy-Item (Join-Path $t32 'DialogoMac.dll') (Join-Path $bin 'DialogoMac32.dll') -Force
+}
 # ferramentas de teste à parte (não vão para a instalação)
 $ferr = Join-Path $dist 'ferramentas'
 New-Item -ItemType Directory -Force $ferr | Out-Null
@@ -85,7 +94,7 @@ foreach ($n in 'DialogoTeste', 'BandejaTeste', 'MenuTeste', 'perfil', 'svg2png')
 # a carregadora do gancho fica a do C++ (determinística, ver memória dll-janelas-build): só é copiada se existir
 # (num worktree o bin\ fica só no checkout principal: procura nele também)
 $principal = Split-Path (git -C $repo rev-parse --path-format=absolute --git-common-dir) -Parent
-foreach ($g in 'WacOSGancho.dll', 'WacOSGancho32.dll') {
+foreach ($g in $(if ($Arm64) { @() } else { 'WacOSGancho.dll', 'WacOSGancho32.dll' })) {
     $c = @("$repo\bin\$g", "$principal\bin\$g") | Where-Object { Test-Path $_ } | Select-Object -First 1
     if ($c) { Copy-Item $c $bin -Force } else { Write-Warning "sem $g do C++ (rode build.cmd janelas no repositório principal)" }
 }
