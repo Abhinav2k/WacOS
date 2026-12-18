@@ -737,7 +737,7 @@ fn SL_Y() -> f32 {
 }
 #[allow(non_snake_case)]
 fn TRACK_H() -> f32 {
-    if seq_lay() { 21.0 } else { TRACK_H_TAHOE }
+    if seq_lay() { 22.0 } else { TRACK_H_TAHOE } // Sequoia: a altura do controle da Central de Controle
 }
 #[allow(non_snake_case)]
 fn ROWS_Y() -> f32 {
@@ -853,23 +853,15 @@ unsafe fn slider(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, v:
         sym(dc, br, "speaker.wave.3.fill", rf(tr_ + 8.0, cy - 6.0, tr_ + 26.0, cy + 6.0), p.text2);
     }
     let kx = knob_x(v);
-    track(dc, br, p, cy, kx, TRACK_H());
     st.hits.push((HitId::Slider, rf(TRACK_L() - 10.0, cy - 13.0, tr_ + 10.0, cy + 13.0)));
-
     if !liquid::on() {
-        // Sequoia (captura do Mac): o símbolo da saída atual dentro do trilho, à esquerda, e o botão redondo branco do
-        // tamanho do trilho, com sombra curta e um fio de borda
+        // Sequoia: o mesmo controle da Central de Controle (Tela e Som), com o símbolo da saída atual dentro do trilho
         let simbolo = st.outs.iter().find(|o| o.def).map(out_symbol).unwrap_or("speaker.wave.2.fill");
-        let l = TRACK_L();
-        sym(dc, br, simbolo, rf(l + 5.5, cy - 5.5, l + 16.5, cy + 5.5), col(0.0, 0.0, 0.0, 0.45));
-        let r = TRACK_H() / 2.0;
-        shadow(dc, br, rf(kx - r, cy - r, kx + r, cy + r), r, 0.16);
-        br.SetColor(&if st.drag { col(0.93, 0.93, 0.94, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) });
-        dc.FillEllipse(&ell(pt(kx, cy), r, r), br);
-        br.SetColor(&col(0.0, 0.0, 0.0, if dark { 0.25 } else { 0.12 }));
-        dc.DrawEllipse(&ell(pt(kx, cy), r - 0.25, r - 0.25), br, 0.5, None);
+        let h = TRACK_H() / 2.0;
+        central::slider_som(dc, br, rf(TRACK_L(), cy - h, tr_, cy + h), v, simbolo);
         return;
     }
+    track(dc, br, p, cy, kx, TRACK_H());
 
     // Tahoe: pílula branca em repouso; arrastando, uma lente de vidro maior que mostra o trilho ampliado, com borda
     // azulada da luz que ela entorta, e que estica na direção do movimento

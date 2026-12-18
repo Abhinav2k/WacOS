@@ -1884,6 +1884,11 @@ unsafe fn slider(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, t:
     let s = h * 0.30;
     sym(dc, br, sy, fb, rf(t.left + h * 0.5 - s, (t.top + t.bottom) / 2.0 - s, t.left + h * 0.5 + s, (t.top + t.bottom) / 2.0 + s), p.knob_icon);
 }
+/// o mesmo controle de volume do Sequoia da Central de Controle, para o menu Som da barra (as cores e o desenho iguais)
+pub(crate) unsafe fn slider_som(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: RectF, v: f32, sy: &str) {
+    let p = colors();
+    slider(dc, br, &p, t, v.clamp(0.0, 1.0), sy, 0xE767);
+}
 /// trilho #E8E8E8 (claro) / #232323 (escuro), lido do ControlCenter.car (guia, seção 21)
 fn track_color() -> Cor {
     if ui::dark() {
