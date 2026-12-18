@@ -1020,11 +1020,13 @@ pub struct Vidro {
     pub camada: bool,
     /// camada: quanto do conteúdo some dentro da forma (1 − a opacidade da revelação), 0 = nada
     pub esconder: f32,
+    /// recorte em pontos (o vidro só aparece dentro), como o clip/máscara do Painter
+    pub clip: Option<RectF>,
 }
 impl Vidro {
     pub fn new(rect: RectF, corner: Corner, material: Material) -> Self {
         let f = Forma { rect, corner, tint: None };
-        Self { formas: [f; MAX_FORMAS], n: 1, material, fuse: 12.0, presence: 1.0, darkness: 0.0, shadow_boost: 0.0, brightness: 0.0, light_bend: 0.0, glow: None, camada: false, esconder: 0.0 }
+        Self { formas: [f; MAX_FORMAS], n: 1, material, fuse: 12.0, presence: 1.0, darkness: 0.0, shadow_boost: 0.0, brightness: 0.0, light_bend: 0.0, glow: None, camada: false, esconder: 0.0, clip: None }
     }
     /// soma uma forma que se funde com as outras quando chegam perto
     pub fn com(mut self, rect: RectF, corner: Corner, tint: Option<Cor4>) -> Self {
@@ -1151,7 +1153,13 @@ pub fn instancia(g: &Vidro, s: f32, o: V2) -> Option<Inst> {
     let b0 = px(b.left, b.top);
     let b1 = px(b.right, b.bottom);
     inst.bounds = [b0[0], b0[1], b1[0], b1[1]];
-    inst.clip = [-1e9, -1e9, 1e9, 1e9];
+    inst.clip = match g.clip {
+        Some(c) => {
+            let (a, b) = (px(c.left, c.top), px(c.right, c.bottom));
+            [a[0], a[1], b[0], b[1]]
+        }
+        None => [-1e9, -1e9, 1e9, 1e9],
+    };
     inst.tint = [m.sideways, m.corner_dispersion, d, m.tint_follow];
     inst.conta = [g.n as f32, g.camada as u32 as f32, g.esconder.clamp(0.0, 1.0), g.fuse * s];
     inst.lente = [refraction * s, depth * s, m.outer_refraction * k * presence * s, m.outer_depth * k * s];

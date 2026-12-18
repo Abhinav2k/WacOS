@@ -767,6 +767,7 @@ unsafe fn desenhar_em(e: &mut Estado, dc: &ID2D1DeviceContext, inst: &mut Inst, 
     };
     let mut i2 = *inst;
     desloca(&mut i2.bounds, true);
+    desloca(&mut i2.clip, true);
     for f in i2.formas.iter_mut() {
         f[0][0] -= x0;
         f[0][1] -= y0;
