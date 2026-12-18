@@ -100,7 +100,7 @@ fn liquid() -> bool {
     a().tema != Tema::Sequoia
 }
 fn tem_barra_abas() -> bool {
-    a().ajustes.layout != "compacto" && (a().abas.len() > 1 || a().ajustes.sempre_barra_abas) && a().vista != Vista::VisaoAbas
+    a().app_web.is_empty() && a().ajustes.layout != "compacto" && (a().abas.len() > 1 || a().ajustes.sempre_barra_abas) && a().vista != Vista::VisaoAbas
 }
 
 pub fn layout() -> Layout {
@@ -121,7 +121,7 @@ fn layout_base() -> Layout {
     // a barra lateral entra e sai deslizando pela esquerda
     let p = anim("lateral");
     let abertura = if a().ajustes.barra_lateral { p } else { 1.0 - p };
-    let lat = abertura > 0.001 && a().vista == Vista::Pagina;
+    let lat = abertura > 0.001 && a().vista == Vista::Pagina && a().app_web.is_empty();
     let fora = (1.0 - abertura) * (LATERAL_W + 16.0);
     let lateral = if !lat {
         rf(0.0, 0.0, 0.0, h)
@@ -136,7 +136,7 @@ fn layout_base() -> Layout {
     let ab = if tem_barra_abas() { if liquid() { 38.0 } else { 30.0 } } else { 0.0 };
     let abas = rf(x0, y, w, y + ab);
     y += ab;
-    let fv = if a().ajustes.barra_favoritos && a().vista == Vista::Pagina { 28.0 } else { 0.0 };
+    let fv = if a().ajustes.barra_favoritos && a().vista == Vista::Pagina && a().app_web.is_empty() { 28.0 } else { 0.0 };
     let favs = rf(x0, y, w, y + fv);
     y += fv;
     let bh = if a().busca.is_some() && a().vista == Vista::Pagina { 34.0 * anim("busca") } else { 0.0 };
@@ -677,6 +677,18 @@ fn barra(l: &Layout) {
         }
         chevron(ba, ca, 1, 1.0);
         x = ba.right;
+    }
+    // web app: só voltar/avançar e o nome do site no meio (sem campo, abas nem botões da direita)
+    if !a().app_web.is_empty() {
+        let tb = a().cur();
+        let titulo = if tb.titulo.is_empty() { dados::dominio(&tb.url) } else { tb.titulo.clone() };
+        let esq = x + 12.0;
+        text(&titulo, tf("aba"), rf(esq.max(l.w * 0.2), 0.0, l.w - esq.max(l.w * 0.2), BARRA), tc);
+        if a().cur().carregando {
+            let p = rf(esq.max(l.w * 0.2), BARRA - 3.0, l.w - esq.max(l.w * 0.2), BARRA - 1.0);
+            fill(p, col(tc.r, tc.g, tc.b, 0.15), 1.0);
+        }
+        return;
     }
     // --- direita
     let dir_ini;

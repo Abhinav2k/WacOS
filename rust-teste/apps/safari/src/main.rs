@@ -15,6 +15,7 @@ mod senhas;
 mod texto;
 mod ui;
 mod web;
+mod webapp;
 
 use std::collections::HashMap;
 
@@ -224,6 +225,8 @@ pub struct App {
     pub popup_bloqueado: String,
     /// o Grupo de Abas desta janela ("" = sem grupo)
     pub grupo: String,
+    /// web app (Arquivo > Adicionar ao Dock, `--app <endereço>`): a janela só do site, sem abas nem campo; "" = normal
+    pub app_web: String,
     /// as abas "sem grupo" desta janela enquanto ela mostra um grupo. Ficam na memória da janela: no arquivo
     /// do perfil, a última janela a fechar apagava as das outras
     pub sem_grupo: Vec<String>,
@@ -525,6 +528,7 @@ pub mod cmd {
     pub const RECARREGAR_LIMPO: u16 = 315;
     pub const TRADUZIR: u16 = 316;
     pub const BLOQUEADOR_SITE: u16 = 317;
+    pub const ADD_DOCK: u16 = 318;
     pub const VOLTAR: u16 = 401;
     pub const AVANCAR: u16 = 402;
     pub const INICIO: u16 = 403;
@@ -707,7 +711,7 @@ fn exec(js: &str) {
 /// cair, a 1ª janela da próxima abertura acha o arquivo e "Reabrir Todas as Janelas da Última Sessão" traz as abas
 /// (fechar de propósito, com outras janelas abertas, continua apagando o arquivo no WM_DESTROY)
 fn guardar_sessao_viva() {
-    if a().privado || app2d::modo_foto() {
+    if a().privado || app2d::modo_foto() || !a().app_web.is_empty() {
         return;
     }
     let v: Vec<String> = a().abas.iter().filter(|t| !t.fixada && !t.inicio && !t.url.is_empty()).map(|t| t.url.clone()).collect();
@@ -773,10 +777,13 @@ pub fn comando(c: u16) {
     match c {
         NOVA_JANELA => abrir_janela(&if a().perfil != "Personal" { format!("--perfil \"{}\"", a().perfil) } else { String::new() }),
         JANELA_PRIVADA => abrir_janela("--privado"),
+        // web app: Nova Aba abre uma janela do Safari de sempre (o app não tem abas)
+        NOVA_ABA if !a().app_web.is_empty() => abrir_janela(&args_desta_janela()),
         NOVA_ABA => {
             nova_aba(None, true);
             editar_endereco();
         }
+        ADD_DOCK => webapp::adicionar(),
         ABRIR_LOCAL => {
             a().vista = Vista::Pagina;
             posicionar();
@@ -1384,6 +1391,10 @@ struct COPYDATASTRUCT {
 }
 /// um número do perfil (as janelas só se juntam com as do mesmo perfil)
 fn marca_perfil() -> isize {
+    // web app: uma marca que nenhuma janela comum tem (não entra em Juntar Janelas nem recebe abas arrastadas)
+    if !a().app_web.is_empty() {
+        return 1;
+    }
     let mut h: u32 = 2166136261;
     for b in a().perfil.bytes() {
         h = (h ^ b as u32).wrapping_mul(16777619);
@@ -1806,6 +1817,7 @@ pub fn reconstruir_menu() {
             sep(m);
             item(m, COMPARTILHAR, &t("Share…"), "");
             item(m, EXPORTAR_PDF, &t("Export as PDF…"), "");
+            append_menu(m, MF_STRING | if a().privado || a().cur().inicio || !a().cur().url.starts_with("http") { MF_GRAYED } else { MF_ENABLED }, ADD_DOCK as usize, &t("Add to Dock…"));
             item(m, IMPRIMIR, &t("Print…"), "Ctrl+P");
         });
         sub(bar, &t("Edit"), |m| {
@@ -2092,8 +2104,11 @@ fn ao_evento(e: web::Ev) {
             invalidar();
         }
         Ev::NovaJanela(u) => {
-            // extensões vindas do Chrome abrem a página de boas-vindas ao instalar: lá já foram vistas
-            if tick() >= a().silencio_ate {
+            // web app: um link para outra janela abre no Safari de sempre
+            // (extensões vindas do Chrome abrem a página de boas-vindas ao instalar: lá já foram vistas)
+            if !a().app_web.is_empty() {
+                abrir_janela(format!("{} \"{u}\"", args_desta_janela()).trim_start());
+            } else if tick() >= a().silencio_ate {
                 nova_aba(Some(&u), true);
             }
         }
@@ -2787,7 +2802,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_QUERYENDSESSION => return LRESULT(1),
             WM_ENDSESSION if w_.0 != 0 => {
                 // o Windows vai desligar: todas as janelas guardam as abas (voltam juntas)
-                if !a().privado {
+                if !a().privado && a().app_web.is_empty() {
                     let v: Vec<String> = a().abas.iter().filter(|t| !t.fixada && !t.inicio && !t.url.is_empty()).map(|t| t.url.clone()).collect();
                     dados::salvar_sessao_janela(std::process::id(), &v);
                     guardar_grupo_atual();
@@ -2817,7 +2832,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 return LRESULT(1);
             }
             WM_DESTROY => {
-                if !a().privado && !app2d::modo_foto() {
+                if !a().privado && !app2d::modo_foto() && a().app_web.is_empty() {
                     guardar_grupo_atual();
                     // a sessão: se ficaram outras janelas, esta foi fechada de propósito (não volta); se é a última,
                     // as abas dela ficam para a próxima abertura junto com as das que fecharam ao sair do Windows
@@ -2881,7 +2896,7 @@ fn main() {
             pula = false;
             continue;
         }
-        if ["--foto", "--estilo", "--tema", "--vista", "--perfil", "--foto-espera", "--largura", "--altura", "--painel", "--instalar-ext", "--checar-chrome", "--importar-chrome", "--abrir-popup", "--rolar", "--mouse"].contains(&x.as_str()) {
+        if ["--app", "--foto", "--estilo", "--tema", "--vista", "--perfil", "--foto-espera", "--largura", "--altura", "--painel", "--instalar-ext", "--checar-chrome", "--importar-chrome", "--abrir-popup", "--rolar", "--mouse"].contains(&x.as_str()) {
             pula = true;
             continue;
         }
@@ -2949,6 +2964,7 @@ fn main() {
         silencio_ate: 0,
         popup_bloqueado: String::new(),
         grupo: String::new(),
+        app_web: arg_valor("--app").unwrap_or_default(),
         sem_grupo: Vec::new(),
         fixadas_lidas: Vec::new(),
         rolagem_abas: 0.0,
@@ -2961,7 +2977,13 @@ fn main() {
     marcar_janela();
     aplicar_cantos();
     // as abas fixadas abrem em toda janela nova (menos na privada e nas fotos)
-    if !a().privado && !app2d::modo_foto() {
+    // web app: a janela tem o AppUserModelID do atalho fixado no Dock e abre só o site (sem sessão nem fixadas)
+    if !a().app_web.is_empty() {
+        webapp::marcar_janela(h, &a().app_web.clone());
+        urls = vec![a().app_web.clone()];
+        bloqueador::iniciar();
+    }
+    if !a().privado && !app2d::modo_foto() && a().app_web.is_empty() {
         if !outras_janelas().iter().any(|x| x.2) {
             dados::virar_sessao_anterior();
         }
