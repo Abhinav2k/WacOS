@@ -946,14 +946,14 @@ pub fn tingido(mut m: Material, c: Cor4) -> Material {
 /// No máximo quantas formas um vidro funde (o "+" do rust-glass usa 1 + gotas)
 pub const MAX_FORMAS: usize = 6;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Forma {
     pub rect: RectF,
     pub corner: Corner,
     pub tint: Option<Cor4>,
 }
 /// Um vidro pronto para desenhar (Glass do rust-glass), em pontos (DIPs)
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vidro {
     pub formas: [Forma; MAX_FORMAS],
     pub n: usize,

@@ -308,9 +308,9 @@ float4 ps_vidro(V i) : SV_Target {
     return shade(p) * clip_coverage(clipr, p);
 }
 // ---- passadas da cadeia de desfoque
-// G3 = (tamanho válido da cópia, 1/tamanho da textura da cópia)
+// G2.xy..G3.xy = a parte válida da cópia, G3.zw = 1/tamanho da textura da cópia
 float4 ps_copia(V i) : SV_Target {
-    float2 q = clamp(i.pos.xy, 0.5, G3.xy - 0.5);
+    float2 q = clamp(i.pos.xy, G2.xy + 0.5, G3.xy - 0.5);
     return float4(T0.SampleLevel(S0, q * G3.zw, 0).rgb, 1);
 }
 // blur.wgsl fs: o filtro tenda (G3.xy = 1/tamanho do destino)
@@ -522,6 +522,8 @@ pub enum Fundo<'a> {
     Alvo,
     /// quem chama desenha o fundo agora, nas mesmas coordenadas do contexto (a camada fica transparente fora)
     Desenhar(&'a mut dyn FnMut(&ID2D1DeviceContext)),
+    /// uma textura do mesmo dispositivo (a tela montada do vidro real): o pixel p do alvo é o pixel p + `desvio` dela
+    Textura { tex: &'a ID3D11Texture2D, desvio: (f32, f32) },
 }
 
 /// a escala (px por DIP) e o deslocamento (px) do contexto agora: a transformação vezes o DPI
@@ -598,6 +600,7 @@ unsafe fn desenhar_em(e: &mut Estado, dc: &ID2D1DeviceContext, inst: &mut Inst, 
     // 1. o fundo: a cópia do alvo, ou a camada que quem chamou desenhou
     let fonte_srv;
     let (fw, fh);
+    let mut valido = [0.0f32, 0.0, cw as f32, ch as f32];
     match fundo {
         Fundo::Alvo => {
             dc.Flush(None, None)?;
@@ -605,6 +608,25 @@ unsafe fn desenhar_em(e: &mut Estado, dc: &ID2D1DeviceContext, inst: &mut Inst, 
             let t0 = g.tex[0].as_ref().unwrap();
             let caixa = D3D11_BOX { left: x0 as u32, top: y0 as u32, front: 0, right: x1 as u32, bottom: y1 as u32, back: 1 };
             ctx.CopySubresourceRegion(&t0.tex, 0, 0, 0, 0, &alvo_tex, 0, Some(&caixa));
+            fonte_srv = t0.srv.clone();
+            (fw, fh) = (t0.w, t0.h);
+        }
+        Fundo::Textura { tex: fonte, desvio } => {
+            let mut fd = D3D11_TEXTURE2D_DESC::default();
+            fonte.GetDesc(&mut fd);
+            tex(g, &d3d, 0, cw, ch, fd.Format, 1, false, true)?;
+            let t0 = g.tex[0].as_ref().unwrap();
+            // a parte da textura que cai dentro dela (a beirada se repete na passada de cópia)
+            let (fx0, fy0) = ((x0 + desvio.0).max(0.0), (y0 + desvio.1).max(0.0));
+            let (fx1, fy1) = ((x1 + desvio.0).min(fd.Width as f32), (y1 + desvio.1).min(fd.Height as f32));
+            if fx1 - fx0 < 1.0 || fy1 - fy0 < 1.0 {
+                return Ok(());
+            }
+            let (dx0, dy0) = (fx0 - (x0 + desvio.0), fy0 - (y0 + desvio.1));
+            let caixa = D3D11_BOX { left: fx0 as u32, top: fy0 as u32, front: 0, right: fx1 as u32, bottom: fy1 as u32, back: 1 };
+            dc.Flush(None, None)?;
+            ctx.CopySubresourceRegion(&t0.tex, 0, dx0 as u32, dy0 as u32, 0, *fonte, 0, Some(&caixa));
+            valido = [dx0.floor(), dy0.floor(), dx0.floor() + (fx1 as u32 - fx0 as u32) as f32, dy0.floor() + (fy1 as u32 - fy0 as u32) as f32];
             fonte_srv = t0.srv.clone();
             (fw, fh) = (t0.w, t0.h);
         }
@@ -649,7 +671,8 @@ unsafe fn desenhar_em(e: &mut Estado, dc: &ID2D1DeviceContext, inst: &mut Inst, 
     ctx.PSSetSamplers(0, Some(&[g.samp.clone()]));
     ctx.PSSetConstantBuffers(0, Some(&[g.cb.clone()]));
     let mut k = Consts { inst: *inst, g0: [0.0; 4], g1: [0.0; 4], g2: [0.0; 4], g3: [0.0; 4] };
-    k.g3 = [cw as f32, ch as f32, 1.0 / fw as f32, 1.0 / fh as f32];
+    k.g2 = [valido[0], valido[1], 0.0, 0.0];
+    k.g3 = [valido[2], valido[3], 1.0 / fw as f32, 1.0 / fh as f32];
     passada(&ctx, g, g.ps_copia.as_ref().unwrap(), &[Some(fonte_srv.clone()), None], cadeia.niveis[0].1.as_ref().unwrap(), 0.0, 0.0, cadeia.w as f32, cadeia.h as f32, &k);
     for m in 1..MIPS as usize {
         let (dw, dh) = ((cadeia.w >> m).max(1), (cadeia.h >> m).max(1));
