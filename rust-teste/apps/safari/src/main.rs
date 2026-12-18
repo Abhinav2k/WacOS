@@ -1968,6 +1968,7 @@ fn ao_evento(e: web::Ev) {
         }
         Ev::Concluido(id, _ok) => {
             medir("página carregada");
+            guardar_sessao_viva();
             // teste: --testar-sugestao abre o campo, escreve "git" e clica na 1ª sugestão (timer 7)
             if tem_arg("--testar-sugestao") {
                 static FEITO2: std::sync::Once = std::sync::Once::new();
@@ -2703,8 +2704,17 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     let longe = (60.0 * sc()) as i32;
                     let fora = c.y < wr.top - longe || c.y > wr.top + (ui::layout().abas.bottom * sc()) as i32 + longe * 2 || c.x < wr.left - longe || c.x > wr.right + longe;
                     if fora && a().abas.len() > 1 && i < a().abas.len() && !a().abas[i].inicio {
-                        a().atual = i;
-                        comando(cmd::MOVER_ABA);
+                        if let Some(alvo) = janela_safari_em(c).filter(|_| !a().abas[i].fixada) {
+                            // em cima de outra janela do mesmo perfil: a aba passa para ela (como no Safari)
+                            let w_: Vec<u16> = a().abas[i].url.encode_utf16().collect();
+                            let cd = COPYDATASTRUCT { dwData: COPIA_JUNTAR, cbData: (w_.len() * 2) as u32, lpData: w_.as_ptr() as *mut _ };
+                            SendMessageW(alvo, WM_COPYDATA, WPARAM(h.0 as usize), LPARAM(&cd as *const _ as isize));
+                            let _ = SetForegroundWindow(alvo);
+                            fechar_aba(i);
+                        } else {
+                            a().atual = i;
+                            comando(cmd::MOVER_ABA);
+                        }
                     }
                 }
                 return LRESULT(0);
@@ -2763,6 +2773,8 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                         nova_aba(Some(u), false);
                         a().atual = a().abas.len() - 1;
                     }
+                    // a última que chegou fica na frente (com o motor no lugar)
+                    mostrar_aba(a().abas.len() - 1);
                     reconstruir_menu();
                     invalidar();
                 }
