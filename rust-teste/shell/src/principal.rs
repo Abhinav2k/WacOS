@@ -2870,6 +2870,21 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 post(WM_APP + 176, 0, 0);
                 return LRESULT(1);
             }
+            0x4B43_4F44 => {
+                // 'DOCK': um app do WacOS pede para fixar um atalho no Dock (o Safari, em Arquivo > Adicionar ao Dock),
+                // pelo mesmo caminho de um programa solto no Dock. Só de quem é da pasta do WacOS
+                if !remetente_wacos(w_) {
+                    log!("DOCK: recusado (quem mandou não é um app do WacOS)");
+                    return LRESULT(0);
+                }
+                let Some(p) = copydata_text(cd, 4096) else { return LRESULT(0) };
+                let ok = crate::apps::is_program_file(&p) && std::path::Path::new(&p).exists() && crate::apps::pin_path(&p, -1);
+                log!("DOCK: {} {}", p.rsplit('\\').next().unwrap_or(""), if ok { "fixado" } else { "não pôde ser fixado" });
+                if ok {
+                    crate::dock::update();
+                }
+                return LRESULT(ok as isize);
+            }
             0x4149_4C49 => {
                 // 'ILIA': uma frase para a IA da Ilha como se tivesse sido falada (scripts e testes sem microfone)
                 let Some(t) = copydata_text(cd, 16384) else { return LRESULT(0) };

@@ -48,6 +48,15 @@ pub enum Ev {
     ExtAtualizada(String, String, String),
     /// a sincronização com o Chrome terminou (favoritos, visitas, extensões novos)
     Sincronizado(Box<crate::chrome::Lido>),
+    /// Sincronizar entre computadores: o que os outros PCs têm (e se avisa o resultado)
+    SincronizadoPasta(Box<crate::sincronia::Lidos>, bool),
+    /// tradução: (aba, primeiro texto, textos traduzidos, último lote) e o erro do serviço
+    Traduzido(u32, usize, Vec<String>, bool),
+    ErroTraducao(u32),
+    /// a página enviou um formulário com senha: (site, usuário, senha)
+    SalvarSenha(String, String, String),
+    /// a resposta do Windows Hello (None: sem Hello) e onde fica o botão (para o campo da senha da conta)
+    Desbloqueio(Option<bool>, f32, f32, f32, f32),
 }
 
 /// um item do menu do motor (lido no evento; o menu abre depois, fora dele)
@@ -292,13 +301,39 @@ fn configurar(id: u32, ctl: ICoreWebView2Controller) {
             let js = wz(BORDA_JS);
             let _ = wv.AddScriptToExecuteOnDocumentCreated(pc(&js), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))));
         }
+        // Senhas: o formulário enviado avisa o Safari (o cofre pergunta se guarda)
+        if !a().privado {
+            let js = wz(crate::senhas::CAPTURA_JS);
+            let _ = wv.AddScriptToExecuteOnDocumentCreated(pc(&js), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))));
+        }
+        // as mensagens dos scripts do Safari na página (chrome.webview.postMessage com {"sf": ...})
+        let mut tk0 = EventRegistrationToken::default();
+        let _ = wv.add_WebMessageReceived(
+            &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let origem = texto_de(|p| args.Source(p));
+                let txt = texto_de(|p| args.TryGetWebMessageAsString(p));
+                if txt.len() > 64 * 1024 {
+                    return Ok(());
+                }
+                if let Ok(j) = serde_json::from_str::<serde_json::Value>(&txt) {
+                    match j.get("sf").and_then(|v| v.as_str()) {
+                        Some("senha") => crate::senhas::mensagem(&origem, &j),
+                        _ => {}
+                    }
+                }
+                Ok(())
+            })),
+            &mut tk0,
+        );
         if let Ok(st) = wv.Settings() {
             let _ = st.SetIsStatusBarEnabled(true);
             let _ = st.SetAreDevToolsEnabled(true);
             let _ = st.SetIsZoomControlEnabled(true);
             if let Ok(s4) = st.cast::<ICoreWebView2Settings4>() {
                 // AutoPreenchimento: senhas e formulários (guardados no perfil do Chromium; Ajustes > Preenchimento)
-                let _ = s4.SetIsPasswordAutosaveEnabled(a().ajustes.autofill_senhas);
+                // as senhas ficam com o cofre do Safari (senhas.rs): o balão do motor competiria com a pergunta dele
+                let _ = s4.SetIsPasswordAutosaveEnabled(false);
                 let _ = s4.SetIsGeneralAutofillEnabled(a().ajustes.autofill_geral);
             }
             let _ = st.SetIsScriptEnabled(a().ajustes.javascript);
@@ -535,30 +570,56 @@ fn configurar(id: u32, ctl: ICoreWebView2Controller) {
                 &mut tk,
             );
         }
-        // rastreadores conhecidos: bloqueados e contados no Relatório de Privacidade
-        if a().ajustes.bloquear_rastreadores {
-            for r in dados::RASTREADORES {
-                let f = wz(&format!("*://*.{r}/*"));
+        // bloqueio de conteúdo: os rastreadores conhecidos (contados no Relatório de Privacidade) e, com o
+        // bloqueador ligado, os servidores de anúncio e de rastreio das listas EasyList e EasyPrivacy (bloqueador.rs).
+        // Os rastreadores sozinhos têm um filtro por servidor; com as listas, o motor manda todo pedido para conferir
+        let anuncios = a().ajustes.bloquear_anuncios;
+        if a().ajustes.bloquear_rastreadores || anuncios {
+            if anuncios {
+                let f = wz("*");
                 let _ = wv.AddWebResourceRequestedFilter(pc(&f), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
-                let f = wz(&format!("*://{r}/*"));
-                let _ = wv.AddWebResourceRequestedFilter(pc(&f), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+            } else {
+                for r in dados::RASTREADORES {
+                    let f = wz(&format!("*://*.{r}/*"));
+                    let _ = wv.AddWebResourceRequestedFilter(pc(&f), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+                    let f = wz(&format!("*://{r}/*"));
+                    let _ = wv.AddWebResourceRequestedFilter(pc(&f), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+                }
             }
             let _ = wv.add_WebResourceRequested(
                 &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
                     let Ok(req) = args.Request() else { return Ok(()) };
                     let u = texto_de(|p| req.Uri(p));
-                    if let Some(r) = dados::rastreador_de(&u) {
-                        if let Some(env) = a().env.clone() {
-                            let frase = wz("Blocked");
-                            let cab = wz("");
-                            if let Ok(resp) = env.CreateWebResourceResponse(None, 403, pc(&frase), pc(&cab)) {
-                                let _ = args.SetResponse(&resp);
-                            }
+                    if !u.starts_with("http") {
+                        return Ok(());
+                    }
+                    let pagina = a().aba(id).map(|t| t.url.clone()).unwrap_or_default();
+                    if crate::bloqueador::desligado_em(&pagina) {
+                        return Ok(());
+                    }
+                    // o que bloquear e o nome que entra no Relatório de Privacidade (só os rastreadores contam)
+                    let rastreador = if a().ajustes.bloquear_rastreadores { dados::rastreador_de(&u).map(str::to_string) } else { None };
+                    let bloquear = match (&rastreador, a().ajustes.bloquear_anuncios) {
+                        (Some(_), _) => Some(rastreador.clone()),
+                        (None, true) => match crate::bloqueador::bloquear(&u, &pagina) {
+                            Some(true) => Some(Some(dados::dominio(&u))),
+                            Some(false) => Some(None),
+                            None => None,
+                        },
+                        (None, false) => None,
+                    };
+                    let Some(conta) = bloquear else { return Ok(()) };
+                    if let Some(env) = a().env.clone() {
+                        let frase = wz("Blocked");
+                        let cab = wz("");
+                        if let Ok(resp) = env.CreateWebResourceResponse(None, 403, pc(&frase), pc(&cab)) {
+                            let _ = args.SetResponse(&resp);
                         }
-                        let site = a().aba(id).map(|t| dados::dominio(&t.url)).unwrap_or_default();
+                    }
+                    if let Some(r) = conta {
                         if !a().privado {
-                            dados::anotar_rastreador(r, &site);
+                            dados::anotar_rastreador(&r, &dados::dominio(&pagina));
                         }
                     }
                     Ok(())
@@ -945,7 +1006,7 @@ pub fn aplicar_seguranca() {
             if let Ok(st) = wv.Settings() {
                 let _ = st.SetIsScriptEnabled(a().ajustes.javascript);
                 if let Ok(s4) = st.cast::<ICoreWebView2Settings4>() {
-                    let _ = s4.SetIsPasswordAutosaveEnabled(a().ajustes.autofill_senhas);
+                    let _ = s4.SetIsPasswordAutosaveEnabled(false);
                     let _ = s4.SetIsGeneralAutofillEnabled(a().ajustes.autofill_geral);
                 }
             }
