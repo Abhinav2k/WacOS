@@ -1546,3 +1546,6 @@
 { L"O texto que entra no lugar do atalho.", L"Kısaltmanın yerini alacak metin." },
 { L"Não foi possível salvar a lista.", L"Liste kaydedilemedi." },
 { L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"Siri kapalıyken Spotlight, macOS Tahoe stiline döner: büyüteçli kapsül, mikrofon yok ve Siri'ye soru sorulamaz." },
+// o "Mostrar Detalhes" do alerta do Mac (a informação expandida das caixas do Windows)
+{ L"Mostrar Detalhes", L"Ayrıntıları Göster" },
+{ L"Ocultar Detalhes", L"Ayrıntıları Gizle" },

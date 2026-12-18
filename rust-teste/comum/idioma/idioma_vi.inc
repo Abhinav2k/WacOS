@@ -1432,3 +1432,6 @@
 { L"O texto que entra no lugar do atalho.", L"Văn bản thay cho chữ viết tắt." },
 { L"Não foi possível salvar a lista.", L"Không thể lưu danh sách." },
 { L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"Khi tắt Siri, Spotlight trở lại kiểu macOS Tahoe: thanh hình viên nang có kính lúp, không có micrô và không hỏi Siri." },
+// o "Mostrar Detalhes" do alerta do Mac (a informação expandida das caixas do Windows)
+{ L"Mostrar Detalhes", L"Hiển thị chi tiết" },
+{ L"Ocultar Detalhes", L"Ẩn chi tiết" },

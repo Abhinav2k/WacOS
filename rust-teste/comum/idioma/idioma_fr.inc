@@ -1389,3 +1389,6 @@
 { L"O texto que entra no lugar do atalho.", L"Le texte qui prend la place du raccourci." },
 { L"Não foi possível salvar a lista.", L"Impossible d'enregistrer la liste." },
 { L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"Quand Siri est désactivée, Spotlight reprend le style de macOS Tahoe : la capsule avec la loupe, sans micro et sans questions à Siri." },
+// o "Mostrar Detalhes" do alerta do Mac (a informação expandida das caixas do Windows)
+{ L"Mostrar Detalhes", L"Afficher les détails" },
+{ L"Ocultar Detalhes", L"Masquer les détails" },

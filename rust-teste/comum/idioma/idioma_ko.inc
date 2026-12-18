@@ -1389,3 +1389,6 @@
 { L"O texto que entra no lugar do atalho.", L"단축어 대신 들어갈 문구입니다." },
 { L"Não foi possível salvar a lista.", L"목록을 저장할 수 없습니다." },
 { L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"Siri를 끄면 Spotlight가 macOS Tahoe 스타일로 돌아갑니다. 돋보기가 있는 캡슐이며 마이크와 Siri 질문은 없습니다." },
+// o "Mostrar Detalhes" do alerta do Mac (a informação expandida das caixas do Windows)
+{ L"Mostrar Detalhes", L"세부사항 보기" },
+{ L"Ocultar Detalhes", L"세부사항 가리기" },

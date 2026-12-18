@@ -1443,3 +1443,6 @@
 { L"O texto que entra no lugar do atalho.", L"The phrase that takes the shortcut's place." },
 { L"Não foi possível salvar a lista.", L"The list couldn't be saved." },
 { L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"With Siri turned off, Spotlight goes back to the macOS Tahoe style: the capsule with the magnifying glass, no microphone and no questions to Siri." },
+// o "Mostrar Detalhes" do alerta do Mac (a informação expandida das caixas do Windows)
+{ L"Mostrar Detalhes", L"Show Details" },
+{ L"Ocultar Detalhes", L"Hide Details" },

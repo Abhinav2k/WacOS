@@ -1389,3 +1389,6 @@
 { L"O texto que entra no lugar do atalho.", L"略語の代わりに入力されるテキスト。" },
 { L"Não foi possível salvar a lista.", L"リストを保存できませんでした。" },
 { L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"Siri をオフにすると、Spotlight は macOS Tahoe のスタイルに戻ります。虫眼鏡付きのカプセルで、マイクも Siri への質問もありません。" },
+// o "Mostrar Detalhes" do alerta do Mac (a informação expandida das caixas do Windows)
+{ L"Mostrar Detalhes", L"詳細を表示" },
+{ L"Ocultar Detalhes", L"詳細を隠す" },

@@ -1597,3 +1597,6 @@
 { L"O texto que entra no lugar do atalho.", L"النص الذي يحل محل الاختصار." },
 { L"Não foi possível salvar a lista.", L"تعذر حفظ القائمة." },
 { L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"عند إيقاف Siri، يعود Spotlight إلى نمط macOS Tahoe: الكبسولة مع العدسة المكبرة، بلا ميكروفون وبلا أسئلة إلى Siri." },
+// o "Mostrar Detalhes" do alerta do Mac (a informação expandida das caixas do Windows)
+{ L"Mostrar Detalhes", L"إظهار التفاصيل" },
+{ L"Ocultar Detalhes", L"إخفاء التفاصيل" },

@@ -1,14 +1,18 @@
 //! alertas.cpp: o alerta do Mac no lugar das confirmações do Windows, por fora (UI Automation e os textos das janelas):
 //!  - confirmações de excluir do Explorer ("Delete File"...): ícone da Lixeira, "Você não pode desfazer esta ação.";
 //!  - a de substituir de qualquer programa ("Confirm Save As": "“x.wav” já existe. Deseja substituí-lo?");
-//!  - as caixas de mensagem comuns (MessageBox com um, dois ou três botões), com o ícone do programa; a resposta volta
-//!    como o clique no botão original (WM_COMMAND com o id dele, sem depender do idioma).
+//!  - as caixas de mensagem (MessageBox, MessageBoxIndirect), com o ícone do programa, quantos botões tiverem (mais de
+//!    três ficam empilhados, como no Mac), o Ajuda virando o (?) do canto e as caixas de seleção virando opções; o botão
+//!    padrão e o de cancelar são os do original; a resposta volta como o clique no botão original (WM_COMMAND com o id
+//!    dele, sem depender do idioma);
+//!  - qualquer pergunta de fora pelo `perguntar` (título, texto, "Mostrar Detalhes", opções, N botões).
 //! A original sai da tela e fica esperando; se ela some sozinha, o alerta some junto. E as perguntas do próprio Shell
 //! (Esvaziar Lixeira, Desligar...). Desenhos do Sequoia, do Tahoe (macOS 26), do Golden Gate (macOS 27) e do Leopard.
 #![allow(dead_code)]
 
 use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
+use comum::windows::Win32::Graphics::Direct2D::Common::{D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN};
 use comum::windows::Win32::Graphics::Direct2D::*;
 use comum::windows::Win32::Graphics::DirectWrite::*;
 use comum::windows::Win32::Graphics::Dwm::*;
@@ -66,6 +70,34 @@ const IDYES_: i32 = 6;
 const IDNO_: i32 = 7;
 const IDOK_: i32 = 1;
 const IDCANCEL_: i32 = 2;
+/// botões que cabem no alerta (os três de sempre e 13 empilhados)
+const MAX_BTN: usize = 16;
+/// espaço entre as opções (caixas de seleção)
+const OPC_GAP: f32 = 4.0;
+
+/// uma caixa de seleção (ou de escolha, `radio`) no alerta, entre o texto e os botões
+#[derive(Clone, Default)]
+pub struct Opcao {
+    pub texto: String,
+    pub marcado: bool,
+    pub radio: bool,
+}
+/// uma pergunta de outro programa no alerta do Mac (perguntar)
+#[derive(Clone, Default)]
+pub struct Pergunta {
+    pub titulo: String,
+    pub info: String,
+    /// a informação expandida: fica atrás do "Mostrar Detalhes"
+    pub detalhes: String,
+    /// os botões na ordem do original, com a tecla de acesso de cada um (0 = nenhuma; tira_e)
+    pub botoes: Vec<(String, u16)>,
+    pub padrao: usize,
+    pub cancelar: Option<usize>,
+    /// sem botão de cancelar, Esc ainda fecha (a resposta é -2): o TaskDialog que tem o X
+    pub esc_livre: bool,
+    pub opcoes: Vec<Opcao>,
+    pub icone: String,
+}
 
 #[derive(Default)]
 struct S {
@@ -106,7 +138,7 @@ struct S {
     press: i32,
     /// botões: 0 = cancelar, 1 = confirmar (padrão), 2 = o terceiro
     focus: i32,
-    btn: [RectF; 3],
+    btn: [RectF; MAX_BTN],
     icon_img: Option<ui::Img>,
     icon: Option<ID2D1Bitmap>,
     /// de quem é o ícone guardado ("" = Lixeira, "sym:pc", "pack:...", ou o .exe)
@@ -117,10 +149,33 @@ struct S {
     single: bool,
     task_dlg: bool,
     foto: bool,
+    /// botões além dos três (lugares 3..): TaskDialog e caixas com mais respostas, empilhados como no Mac
+    mais: Vec<String>,
+    /// pergunta de fora com resposta própria (perguntar): o índice na lista original de cada lugar [cancelar, padrão,
+    /// terceiro, mais...] e quem responde (o índice, ou -2 = Esc sem botão de cancelar, e as opções marcadas)
+    mapa: Vec<i32>,
+    on_resp: Option<Box<dyn FnOnce(i32, Vec<bool>)>>,
+    /// Esc responde (há um Cancelar, ou um botão só); esc_livre: Esc fecha sem botão
+    esc: bool,
+    esc_livre: bool,
+    /// caixas de seleção e de escolha (o "Não perguntar de novo" do Mac, os botões de opção do TaskDialog)
+    opcoes: Vec<Opcao>,
+    opc_h: Vec<f32>,
+    opc_r: Vec<RectF>,
+    /// o "Mostrar Detalhes" (a informação expandida do TaskDialog): o texto, aberto ou não, e a mensagem sem ele
+    detalhes: String,
+    det_aberto: bool,
+    det_r: RectF,
+    info_base: String,
+    /// o (?) de ajuda (o Ajuda das caixas de mensagem): não fecha o alerta
+    ajuda: Option<Box<dyn Fn()>>,
+    ajuda_r: RectF,
+    /// as teclas de acesso do original ("&Sim" = S): a tecla e o lugar do botão
+    atalhos: Vec<(u16, i32)>,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn g() -> &'static mut S {
-    SS.get().get_or_insert_with(|| S { hover: -1, press: -1, focus: 1, btn: [rf(0.0, 0.0, 0.0, 0.0); 3], ..Default::default() })
+    SS.get().get_or_insert_with(|| S { hover: -1, press: -1, focus: 1, btn: [rf(0.0, 0.0, 0.0, 0.0); MAX_BTN], ..Default::default() })
 }
 fn leo() -> bool {
     liquid::leopard()
@@ -132,7 +187,7 @@ fn golden() -> bool {
     liquid::golden()
 }
 fn golden_wide() -> bool {
-    (golden() || g().largo) && g().id_third != 0 && !leo()
+    (golden() || g().largo) && g().id_third != 0 && !leo() && g().mais.is_empty()
 }
 fn buttons() -> i32 {
     if g().single {
@@ -143,11 +198,32 @@ fn buttons() -> i32 {
         2
     }
 }
+/// todos os botões (os três lugares e os de mais)
+fn n_botoes() -> usize {
+    buttons() as usize + g().mais.len()
+}
+/// mais de três botões: todos empilhados de borda a borda, como no Mac
+fn empilhado() -> bool {
+    !g().mais.is_empty()
+}
+/// a ordem de cima para baixo dos botões empilhados: o padrão, o terceiro, os outros, o cancelar
+fn ordem() -> Vec<usize> {
+    let st = g();
+    let mut v = vec![1usize];
+    if st.id_third != 0 {
+        v.push(2);
+    }
+    v.extend((0..st.mais.len()).map(|k| 3 + k));
+    if !st.single {
+        v.push(0);
+    }
+    v
+}
 /// dois botões que não cabem lado a lado (GitLab #20: "Uruchom ponownie", o Reiniciar em polonês, saía do botão):
 /// como no Mac, ficam empilhados de borda a borda (confirmar em cima). Só no Sequoia e no Golden Gate; o Tahoe já empilha.
 fn empilha2() -> bool {
     let st = g();
-    if st.single || st.id_third != 0 || leo() || golden_wide() || (tahoe() && !golden()) {
+    if st.single || st.id_third != 0 || !st.mais.is_empty() || leo() || golden_wide() || (tahoe() && !golden()) {
         return false;
     }
     let (pad, gap) = if golden() { (G_BM, G_GAP) } else { (S_BORDA, AGAP) };
@@ -185,34 +261,42 @@ fn alert_r() -> f32 {
 fn panel_h() -> f32 {
     let st = g();
     let info = |gap: f32| if st.info_h > 0.0 { gap + st.info_h } else { 0.0 };
+    // as opções e o "Mostrar Detalhes" ficam entre o texto e os botões
+    let ex = extras_h();
+    let nb = n_botoes() as f32;
     if leo() {
-        return (L_TOP + 64.0).max(L_TOP + 2.0 + st.title_h + info(8.0)) + 18.0 + 20.0 + 18.0;
+        let bloco = if empilhado() { nb * 20.0 + (nb - 1.0) * 8.0 } else { 20.0 };
+        return (L_TOP + 64.0).max(L_TOP + 2.0 + st.title_h + info(8.0)) + 18.0 + ex + bloco + 18.0;
     }
     if golden_wide() {
-        return 120.0f32.max(34.0 + st.title_h + info(2.0) + 14.0 + 19.5 + 13.0);
+        return 120.0f32.max(34.0 + st.title_h + info(2.0) + 14.0 + ex + 19.5 + 13.0);
     }
     if golden() {
-        let rows = if buttons() == 3 {
+        let rows = if empilhado() {
+            nb
+        } else if buttons() == 3 {
             3.0
         } else if empilha2() {
             2.0
         } else {
             1.0
         };
-        return G_IY + G_ICON + 19.0 + st.title_h + info(10.0) + 17.0 + rows * G_BTN + (rows - 1.0) * G_GAP + G_BM;
+        return G_IY + G_ICON + 19.0 + st.title_h + info(10.0) + 17.0 + ex + rows * G_BTN + (rows - 1.0) * G_GAP + G_BM;
     }
     if tahoe() {
-        let n = buttons() as f32;
-        return T_TOP + T_ICON + 12.0 + st.title_h + info(6.0) + 18.0 + n * T_BTN + (n - 1.0) * T_GAP + T_BM;
+        return T_TOP + T_ICON + 12.0 + st.title_h + info(6.0) + 18.0 + ex + nb * T_BTN + (nb - 1.0) * T_GAP + T_BM;
     }
     let _ = info;
-    seq_y().2 + ABTN + if st.id_third != 0 {
-        2.0 * (ABTN + AGAP)
+    let rows = if empilhado() {
+        nb
+    } else if st.id_third != 0 {
+        3.0
     } else if empilha2() {
-        ABTN + AGAP
+        2.0
     } else {
-        0.0
-    } + S_BORDA
+        1.0
+    };
+    seq_y().2 + ex + rows * ABTN + (rows - 1.0) * AGAP + S_BORDA
 }
 /// Sequoia: quantas linhas o texto ocupa na largura do alerta
 fn linhas(t: &str, negrito: bool, size: f32) -> f32 {
@@ -435,7 +519,150 @@ unsafe fn aviso(dc: &ID2D1DeviceContext, r: RectF) {
 }
 fn label(i: usize) -> String {
     let st = g();
-    [st.no.clone(), st.yes.clone(), st.third.clone()][i].clone()
+    match i {
+        0 => st.no.clone(),
+        1 => st.yes.clone(),
+        2 => st.third.clone(),
+        _ => st.mais.get(i - 3).cloned().unwrap_or_default(),
+    }
+}
+/// a coluna do texto do tema atual (as opções e o "Mostrar Detalhes" ficam nela)
+fn coluna() -> (f32, f32) {
+    let w_ = aw();
+    if leo() {
+        (L_TX, w_ - 20.0)
+    } else if golden_wide() {
+        (62.0, w_ - 14.0)
+    } else if golden() {
+        (G_PAD, w_ - G_PAD)
+    } else if tahoe() {
+        (T_PAD, w_ - T_PAD)
+    } else {
+        (APAD, w_ - APAD)
+    }
+}
+fn opc_fmt() -> IDWriteTextFormat {
+    if leo() {
+        leo_fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL)
+    } else {
+        fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, true)
+    }
+}
+/// a altura das opções e do "Mostrar Detalhes", com a folga até os botões
+fn extras_h() -> f32 {
+    let st = g();
+    let mut h: f32 = st.opc_h.iter().map(|x| x + OPC_GAP).sum();
+    if !st.detalhes.is_empty() {
+        h += 18.0 + OPC_GAP;
+    }
+    if h > 0.0 {
+        h + 6.0
+    } else {
+        0.0
+    }
+}
+/// as opções (caixas de seleção e de escolha) e o "Mostrar Detalhes", de `top` para baixo, na coluna do texto
+unsafe fn paint_extras(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, top: f32, text: Cor) {
+    let st = g();
+    st.opc_r.clear();
+    st.det_r = rf(0.0, 0.0, 0.0, 0.0);
+    if st.opcoes.is_empty() && st.detalhes.is_empty() {
+        return;
+    }
+    let (x0, x1) = coluna();
+    let dark = ui::dark() && !leo();
+    let of = opc_fmt();
+    let azul = if leo() { col(0.24, 0.47, 0.87, 1.0) } else { crate::ui::destaque_ou(col(0.0, 122.0 / 255.0, 1.0, 1.0)) };
+    let mut y = top;
+    for k in 0..st.opcoes.len() {
+        let o = st.opcoes[k].clone();
+        let h = st.opc_h.get(k).copied().unwrap_or(16.0);
+        let caixa = rf(x0, y + 1.0, x0 + 14.0, y + 15.0);
+        let raio = if o.radio { 7.0 } else { 3.5 };
+        let hv = st.hover == 100 + k as i32;
+        if o.marcado {
+            br.SetColor(&azul);
+            dc.FillRoundedRectangle(&rr(caixa, raio, raio), br);
+            br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
+            if o.radio {
+                dc.FillEllipse(&ell(pt(x0 + 7.0, y + 8.0), 3.0, 3.0), br);
+            } else if let Ok(geo) = ui::d2d().CreatePathGeometry() {
+                // o visto
+                if let Ok(sink) = geo.Open() {
+                    sink.BeginFigure(pt(x0 + 3.5, y + 8.2), D2D1_FIGURE_BEGIN_HOLLOW);
+                    sink.AddLine(pt(x0 + 6.0, y + 10.8));
+                    sink.AddLine(pt(x0 + 10.8, y + 4.8));
+                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    let _ = sink.Close();
+                    dc.DrawGeometry(&geo, br, 1.8, None);
+                }
+            }
+        } else {
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, if hv { 0.16 } else { 0.10 }) } else { col(1.0, 1.0, 1.0, 1.0) });
+            dc.FillRoundedRectangle(&rr(caixa, raio, raio), br);
+            br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.30) } else { col(0.0, 0.0, 0.0, if hv { 0.40 } else { 0.28 }) });
+            dc.DrawRoundedRectangle(&rr(rf(caixa.left + 0.5, caixa.top + 0.5, caixa.right - 0.5, caixa.bottom - 0.5), raio - 0.5, raio - 0.5), br, 1.0, None);
+        }
+        if st.focus == 100 + k as i32 {
+            focus_ring(dc, br, caixa, raio);
+        }
+        br.SetColor(&text);
+        txt(dc, br, &o.texto, &of, rf(x0 + 20.0, y, x1, y + h + 2.0));
+        st.opc_r.push(rf(x0 - 2.0, y - 1.0, x1, y + h + 1.0));
+        y += h + OPC_GAP;
+    }
+    if !st.detalhes.is_empty() {
+        // o triângulo do Mac: para a direita fechado, para baixo aberto
+        let (cx, cy) = (x0 + 5.0, y + 9.0);
+        if let Ok(geo) = ui::d2d().CreatePathGeometry() {
+            if let Ok(sink) = geo.Open() {
+                if st.det_aberto {
+                    sink.BeginFigure(pt(cx - 4.5, cy - 2.5), D2D1_FIGURE_BEGIN_FILLED);
+                    sink.AddLine(pt(cx + 4.5, cy - 2.5));
+                    sink.AddLine(pt(cx, cy + 3.5));
+                } else {
+                    sink.BeginFigure(pt(cx - 2.5, cy - 4.5), D2D1_FIGURE_BEGIN_FILLED);
+                    sink.AddLine(pt(cx + 3.5, cy));
+                    sink.AddLine(pt(cx - 2.5, cy + 4.5));
+                }
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                let _ = sink.Close();
+                br.SetColor(&Cor { a: text.a * 0.75, ..text });
+                dc.FillGeometry(&geo, br, None);
+            }
+        }
+        br.SetColor(&text);
+        let rotulo = if st.det_aberto { tr("Ocultar Detalhes") } else { tr("Mostrar Detalhes") };
+        let tf = if leo() { leo_fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL) } else { fmt(11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, false) };
+        txt(dc, br, &rotulo, &tf, rf(x0 + 16.0, y + 1.0, x1, y + 18.0));
+        st.det_r = rf(x0 - 2.0, y, (x0 + 16.0 + ui::text_width(&tf, &rotulo) + 4.0).min(x1), y + 18.0);
+        if st.focus == 200 {
+            focus_ring(dc, br, st.det_r, 4.0);
+        }
+    }
+}
+/// o (?) de ajuda no canto de cima à direita (o Ajuda das caixas de mensagem)
+unsafe fn paint_ajuda(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush) {
+    let st = g();
+    st.ajuda_r = rf(0.0, 0.0, 0.0, 0.0);
+    if st.ajuda.is_none() {
+        return;
+    }
+    let (cx, cy, r) = (aw() - 24.0, 24.0, 10.5);
+    let dark = ui::dark() && !leo();
+    let hv = st.hover == 201;
+    br.SetColor(&if dark { col(1.0, 1.0, 1.0, if hv { 0.24 } else { 0.16 }) } else { col(1.0, 1.0, 1.0, 1.0) });
+    dc.FillEllipse(&ell(pt(cx, cy), r, r), br);
+    br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.25) } else { col(0.0, 0.0, 0.0, if hv { 0.35 } else { 0.22 }) });
+    dc.DrawEllipse(&ell(pt(cx, cy), r - 0.5, r - 0.5), br, 1.0, None);
+    br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.9) } else { col(0.0, 0.0, 0.0, 0.8) });
+    let tf = fmt(13.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, false);
+    let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    st.ajuda_r = rf(cx - r, cy - r, cx + r, cy + r);
+    txt(dc, br, "?", &tf, st.ajuda_r);
+    if st.focus == 201 {
+        focus_ring(dc, br, st.ajuda_r, r);
+    }
 }
 fn focus_ring(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: RectF, rad: f32) {
     unsafe {
@@ -465,7 +692,6 @@ unsafe fn paint_leopard(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
     let tbtn = ui::format_face("Lucida Sans Unicode", 13.0, DWRITE_FONT_WEIGHT_NORMAL);
     let _ = comum::cjk::alinhar(&tbtn, DWRITE_TEXT_ALIGNMENT_CENTER);
     let _ = tbtn.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    g().btn = [rf(0.0, 0.0, 0.0, 0.0); 3];
     let pill = |i: usize, r: RectF, blue: bool| {
         let gg = g();
         gg.btn[i] = r;
@@ -488,7 +714,21 @@ unsafe fn paint_leopard(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
         txt(dc, br, &label(i), &tbtn, r);
     };
     let bw = |t: &str| 82.0f32.max(ui::text_width(&tbtn, t) + 32.0);
+    let preto = col(0.0, 0.0, 0.0, 0.9);
+    if empilhado() {
+        // mais de três: pílulas empilhadas na coluna do texto (o padrão em cima, o cancelar embaixo)
+        let ord = ordem();
+        let n = ord.len() as f32;
+        let y0 = h - 18.0 - (n * 20.0 + (n - 1.0) * 8.0);
+        paint_extras(dc, br, y0 - extras_h(), preto);
+        for (row, &i) in ord.iter().enumerate() {
+            let y = y0 + row as f32 * 28.0;
+            pill(i, rf(L_TX, y, w_ - 20.0, y + 20.0), i == 1);
+        }
+        return;
+    }
     let by = h - 18.0 - 20.0;
+    paint_extras(dc, br, by - extras_h(), preto);
     let mut x = w_ - 20.0;
     let w1 = bw(&st.yes);
     pill(1, rf(x - w1, by, x, by + 20.0), true); // o padrão (gel azul) na direita
@@ -534,6 +774,7 @@ unsafe fn paint_golden_wide(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     let order = [2usize, 0, 1]; // da esquerda: o terceiro, Cancelar, o de confirmar
     let (bw, gap, by) = (wide_bw(), 8.5, h - 13.0 - 19.5);
+    paint_extras(dc, br, by - extras_h(), text);
     let mut x = w_ - 12.5 - 3.0 * bw - 2.0 * gap;
     for &i in &order {
         let r = rf(x, by, x + bw, by + 19.5);
@@ -584,13 +825,14 @@ unsafe fn paint_golden(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f3
         info_txt(dc, br, &ti, rf(G_PAD, y, w_ - G_PAD, y + st.info_h));
     }
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
-    st.btn = [rf(0.0, 0.0, 0.0, 0.0); 3];
     let bottom = h - G_BM;
     let mut rects: Vec<(usize, RectF)> = Vec::new();
-    if st.id_third != 0 {
-        // três: empilhados (confirmar, o terceiro, cancelar), de borda a borda
-        for (k, &i) in [1usize, 2, 0].iter().enumerate() {
-            let y0 = bottom - (3 - k) as f32 * G_BTN - (2 - k) as f32 * G_GAP;
+    if st.id_third != 0 || empilhado() {
+        // três ou mais: empilhados (confirmar, o terceiro, os outros, cancelar), de borda a borda
+        let ord = ordem();
+        let n = ord.len();
+        for (k, &i) in ord.iter().enumerate() {
+            let y0 = bottom - (n - k) as f32 * G_BTN - (n - 1 - k) as f32 * G_GAP;
             rects.push((i, rf(G_BM, y0, w_ - G_BM, y0 + G_BTN)));
         }
     } else if st.single {
@@ -604,6 +846,8 @@ unsafe fn paint_golden(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f3
         rects.push((0, rf(G_BM, bottom - G_BTN, G_BM + bw, bottom)));
         rects.push((1, rf(G_BM + bw + G_GAP, bottom - G_BTN, w_ - G_BM, bottom)));
     }
+    let topo = rects.iter().map(|r| r.1.top).fold(bottom, f32::min);
+    paint_extras(dc, br, topo - extras_h(), text);
     for (i, r) in rects {
         capsule(dc, br, i, r, G_BTN, crate::ui::destaque_ou(col(0.0, 122.0 / 255.0, 1.0, 1.0)), crate::ui::destaque_ou(col(0.0, 0.40, 0.86, 1.0)), text, &tbtn, (0.12, 0.07));
     }
@@ -623,15 +867,12 @@ unsafe fn paint_tahoe(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f32
         info_txt(dc, br, &ti, rf(T_PAD, y, w_ - T_PAD, y + st.info_h));
     }
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
-    let n = buttons() as f32;
+    let n = n_botoes() as f32;
     let y0 = h - T_BM - n * T_BTN - (n - 1.0) * T_GAP;
-    st.btn = [rf(0.0, 0.0, 0.0, 0.0); 3];
+    paint_extras(dc, br, y0 - extras_h(), text);
     let mut row = 0.0;
-    for &i in &[1usize, 2, 0] {
-        // confirmar, o terceiro, cancelar
-        if (i == 0 && st.single) || (i == 2 && st.id_third == 0) {
-            continue;
-        }
+    for i in ordem() {
+        // confirmar, o terceiro, os outros, cancelar
         let r = rf(T_BM, y0 + row * (T_BTN + T_GAP), w_ - T_BM, y0 + row * (T_BTN + T_GAP) + T_BTN);
         row += 1.0;
         // o botão padrão leva a tinta de destaque do macOS 26: Bezel Tint #0086FF (guia, seção 31)
@@ -660,37 +901,29 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
         }
     }
     let _ = h;
+    // as opções e o "Mostrar Detalhes" ficam logo acima dos botões
+    paint_extras(dc, br, y, text);
+    let y = y + extras_h();
     let bw = (w_ - 2.0 * S_BORDA - AGAP) / 2.0;
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     let brr = S_RAIO_BTN;
-    let n = if st.id_third != 0 { 3 } else { 2 };
-    let pilha2 = empilha2();
-    for i in 0..n {
-        let mut r = rf(S_BORDA + i as f32 * (bw + AGAP), y, S_BORDA + i as f32 * (bw + AGAP) + bw, y + ABTN);
-        if pilha2 {
-            // rótulo comprido (GitLab #20): confirmar em cima, cancelar embaixo, de borda a borda
-            let row = if i == 1 { 0.0 } else { 1.0 };
-            let y0 = y + row * (ABTN + AGAP);
-            r = rf(S_BORDA, y0, w_ - S_BORDA, y0 + ABTN);
+    let mut rects: Vec<(usize, RectF)> = Vec::new();
+    if st.single {
+        // um botão só: ocupa a largura toda
+        rects.push((1, rf(S_BORDA, y, w_ - S_BORDA, y + ABTN)));
+    } else if st.id_third != 0 || empilhado() || empilha2() {
+        // três ou mais (ou rótulo comprido, GitLab #20): empilhados de borda a borda (confirmar, o terceiro, os outros,
+        // cancelar), como no Mac
+        for (row, i) in ordem().into_iter().enumerate() {
+            let y0 = y + row as f32 * (ABTN + AGAP);
+            rects.push((i, rf(S_BORDA, y0, w_ - S_BORDA, y0 + ABTN)));
         }
-        if st.id_third != 0 {
-            // três botões: empilhados (confirmar, o terceiro, cancelar), como no Mac
-            let row = match i {
-                1 => 0.0,
-                2 => 1.0,
-                _ => 2.0,
-            };
-            let y0 = y + row * (ABTN + AGAP);
-            r = rf(S_BORDA, y0, w_ - S_BORDA, y0 + ABTN);
+    } else {
+        for i in 0..2usize {
+            rects.push((i, rf(S_BORDA + i as f32 * (bw + AGAP), y, S_BORDA + i as f32 * (bw + AGAP) + bw, y + ABTN)));
         }
-        if st.single {
-            // um botão só: ocupa a largura toda
-            if i == 0 {
-                st.btn[0] = rf(0.0, 0.0, 0.0, 0.0);
-                continue;
-            }
-            r = rf(S_BORDA, y, w_ - S_BORDA, y + ABTN);
-        }
+    }
+    for (i, r) in rects {
         st.btn[i] = r;
         let (def, down) = (i == 1, st.press == i as i32 && st.hover == i as i32);
         let mut fill = if def {
@@ -755,6 +988,7 @@ fn paint() {
             return;
         };
         let rt: ID2D1RenderTarget = dc.cast().unwrap();
+        st.btn = [rf(0.0, 0.0, 0.0, 0.0); MAX_BTN];
         if st.foto && !leo() {
             backdrop::foto_vidro_piso(&dc, rf(0.0, 0.0, aw(), h), if golden_wide() { 16.0 } else { r_ }, tint().0);
         }
@@ -780,6 +1014,7 @@ fn paint() {
                 paint_sequoia(&dc, &br, h);
             }
         }
+        paint_ajuda(&dc, &br);
     }
     ui::gpu_end(&mut st.s);
     if st.foto {
@@ -917,12 +1152,255 @@ fn close() {
     st.id_third = 0;
     st.task_dlg = false;
     st.third.clear();
-    st.btn[2] = rf(0.0, 0.0, 0.0, 0.0);
+    st.btn = [rf(0.0, 0.0, 0.0, 0.0); MAX_BTN];
     st.single = false;
+    st.mais.clear();
+    st.mapa.clear();
+    st.on_resp = None;
+    st.esc = false;
+    st.esc_livre = false;
+    st.opcoes.clear();
+    st.opc_h.clear();
+    st.opc_r.clear();
+    st.detalhes.clear();
+    st.det_aberto = false;
+    st.det_r = rf(0.0, 0.0, 0.0, 0.0);
+    st.info_base.clear();
+    st.ajuda = None;
+    st.ajuda_r = rf(0.0, 0.0, 0.0, 0.0);
+    st.atalhos.clear();
 }
 /// alerta na tela (de outro programa ou do próprio Shell)
-fn aberto() -> bool {
-    !g().target.0.is_null() || g().on_yes.is_some() || g().on_choice.is_some()
+pub fn aberto() -> bool {
+    !g().target.0.is_null() || g().on_yes.is_some() || g().on_choice.is_some() || g().on_resp.is_some()
+}
+/// um lugar do alerta foi escolhido (0 = cancelar, 1 = o padrão, 2 = o terceiro, 3.. = os de mais)
+fn responder(slot: i32) {
+    let st = g();
+    if st.on_resp.is_none() {
+        if (0..3).contains(&slot) {
+            answer(slot == 1, slot == 2);
+        }
+        return;
+    }
+    let idx = if slot < 0 { -1 } else { st.mapa.get(slot as usize).copied().unwrap_or(-1) };
+    if idx >= 0 {
+        responder_idx(idx);
+    }
+}
+/// a resposta da pergunta de fora (o índice do botão na lista dela, ou -2 = Esc sem botão), com as opções marcadas
+fn responder_idx(idx: i32) {
+    let st = g();
+    let Some(f) = st.on_resp.take() else { return };
+    let marcadas: Vec<bool> = st.opcoes.iter().map(|o| o.marcado).collect();
+    let t = st.target;
+    let mut back = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(st.wnd, &mut back);
+    }
+    close();
+    unsafe {
+        // rede de segurança: se a original não fechar logo depois da resposta, ela volta para a tela no lugar do alerta
+        if !t.0.is_null() && IsWindow(t).as_bool() {
+            st.pendente = t;
+            st.pendente_pos = back;
+            SetTimer(st.wnd, 3, 1500, None);
+        }
+    }
+    f(idx, marcadas);
+}
+/// Esc (e Alt+F4, o fechar): o cancelar do original; sem ele, nada (como no Windows), a não ser com um botão só
+fn esc() {
+    let st = g();
+    if st.on_resp.is_some() {
+        if st.esc {
+            responder(if st.single { 1 } else { 0 });
+        } else if st.esc_livre {
+            responder_idx(-2);
+        }
+        return;
+    }
+    answer(false, false);
+}
+/// clique (ou Espaço) num alvo do alerta: botão (lugar), opção (100+), "Mostrar Detalhes" (200), ajuda (201)
+fn ativar(alvo: i32) {
+    match alvo {
+        201 => {
+            if let Some(f) = &g().ajuda {
+                f();
+            }
+        }
+        200 => alterna_detalhes(),
+        k if k >= 100 => marcar((k - 100) as usize),
+        k if k >= 0 => responder(k),
+        _ => {}
+    }
+}
+fn marcar(k: usize) {
+    let st = g();
+    let Some(o) = st.opcoes.get(k).cloned() else { return };
+    if o.radio {
+        for (j, x) in st.opcoes.iter_mut().enumerate() {
+            if x.radio {
+                x.marcado = j == k;
+            }
+        }
+    } else {
+        st.opcoes[k].marcado = !o.marcado;
+    }
+    paint();
+}
+/// abre ou fecha a informação expandida embaixo da mensagem; o alerta cresce para baixo
+fn alterna_detalhes() {
+    let st = g();
+    if st.detalhes.is_empty() {
+        return;
+    }
+    st.det_aberto = !st.det_aberto;
+    st.info = if !st.det_aberto {
+        st.info_base.clone()
+    } else if st.info_base.is_empty() {
+        st.detalhes.clone()
+    } else {
+        format!("{}\n\n{}", st.info_base, st.detalhes)
+    };
+    let foco = st.focus;
+    let mut r = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(st.wnd, &mut r);
+    }
+    medir();
+    let hpx = (panel_h() * sc()).round() as i32;
+    show_em((r.left + r.right) / 2, r.top + hpx / 2, false);
+    g().focus = foco;
+    paint();
+}
+/// a ordem do Tab: os botões de cima para baixo, as opções, o "Mostrar Detalhes" e a ajuda
+fn focaveis() -> Vec<i32> {
+    let st = g();
+    let mut v: Vec<i32> = ordem().into_iter().map(|i| i as i32).collect();
+    v.extend((0..st.opcoes.len()).map(|k| 100 + k as i32));
+    if !st.detalhes.is_empty() {
+        v.push(200);
+    }
+    if st.ajuda.is_some() {
+        v.push(201);
+    }
+    v
+}
+fn mover_foco(passo: i32) {
+    let v = focaveis();
+    if v.len() < 2 {
+        return;
+    }
+    let p = v.iter().position(|&f| f == g().focus).unwrap_or(0) as i32;
+    g().focus = v[(p + passo).rem_euclid(v.len() as i32) as usize];
+    paint();
+}
+/// o que está embaixo do ponto: botão (lugar), opção (100+), "Mostrar Detalhes" (200), ajuda (201) ou nada (-1)
+fn acerto(x: f32, y: f32) -> i32 {
+    let st = g();
+    if in_rect(&st.ajuda_r, x, y) {
+        return 201;
+    }
+    if let Some(k) = st.opc_r.iter().position(|r| in_rect(r, x, y)) {
+        return 100 + k as i32;
+    }
+    if in_rect(&st.det_r, x, y) {
+        return 200;
+    }
+    (0..MAX_BTN).rev().find(|&i| in_rect(&st.btn[i], x, y)).map(|i| i as i32).unwrap_or(-1)
+}
+/// "&Sim" → ("Sim", a tecla do S); "&&" é um & de verdade
+pub fn tira_e(s_: &str) -> (String, u16) {
+    let mut out = String::new();
+    let mut tecla = 0u16;
+    let mut it = s_.chars();
+    while let Some(c) = it.next() {
+        if c != '&' {
+            out.push(c);
+            continue;
+        }
+        match it.next() {
+            Some('&') => out.push('&'),
+            Some(x) => {
+                if tecla == 0 && (x as u32) < 0x10000 {
+                    let v = unsafe { VkKeyScanW(x as u16) };
+                    if v != -1 {
+                        tecla = (v as u16) & 0xFF;
+                    }
+                }
+                out.push(x);
+            }
+            None => {}
+        }
+    }
+    // "はい(Y)": a letra entre parênteses do Windows em japonês, chinês e coreano não aparece no Mac
+    if tecla != 0 && out.ends_with(')') {
+        if let Some(a) = out.rfind('(') {
+            if out[a..].chars().count() == 3 && a > 0 {
+                out.truncate(a);
+                out = out.trim_end().to_string();
+            }
+        }
+    }
+    (out, tecla)
+}
+/// uma pergunta de outro programa (ou do próprio Shell) no alerta do Mac: o botão padrão é o azul, o de cancelar fica
+/// embaixo (Esc), mais de três ficam empilhados. `alvo` é a janela original (se ela fechar, o alerta some; se não fechar
+/// depois da resposta, volta para a tela). `f` recebe o índice do botão (ou -2: Esc sem cancelar) e as opções.
+/// Devolve false (sem chamar nada) se já houver um alerta aberto
+pub fn perguntar(p: Pergunta, alvo: HWND, centro: Option<(i32, i32)>, f: Box<dyn FnOnce(i32, Vec<bool>)>, ajuda: Option<Box<dyn Fn()>>) -> bool {
+    let st = g();
+    if aberto() || p.botoes.is_empty() {
+        return false;
+    }
+    let n = p.botoes.len();
+    let padrao = p.padrao.min(n - 1);
+    let cancelar = p.cancelar.filter(|&c| c < n && c != padrao);
+    let mut resto: Vec<usize> = (0..n).filter(|&i| i != padrao && Some(i) != cancelar).collect();
+    // lugar 0: o cancelar; sem ele, o outro botão (Esc não responde, como no Windows)
+    let zero = cancelar.or_else(|| (!resto.is_empty()).then(|| resto.remove(0)));
+    let terceiro = (!resto.is_empty()).then(|| resto.remove(0));
+    resto.truncate(MAX_BTN - 3);
+    st.mapa = vec![zero.map(|i| i as i32).unwrap_or(-1), padrao as i32, terceiro.map(|i| i as i32).unwrap_or(-1)];
+    st.mapa.extend(resto.iter().map(|&i| i as i32));
+    let nome = |i: Option<usize>| i.map(|i| p.botoes[i].0.clone()).unwrap_or_default();
+    st.yes = p.botoes[padrao].0.clone();
+    st.no = nome(zero);
+    st.third = nome(terceiro);
+    st.mais = resto.iter().map(|&i| p.botoes[i].0.clone()).collect();
+    st.id_yes = 0;
+    st.id_no = 0;
+    st.id_third = if terceiro.is_some() { 7 } else { 0 };
+    st.single = zero.is_none();
+    st.esc = cancelar.is_some() || n == 1;
+    st.esc_livre = p.esc_livre;
+    st.atalhos = (0..n).filter(|&i| p.botoes[i].1 != 0).filter_map(|i| st.mapa.iter().position(|&m| m == i as i32).map(|lugar| (p.botoes[i].1, lugar as i32))).collect();
+    st.title = p.titulo;
+    st.info_base = p.info.clone();
+    st.info = p.info;
+    st.detalhes = p.detalhes;
+    st.det_aberto = false;
+    st.opcoes = p.opcoes;
+    st.largo = false;
+    st.on_yes = None;
+    st.on_choice = None;
+    st.on_resp = Some(f);
+    st.ajuda = ajuda;
+    st.target = alvo;
+    set_icon(&p.icone);
+    let (cx, cy) = centro.unwrap_or_else(|| {
+        let mut c = POINT::default();
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        unsafe {
+            let _ = GetCursorPos(&mut c);
+            let _ = GetMonitorInfoW(MonitorFromPoint(c, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        }
+        ((mi.rcWork.left + mi.rcWork.right) / 2, mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top) / 3)
+    });
+    show(cx, cy);
+    true
 }
 /// responde na janela original (o botão dela) ou faz a pergunta do próprio Shell
 fn answer(yes: bool, third: bool) {
@@ -1056,7 +1534,7 @@ fn tira_da_tela(dlg: HWND) -> Option<RECT> {
 /// textos da janela original (pergunta, nome do arquivo) e o alerta do Mac no lugar
 fn take(dlg: HWND) {
     let st = g();
-    if !st.target.0.is_null() || st.on_choice.is_some() {
+    if aberto() {
         return;
     }
     // os textos direto dos Static da janela (a UI Automation voltava vazia nas caixas de mensagem do Ableton); uma linha
@@ -1207,18 +1685,22 @@ fn take(dlg: HWND) {
 }
 /// botões do Windows em inglês → os do projeto
 fn rotulo(s_: &str) -> String {
-    let t = [("ok", "OK"), ("yes", "Sim"), ("no", "Não"), ("cancel", "Cancelar"), ("retry", "Tentar Novamente"), ("try again", "Tentar Novamente"), ("continue", "Continuar"), ("close", "Fechar"), ("ignore", "Ignorar"), ("abort", "Anular")];
+    let t = [("ok", "OK"), ("yes", "Sim"), ("no", "Não"), ("cancel", "Cancelar"), ("retry", "Tentar Novamente"), ("try again", "Tentar Novamente"), ("continue", "Continuar"), ("close", "Fechar"), ("ignore", "Ignorar"), ("abort", "Anular"), ("help", "Ajuda"), ("skip", "Ignorar")];
     let l = s_.to_lowercase();
     t.iter().find(|(en, _)| *en == l).map(|(_, pt_)| tr(pt_)).unwrap_or_else(|| s_.to_string())
 }
-/// caixa de mensagem comum (MessageBox) de qualquer programa → alerta do Mac
-fn take_message(dlg: HWND) {
-    let st = g();
-    if !st.target.0.is_null() || st.on_choice.is_some() || !unsafe { IsWindowVisible(dlg).as_bool() } {
-        return;
+/// caixa de mensagem (MessageBox, MessageBoxIndirect e as parecidas, com caixas de seleção) de qualquer programa →
+/// alerta do Mac, com o botão padrão e o de cancelar do original, o Ajuda no (?) e as teclas de acesso. `cedo`: chamada
+/// pela DLL das janelas no WM_INITDIALOG, antes de a caixa aparecer. Devolve se pegou a caixa
+fn take_message(dlg: HWND, cedo: bool) -> bool {
+    if aberto() || (!cedo && !unsafe { IsWindowVisible(dlg).as_bool() }) {
+        return false;
     }
-    let (mut text_w, mut outro) = (HWND::default(), false);
-    let mut btns: Vec<(HWND, i32)> = Vec::new();
+    let mut textos: Vec<HWND> = Vec::new();
+    let mut btns: Vec<(HWND, i32, u32)> = Vec::new();
+    // caixas de seleção e de escolha: (janela, id, é de escolha)
+    let mut checks: Vec<(HWND, i32, bool)> = Vec::new();
+    let mut ajuda = HWND::default();
     for c in children(dlg) {
         let cls = class_of(c);
         // a faixa e os enfeites que a nossa DLL das janelas põe dentro da caixa (MacJanelaBarra...) não contam: com eles
@@ -1227,24 +1709,35 @@ fn take_message(dlg: HWND) {
             continue;
         }
         let id = unsafe { GetDlgCtrlID(c) };
+        let estilo = unsafe { GetWindowLongW(c, GWL_STYLE) } as u32;
         if cls.eq_ignore_ascii_case("Static") {
-            if id == 0xFFFF {
-                text_w = c;
-            } else if id != 20 {
-                outro = true; // 20 = o ícone
+            let tipo = estilo & 0x1F;
+            if tipo == 0x3 || (0x4..=0x9).contains(&tipo) || tipo >= 0xE {
+                continue; // o ícone (SS_ICON, o 20), imagens e molduras
             }
-        } else if cls.eq_ignore_ascii_case("Button") && ((1..=7).contains(&id) || id == 10 || id == 11) {
-            btns.push((c, id));
+            if id == 0xFFFF {
+                textos.push(c);
+            } else if id != 20 {
+                return false; // um rótulo de formulário: não é caixa de mensagem
+            }
+        } else if cls.eq_ignore_ascii_case("Button") {
+            match estilo & 0xF {
+                0 | 1 | 0xE | 0xF if id == 9 => ajuda = c, // IDHELP: o Ajuda manda WM_HELP e não fecha a caixa
+                0 | 1 | 0xE | 0xF if (1..=11).contains(&id) => btns.push((c, id, estilo & 0xF)),
+                2 | 3 | 5 | 6 => checks.push((c, id, false)),
+                4 | 9 => checks.push((c, id, true)),
+                _ => return false, // moldura de grupo, botão desenhado pelo programa
+            }
         } else {
-            outro = true;
+            return false; // campo, lista...: não é caixa de mensagem simples, fica a do Windows
         }
     }
-    if text_w.0.is_null() || outro || btns.is_empty() || btns.len() > 3 {
-        return; // não é uma caixa de mensagem simples: fica a do Windows
+    if textos.is_empty() || btns.is_empty() {
+        return false;
     }
-    let texto = wnd_text_inteiro(text_w, 1 << 16).trim_end().to_string();
+    let texto = textos.iter().map(|&t| wnd_text_inteiro(t, 1 << 16).trim_end().to_string()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
     if texto.is_empty() {
-        return; // programa elevado (não deixa ler) ou caixa vazia
+        return false; // programa elevado (não deixa ler) ou caixa vazia
     }
     let cap = caption(dlg);
     // título em negrito = o primeiro parágrafo; o resto vira o texto menor
@@ -1253,46 +1746,100 @@ fn take_message(dlg: HWND) {
         // Leopard: a 1ª linha é o texto em negrito, o resto o informativo (10.5)
         br_ = texto.find('\n').map(|i| if i > 0 && texto.as_bytes()[i - 1] == b'\r' { (i - 1, 2) } else { (i, 1) });
     }
-    if let Some((b, skip)) = br_ {
-        st.title = texto[..b].to_string();
-        st.info = texto[b + skip..].to_string();
+    let (titulo, info) = if let Some((b, skip)) = br_ {
+        (texto[..b].to_string(), texto[b + skip..].to_string())
     } else if texto.chars().count() > 140 && !cap.is_empty() {
-        st.title = cap.clone();
-        st.info = texto;
+        (cap.clone(), texto)
     } else {
-        st.title = texto;
-        st.info.clear();
+        (texto, String::new())
+    };
+    // o botão padrão é o do original (BS_DEFPUSHBUTTON, ou o DM_GETDEFID); sem ele, o de afirmar
+    let mut padrao = btns.iter().position(|b| b.2 == 1 || b.2 == 0xF);
+    if padrao.is_none() {
+        let mut r = 0usize;
+        unsafe {
+            let _ = SendMessageTimeoutW(dlg, WM_USER, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 100, Some(&mut r)); // DM_GETDEFID
+        }
+        if (r >> 16) & 0xFFFF == 0x534B {
+            padrao = btns.iter().position(|b| b.1 == (r & 0xFFFF) as i32);
+        }
     }
     let afirma = |id: i32| id == IDOK_ || id == IDYES_ || id == 4 || id == 10 || id == 11; // OK, Sim, Repetir, Tentar, Continuar
-    let y = btns.iter().position(|b| afirma(b.1)).unwrap_or(0);
-    let mut n = btns.iter().enumerate().position(|(i, b)| i != y && b.1 == IDCANCEL_);
-    if n.is_none() {
-        n = btns.iter().enumerate().position(|(i, b)| i != y && (b.1 == 3 || b.1 == IDNO_)); // Anular, Não
-    }
-    if n.is_none() {
-        n = (0..btns.len()).find(|&i| i != y);
-    }
-    let t = (0..btns.len()).find(|&i| i != y && Some(i) != n);
-    st.id_yes = btns[y].1;
-    st.yes = rotulo(&wnd_text(btns[y].0, 256).replace('&', ""));
-    st.single = btns.len() == 1;
-    st.id_no = n.map(|i| btns[i].1).unwrap_or(0);
-    st.no = n.map(|i| rotulo(&wnd_text(btns[i].0, 256).replace('&', ""))).unwrap_or_default();
-    st.id_third = t.map(|i| btns[i].1).unwrap_or(0);
-    st.third = t.map(|i| rotulo(&wnd_text(btns[i].0, 256).replace('&', ""))).unwrap_or_default();
-    st.target = dlg;
-    st.on_yes = None;
-    set_icon(&exe_of(dlg));
+    let padrao = padrao.or_else(|| btns.iter().position(|b| afirma(b.1))).unwrap_or(0);
+    let botoes: Vec<(String, u16)> = btns
+        .iter()
+        .map(|b| {
+            let (t, k) = tira_e(&wnd_text(b.0, 256));
+            (rotulo(&t), k)
+        })
+        .collect();
+    let opcoes: Vec<Opcao> = checks
+        .iter()
+        .map(|c| {
+            let mut m = 0usize;
+            unsafe {
+                let _ = SendMessageTimeoutW(c.0, BM_GETCHECK, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 100, Some(&mut m));
+            }
+            Opcao { texto: tira_e(&wnd_text(c.0, 512)).0, marcado: m == 1, radio: c.2 }
+        })
+        .collect();
+    let p = Pergunta {
+        titulo,
+        info,
+        botoes,
+        padrao,
+        cancelar: btns.iter().position(|b| b.1 == IDCANCEL_),
+        opcoes: opcoes.clone(),
+        icone: exe_of(dlg),
+        ..Default::default()
+    };
+    let d = dlg.0 as isize;
+    let bt: Vec<(isize, i32)> = btns.iter().map(|b| (b.0 .0 as isize, b.1)).collect();
+    let ck: Vec<(isize, i32, bool, bool)> = checks.iter().zip(&opcoes).map(|(c, o)| (c.0 .0 as isize, c.1, c.2, o.marcado)).collect();
+    // a resposta: o clique nas caixas de seleção que mudaram (o estado e o aviso BN_CLICKED, como um clique) e no botão
+    let f = Box::new(move |idx: i32, marc: Vec<bool>| unsafe {
+        let d = HWND(d as *mut _);
+        if !IsWindow(d).as_bool() {
+            return;
+        }
+        let clique = |id: i32| WPARAM(((id as u32 & 0xFFFF) | (BN_CLICKED << 16)) as usize);
+        for (k, &(h, id, radio, ini)) in ck.iter().enumerate() {
+            let m = marc.get(k).copied().unwrap_or(ini);
+            if m != ini && (m || !radio) {
+                let _ = PostMessageW(HWND(h as *mut _), BM_SETCHECK, WPARAM(m as usize), LPARAM(0));
+                let _ = PostMessageW(d, WM_COMMAND, clique(id), LPARAM(h));
+            }
+        }
+        if let Some(&(h, id)) = usize::try_from(idx).ok().and_then(|i| bt.get(i)) {
+            let _ = PostMessageW(d, WM_COMMAND, clique(id), LPARAM(h));
+        }
+    });
+    let aj = ajuda.0 as isize;
+    let fa: Option<Box<dyn Fn()>> = (aj != 0).then(|| {
+        Box::new(move || unsafe {
+            let _ = PostMessageW(HWND(d as *mut _), WM_COMMAND, WPARAM((9 | (BN_CLICKED << 16)) as usize), LPARAM(aj));
+        }) as Box<dyn Fn()>
+    });
     // sem esperar a thread do programa (o Ableton ocupado deixava o Shell parado)
     let Some(wr) = tira_da_tela(dlg) else {
-        st.target = HWND::default(); // não deixou mexer (elevado)
-        st.id_yes = 0;
-        st.id_no = 0;
-        st.single = false;
-        return;
+        return false; // não deixou mexer (elevado)
     };
-    show((wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2);
-    log!("alertas: caixa de mensagem de {cap} no alerta do Mac ({} botão(ões))", btns.len());
+    let n = btns.len();
+    if !perguntar(p, dlg, Some(((wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2)), f, fa) {
+        devolve(dlg);
+        return false;
+    }
+    log!("alertas: caixa de mensagem de {cap} no alerta do Mac ({n} botão(ões), {} opção(ões){})", checks.len(), if aj != 0 { ", Ajuda" } else { "" });
+    true
+}
+/// a original volta para onde estava (não deu para mostrar o alerta, ou ele não respondeu)
+fn devolve(dlg: HWND) {
+    unsafe {
+        let (x, y) = (GetPropW(dlg, w!("ShellAlertaX")), GetPropW(dlg, w!("ShellAlertaY")));
+        if !x.is_invalid() && !y.is_invalid() {
+            let _ = SetWindowPos(dlg, HWND_TOP, x.0 as isize as i32 - 40000, y.0 as isize as i32 - 40000, 0, 0, SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
+        }
+    }
 }
 /// a largura do texto e as fontes do título e da mensagem do tema atual
 fn formatos() -> (f32, IDWriteTextFormat, IDWriteTextFormat) {
@@ -1320,6 +1867,9 @@ fn medir() {
     let (inner, tt, ti) = formatos();
     st.title_h = text_h(&st.title, &tt, inner);
     st.info_h = text_h(&st.info, &ti, inner);
+    let (x0, x1) = coluna();
+    let of = opc_fmt();
+    st.opc_h = st.opcoes.iter().map(|o| text_h(&o.texto, &of, x1 - x0 - 20.0).max(16.0)).collect();
     st.info_total = st.info_h;
     st.info_rola = 0.0;
     st.hover = -1;
@@ -1341,7 +1891,12 @@ fn limitar_info(max_h: f32) {
         st.info_h = (st.info_h - sobra).max(48.0f32.min(st.info_total)).floor();
     }
 }
-fn show(mut cx: i32, mut cy: i32) {
+fn show(cx: i32, cy: i32) {
+    show_em(cx, cy, true);
+}
+/// `animar`: o esmaecimento de abrir. A pergunta de outro programa aparece inteira já no 1º quadro (ela toma o lugar
+/// de uma caixa que o programa acabou de abrir: nada de atraso)
+fn show_em(mut cx: i32, mut cy: i32, animar: bool) {
     let st = g();
     medir();
     unsafe {
@@ -1378,7 +1933,7 @@ fn show(mut cx: i32, mut cy: i32) {
         // instante como ficou na última vez (inteiro) e só depois a animação começava do zero; o alerta parecia abrir,
         // fechar e abrir de novo
         let _ = SetWindowPos(st.back, st.wnd, x, y, wpx, hpx, SWP_NOACTIVATE);
-        st.open_at = anim::now();
+        st.open_at = if animar && st.target.0.is_null() { anim::now() } else { anim::now() - 1000.0 };
         paint();
         let _ = SetWindowPos(st.back, st.wnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         shadow_show(x, y, wpx, hpx, k, alert_r());
@@ -1401,7 +1956,7 @@ fn show(mut cx: i32, mut cy: i32) {
 /// pergunta do próprio Shell (Esvaziar Lixeira do Dock, Desligar...): o mesmo alerta, no meio da tela
 pub fn confirm(titulo: &str, texto: &str, botao: &str, ok: Box<dyn FnOnce()>, icone: &str) {
     let st = g();
-    if !st.target.0.is_null() || st.on_choice.is_some() {
+    if !st.target.0.is_null() || st.on_choice.is_some() || st.on_resp.is_some() {
         return; // já tem um alerta aberto
     }
     st.title = titulo.into();
@@ -1608,21 +2163,29 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         // fundo vazios na tela, sem como sair (issue #576). Vale como Cancelar; a janela fica para o próximo alerta
         WM_SYSCOMMAND if (w_.0 & 0xFFF0) as u32 == SC_CLOSE => {
             if aberto() {
-                answer(false, false);
+                esc();
             }
             LRESULT(0)
         }
         WM_CLOSE => {
             if aberto() {
-                answer(false, false);
+                esc();
             }
             LRESULT(0)
+        }
+        // Alt+letra: a tecla de acesso do botão original ("&Sim")
+        WM_SYSKEYDOWN => {
+            if let Some(&(_, alvo)) = st.atalhos.iter().find(|(k, _)| *k as usize == w_.0) {
+                ativar(alvo);
+                return LRESULT(0);
+            }
+            DefWindowProcW(h, m, w_, l)
         }
         WM_AL_CHECK => {
             let t = HWND(l.0 as *mut _);
             if IsWindow(t).as_bool() {
                 if w_.0 == 1 {
-                    take_message(t);
+                    take_message(t, false);
                 } else {
                     take(t);
                 }
@@ -1677,15 +2240,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         WM_KEYDOWN => {
             let vk = VIRTUAL_KEY(w_.0 as u16);
             if vk == VK_ESCAPE {
-                answer(false, false);
+                esc();
             } else if vk == VK_RETURN {
-                answer(true, false);
+                responder(1); // o botão padrão (o azul), como no Mac
             } else if vk == VK_SPACE {
-                if st.focus == 2 {
-                    answer(false, true);
-                } else {
-                    answer(st.focus == 1, false);
-                }
+                ativar(st.focus); // o que tem o foco (botão, opção, "Mostrar Detalhes")
             } else if [VK_PRIOR, VK_NEXT, VK_HOME, VK_END].contains(&vk) && info_rolavel() {
                 // a mensagem que não coube (issue #629): uma página por vez, ou até o começo e o fim
                 let pagina = (st.info_h - 16.0).max(16.0);
@@ -1702,17 +2261,12 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                 // Ctrl+C copia o alerta inteiro (título e mensagem), como na caixa de mensagem do Windows (issue #629)
                 let t = if st.info.is_empty() { st.title.clone() } else { format!("{}\r\n\r\n{}", st.title, st.info) };
                 let _ = comum::util::clipboard_set_text(h, &t);
-            } else if [VK_TAB, VK_LEFT, VK_RIGHT, VK_DOWN, VK_UP].contains(&vk) && !st.single {
-                st.focus = if st.id_third != 0 {
-                    match st.focus {
-                        1 => 2,
-                        2 => 0,
-                        _ => 1,
-                    }
-                } else {
-                    1 - st.focus
-                };
-                paint();
+            } else if [VK_TAB, VK_LEFT, VK_RIGHT, VK_DOWN, VK_UP].contains(&vk) {
+                let volta = vk == VK_LEFT || vk == VK_UP || (vk == VK_TAB && GetKeyState(VK_SHIFT.0 as i32) < 0);
+                mover_foco(if volta { -1 } else { 1 });
+            } else if let Some(&(_, alvo)) = st.atalhos.iter().find(|(k, _)| *k == vk.0) {
+                // a letra sozinha também vale, como na caixa de mensagem do Windows
+                ativar(alvo);
             }
             LRESULT(0)
         }
@@ -1727,7 +2281,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP => {
             let k = sc();
             let (x, y) = (get_x_lparam(l) as f32 / k, get_y_lparam(l) as f32 / k);
-            let hit = (0..3).rev().find(|&i| in_rect(&st.btn[i], x, y)).map(|i| i as i32).unwrap_or(-1);
+            let hit = acerto(x, y);
             if m == WM_LBUTTONDOWN {
                 if hit < 0 {
                     // arrasta pelo fundo
@@ -1742,11 +2296,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                 st.press = -1;
                 let _ = ReleaseCapture();
                 if was >= 0 && was == hit {
-                    if hit == 2 {
-                        answer(false, true);
-                    } else {
-                        answer(hit == 1, false);
-                    }
+                    ativar(hit);
                     return LRESULT(0);
                 }
             }
@@ -1872,6 +2422,25 @@ pub fn foto_de(tela_w: f32, tela_h: f32, qual: &str) {
         st.id_third = 7;
         st.largo = true;
         set_icon("doc:relatorio.pdf");
+    } else if qual == "task" || qual == "opcoes" {
+        // --painel=alerta:task: um TaskDialog com cinco botões, escolhas, caixa de seleção, detalhes e ajuda;
+        // --painel=alerta:opcoes: uma caixa de mensagem com caixa de seleção e Ajuda
+        st.title = "Instrução principal do teste".into();
+        st.info = "Conteúdo do diálogo, explicando o que acontece.".into();
+        st.info_base = st.info.clone();
+        st.yes = "Descartar".into();
+        st.no = tr("Cancelar");
+        st.opcoes = vec![Opcao { texto: "Não mostrar de novo".into(), ..Default::default() }];
+        st.ajuda = Some(Box::new(|| {}));
+        if qual == "task" {
+            st.third = "Salvar tudo".into();
+            st.id_third = 7;
+            st.mais = vec!["Revisar um por um".into(), "Outro botão".into()];
+            st.opcoes.insert(0, Opcao { texto: "Opção A".into(), radio: true, marcado: true });
+            st.opcoes.insert(1, Opcao { texto: "Opção B".into(), radio: true, marcado: false });
+            st.detalhes = "Informação expandida, detalhes técnicos 0x80004005.".into();
+        }
+        set_icon("sym:pc");
     } else if tres {
         st.title = tr("Deseja salvar as alterações feitas no documento?");
         st.info = tr("Suas alterações serão perdidas se você não salvá-las.");
