@@ -444,17 +444,40 @@ struct Request {
     name: String,
     folder: String,
 }
-fn read(dlg: HWND) -> Request {
-    let mut r = Request { dlg: hk(dlg), owner: hk(unsafe { GetWindow(dlg, GW_OWNER).unwrap_or_default() }), mode: 0, types: Vec::new(), ty: 0, name: String::new(), folder: String::new() };
-    let ok = text(dlg_item(dlg, IDOK_)).to_lowercase();
-    let combo = type_combo(dlg);
-    // o texto do OK no idioma do Windows (em coreano a janela de Salvar abria o Finder em modo Abrir)
+// A ausência do seletor de formatos também ocorre em Abrir, inclusive enquanto
+// o programa monta o diálogo. Sem um sinal positivo, a janela original decide.
+fn initial_mode(ok: &str, has_types: bool, folder_only: bool) -> Option<i32> {
+    if folder_only {
+        return Some(2);
+    }
     let has = |ws: &[&str]| ws.iter().any(|w_| ok.contains(w_));
     if has(&["salv", "save", "저장", "保存", "guard", "enregistr", "speicher", "сохран", "zapisz", "kaydet"]) {
-        r.mode = 1;
-    } else if has(&["pasta", "folder", "폴더", "フォルダー", "文件夹", "資料夾", "carpeta", "dossier", "ordner", "cartella", "папк", "klasör"]) || combo.0.is_null() {
-        r.mode = 2;
+        Some(1)
+    } else if has(&["pasta", "folder", "폴더", "フォルダー", "文件夹", "資料夾", "carpeta", "dossier", "ordner", "cartella", "папк", "klasör"]) {
+        Some(2)
+    } else {
+        has_types.then_some(0)
     }
+}
+
+#[test]
+fn missing_types_do_not_turn_open_into_a_folder_picker() {
+    assert_eq!(initial_mode("открыть", false, false), None);
+    assert_eq!(initial_mode("import", false, false), None);
+    assert_eq!(initial_mode("", false, false), None);
+    assert_eq!(initial_mode("открыть", true, false), Some(0));
+    assert_eq!(initial_mode("выбор папки", false, false), Some(2));
+    assert_eq!(initial_mode("select folder", true, false), Some(2));
+    assert_eq!(initial_mode("ok", false, true), Some(2));
+    assert_eq!(initial_mode("сохранить", false, false), Some(1));
+}
+
+fn read(dlg: HWND) -> Option<Request> {
+    let ok = text(dlg_item(dlg, IDOK_)).to_lowercase();
+    let combo = type_combo(dlg);
+    let ne = name_edit(dlg);
+    let mode = initial_mode(&ok, !combo.0.is_null(), ne.0.is_null() && !folder_edit(dlg).0.is_null())?;
+    let mut r = Request { dlg: hk(dlg), owner: hk(unsafe { GetWindow(dlg, GW_OWNER).unwrap_or_default() }), mode, types: Vec::new(), ty: 0, name: String::new(), folder: String::new() };
     if !combo.0.is_null() {
         // "Imagens (*.png;*.jpg)" → descrição + padrões; com tempo-limite (o combo é do programa que pediu a janela)
         let ms = TEXT_MS.with(|t| t.get());
@@ -491,15 +514,11 @@ fn read(dlg: HWND) -> Request {
     if r.mode == 0 && item(dlg, 1148).0.is_null() && item(dlg, 1152).0.is_null() && !float_combos(dlg).0 .0.is_null() {
         r.mode = 1;
     }
-    let ne = name_edit(dlg);
-    if ne.0.is_null() && !folder_edit(dlg).0.is_null() {
-        r.mode = 2;
-    }
     if !ne.0.is_null() {
         r.name = text(ne);
     }
     r.folder = current_folder(dlg, None);
-    r
+    Some(r)
 }
 fn file_name(p: &str) -> &str {
     p.rsplit('\\').next().unwrap_or(p)
@@ -1019,7 +1038,11 @@ unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: 
     if !shared(|s| s.busy.insert(k)) {
         return;
     }
-    let r = read(hwnd);
+    let Some(r) = read(hwnd) else {
+        shared(|s| s.busy.remove(&k));
+        unveil(hwnd);
+        return;
+    };
     mark(hwnd, true); // a barra do Mac do programa some com ela
     let mut orig = RECT::default();
     let _ = GetWindowRect(hwnd, &mut orig);
