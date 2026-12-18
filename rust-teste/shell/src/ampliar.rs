@@ -663,7 +663,13 @@ fn animate(l: &Layer, an: &Anim, t0: f32, w: u32, hh: u32, fade_in: f32) {
     let (vx, vy) = virt();
     let rest = (move_s() - t0).max(0.02);
     // barra própria: já anda no clique (a curva de sempre começa devagar)
-    let curva = if an.flags & 8 != 0 { ease_out_zoom } else { ease_in_out };
+    let base = if an.flags & 8 != 0 { ease_out_zoom } else { ease_in_out };
+    // "Animações líquidas": a mola do rust-glass (criticamente amortecida, período = a duração do movimento); a espera
+    // pelo layout do Chrome/Electron (até 0,5 s) continua antes, igual
+    let liq = comum::liquido::ligado() && !anim::reduce_motion();
+    let d = move_s().max(0.05);
+    let norm = anim::spring(d, d, 1.0).max(1e-3);
+    let curva = |x: f32| if liq { (anim::spring(x * d, d, 1.0) / norm).min(1.0) } else { base(x) };
     const K: usize = 28;
     let (mut ox, mut oy, mut sx, mut sy) = (vec![0f32; K], vec![0f32; K], vec![0f32; K], vec![0f32; K]);
     for k in 0..K {
@@ -1018,9 +1024,18 @@ pub fn fechar(h: HWND, bar: isize) -> bool {
     let (mut ox, mut oy, mut sx, mut sy, mut op) = (vec![0f32; K], vec![0f32; K], vec![0f32; K], vec![0f32; K], vec![0f32; K]);
     for k in 0..K {
         let t = k as f32 / (K - 1) as f32;
-        let q = anim::bezier(t, 0.4, 0.0, 0.2, 1.0);
+        let (q, o) = if comum::liquido::ligado() && !anim::reduce_motion() {
+            // "Animações líquidas": o fechar do popup do rust-glass: a forma na mola 0,30 / 0,95 e a presença na
+            // 0,24 / 1,0 (some em smoothstep(0; 0,4) dela)
+            let ts = t * d;
+            let fs = anim::spring(ts, 0.30, 0.95) / anim::spring(d, 0.30, 0.95).max(1e-3);
+            let pr = 1.0 - anim::spring(ts, 0.24, 1.0);
+            (fs.min(1.05), comum::liquido::popup_presence(pr))
+        } else {
+            (anim::bezier(t, 0.4, 0.0, 0.2, 1.0), 1.0 - t * t * (3.0 - 2.0 * t))
+        };
         let sc = 1.0 - 0.07 * q;
-        op[k] = 1.0 - t * t * (3.0 - 2.0 * t);
+        op[k] = o;
         ox[k] = vis.left as f32 + ww as f32 * (1.0 - sc) / 2.0 - vx;
         oy[k] = vis.top as f32 + hh_ as f32 * (1.0 - sc) / 2.0 - vy;
         sx[k] = ww as f32 * sc / w as f32;
