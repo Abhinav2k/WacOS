@@ -198,13 +198,22 @@ impl Gfx {
     }
     /// EndDraw + Present
     pub fn end(&self) -> Result<()> {
+        self.end_com_status().0
+    }
+    /// O Finder também precisa detectar a perda que só aparece no Present.
+    pub fn end_com_status(&self) -> (Result<()>, HRESULT) {
         unsafe {
             if let Some(v) = self.alvo_1bit.borrow_mut().take() {
                 crate::tema::um_bit_termina(&self.dc, v);
             }
             let r = self.dc.EndDraw(None, None);
-            let _ = self.swap.Present(1, DXGI_PRESENT(0));
-            r
+            let present = self.swap.Present(1, DXGI_PRESENT(0));
+            (r, present)
+        }
+    }
+    pub fn valido(&self) -> bool {
+        self.backbuffer.is_some() && unsafe {
+            self.dcomp.CheckDeviceState().is_ok_and(|v| v.as_bool()) && self.d3d.GetDeviceRemovedReason().is_ok()
         }
     }
     /// pré-multiplicado

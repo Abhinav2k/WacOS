@@ -31,6 +31,7 @@ mod estado;
 mod nuvem;
 mod fileops;
 mod everything;
+mod graficos;
 mod info;
 mod lateral;
 mod listing;
@@ -498,14 +499,14 @@ pub fn sombra_update() {
     }
 }
 /// o desenho com a Composição (o vidro da janela, a borda de rolagem e o canto contínuo do Tahoe), como no C++
-unsafe fn render_gfx(dc: &ID2D1DeviceContext) {
+unsafe fn render_gfx(dc: &ID2D1DeviceContext) -> Result<()> {
     let rt: ID2D1RenderTarget = dc.cast().unwrap();
     rt.SetTextAntialiasMode(if system1_theme() { D2D1_TEXT_ANTIALIAS_MODE_ALIASED } else { D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE });
     quicklook::ql_sync_media();
     media::update_frame(&rt);
     let mut pal = colors();
     let (w_, h) = client_dip();
-    let Ok(b) = rt.CreateSolidColorBrush(&pal.text, None) else { return };
+    let b = rt.CreateSolidColorBrush(&pal.text, None)?;
     let bb = br(&b);
     let sw = s().lay.sidebar_w;
     let dark = s().dark;
@@ -649,6 +650,7 @@ unsafe fn render_gfx(dc: &ID2D1DeviceContext) {
             comum::tahoe::sequoia_rim(&rt, &b, w_, h, win_r, dark);
         }
     }
+    Ok(())
 }
 /// PR #345: divisas finas, alinhadas ao pixel, embaixo da barra de ferramentas (Tahoe e Leopard) e em cima do rodapé
 unsafe fn draw_separators(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, w_: f32, h: f32, topo: bool) {
@@ -760,6 +762,9 @@ unsafe fn render(rt: &ID2D1RenderTarget) {
 }
 /// o alvo onde os bitmaps são criados: o contexto da Composição (gfx) ou o HwndRenderTarget
 fn target_rt() -> Option<ID2D1RenderTarget> {
+    if s().graficos != graficos::Estado::Normal {
+        return None;
+    }
     if let Some(g) = GFX.get().as_ref() {
         return g.dc.cast().ok();
     }
@@ -801,15 +806,8 @@ fn paint() {
 }
 
 fn paint_window() {
-    if let Some(g) = GFX.get().as_ref() {
-        let Some(dc) = g.begin(s().scale * 96.0) else { return };
-        unsafe {
-            render_gfx(&dc);
-        }
-        if g.end().is_err() {
-            reset_thumbnails();
-            s().pack_bmps.clear();
-        }
+    if GFX.get().is_some() || s().graficos != graficos::Estado::Normal {
+        graficos::pintar();
         return;
     }
     let Some(rt) = ensure_target() else { return };
@@ -1281,6 +1279,14 @@ fn over_title(p: Ponto) -> bool {
     p.x >= tx - 4.0 && p.x <= tx + 25.0 + w_ + 4.0
 }
 unsafe fn hit_test_nc(h: HWND, l: LPARAM) -> LRESULT {
+    // Sem o conteúdo da Composição o DWM pode mostrar seu próprio X.
+    // Só aceitar a área de fechar que o próprio Windows reconhece.
+    if s().graficos != graficos::Estado::Normal {
+        let mut hit = LRESULT(0);
+        if DwmDefWindowProc(h, WM_NCHITTEST, WPARAM(0), l, &mut hit).as_bool() && hit.0 == HTCLOSE as isize {
+            return hit;
+        }
+    }
     let p = app2d::screen_to_client(h, l);
     let mut rc = RECT::default();
     let _ = GetClientRect(h, &mut rc);
@@ -1410,11 +1416,9 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                 return LRESULT(0);
             }
             if w.0 != SIZE_MINIMIZED as usize {
-                if let Some(g) = GFX.get().as_mut() {
-                    g.resize(loword(l.0 as usize), hiword(l.0 as usize));
-                    if s().tahoe {
-                        comum::tahoe::size(h, s().dark, reduzir_transparencia());
-                    }
+                graficos::redimensionar(loword(l.0 as usize), hiword(l.0 as usize));
+                if s().tahoe && GFX.get().is_some() {
+                    comum::tahoe::size(h, s().dark, reduzir_transparencia());
                 }
                 if let Some(rt) = &s().rt {
                     let _ = rt.Resize(&D2D_SIZE_U { width: loword(l.0 as usize), height: hiword(l.0 as usize) });
@@ -1425,6 +1429,12 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                 invalidate();
             }
             return LRESULT(0);
+        }
+        WM_DISPLAYCHANGE => {
+            if !em_reserva() {
+                graficos::retomar();
+                invalidate();
+            }
         }
         WM_DPICHANGED => {
             s().scale = hiword(w.0) as f32 / 96.0;
@@ -1451,6 +1461,9 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_ERASEBKGND => return LRESULT(1),
         WM_ACTIVATE => {
             s().win_active = loword(w.0) != WA_INACTIVE;
+            if s().win_active {
+                graficos::retomar();
+            }
             if !s().win_active {
                 rodape::alt_path_up();
             }
@@ -2383,6 +2396,7 @@ unsafe fn on_wheel(h: HWND, w: WPARAM, l: LPARAM) {
 unsafe fn on_timer(h: HWND, id: usize) {
     match id {
         nuvem::TIMER => nuvem::tick(),
+        graficos::T_GRAFICOS => graficos::temporizador(),
         T_ZIP => {
             // Uma pasta na nuvem pode demorar a responder antes do primeiro byte.
             // WM_APP_ZIPDONE encerra o timer ao terminar a tarefa.
@@ -3138,11 +3152,12 @@ unsafe fn foto_gfx(out: &str, fw: f32, fh: f32) -> Result<()> {
     for passo in 0..5 {
         off.dc.BeginDraw();
         let alvo = comum::tema::um_bit_comeca(&off.dc); // System 1: o mesmo filtro da janela (na GPU)
-        render_gfx(&off.dc);
+        let desenho = render_gfx(&off.dc);
         if let Some(v) = alvo {
             comum::tema::um_bit_termina(&off.dc, v);
         }
         off.dc.EndDraw(None, None)?;
+        desenho?;
         let pend: Vec<thumbs::Resultado> = std::mem::take(FOTO_THUMBS.get());
         if pend.is_empty() && passo > 0 {
             break;

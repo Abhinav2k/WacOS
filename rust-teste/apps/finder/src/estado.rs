@@ -149,6 +149,7 @@ pub struct DriveMeta {
 pub struct S {
     pub hwnd: HWND,
     pub rt: Option<ID2D1HwndRenderTarget>,
+    pub graficos: crate::graficos::Estado,
     pub scale: f32,
     pub dark: bool,
     pub win_active: bool,
@@ -361,6 +362,7 @@ pub struct S {
 }
 
 static ST: Global<Option<S>> = Global::new(None);
+// Os testes que montam a janela compartilham o estado global do Finder e do Direct2D.
 #[cfg(test)]
 pub static TEST_UI: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub fn s() -> &'static mut S {
@@ -374,6 +376,7 @@ pub fn init(f: Fonts, ui_family: String, icon_family: String, body_weight: DWRIT
     *ST.get() = Some(S {
         hwnd: HWND::default(),
         rt: None,
+        graficos: crate::graficos::Estado::Normal,
         scale: 1.0,
         dark: false,
         win_active: true,
