@@ -3013,9 +3013,7 @@ fn main() {
     if !app2d::init() {
         std::process::exit(1);
     }
-    unsafe {
-        let _ = OleInitialize(None);
-    }
+    let ole_iniciado = unsafe { OleInitialize(None).is_ok() };
     // comandos que fazem uma coisa e saem
     if let Some(i) = args.iter().position(|a| a == "--info-admin") {
         // Obter Informações como administrador (cadeado das permissões): só essa janela
@@ -3202,7 +3200,10 @@ fn main() {
             DispatchMessageW(&msg);
         }
         drop_ole(drop);
-        OleUninitialize();
+        comum::modernos::encerrar();
+        if ole_iniciado {
+            OleUninitialize();
+        }
     }
     std::process::exit(if s().pick.on { s().exit_code } else { 0 });
 }
