@@ -257,3 +257,122 @@ pub fn cartao(id: u32, ordem: usize, r: RectF, dt: f32) -> (RectF, f32) {
     let (w, h) = ((r.right - r.left) * k, (r.bottom - r.top) * k);
     (rf(cx - w / 2.0, cy - h / 2.0 + (1.0 - t.min(1.0)) * 18.0, cx + w / 2.0, cy + h / 2.0 + (1.0 - t.min(1.0)) * 18.0), t.clamp(0.0, 1.0))
 }
+
+// ------------------------------------------------------------------ o zoom da aba (Visão de Abas <-> página)
+/// a foto da aba anda numa mola entre o cartão da Visão de Abas e a página. Enquanto anda, a janela do motor fica
+/// escondida (a foto ocupa o lugar dela) e só volta quando a mola assenta
+struct Zoom {
+    id: u32,
+    forma: SpringRect,
+    de: RectF,
+    alvo: Option<RectF>,
+    rel: Relogio,
+    /// true = do cartão para a página; false = da página de volta para o cartão
+    abrindo: bool,
+    /// quadros esperando a grade dizer onde fica o cartão (o cartão pode não aparecer: busca, fora da vista)
+    espera: u32,
+}
+static ZOOM: Global<Option<Zoom>> = Global::new(None);
+/// abrir uma aba pela Visão de Abas: do cartão `de` até a página `para`
+pub fn zoom_abrir(id: u32, de: RectF, para: RectF) {
+    if !ligado() || de.right <= de.left {
+        return;
+    }
+    *ZOOM.get() = Some(Zoom { id, forma: SpringRect::new(de), de, alvo: Some(para), rel: Relogio::default(), abrindo: true, espera: 0 });
+    mais_um_quadro();
+}
+/// voltar para a Visão de Abas: da página `de` até o cartão da aba (que a grade informa ao se desenhar)
+pub fn zoom_fechar(id: u32, de: RectF) {
+    if !ligado() || de.right <= de.left {
+        return;
+    }
+    *ZOOM.get() = Some(Zoom { id, forma: SpringRect::new(de), de, alvo: None, rel: Relogio::default(), abrindo: false, espera: 0 });
+    mais_um_quadro();
+}
+/// a grade da Visão de Abas desenhou o cartão `id` em `r`: é para lá que a foto volta
+pub fn zoom_alvo_cartao(id: u32, r: RectF) {
+    if let Some(z) = ZOOM.get().as_mut() {
+        if !z.abrindo && z.id == id && z.alvo.is_none() {
+            z.alvo = Some(r);
+        }
+    }
+}
+/// o zoom está andando (a janela do motor fica escondida)
+pub fn zoom_ativo() -> bool {
+    ZOOM.get().is_some()
+}
+/// a aba voltando para o cartão (a grade não desenha esse cartão enquanto a foto chega nele)
+pub fn zoom_voltando(id: u32) -> bool {
+    ZOOM.get().as_ref().is_some_and(|z| !z.abrindo && z.id == id)
+}
+/// um quadro do zoom: (aba, onde a foto está, raio do canto). None = sem zoom (ao assentar, devolve a página)
+pub fn zoom_quadro() -> Option<(u32, RectF, f32)> {
+    let z = ZOOM.get().as_mut()?;
+    let Some(alvo) = z.alvo else {
+        // a grade ainda não disse onde fica o cartão: a foto parada onde está; se ele não aparecer (a busca o
+        // esconde, a vista mudou), desiste sem prender a página escondida
+        z.espera += 1;
+        if z.espera > 20 || a().vista != crate::Vista::VisaoAbas {
+            *ZOOM.get() = None;
+            crate::posicionar();
+            crate::invalidar();
+            return None;
+        }
+        mais_um_quadro();
+        return Some((z.id, z.forma.rect(), 0.0));
+    };
+    let dt = z.rel.dt();
+    let mexe = z.forma.step_within(alvo, liquido::tuning(Tuning::new(0.42, 0.86)), liquido::tuning(Tuning::new(0.42, 0.86)), dt, liquido::POINTS);
+    let r = z.forma.rect();
+    // o canto: 12 no cartão, 0 na página, pela largura
+    let (w0, w1, w) = (z.de.right - z.de.left, alvo.right - alvo.left, r.right - r.left);
+    let prog = if (w1 - w0).abs() > 1.0 { ((w - w0) / (w1 - w0)).clamp(0.0, 1.0) } else { 1.0 };
+    let raio = if z.abrindo { 12.0 * (1.0 - prog) } else { 12.0 * prog };
+    if mexe {
+        mais_um_quadro();
+        Some((z.id, r, raio))
+    } else {
+        let id = z.id;
+        *ZOOM.get() = None;
+        crate::posicionar();
+        crate::invalidar();
+        Some((id, r, raio))
+    }
+}
+
+// ------------------------------------------------------------------ o pedido de salvar senha
+/// o painel de vidro do "Salvar senha?" fechando (a forma volta para o campo; a página volta quando acaba)
+static SENHA_FECHANDO: Global<Option<RectF>> = Global::new(None);
+pub fn senha_fechando() -> bool {
+    SENHA_FECHANDO.get().is_some()
+}
+/// o painel fechou: anima a volta da forma `cheio` para o campo (com as animações ligadas)
+pub fn senha_fechar(cheio: RectF) {
+    if ligado() && cheio.right > cheio.left {
+        *SENHA_FECHANDO.get() = Some(cheio);
+        mais_um_quadro();
+    }
+}
+/// um quadro da volta: a forma (sem conteúdo). None = acabou
+pub fn senha_volta(campo: RectF, escuro: bool) {
+    let Some(cheio) = *SENHA_FECHANDO.get() else { return };
+    match surgir("senha", false, campo, cheio) {
+        Some(q) if !q.acabou => {
+            if !corpo_popup(&q, escuro) {
+                fill(q.shape, if escuro { rgb(44, 44, 46, 0.98 * q.presence) } else { rgb(250, 250, 252, 0.98 * q.presence) }, q.raio);
+            }
+        }
+        _ => {
+            *SENHA_FECHANDO.get() = None;
+            esquecer("senha");
+            crate::posicionar();
+            crate::invalidar();
+        }
+    }
+}
+/// abrir uma aba: a página só tem o tamanho certo depois de trocar de vista (quem chamou informa aqui)
+pub fn zoom_alvo(r: RectF) {
+    if let Some(z) = ZOOM.get().as_mut() {
+        z.alvo = Some(r);
+    }
+}

@@ -1298,6 +1298,90 @@ fn faixa_traducao(l: &Layout) {
     hit(b, ac);
 }
 
+/// a foto da aba (a miniatura que a Visão de Abas usa) cobrindo `r`, com o canto `raio`
+fn foto_da_aba(id: u32, r: RectF, raio: f32) {
+    let mini = a().aba(id).and_then(|t| t.miniatura.clone());
+    sombra(r, raio.max(1.0), 2.0);
+    unsafe {
+        let Ok(g) = d2d().CreateRoundedRectangleGeometry(&rr(r, raio, raio)) else { return };
+        let lp = D2D1_LAYER_PARAMETERS { contentBounds: r, geometricMask: std::mem::ManuallyDrop::new(g.cast().ok()), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: comum::windows::Foundation::Numerics::Matrix3x2::identity(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
+        rt().PushLayer(&lp, None);
+        match mini.and_then(|png| bitmap((id, 1), &png)) {
+            Some(b) => desenha_bmp_cobre(&b, r),
+            None => fill(r, fundo_pagina(), 0.0),
+        }
+        rt().PopLayer();
+        let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
+    }
+}
+
+/// onde o painel de senha estava (para a forma voltar ao campo)
+static RET_SENHA: Global<RectF> = Global::new(rf(0.0, 0.0, 0.0, 0.0));
+pub fn ret_senha() -> RectF {
+    *RET_SENHA.get()
+}
+/// "Salvar senha?" como o balão do Safari: vidro grosso (THICK) saindo do campo de endereço (Surgir), com "Salvar
+/// Senha", "Agora Não" e "Nunca Neste Site" (os dois últimos de vidro, com o toque). A página fica na foto dela
+fn painel_senha(l: &Layout) {
+    let campo = *RET_CAMPO.get();
+    let e = crate::escuro();
+    let Some((site, usuario, _)) = a().senha_pedido.clone() else {
+        crate::liq::senha_volta(campo, e);
+        return;
+    };
+    let existe = crate::senhas::todas().iter().any(|s| s.site == site && s.usuario == usuario);
+    let botoes = [(t("Never for This Website"), Acao::SenhaNunca, false), (t("Not Now"), Acao::SenhaAgoraNao, false), (t("Save Password"), Acao::SenhaSalvar, true)];
+    let larg_botoes: f32 = botoes.iter().map(|b| text_w(tf("corpoC"), &b.0) + 28.0).sum::<f32>() + 8.0 * 2.0;
+    let w = (larg_botoes + 32.0).max(360.0).min(l.w - 16.0);
+    let h = 150.0;
+    let x0 = ((campo.left + campo.right) / 2.0 - w / 2.0).clamp(8.0, (l.w - w - 8.0).max(8.0));
+    let cheio = rf(x0, campo.bottom + 8.0, x0 + w, campo.bottom + 8.0 + h);
+    *RET_SENHA.get() = cheio;
+    let fundo = if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) };
+    let (forma, raio, mostrar) = match crate::liq::surgir("senha", true, campo, cheio) {
+        Some(q) => {
+            if !crate::liq::corpo_popup(&q, e) {
+                fill(q.shape, fundo, q.raio);
+            }
+            (q.shape, q.raio, q.show)
+        }
+        None => {
+            sombra(cheio, 16.0, 2.0);
+            fill(cheio, fundo, 16.0);
+            (cheio, 16.0, 1.0)
+        }
+    };
+    stroke_rect(inflate(forma, -0.5), if e { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.1) }, raio - 0.5, 1.0);
+    push_clip(forma);
+    crate::liq::camada_inicio(mostrar);
+    let tc = texto_c();
+    glifo("\u{E8D7}", "i16", rf(cheio.left + 18.0, cheio.top + 18.0, cheio.left + 46.0, cheio.top + 46.0), azul());
+    let titulo = if existe { t("Update the saved password?") } else { t("Would you like to save this password?") };
+    text(&titulo, tf("corpoB"), rf(cheio.left + 56.0, cheio.top + 14.0, cheio.right - 16.0, cheio.top + 36.0), tc);
+    let quem = if usuario.is_empty() { site.clone() } else { format!("{usuario} — {site}") };
+    text(&quem, tf("corpo"), rf(cheio.left + 56.0, cheio.top + 38.0, cheio.right - 16.0, cheio.top + 58.0), cinza_c());
+    text(&t("Saved passwords are encrypted for your Windows account and filled in on the sign-in page."), tf("wrap"), rf(cheio.left + 56.0, cheio.top + 60.0, cheio.right - 16.0, cheio.top + 96.0), cinza_c());
+    let mut x = cheio.right - 16.0;
+    for (rot, ac, principal) in botoes.iter().rev() {
+        let tw = text_w(tf("corpoC"), rot) + 28.0;
+        let b = rf(x - tw, cheio.bottom - 44.0, x, cheio.bottom - 16.0);
+        let rb = (b.bottom - b.top) / 2.0;
+        if *principal {
+            fill(b, azul(), rb);
+            text(rot, tf("corpoC"), b, rgb(255, 255, 255, 1.0));
+        } else {
+            if !crate::liq::botao(b, rb, e) {
+                fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(236, 236, 240, 1.0) }, rb);
+            }
+            text(rot, tf("corpoC"), b, tc);
+        }
+        hit(b, ac.clone());
+        x = b.left - 8.0;
+    }
+    crate::liq::camada_fim(mostrar);
+    pop_clip();
+}
+
 fn barra_busca(l: &Layout) {
     let r = l.busca;
     if r.bottom <= r.top {
@@ -1748,6 +1832,12 @@ fn visao_abas(p: RectF) {
             break;
         }
         let i = visiveis[k];
+        // voltando da página: a foto chega neste cartão (desenhada por cima); ele só fica clicável
+        crate::liq::zoom_alvo_cartao(a().abas[i].id, r);
+        if crate::liq::zoom_voltando(a().abas[i].id) {
+            hit(r, Acao::Aba(i));
+            continue;
+        }
         let (r, entrada) = crate::liq::cartao(a().abas[i].id, k, r, dt);
         crate::liq::camada_inicio(entrada);
         let tb = &a().abas[i];
@@ -2897,7 +2987,10 @@ fn corpo() {
             let (inicio, id, mini) = (tb.inicio, tb.id, tb.miniatura.clone());
             if inicio {
                 pagina_inicial(p);
-            } else if !a().sugestoes.is_empty() && !app2d::modo_foto() {
+            } else if crate::liq::zoom_ativo() {
+                // a foto da aba está crescendo do cartão: o fundo (a foto vem por cima, logo abaixo)
+                fill(p, fundo_pagina(), 0.0);
+            } else if (!a().sugestoes.is_empty() || crate::pagina_coberta()) && !app2d::modo_foto() {
                 // digitando no campo: a página vira a imagem dela (a janela-filha não deixa nada por cima)
                 match mini.and_then(|png| bitmap((id, 1), &png)) {
                     Some(b) => desenha_bmp(&b, rf(p.left, p.top, p.left + unsafe { b.GetSize() }.width, p.top + unsafe { b.GetSize() }.height), 1.0),
@@ -2921,6 +3014,10 @@ fn corpo() {
             rt().SetTransform(&comum::windows::Foundation::Numerics::Matrix3x2::identity());
         }
     }
+    // Animações líquidas: a foto da aba andando entre o cartão da Visão de Abas e a página
+    if let Some((id, r, raio)) = crate::liq::zoom_quadro() {
+        foto_da_aba(id, r, raio);
+    }
     let fv = anim_suave("vista");
     if fv < 1.0 && a().vista != Vista::Pagina {
         fill(rf(l.barra.left, BARRA, l.w, l.h), col(fundo_pagina().r, fundo_pagina().g, fundo_pagina().b, 1.0 - fv), 0.0);
@@ -2933,6 +3030,7 @@ fn corpo() {
     barra(&l);
     lateral(&l);
     lista_sugestoes();
+    painel_senha(&l);
     if mascara.is_some() {
         pop_geo_layer();
         borda_janela(&l);
