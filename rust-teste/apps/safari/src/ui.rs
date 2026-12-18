@@ -37,6 +37,8 @@ pub struct Layout {
     pub busca: RectF,
     /// faixa "Adicionar ao Safari" numa página de extensão da Chrome Web Store
     pub loja: RectF,
+    /// faixa da tradução ("Esta página está em japonês. Traduzir para português")
+    pub traducao: RectF,
     pub pagina: RectF,
 }
 
@@ -145,8 +147,11 @@ fn layout_base() -> Layout {
     let lh = if a().vista == Vista::Pagina && !a().privado && !a().abas.is_empty() && !a().cur().inicio && crate::extensoes::id_da_loja(&a().cur().url).is_some() { 44.0 } else { 0.0 };
     let loja = rf(x0, y, w, y + lh);
     y += lh;
+    let th = if a().vista == Vista::Pagina && !a().abas.is_empty() && !a().cur().inicio && matches!(a().cur().traducao, crate::traducao::OFERECIDA | crate::traducao::TRADUZINDO | crate::traducao::TRADUZIDA) { 38.0 } else { 0.0 };
+    let traducao = rf(x0, y, w, y + th);
+    y += th;
     let pagina = rf(if lat && liquid() { (lateral.right + 8.0 * abertura).max(0.0) } else { x0 }, y, w, h);
-    Layout { w, h, lateral, barra, abas, favs, busca, loja, pagina }
+    Layout { w, h, lateral, barra, abas, favs, busca, loja, traducao, pagina }
 }
 
 // ------------------------------------------------------------------ cores
@@ -1214,6 +1219,42 @@ fn faixa_loja(l: &Layout) {
     }
 }
 
+/// a faixa da tradução: o idioma da página e os botões (Traduzir / Mostrar Original) e o X
+fn faixa_traducao(l: &Layout) {
+    let r = l.traducao;
+    if r.bottom <= r.top {
+        return;
+    }
+    let fundo = cor_barra();
+    let e = luminancia(fundo) < 0.5;
+    fill(r, mistura(fundo, rgb(0, 0, 0, 1.0), if e { 0.15 } else { 0.03 }), 0.0);
+    fill(rf(r.left, r.bottom - 0.5, r.right, r.bottom), col(0.0, 0.0, 0.0, 0.14), 0.0);
+    let tc = tinta(fundo);
+    let tb = a().cur();
+    let (estado, idioma) = (tb.traducao, tb.idioma.clone());
+    glifo("\u{E8C1}", "i16", rf(r.left + 12.0, r.top, r.left + 38.0, r.bottom), azul());
+    let destino = crate::traducao::nome_do_idioma(&comum::idioma::code().to_ascii_lowercase());
+    let msg = match estado {
+        crate::traducao::TRADUZINDO => t("Translating…"),
+        crate::traducao::TRADUZIDA => t("Translated to %").replace('%', &destino),
+        _ if !idioma.is_empty() => t("This page is in %.").replace('%', &crate::traducao::nome_do_idioma(&idioma)),
+        _ => String::new(),
+    };
+    text(&msg, tf("corpo"), rf(r.left + 44.0, r.top, r.right - 260.0, r.bottom), tc);
+    let fechar = rf(r.right - 34.0, r.top + 7.0, r.right - 10.0, r.bottom - 7.0);
+    botao(fechar, Acao::FecharTraducao, "\u{E711}", "i11", fundo, true);
+    if estado == crate::traducao::TRADUZINDO {
+        return;
+    }
+    let (rot, ac) = if estado == crate::traducao::TRADUZIDA { (t("Show Original"), Acao::MostrarOriginal) } else { (t("Translate to %").replace('%', &destino), Acao::Traduzir) };
+    let tw = text_w(tf("corpoC"), &rot) + 28.0;
+    let b = rf(fechar.left - 8.0 - tw, r.top + 7.0, fechar.left - 8.0, r.bottom - 7.0);
+    let rad = if liquid() { (b.bottom - b.top) / 2.0 } else { 6.0 };
+    fill(b, if estado == crate::traducao::TRADUZIDA { if e { rgb(70, 70, 74, 1.0) } else { rgb(255, 255, 255, 1.0) } } else { azul() }, rad);
+    text(&rot, tf("corpoC"), b, if estado == crate::traducao::TRADUZIDA { tc } else { rgb(255, 255, 255, 1.0) });
+    hit(b, ac);
+}
+
 fn barra_busca(l: &Layout) {
     let r = l.busca;
     if r.bottom <= r.top {
@@ -2064,6 +2105,21 @@ fn ajustes(p: RectF) {
                     ln(t("Save articles for offline reading automatically"), b(aj.leitura_offline), 31),
                 ],
             );
+            // Tradução dentro da página: o serviço e a chave do usuário
+            let servico = match aj.traducao_servico.as_str() {
+                "deepl" => "DeepL".to_string(),
+                "microsoft" => "Microsoft Translator".to_string(),
+                _ => t("Google Translate (opens the page)"),
+            };
+            let mut v = vec![ln(t("Offer to translate pages in other languages"), b(aj.traduzir_oferecer), 45), ln(t("Translation service"), servico, 46)];
+            if !aj.traducao_servico.is_empty() {
+                v.push(ln(t("API key"), if crate::traducao::chave().is_empty() { t("Not Set") } else { "••••••••".into() }, 47));
+            }
+            if aj.traducao_servico == "microsoft" {
+                v.push(ln(t("Region"), if aj.traducao_regiao.is_empty() { t("Global") } else { aj.traducao_regiao.clone() }, 48));
+            }
+            caixa(&mut y, &t("Translation"), &v);
+            nota(&mut y, &t("With a DeepL or Microsoft Translator key, Safari translates the page in place. The page's text is sent to the service only when you click Translate. Without a key, the page opens through Google Translate."));
         }
     }
     a().rolagem_total = (y - y_ini + 40.0 - (corpo.bottom - corpo.top)).max(0.0);
@@ -2104,6 +2160,42 @@ pub fn mudar_ajuste(k: u16, r: RectF) {
         2 => aj.sempre_barra_abas = !aj.sempre_barra_abas,
         3 => aj.cor_na_barra = !aj.cor_na_barra,
         4 => aj.bloquear_rastreadores = !aj.bloquear_rastreadores,
+        45 => aj.traduzir_oferecer = !aj.traduzir_oferecer,
+        46 => {
+            let atual = aj.traducao_servico.clone();
+            let itens = [
+                Item::new(t("Google Translate (opens the page)"), 1).checked(atual.is_empty()),
+                Item::new("DeepL".to_string(), 2).checked(atual == "deepl"),
+                Item::new("Microsoft Translator".to_string(), 3).checked(atual == "microsoft"),
+            ];
+            match menu_em(r, &itens) {
+                1 => a().ajustes.traducao_servico = String::new(),
+                2 => a().ajustes.traducao_servico = "deepl".into(),
+                3 => a().ajustes.traducao_servico = "microsoft".into(),
+                _ => {}
+            }
+        }
+        47 => {
+            // a chave colada no campo (Enter guarda; vazio apaga)
+            app2d::field_open(r, "", 13.0, false, |texto, tecla| {
+                if tecla == 0x0D {
+                    crate::traducao::guardar_chave(&texto);
+                    crate::invalidar();
+                }
+            });
+            return;
+        }
+        48 => {
+            let reg = aj.traducao_regiao.clone();
+            app2d::field_open(r, &reg, 13.0, false, |texto, tecla| {
+                if tecla == 0x0D {
+                    a().ajustes.traducao_regiao = texto.trim().to_string();
+                    dados::salvar_ajustes(&a().ajustes);
+                    crate::invalidar();
+                }
+            });
+            return;
+        }
         44 => {
             aj.bloquear_anuncios = !aj.bloquear_anuncios;
             if aj.bloquear_anuncios {
@@ -2702,6 +2794,7 @@ fn corpo() {
     }
     barra_busca(&l);
     faixa_loja(&l);
+    faixa_traducao(&l);
     barra_favoritos(&l);
     barra_abas(&l);
     barra(&l);

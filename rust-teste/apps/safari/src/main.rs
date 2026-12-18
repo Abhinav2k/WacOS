@@ -13,6 +13,7 @@ mod extensoes;
 mod padrao;
 mod senhas;
 mod texto;
+mod traducao;
 mod ui;
 mod web;
 mod webapp;
@@ -88,6 +89,9 @@ pub struct Aba {
     pub mudo: bool,
     /// aba fixada: só o ícone, à esquerda, abre em toda janela nova
     pub fixada: bool,
+    /// o idioma da página (lang do <html>) e a tradução dela (traducao::NADA, OFERECIDA...)
+    pub idioma: String,
+    pub traducao: u8,
 }
 
 pub struct Download {
@@ -148,6 +152,10 @@ pub enum Acao {
     Pasta(usize),
     /// o campo de busca do Histórico
     BuscaHistorico,
+    /// a faixa de tradução: traduzir, mostrar o original, fechar
+    Traduzir,
+    MostrarOriginal,
+    FecharTraducao,
     /// Visão Geral das Abas > Buscar nas Abas
     BuscaAbas,
     /// abrir a janela pop-up que foi bloqueada
@@ -992,15 +1000,8 @@ pub fn comando(c: u16) {
                 reconstruir_menu();
             }
         }
-        TRADUZIR => {
-            // Traduzir a página para o idioma do WacOS (o motor não traz tradutor: vai pelo Google Tradutor)
-            let u = a().cur().url.clone();
-            if u.starts_with("http") && !a().cur().inicio {
-                let codigo = comum::idioma::code();
-                let destino = if codigo.starts_with("zh") { comum::idioma::locale() } else { codigo };
-                ir_para(&format!("https://translate.google.com/translate?sl=auto&tl={destino}&u={}", dados::codifica(&u)));
-            }
-        }
+        // Traduzir a página para o idioma do WacOS: no lugar, pelo serviço dos Ajustes (sem ele, pelo Google Tradutor)
+        TRADUZIR => traducao::traduzir(a().cur().id),
         FAVORITAR_ABAS => {
             // Favoritos > Adicionar Favoritos para Estas Abas: uma pasta nova com todas as abas abertas
             let abas: Vec<(String, String)> = a().abas.iter().filter(|t| !t.inicio && t.url.starts_with("http")).map(|t| (t.titulo.clone(), t.url.clone())).collect();
@@ -1970,6 +1971,11 @@ fn ao_evento(e: web::Ev) {
         Ev::Navegando(id, u) => {
             if let Some(t) = a().aba_mut(id) {
                 t.carregando = true;
+                // página nova: a tradução da anterior não vale (a faixa volta a oferecer se precisar)
+                if t.traducao != traducao::NADA {
+                    t.traducao = traducao::NADA;
+                    posicionar();
+                }
                 if !u.is_empty() && !u.starts_with("about:") {
                     t.url = u;
                 }
@@ -2014,6 +2020,8 @@ fn ao_evento(e: web::Ev) {
             if let Some((wv, url)) = a().aba(id).and_then(|t| t.wv.clone().map(|w| (w, t.url.clone()))) {
                 senhas::preencher(&wv, &url);
             }
+            // Tradução: a página está em outro idioma? a faixa oferece
+            traducao::detectar(id);
             // teste: --testar-sugestao abre o campo, escreve "git" e clica na 1ª sugestão (timer 7)
             if tem_arg("--testar-sugestao") {
                 static FEITO2: std::sync::Once = std::sync::Once::new();
@@ -2212,6 +2220,8 @@ fn ao_evento(e: web::Ev) {
             let _ = pd.adiar.Complete();
             invalidar();
         },
+        Ev::Traduzido(id, i0, v, fim) => traducao::aplicar(id, i0, &v, fim),
+        Ev::ErroTraducao(id) => traducao::erro(id),
         Ev::SalvarSenha(site, usuario, senha) => senhas::perguntar_salvar(&site, &usuario, &senha),
         Ev::Desbloqueio(ok, l_, t_, r_, b_) => senhas::resposta_desbloqueio(ok, rf(l_, t_, r_, b_)),
         Ev::Sincronizado(l) => {
@@ -2400,6 +2410,9 @@ fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
             Acao::Pasta(k) => ui::menu_pasta(k, r),
             Acao::BuscaHistorico => ui::editar_busca_historico(r),
             Acao::BuscaAbas => ui::editar_busca_abas(),
+            Acao::Traduzir => traducao::traduzir(a().cur().id),
+            Acao::MostrarOriginal => traducao::original(a().cur().id),
+            Acao::FecharTraducao => traducao::dispensar(a().cur().id),
             Acao::Grupo(k) => trocar_grupo(k),
             Acao::AbrirPopup => {
                 let u = std::mem::take(&mut a().popup_bloqueado);

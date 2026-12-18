@@ -428,6 +428,11 @@ pub struct Ajustes {
     pub bloquear_rastreadores: bool,
     /// bloqueador de anúncios (EasyList e EasyPrivacy, bloqueador.rs)
     pub bloquear_anuncios: bool,
+    /// Tradução (traducao.rs): oferecer quando a página está em outro idioma; serviço "" | deepl | microsoft; região
+    /// do Microsoft Translator (a chave fica cifrada em traducao.dat)
+    pub traduzir_oferecer: bool,
+    pub traducao_servico: String,
+    pub traducao_regiao: String,
     pub zoom: f64,
     /// nova | sessao (o Safari abre com uma janela nova ou com as janelas da última sessão)
     pub abrir_com: String,
@@ -475,6 +480,9 @@ impl Default for Ajustes {
             inicial_leitura: true,
             bloquear_rastreadores: true,
             bloquear_anuncios: true,
+            traduzir_oferecer: true,
+            traducao_servico: String::new(),
+            traducao_regiao: String::new(),
             zoom: 1.0,
             abrir_com: "nova".into(),
             endereco_completo: false,
@@ -518,6 +526,9 @@ pub fn ajustes() -> Ajustes {
             "inicial_leitura" => a.inicial_leitura = b,
             "bloquear_rastreadores" => a.bloquear_rastreadores = b,
             "bloquear_anuncios" => a.bloquear_anuncios = b,
+            "traduzir_oferecer" => a.traduzir_oferecer = b,
+            "traducao_servico" => a.traducao_servico = v.trim().into(),
+            "traducao_regiao" => a.traducao_regiao = v.trim().into(),
             "zoom" => a.zoom = v.trim().parse().unwrap_or(1.0),
             "abrir_com" => a.abrir_com = v.trim().into(),
             "endereco_completo" => a.endereco_completo = b,
@@ -562,6 +573,9 @@ pub fn salvar_ajustes(a: &Ajustes) {
             format!("inicial_leitura={}", b(a.inicial_leitura)),
             format!("bloquear_rastreadores={}", b(a.bloquear_rastreadores)),
             format!("bloquear_anuncios={}", b(a.bloquear_anuncios)),
+            format!("traduzir_oferecer={}", b(a.traduzir_oferecer)),
+            format!("traducao_servico={}", a.traducao_servico),
+            format!("traducao_regiao={}", limpa(&a.traducao_regiao)),
             format!("zoom={}", a.zoom),
             format!("abrir_com={}", a.abrir_com),
             format!("endereco_completo={}", b(a.endereco_completo)),

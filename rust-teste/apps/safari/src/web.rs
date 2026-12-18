@@ -48,6 +48,9 @@ pub enum Ev {
     ExtAtualizada(String, String, String),
     /// a sincronização com o Chrome terminou (favoritos, visitas, extensões novos)
     Sincronizado(Box<crate::chrome::Lido>),
+    /// tradução: (aba, primeiro texto, textos traduzidos, último lote) e o erro do serviço
+    Traduzido(u32, usize, Vec<String>, bool),
+    ErroTraducao(u32),
     /// a página enviou um formulário com senha: (site, usuário, senha)
     SalvarSenha(String, String, String),
     /// a resposta do Windows Hello (None: sem Hello) e onde fica o botão (para o campo da senha da conta)
