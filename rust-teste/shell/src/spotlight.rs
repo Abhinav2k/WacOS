@@ -2645,7 +2645,7 @@ fn transition() -> (f32, f32) {
         return (1.0, 1.0);
     }
     let now = anim::now();
-    let p = anim::painel(st.open, st.open_at, st.close_at, now); // fechar no meio da abertura: sai de onde estava
+    let p = anim::painel_classico(st.open, st.open_at, st.close_at, now); // fechar no meio da abertura: sai de onde estava
     (p.fade, p.scale)
 }
 fn push_op(dc: &ID2D1DeviceContext, op: f32, mask: Option<&ID2D1Brush>) {
