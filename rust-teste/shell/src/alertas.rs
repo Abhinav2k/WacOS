@@ -86,6 +86,10 @@ struct S {
     third: String,
     title_h: f32,
     info_h: f32,
+    /// issue #629: a altura do texto inteiro da mensagem (info_h fica menor quando ele não cabe na tela) e quanto ele
+    /// já rolou para cima
+    info_total: f32,
+    info_rola: f32,
     hover: i32,
     press: i32,
     /// botões: 0 = cancelar, 1 = confirmar (padrão), 2 = o terceiro
@@ -298,6 +302,41 @@ fn text_h(s_: &str, tf: &IDWriteTextFormat, width: f32) -> f32 {
 unsafe fn txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: &IDWriteTextFormat, r: RectF) {
     dc.DrawText(&w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
+fn info_rolavel() -> bool {
+    let st = g();
+    st.info_total > st.info_h + 0.5
+}
+fn info_rola_max() -> f32 {
+    (g().info_total - g().info_h).max(0.0)
+}
+/// a mensagem na caixa r. Se ela não coube (issue #629), o texto inteiro rola dentro da caixa, com uma barrinha à
+/// direita, como no Mac (roda do mouse, Page Up/Down, Home/End)
+unsafe fn info_txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, tf: &IDWriteTextFormat, r: RectF) {
+    let st = g();
+    if !info_rolavel() {
+        txt(dc, br, &st.info, tf, r);
+        return;
+    }
+    dc.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_ALIASED);
+    let topo = r.top - st.info_rola;
+    txt(dc, br, &st.info, tf, rf(r.left, topo, r.right, topo + st.info_total + 4.0));
+    dc.PopAxisAlignedClip();
+    let c = br.GetColor();
+    let alto = r.bottom - r.top;
+    let th = (alto * alto / (alto + info_rola_max())).max(18.0f32.min(alto));
+    let ty = r.top + (alto - th) * (st.info_rola / info_rola_max()).clamp(0.0, 1.0);
+    br.SetColor(&col(c.r, c.g, c.b, c.a * 0.35));
+    dc.FillRoundedRectangle(&rr(rf(r.right + 3.0, ty, r.right + 6.0, ty + th), 1.5, 1.5), br);
+    br.SetColor(&c);
+}
+fn rolar_info(dy: f32) {
+    let st = g();
+    let v = (st.info_rola + dy).clamp(0.0, info_rola_max());
+    if v != st.info_rola {
+        st.info_rola = v;
+        paint();
+    }
+}
 /// o ícone no lugar r ("sym:pc": o computador em alumínio do Sobre Este Mac)
 unsafe fn draw_icone(dc: &ID2D1DeviceContext, r: RectF) {
     let st = g();
@@ -373,7 +412,7 @@ unsafe fn paint_leopard(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
     txt(dc, br, &st.title, &tb, rf(L_TX, y, w_ - 20.0, y + st.title_h + 4.0));
     y += st.title_h + 8.0;
     if st.info_h > 0.0 {
-        txt(dc, br, &st.info, &ti, rf(L_TX, y, w_ - 20.0, y + st.info_h + 4.0));
+        info_txt(dc, br, &ti, rf(L_TX, y, w_ - 20.0, y + st.info_h + 4.0));
     }
     let tbtn = ui::format_face("Lucida Sans Unicode", 13.0, DWRITE_FONT_WEIGHT_NORMAL);
     let _ = comum::cjk::alinhar(&tbtn, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -442,7 +481,7 @@ unsafe fn paint_golden_wide(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, 
     txt(dc, br, &st.title, &ti, rf(62.0, y, w_ - 14.0, y + st.title_h));
     y += st.title_h + 2.0;
     if st.info_h > 0.0 {
-        txt(dc, br, &st.info, &ti, rf(62.0, y, w_ - 14.0, y + st.info_h));
+        info_txt(dc, br, &ti, rf(62.0, y, w_ - 14.0, y + st.info_h));
     }
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     let order = [2usize, 0, 1]; // da esquerda: o terceiro, Cancelar, o de confirmar
@@ -494,7 +533,7 @@ unsafe fn paint_golden(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f3
     txt(dc, br, &st.title, &tb, rf(G_PAD, y, w_ - G_PAD, y + st.title_h));
     y += st.title_h + 10.0;
     if st.info_h > 0.0 {
-        txt(dc, br, &st.info, &ti, rf(G_PAD, y, w_ - G_PAD, y + st.info_h));
+        info_txt(dc, br, &ti, rf(G_PAD, y, w_ - G_PAD, y + st.info_h));
     }
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     st.btn = [rf(0.0, 0.0, 0.0, 0.0); 3];
@@ -533,7 +572,7 @@ unsafe fn paint_tahoe(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f32
     txt(dc, br, &st.title, &tb, rf(T_PAD, y, w_ - T_PAD, y + st.title_h));
     y += st.title_h + 6.0;
     if st.info_h > 0.0 {
-        txt(dc, br, &st.info, &ti, rf(T_PAD, y, w_ - T_PAD, y + st.info_h));
+        info_txt(dc, br, &ti, rf(T_PAD, y, w_ - T_PAD, y + st.info_h));
     }
     let tbtn = fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     let n = buttons() as f32;
@@ -564,7 +603,7 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
     txt(dc, br, &st.title, &tb, rf(APAD, y, w_ - APAD, y + st.title_h));
     y += st.title_h + 6.0;
     if st.info_h > 0.0 {
-        txt(dc, br, &st.info, &ti, rf(APAD, y, w_ - APAD, y + st.info_h));
+        info_txt(dc, br, &ti, rf(APAD, y, w_ - APAD, y + st.info_h));
     }
     let y = h - APAD - ABTN;
     let bw = (w_ - 2.0 * APAD - AGAP) / 2.0;
@@ -886,6 +925,15 @@ fn wnd_text(h: HWND, max: usize) -> String {
     }
     from_w(&b)
 }
+/// o texto inteiro do controle (issue #629: com 2048 fixos, uma mensagem maior chegava cortada no meio da palavra),
+/// até `teto` caracteres
+fn wnd_text_inteiro(h: HWND, teto: usize) -> String {
+    let mut n = 0usize;
+    unsafe {
+        let _ = SendMessageTimeoutW(h, WM_GETTEXTLENGTH, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut n));
+    }
+    wnd_text(h, (n + 1).clamp(2048, teto))
+}
 fn caption(h: HWND) -> String {
     let mut c = [0u16; 256];
     let n = unsafe { GetWindowTextW(h, &mut c) };
@@ -1095,7 +1143,7 @@ fn take_message(dlg: HWND) {
     if text_w.0.is_null() || outro || btns.is_empty() || btns.len() > 3 {
         return; // não é uma caixa de mensagem simples: fica a do Windows
     }
-    let texto = wnd_text(text_w, 2048).trim_end().to_string();
+    let texto = wnd_text_inteiro(text_w, 1 << 16).trim_end().to_string();
     if texto.is_empty() {
         return; // programa elevado (não deixa ler) ou caixa vazia
     }
@@ -1173,6 +1221,8 @@ fn medir() {
     let (inner, tt, ti) = formatos();
     st.title_h = text_h(&st.title, &tt, inner);
     st.info_h = text_h(&st.info, &ti, inner);
+    st.info_total = st.info_h;
+    st.info_rola = 0.0;
     st.hover = -1;
     st.press = -1;
     st.focus = 1;
@@ -1183,20 +1233,13 @@ fn medir() {
     }
 }
 /// issue #605: uma mensagem enorme (a pilha de um erro do .NET) deixava o alerta mais alto que a tela, com o botão fora
-/// dela. O texto da mensagem é cortado (com "…") até o alerta caber em max_h
-fn cortar_info(max_h: f32) {
+/// dela. A caixa da mensagem fica da altura que cabe em max_h e o texto rola dentro dela (issue #629: antes ele era
+/// cortado com "…" e o resto da mensagem não tinha como ser lido)
+fn limitar_info(max_h: f32) {
     let st = g();
-    let mut n = 0;
-    while panel_h() > max_h && n < 40 {
-        let chars: Vec<char> = st.info.trim_end_matches('…').chars().collect();
-        if chars.len() < 20 {
-            break;
-        }
-        let keep = chars.len() * 4 / 5;
-        st.info = format!("{}…", chars[..keep].iter().collect::<String>().trim_end());
-        let (inner, _, ti) = formatos();
-        st.info_h = text_h(&st.info, &ti, inner);
-        n += 1;
+    let sobra = panel_h() - max_h;
+    if sobra > 0.0 && st.info_h > 0.0 {
+        st.info_h = (st.info_h - sobra).max(48.0f32.min(st.info_total)).floor();
     }
 }
 fn show(mut cx: i32, mut cy: i32) {
@@ -1223,7 +1266,7 @@ fn show(mut cx: i32, mut cy: i32) {
         let mut mw = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         let tem_mon = GetMonitorInfoW(MonitorFromPoint(POINT { x: cx, y: cy }, MONITOR_DEFAULTTOPRIMARY), &mut mw).as_bool() && !g().foto;
         if tem_mon {
-            cortar_info((mw.rcWork.bottom - mw.rcWork.top) as f32 / k * 0.9);
+            limitar_info((mw.rcWork.bottom - mw.rcWork.top) as f32 / k * 0.9);
         }
         let (wpx, hpx) = ((aw() * k).round() as i32, (panel_h() * k).round() as i32);
         let (x, mut y) = (cx - wpx / 2, cy - hpx / 2);
@@ -1540,6 +1583,22 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                 } else {
                     answer(st.focus == 1, false);
                 }
+            } else if [VK_PRIOR, VK_NEXT, VK_HOME, VK_END].contains(&vk) && info_rolavel() {
+                // a mensagem que não coube (issue #629): uma página por vez, ou até o começo e o fim
+                let pagina = (st.info_h - 16.0).max(16.0);
+                rolar_info(if vk == VK_PRIOR {
+                    -pagina
+                } else if vk == VK_NEXT {
+                    pagina
+                } else if vk == VK_HOME {
+                    -f32::MAX
+                } else {
+                    f32::MAX
+                });
+            } else if vk == VIRTUAL_KEY(b'C' as u16) && GetKeyState(VK_CONTROL.0 as i32) < 0 {
+                // Ctrl+C copia o alerta inteiro (título e mensagem), como na caixa de mensagem do Windows (issue #629)
+                let t = if st.info.is_empty() { st.title.clone() } else { format!("{}\r\n\r\n{}", st.title, st.info) };
+                let _ = comum::util::clipboard_set_text(h, &t);
             } else if [VK_TAB, VK_LEFT, VK_RIGHT, VK_DOWN, VK_UP].contains(&vk) && !st.single {
                 st.focus = if st.id_third != 0 {
                     match st.focus {
@@ -1551,6 +1610,14 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                     1 - st.focus
                 };
                 paint();
+            }
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            // issue #629: a roda rola a mensagem que não coube no alerta (3 linhas por dente, como o Windows)
+            if info_rolavel() {
+                let dentes = ((w_.0 >> 16) as u16 as i16) as f32 / WHEEL_DELTA as f32;
+                rolar_info(-dentes * 48.0);
             }
             LRESULT(0)
         }
