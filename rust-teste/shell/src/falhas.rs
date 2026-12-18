@@ -6,13 +6,20 @@
 //! janela visível (um serviço ou um ajudante de fundo que cai não incomoda ninguém, como no Mac). O alerta do Mac
 //! (alertas::escolher) tem Reabrir (o botão azul: abre o .exe de novo), Ignorar e Relatar… (o relatório do Windows,
 //! Report.wer, no nosso TextEdit; sem ele, nada).
+//! Reserva: o evento 1000 ("Application Error") do log Aplicativo, por assinatura (EvtSubscribe, só com o ajuste
+//! ligado). Pega a falha quando o WerFault não roda ou some antes da volta da lista; aí o processo já morreu, então
+//! vale o .exe de interface gráfica (subsistema do PE = 2) no lugar da janela visível. O mesmo pid só é visto uma vez
+//! pelos dois caminhos (CONSIDERADOS).
 use std::collections::HashSet;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::Mutex;
+use std::time::Instant;
 
 use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
 use comum::windows::Win32::System::Diagnostics::ToolHelp::*;
+use comum::windows::Win32::System::EventLog::*;
 use comum::windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use comum::windows::Win32::System::Threading::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
@@ -21,6 +28,21 @@ use comum::*;
 use crate::{alertas, apps, log, sem_windows, shell};
 
 static RODANDO: AtomicBool = AtomicBool::new(false);
+/// a assinatura do evento 1000 (0 = nenhuma)
+static ASSINATURA: AtomicIsize = AtomicIsize::new(0);
+/// pids de falhas já vistas (pelo WerFault ou pelo evento), por um minuto: um alerta só por falha
+static CONSIDERADOS: Mutex<Vec<(u32, Instant)>> = Mutex::new(Vec::new());
+
+/// true na primeira vez que este pid aparece (e o marca)
+fn primeira_vez(pid: u32) -> bool {
+    let mut v = CONSIDERADOS.lock().unwrap_or_else(|e| e.into_inner());
+    v.retain(|(_, t)| t.elapsed().as_secs() < 60);
+    if v.iter().any(|(p, _)| *p == pid) {
+        return false;
+    }
+    v.push((pid, Instant::now()));
+    true
+}
 
 /// a linha de comando de outro processo (NtQueryInformationProcess, ProcessCommandLineInformation = 60)
 fn linha_de_comando(pid: u32) -> Option<String> {
@@ -153,33 +175,142 @@ fn vigia() {
             }
             let Some(cmd) = linha_de_comando(wf) else { continue };
             let Some(pid) = pid_da_falha(&cmd) else { continue };
-            if pid == meu {
+            if pid == meu || !primeira_vez(pid) {
                 continue;
             }
             let exe = apps::exe_of_pid(pid);
-            let base = exe.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
-            if exe.is_empty() || base == "explorer.exe" || base == "werfault.exe" || !tem_janela_visivel(pid) {
+            if !tem_janela_visivel(pid) {
                 log!("falhas: WerFault do pid {pid} ({exe}) sem janela; sem alerta");
                 continue;
             }
-            let nome = apps::exe_name(&exe);
-            log!("falhas: {nome} ({exe}) caiu; alerta do Mac");
-            shell::na_interface(Box::new(move || alerta(exe, nome)));
+            avisa(exe, "WerFault");
         }
     }
     RODANDO.store(false, Ordering::SeqCst);
 }
-/// na partida e quando os ajustes mudam: liga a vigia com crash_mac (ela sai sozinha quando desliga)
-pub fn sync() {
-    if !sem_windows::crash_ligado() || shell::foto() || RODANDO.swap(true, Ordering::SeqCst) {
+/// o alerta na thread da interface (menos o Explorador, que volta sozinho, e o próprio WerFault)
+fn avisa(exe: String, origem: &str) {
+    let base = exe.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+    if exe.is_empty() || base == "explorer.exe" || base == "werfault.exe" {
         return;
     }
-    std::thread::spawn(vigia);
+    let nome = apps::exe_name(&exe);
+    log!("falhas: {nome} ({exe}) caiu ({origem}); alerta do Mac");
+    shell::na_interface(Box::new(move || alerta(exe, nome)));
+}
+
+// ---------------------------------------------------------------- reserva: o evento 1000 do log Aplicativo
+
+/// o texto de <Data Name='nome'>...</Data> no XML do evento
+pub fn dado_do_evento(xml: &str, nome: &str) -> Option<String> {
+    for aspas in ['\'', '"'] {
+        let abre = format!("<Data Name={aspas}{nome}{aspas}>");
+        if let Some(i) = xml.find(&abre) {
+            let resto = &xml[i + abre.len()..];
+            let f = resto.find("</Data>")?;
+            let t = resto[..f].replace("&amp;", "&").replace("&apos;", "'").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">");
+            return Some(t.trim().to_string());
+        }
+    }
+    None
+}
+/// o pid do evento ("0x1a2b" ou decimal)
+pub fn pid_do_evento(t: &str) -> Option<u32> {
+    let t = t.trim();
+    let p = match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        Some(h) => u32::from_str_radix(h, 16).ok()?,
+        None => t.parse().ok()?,
+    };
+    (p != 0).then_some(p)
+}
+/// o .exe é de interface gráfica? (o processo já morreu: não há janela para olhar)
+fn exe_grafico(exe: &str) -> bool {
+    use std::io::Read;
+    let mut b = Vec::with_capacity(4096);
+    let Ok(f) = std::fs::File::open(exe) else { return false };
+    if f.take(4096).read_to_end(&mut b).is_err() {
+        return false;
+    }
+    if b.len() < 0x40 || &b[..2] != b"MZ" {
+        return false;
+    }
+    let pe = u32::from_le_bytes([b[0x3C], b[0x3D], b[0x3E], b[0x3F]]) as usize;
+    // assinatura PE (4) + cabeçalho COFF (20) + Subsystem na posição 68 do cabeçalho opcional (PE32 e PE32+)
+    let at = pe + 24 + 68;
+    b.len() >= at + 2 && &b[pe..pe + 4] == b"PE\0\0" && u16::from_le_bytes([b[at], b[at + 1]]) == 2
+}
+unsafe extern "system" fn no_evento(acao: EVT_SUBSCRIBE_NOTIFY_ACTION, _: *const c_void, ev: EVT_HANDLE) -> u32 {
+    if acao != EvtSubscribeActionDeliver || !sem_windows::crash_ligado() {
+        return 0;
+    }
+    let mut usado = 0u32;
+    let mut props = 0u32;
+    let _ = EvtRender(None, ev, EvtRenderEventXml.0, 0, None, &mut usado, &mut props);
+    if usado == 0 || usado > 1 << 20 {
+        return 0;
+    }
+    let mut buf = vec![0u16; (usado as usize + 1) / 2 + 1];
+    if EvtRender(None, ev, EvtRenderEventXml.0, (buf.len() * 2) as u32, Some(buf.as_mut_ptr() as *mut c_void), &mut usado, &mut props).is_err() {
+        return 0;
+    }
+    let xml = from_w(&buf);
+    let (Some(exe), Some(pid)) = (dado_do_evento(&xml, "AppPath"), dado_do_evento(&xml, "ProcessId").as_deref().and_then(pid_do_evento)) else { return 0 };
+    if pid == std::process::id() || !primeira_vez(pid) {
+        return 0;
+    }
+    if !exe_grafico(&exe) {
+        log!("falhas: evento 1000 de {exe} (pid {pid}), sem interface gráfica; sem alerta");
+        return 0;
+    }
+    avisa(exe, "evento 1000");
+    0
+}
+fn assina() {
+    if ASSINATURA.load(Ordering::SeqCst) != 0 {
+        return;
+    }
+    let q = w!("*[System[Provider[@Name='Application Error'] and (EventID=1000)]]");
+    match unsafe { EvtSubscribe(None, None, w!("Application"), q, None, None, Some(no_evento), EvtSubscribeToFutureEvents.0) } {
+        Ok(h) => {
+            ASSINATURA.store(h.0, Ordering::SeqCst);
+            log!("falhas: assinando o evento 1000 do log Aplicativo");
+        }
+        Err(e) => log!("falhas: sem a assinatura do evento 1000 ({e})"),
+    }
+}
+fn desassina() {
+    let h = ASSINATURA.swap(0, Ordering::SeqCst);
+    if h != 0 {
+        unsafe {
+            let _ = EvtClose(EVT_HANDLE(h));
+        }
+    }
+}
+/// na partida e quando os ajustes mudam: liga a vigia com crash_mac (ela sai sozinha quando desliga)
+pub fn sync() {
+    if !sem_windows::crash_ligado() || shell::foto() {
+        desassina();
+        return;
+    }
+    assina();
+    if !RODANDO.swap(true, Ordering::SeqCst) {
+        std::thread::spawn(vigia);
+    }
 }
 
 #[cfg(test)]
 mod testes {
-    use super::pid_da_falha;
+    use super::{dado_do_evento, pid_da_falha, pid_do_evento};
+
+    #[test]
+    fn evento_1000() {
+        let xml = "<Event><EventData><Data Name='AppName'>app.exe</Data><Data Name='ProcessId'>0x1a2b</Data><Data Name='AppPath'>C:\\Apps\\a &amp; b\\app.exe</Data></EventData></Event>";
+        assert_eq!(dado_do_evento(xml, "AppPath").as_deref(), Some("C:\\Apps\\a & b\\app.exe"));
+        assert_eq!(dado_do_evento(xml, "ProcessId").as_deref().and_then(pid_do_evento), Some(0x1a2b));
+        assert_eq!(pid_do_evento("4242"), Some(4242));
+        assert_eq!(pid_do_evento("0x0"), None);
+        assert_eq!(dado_do_evento(xml, "Nada"), None);
+    }
 
     #[test]
     fn linha_do_werfault() {
