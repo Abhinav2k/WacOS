@@ -1332,3 +1332,4 @@
 { L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: blanco y negro, sin cristal y sin animaciones." },
 { L"Mostrar o Dock", L"Mostrar el Dock" },
 { L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"El Mac de 1984 no tenía Dock: los discos están en el escritorio y el Finder se abre desde ellos. Activado, el Dock vuelve en blanco y negro." },
+{ L"Entrada", L"Entrada" },

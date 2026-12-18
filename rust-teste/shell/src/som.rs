@@ -55,6 +55,7 @@ const MAX_APPS: usize = 8;
 #[derive(Clone, Copy, PartialEq)]
 enum HitId {
     Out(usize),
+    In(usize),
     Settings,
     Slider,
     App(usize),
@@ -77,6 +78,9 @@ struct S {
     ok: bool,
     name: String,
     outs: Vec<Out>,
+    /// as entradas (microfones): só com o menu aberto segurando Alt (o Option do Mac)
+    ins: Vec<Out>,
+    alt: bool,
     apps: Vec<AppVol>,
     // menu
     m: Glass,
@@ -102,7 +106,7 @@ struct S {
     hud_bri: bool,
     bri: f32,
     // fontes
-    tf: Option<[IDWriteTextFormat; 4]>,
+    tf: Option<[IDWriteTextFormat; 5]>,
     /// modo foto: onde ficam o menu e o aviso (px)
     foto: bool,
 }
@@ -167,6 +171,22 @@ fn read(outs: bool) {
                     }
                     let (name, form) = dev_name(&x);
                     st.outs.push(Out { def: id == def, id, name, form });
+                }
+            }
+            // com Alt (o Option do Mac), o menu mostra também as entradas, como no Mac
+            st.ins.clear();
+            if st.alt {
+                let def_in = en.GetDefaultAudioEndpoint(eCapture, eConsole).map(|d| take_id(&d)).unwrap_or_default();
+                if let Ok(col) = en.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) {
+                    for i in 0..col.GetCount().unwrap_or(0) {
+                        let Ok(x) = col.Item(i) else { continue };
+                        let id = take_id(&x);
+                        if id.is_empty() {
+                            continue;
+                        }
+                        let (name, form) = dev_name(&x);
+                        st.ins.push(Out { def: id == def_in, id, name, form });
+                    }
                 }
             }
         }
@@ -541,6 +561,16 @@ pub(crate) fn lock_set_default_output(id: &str) {
         }
     }
 }
+fn in_symbol(o: &Out) -> &'static str {
+    let n = o.name.to_lowercase();
+    if n.contains("airpods") {
+        return "airpods.gen3";
+    }
+    if o.form == 3 || o.form == 5 || n.contains("fone") || n.contains("headphone") || n.contains("headset") {
+        return "headphones";
+    }
+    "microphone.fill"
+}
 fn out_symbol(o: &Out) -> &'static str {
     let n = o.name.to_lowercase();
     if n.contains("airpods") {
@@ -674,7 +704,7 @@ unsafe fn text(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, r: R
     br.SetColor(&c);
     dc.DrawText(&w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
-fn tfs() -> &'static [IDWriteTextFormat; 4] {
+fn tfs() -> &'static [IDWriteTextFormat; 5] {
     s().tf.get_or_insert_with(|| {
         let mk = |size: f32, wt: DWRITE_FONT_WEIGHT| {
             let tf = ui::fmt(size, wt);
@@ -684,7 +714,7 @@ fn tfs() -> &'static [IDWriteTextFormat; 4] {
             }
             tf
         };
-        [mk(13.0, DWRITE_FONT_WEIGHT_BOLD), mk(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD), mk(13.0, DWRITE_FONT_WEIGHT_NORMAL), mk(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD)]
+        [mk(13.0, DWRITE_FONT_WEIGHT_BOLD), mk(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD), mk(13.0, DWRITE_FONT_WEIGHT_NORMAL), mk(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD), mk(11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)]
     })
 }
 pub(crate) fn layer(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry>) {
@@ -694,13 +724,59 @@ pub(crate) fn layer(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry
 
 // ================= menu "Som"
 // a largura muda ao abrir: Tahoe = 308 (os menus da barra usam o painel de 308 da Central de Controle); Sequoia = 320
-const TRACK_L: f32 = 30.0;
-const SL_Y: f32 = 46.0;
-const TRACK_H: f32 = 6.0;
+const TRACK_L_TAHOE: f32 = 30.0;
+const SL_Y_TAHOE: f32 = 46.0;
+const TRACK_H_TAHOE: f32 = 6.0;
 const KNOB_W: f32 = 22.0;
 const KNOB_H: f32 = 16.0; // Tahoe: pílula branca em repouso
 const LENS_K: f32 = 1.6; // Tahoe: a lente cresce ~60% enquanto arrasta
-const ROWS_Y: f32 = 84.0;
+const ROWS_Y_TAHOE: f32 = 84.0;
+// Sequoia: medidas da captura do menu Som do macOS Sequoia (círculo de 26 pt = 3,33 px/pt na captura): 300 de largura,
+// trilho de 21 de altura a 14 das bordas com o topo a 38, separador a 70, "Saída" com o centro a 86,5, a primeira linha
+// com o centro 44 abaixo do separador e o separador seguinte 21,6 abaixo do centro da última linha
+fn seq_lay() -> bool {
+    !liquid::on()
+}
+#[allow(non_snake_case)]
+fn TRACK_L() -> f32 {
+    if seq_lay() { 14.0 } else { TRACK_L_TAHOE }
+}
+#[allow(non_snake_case)]
+fn SL_Y() -> f32 {
+    if seq_lay() { 48.5 } else { SL_Y_TAHOE }
+}
+#[allow(non_snake_case)]
+fn TRACK_H() -> f32 {
+    if seq_lay() { 21.0 } else { TRACK_H_TAHOE } // Sequoia: 21, medido na captura do menu Som
+}
+#[allow(non_snake_case)]
+fn ROWS_Y() -> f32 {
+    if seq_lay() { 98.0 } else { ROWS_Y_TAHOE }
+}
+/// a largura do botão do controle (no Sequoia é o círculo do tamanho do trilho)
+fn knob_w() -> f32 {
+    if seq_lay() { TRACK_H() } else { KNOB_W }
+}
+/// o primeiro separador (embaixo do controle)
+fn sep1() -> f32 {
+    if seq_lay() { 70.0 } else { 60.0 }
+}
+/// do separador até o centro do título da seção ("Saída", "Entrada")
+fn hdr_dy() -> f32 {
+    if seq_lay() { 16.5 } else { 12.0 }
+}
+/// do separador até o topo da primeira linha da seção
+fn rows_dy() -> f32 {
+    ROWS_Y() - sep1()
+}
+/// da base da última linha até o separador seguinte
+fn tail_dy() -> f32 {
+    if seq_lay() { 5.6 } else { 6.0 }
+}
+/// onde começa o texto das linhas
+fn text_x() -> f32 {
+    48.0
+}
 const ROW_H: f32 = 32.0;
 const APP_H: f32 = 30.0;
 const APP_L: f32 = 128.0; // o controle de cada app começa aqui
@@ -713,17 +789,33 @@ fn mw() -> f32 {
     s().mw
 }
 fn track_r() -> f32 {
-    mw() - 38.0
+    mw() - if seq_lay() { 14.0 } else { 38.0 }
+}
+/// onde começa a seção "Entrada" (o separador dela)
+fn ins_y() -> f32 {
+    ROWS_Y() + ROW_H * s().outs.len() as f32 + tail_dy()
+}
+/// a altura da seção "Entrada": o título (24, como o de "Saída") e uma linha por entrada
+fn ins_h() -> f32 {
+    if s().ins.is_empty() {
+        0.0
+    } else {
+        rows_dy() + ROW_H * s().ins.len() as f32 + tail_dy()
+    }
 }
 fn sep_y2() -> f32 {
-    ROWS_Y + ROW_H * s().outs.len() as f32 + 6.0
+    ins_y() + ins_h()
 }
 fn apps_h() -> f32 {
     if s().apps.is_empty() {
         0.0
     } else {
-        26.0 + APP_H * s().apps.len() as f32 + 4.0
+        apps_dy() + APP_H * s().apps.len() as f32 + if seq_lay() { tail_dy() } else { 4.0 }
     }
+}
+/// do separador até a primeira linha de apps
+fn apps_dy() -> f32 {
+    if seq_lay() { rows_dy() } else { 26.0 }
 }
 fn sep_y3() -> f32 {
     sep_y2() + apps_h()
@@ -747,16 +839,16 @@ fn sc_menu() -> f32 {
 }
 /// posição do centro do botão para o valor v (o botão nunca sai do trilho)
 fn knob_x(v: f32) -> f32 {
-    TRACK_L + KNOB_W / 2.0 + v.clamp(0.0, 1.0) * (track_r() - TRACK_L - KNOB_W)
+    TRACK_L() + knob_w() / 2.0 + v.clamp(0.0, 1.0) * (track_r() - TRACK_L() - knob_w())
 }
 fn value_at(x: f32) -> f32 {
-    ((x - TRACK_L - KNOB_W / 2.0) / (track_r() - TRACK_L - KNOB_W)).clamp(0.0, 1.0)
+    ((x - TRACK_L() - knob_w() / 2.0) / (track_r() - TRACK_L() - knob_w())).clamp(0.0, 1.0)
 }
 unsafe fn track(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, cy: f32, kx: f32, th: f32) {
     br.SetColor(&p.track);
-    dc.FillRoundedRectangle(&rr(rf(TRACK_L, cy - th / 2.0, track_r(), cy + th / 2.0), th / 2.0, th / 2.0), br);
-    br.SetColor(&azul());
-    dc.FillRoundedRectangle(&rr(rf(TRACK_L, cy - th / 2.0, kx.max(TRACK_L + th), cy + th / 2.0), th / 2.0, th / 2.0), br);
+    dc.FillRoundedRectangle(&rr(rf(TRACK_L(), cy - th / 2.0, track_r(), cy + th / 2.0), th / 2.0, th / 2.0), br);
+    br.SetColor(&if seq_lay() { col(1.0, 1.0, 1.0, 1.0) } else { azul() });
+    dc.FillRoundedRectangle(&rr(rf(TRACK_L(), cy - th / 2.0, kx.max(TRACK_L() + th), cy + th / 2.0), th / 2.0, th / 2.0), br);
 }
 unsafe fn shadow(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, k: RectF, rad: f32, a: f32) {
     for i in (1..=3).rev() {
@@ -767,25 +859,23 @@ unsafe fn shadow(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, k: RectF, r
 }
 unsafe fn slider(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, v: f32) {
     let st = s();
-    let cy = SL_Y;
+    let cy = SL_Y();
     let dark = ui::dark();
     let tr_ = track_r();
-    sym(dc, br, "speaker.fill", rf(12.0, cy - 5.5, 24.0, cy + 5.5), p.text2);
-    sym(dc, br, "speaker.wave.3.fill", rf(tr_ + 8.0, cy - 6.0, tr_ + 26.0, cy + 6.0), p.text2);
+    if !seq_lay() {
+        sym(dc, br, "speaker.fill", rf(12.0, cy - 5.5, 24.0, cy + 5.5), p.text2);
+        sym(dc, br, "speaker.wave.3.fill", rf(tr_ + 8.0, cy - 6.0, tr_ + 26.0, cy + 6.0), p.text2);
+    }
     let kx = knob_x(v);
-    track(dc, br, p, cy, kx, TRACK_H);
-    st.hits.push((HitId::Slider, rf(TRACK_L - 10.0, cy - 13.0, tr_ + 10.0, cy + 13.0)));
-
+    st.hits.push((HitId::Slider, rf(TRACK_L() - 10.0, cy - 13.0, tr_ + 10.0, cy + 13.0)));
     if !liquid::on() {
-        // Sequoia: botão redondo branco com sombra curta e um fio de borda
-        let r = 9.0;
-        shadow(dc, br, rf(kx - r, cy - r, kx + r, cy + r), r, 0.16);
-        br.SetColor(&if st.drag { col(0.93, 0.93, 0.94, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) });
-        dc.FillEllipse(&ell(pt(kx, cy), r, r), br);
-        br.SetColor(&col(0.0, 0.0, 0.0, if dark { 0.25 } else { 0.12 }));
-        dc.DrawEllipse(&ell(pt(kx, cy), r - 0.25, r - 0.25), br, 0.5, None);
+        // Sequoia: o mesmo controle da Central de Controle (Tela e Som), com o símbolo da saída atual dentro do trilho
+        let simbolo = st.outs.iter().find(|o| o.def).map(out_symbol).unwrap_or("speaker.wave.2.fill");
+        let h = TRACK_H() / 2.0;
+        central::slider_som(dc, br, rf(TRACK_L(), cy - h, tr_, cy + h), v, simbolo);
         return;
     }
+    track(dc, br, p, cy, kx, TRACK_H());
 
     // Tahoe: pílula branca em repouso; arrastando, uma lente de vidro maior que mostra o trilho ampliado, com borda
     // azulada da luz que ela entorta, e que estica na direção do movimento
@@ -812,7 +902,7 @@ unsafe fn slider(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, v:
             let mut old = mat::ident();
             dc.GetTransform(&mut old);
             dc.SetTransform(&mat::mul(&mat::scale(1.18, 1.9, kx, cy), &old));
-            track(dc, br, p, cy, kx - kw * 0.02, TRACK_H);
+            track(dc, br, p, cy, kx - kw * 0.02, TRACK_H());
             dc.SetTransform(&old);
             // luz por dentro: forte em cima, fraca embaixo
             if let Some(lg) = linear(&dc.cast().unwrap(), &[(0.0, col(1.0, 1.0, 1.0, 0.95)), (0.5, col(1.0, 1.0, 1.0, 0.25)), (1.0, col(1.0, 1.0, 1.0, 0.65))], pt(0.0, k.top), pt(0.0, k.bottom)) {
@@ -852,17 +942,27 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
         dc.DrawRoundedRectangle(&rr(rf(1.5, 1.5, mw_ - 1.5, h - 1.5), r - 1.0, r - 1.0), &br, 1.0, None);
     }
     st.hits.clear();
-    text(dc, &br, &tr("Som"), rf(14.0, 8.0, mw_ - 14.0, 32.0), &tf[0], p.text);
+    let tx = 14.0;
+    let ty = if seq_lay() { 9.0 } else { 8.0 };
+    text(dc, &br, &tr("Som"), rf(tx, ty, mw_ - 14.0, ty + 24.0), &tf[0], p.text);
+    let hf = if seq_lay() { &tf[4] } else { &tf[1] };
     slider(dc, &br, &p, if st.mute { 0.0 } else { st.vol });
     let px = 1.0 / sc_menu();
-    let sep = |y: f32| {
+    // Sequoia: os separadores vão de uma margem do texto à outra (14), como o controle, e ficam inteiros num pixel; o
+    // último (acima de "Ajustes de Som…") é mais largo, a 5 das bordas, como o separador dos menus
+    let sx = if seq_lay() { 14.0 } else { 10.0 };
+    let sx_fim = if seq_lay() { 5.0 } else { sx };
+    let k = sc_menu();
+    let sep = |y: f32, sx: f32| {
+        let y = if seq_lay() { (y * k).round() / k } else { y };
         br.SetColor(&p.sep);
-        dc.FillRectangle(&rf(10.0, y, mw_ - 10.0, y + px), &br);
+        dc.FillRectangle(&rf(sx, y, mw_ - sx, y + px), &br);
     };
-    sep(60.0);
-    text(dc, &br, &tr("Saída"), rf(14.0, 62.0, mw_ - 14.0, 82.0), &tf[1], p.text2);
+    sep(sep1(), sx);
+    let hc = sep1() + hdr_dy();
+    text(dc, &br, &tr("Saída"), rf(tx, hc - 10.0, mw_ - 14.0, hc + 10.0), hf, p.text2);
     for (i, o) in st.outs.iter().enumerate() {
-        let y = ROWS_Y + ROW_H * i as f32;
+        let y = ROWS_Y() + ROW_H * i as f32;
         let cy = y + ROW_H / 2.0;
         let row = rf(5.0, y + 1.0, mw_ - 5.0, y + ROW_H - 1.0);
         if st.hover == Some(HitId::Out(i)) {
@@ -875,16 +975,41 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
         let sname = out_symbol(o);
         let gh = if sname == "headphones" { 7.5 } else { 6.5 };
         sym(dc, &br, sname, rf(cx - 8.0, cy - gh, cx + 8.0, cy + gh), if o.def { col(1.0, 1.0, 1.0, 1.0) } else { p.circle_glyph });
-        text(dc, &br, &if o.name.is_empty() { tr("(sem nome)") } else { o.name.clone() }, rf(48.0, y, mw_ - 14.0, y + ROW_H), &tf[2], p.text);
+        text(dc, &br, &if o.name.is_empty() { tr("(sem nome)") } else { o.name.clone() }, rf(text_x(), y, mw_ - 14.0, y + ROW_H), &tf[2], p.text);
         st.hits.push((HitId::Out(i), row));
     }
+    if !st.ins.is_empty() {
+        // Entrada (com Alt): o separador, o título e uma linha por microfone, como a "Saída"
+        let y0 = ins_y();
+        sep(y0, sx);
+        text(dc, &br, &tr("Entrada"), rf(tx, y0 + hdr_dy() - 10.0, mw_ - 14.0, y0 + hdr_dy() + 10.0), hf, p.text2);
+        for (i, o) in st.ins.iter().enumerate() {
+            let y = y0 + rows_dy() + ROW_H * i as f32;
+            let cy = y + ROW_H / 2.0;
+            let row = rf(5.0, y + 1.0, mw_ - 5.0, y + ROW_H - 1.0);
+            if st.hover == Some(HitId::In(i)) {
+                br.SetColor(&p.hover);
+                dc.FillRoundedRectangle(&rr(row, 7.0, 7.0), &br);
+            }
+            let (r_, cx) = (13.0, 27.0);
+            br.SetColor(&if o.def { azul() } else { p.circle });
+            dc.FillEllipse(&ell(pt(cx, cy), r_, r_), &br);
+            let sname = in_symbol(o);
+            let gh = if sname == "headphones" { 7.5 } else { 6.5 };
+            sym(dc, &br, sname, rf(cx - 8.0, cy - gh, cx + 8.0, cy + gh), if o.def { col(1.0, 1.0, 1.0, 1.0) } else { p.circle_glyph });
+            text(dc, &br, &if o.name.is_empty() { tr("(sem nome)") } else { o.name.clone() }, rf(text_x(), y, mw_ - 14.0, y + ROW_H), &tf[2], p.text);
+            st.hits.push((HitId::In(i), row));
+        }
+    }
     let mut s2 = sep_y2();
-    sep(s2);
+    sep(s2, if st.apps.is_empty() { sx_fim } else { sx });
     if !st.apps.is_empty() {
         // Apps: um controle de volume para cada app que está tocando som
-        text(dc, &br, &tr("Apps"), rf(14.0, s2 + 3.0, mw_ - 14.0, s2 + 23.0), &tf[1], p.text2);
+        // Sequoia: o título e as linhas com o mesmo espaço depois do separador que "Saída" e "Entrada"
+        let hc = s2 + if seq_lay() { hdr_dy() } else { 13.0 };
+        text(dc, &br, &tr("Apps"), rf(tx, hc - 10.0, mw_ - 14.0, hc + 10.0), hf, p.text2);
         for (i, a) in st.apps.iter().enumerate() {
-            let y = s2 + 26.0 + APP_H * i as f32;
+            let y = s2 + apps_dy() + APP_H * i as f32;
             let cy = y + APP_H / 2.0;
             text(dc, &br, &a.name, rf(14.0, y, APP_L - 8.0, y + APP_H), &tf[2], p.text);
             let (l, r_) = (APP_L, mw_ - 18.0);
@@ -902,7 +1027,7 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
             st.hits.push((HitId::App(i), rf(l - 8.0, y + 2.0, r_ + 8.0, y + APP_H - 2.0)));
         }
         s2 = sep_y3();
-        sep(s2);
+        sep(s2, sx_fim);
     }
     let set = rf(5.0, s2 + 5.0, mw_ - 5.0, s2 + 28.0);
     if st.hover == Some(HitId::Settings) {
@@ -1075,6 +1200,13 @@ unsafe extern "system" fn menu_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
                     close_menu();
                     shell::open_settings("som");
                 }
+                Some(HitId::In(i)) => {
+                    if let Some(id) = st.ins.get(i).map(|o| o.id.clone()) {
+                        central::set_default_input(&id);
+                        read(true);
+                        paint_menu();
+                    }
+                }
                 Some(HitId::Out(i)) => {
                     // A cached checkmark can already be stale when Windows switches devices.
                     if let Some(id) = st.outs.get(i).map(|o| o.id.clone()) {
@@ -1103,7 +1235,7 @@ unsafe extern "system" fn menu_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
             let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             let _ = TrackMouseEvent(&mut t);
             let hv = match hit_at(px, py) {
-                x @ Some(HitId::Settings | HitId::Out(_)) => x,
+                x @ Some(HitId::Settings | HitId::Out(_) | HitId::In(_)) => x,
                 _ => None,
             };
             if hv != st.hover {
@@ -1578,9 +1710,10 @@ pub fn toggle(icon: RECT) {
         return; // o clique no ícone acabou de fechar o menu (perdeu o foco)
     }
     hide_hud();
+    st.alt = unsafe { GetKeyState(VK_MENU.0 as i32) } < 0; // Alt segurado no clique: mostra as entradas
     read(true);
     read_apps();
-    st.mw = if liquid::on() { 308.0 } else { 320.0 };
+    st.mw = if liquid::on() { 308.0 } else { 300.0 };
     st.open = true;
     st.open_at = anim::now();
     st.hover = None;
@@ -1700,7 +1833,7 @@ pub fn foto(tela_w: f32, tela_h: f32, aviso: bool) {
         return;
     }
     read_apps();
-    st.mw = if liquid::on() { 308.0 } else { 320.0 };
+    st.mw = if liquid::on() { 308.0 } else { 300.0 };
     st.open = true;
     st.m.s.foto_pos = (((tela_w - 200.0 - 10.0) * k).min((tela_w - mw() - 5.0) * k), (bar + if liquid::on() { 3.0 } else { 1.0 }) * k);
     paint_menu();

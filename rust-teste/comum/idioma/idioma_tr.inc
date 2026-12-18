@@ -1490,3 +1490,4 @@
 { L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: siyah beyaz, cam yok, animasyon yok." },
 { L"Mostrar o Dock", L"Dock’u göster" },
 { L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"1984 Mac’inde Dock yoktu: diskler masaüstünde durur ve Finder onlardan açılır. Açıkken Dock siyah beyaz olarak geri gelir." },
+{ L"Entrada", L"Giriş" },

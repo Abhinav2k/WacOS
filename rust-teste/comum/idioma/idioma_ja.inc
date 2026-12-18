@@ -1332,3 +1332,4 @@
 { L"System 1: preto e branco, sem vidro e sem animações.", L"System 1：白黒、ガラスなし、アニメーションなし。" },
 { L"Mostrar o Dock", L"Dockを表示" },
 { L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"1984年のMacにはDockがありませんでした。ディスクはデスクトップに置かれ、そこからFinderを開きます。オンにすると白黒のDockが戻ります。" },
+{ L"Entrada", L"入力" },

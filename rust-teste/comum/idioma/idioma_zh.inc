@@ -1474,3 +1474,4 @@
 { L"System 1: preto e branco, sem vidro e sem animações.", L"System 1：黑白，无玻璃效果，无动画。" },
 { L"Mostrar o Dock", L"显示程序坞" },
 { L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"1984 年的 Mac 没有程序坞：磁盘放在桌面上，从磁盘打开访达。打开后，程序坞以黑白样式回来。" },
+{ L"Entrada", L"输入" },

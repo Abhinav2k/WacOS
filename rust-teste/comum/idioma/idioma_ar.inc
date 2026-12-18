@@ -1529,6 +1529,7 @@
 { L"Travar os ícones do Dock", L"قفل أيقونات Dock" },
 { L"Travar Ícones", L"قفل الأيقونات" },
 { L"Ligado, os ícones não podem ser arrastados para mudar de lugar nem para fora do Dock.", L"عند التشغيل، لا يمكن سحب الأيقونات لتغيير مكانها أو إخراجها من Dock." },
+{ L"Entrada", L"الإدخال" },
 { L"Só vale para o app que já está na frente. Desligado, o clique não faz nada, como no Mac.", L"فقط للتطبيق الموجود في المقدمة. عند الإيقاف، لا تفعل النقرة شيئًا، كما في Mac." },
 { L"Fechar o app com o botão do meio", L"إنهاء التطبيق بالزر الأوسط" },
 { L"Desligado, o botão do meio abre uma janela nova do app.", L"عند الإيقاف، يفتح الزر الأوسط نافذة جديدة للتطبيق." },

@@ -1375,3 +1375,4 @@
 { L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: đen trắng, không kính, không hiệu ứng chuyển động." },
 { L"Mostrar o Dock", L"Hiện Dock" },
 { L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"Mac năm 1984 không có Dock: các ổ đĩa nằm trên màn hình nền và Finder mở từ đó. Khi bật, Dock trở lại với màu đen trắng." },
+{ L"Entrada", L"Đầu vào" },
