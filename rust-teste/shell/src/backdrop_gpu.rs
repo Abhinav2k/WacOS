@@ -391,7 +391,7 @@ float4 ps_vidro(V i) : SV_Target {
             let k = s.refraction.clamp(0.0, 1.0);
             let (wc, hc) = (w.ceil().max(1.0) as u32, h.ceil().max(1.0) as u32);
             // vidro_lente=1: o material do rust-glass por cima da lente (arco-íris contínuo, borda e fio com cor)
-            let lente_on = crate::shell::setting("vidro_lente", "0") == "1";
+            let lente_on = crate::shell::setting("vidro_lente", "1") == "1";
             let lente = if lente_on { [1.0f32, 0.14, 0.22, 0.18] } else { [0.0f32; 4] };
             let kk = if cromatico { 0.06f32 } else if lente_on { 0.05 } else { 0.0 };
             // comparado com o Dock da Apple a lente do D2D dobrava demais: metade do desvio, faixa 30 % mais estreita

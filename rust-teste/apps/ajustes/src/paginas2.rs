@@ -152,7 +152,7 @@ pub fn transparencia_efeitos() -> Page {
     let mut gpu = toggle("Vidro pela GPU (DirectX)", is1("vidro_gpu", "0"), flag_set_rb("vidro_gpu"), "Desenha o vidro real com um shader do Direct3D: a lente é calculada em cada ponto da borda, as cores se separam na beirada e o brilho ganha reflexo. Se a placa de vídeo recusar, volta sozinho ao vidro de sempre.");
     gpu.enabled = liquid && setting("vidro_fosco", "0") != "1" && !reduce && !leve_on && setting("vidro_real", "1") == "1";
     // vidro_lente: o material do rust-glass no shader (arco-íris contínuo, borda escura com a cor do corpo, fio com a cor do conteúdo)
-    let mut lente = toggle("Lente líquida", is1("vidro_lente", "0"), flag_set_rb("vidro_lente"), "Vidro pela GPU com a ótica do rust-glass: a borda separa as cores num arco-íris contínuo, a linha escura do contorno pega a cor do que está atrás e o fio de luz ganha a cor do conteúdo. Liga o vidro pela GPU junto.");
+    let mut lente = toggle("Lente líquida", is1("vidro_lente", "1"), flag_set_rb("vidro_lente"), "Vidro pela GPU com a ótica do rust-glass: a borda separa as cores num arco-íris contínuo, a linha escura do contorno pega a cor do que está atrás e o fio de luz ganha a cor do conteúdo. Liga o vidro pela GPU junto.");
     lente.enabled = gpu.enabled;
     let mut frosted = toggle("Vidro fosco", is1("vidro_fosco", "0"), flag_set_rb("vidro_fosco"), "Desfoque mais suave e ajuste de saturação e brilho nos modos Claro e Escuro. Desligado, usa o Liquid Glass padrão.");
     frosted.enabled = liquid;
