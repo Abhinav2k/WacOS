@@ -1391,3 +1391,5 @@
 { L"O app que pede atenção pula 60 segundos e depois 3 segundos a cada minuto, até você abri-lo.", L"An app requesting attention bounces for 60 seconds, then 3 seconds every minute until you bring it to the front." },
 { L"Ampliação com a curva do Mac", L"Mac-style magnification curve" },
 { L"Usa o alcance e a curva da ampliação do Dock do macOS 27.", L"Uses the macOS 27 Dock magnification reach (3 icons) and half-sine falloff curve." },
+{ L"Vidro fosco", L"Frosted glass" },
+{ L"Desfoque mais suave e ajuste de saturação e brilho nos modos Claro e Escuro. Desligado, usa o Liquid Glass padrão.", L"Softer frost blur with tuned Light and Dark mode saturation and brightness. Off uses the stock Liquid Glass." },
