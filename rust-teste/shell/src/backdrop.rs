@@ -649,6 +649,7 @@ pub fn reload() {
     s.reduce = set("reduzir_transparencia", "0") == "1";
     s.tint_k = set("vidro_tinta", "0.5").parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0);
     s.frosted = set("vidro_fosco", "0") == "1";
+    comum::liquido::recarregar(); // vidro_animacoes, reduzir movimento/transparência, aumentar contraste, vidro_tinta
     comum::vidro::set_contorno(&set("vidro_contorno", "100")); // o aro do Liquid Glass (GitHub #3); os apply abaixo refazem
     let pedido = s.liquid && !s.reduce && set("vidro_real", "1") == "1";
     s.real = pedido && !rg::sem_captura(); // aparece nas gravações (montado pelas janelas)

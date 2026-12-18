@@ -154,6 +154,13 @@ pub fn transparencia_efeitos() -> Page {
     // vidro_lente: o material do rust-glass no shader (arco-íris contínuo, borda escura com a cor do corpo, fio com a cor do conteúdo)
     let mut lente = toggle("Lente líquida", is1("vidro_lente", "1"), flag_set_rb("vidro_lente"), "Vidro pela GPU com a ótica do rust-glass: a borda separa as cores num arco-íris contínuo, a linha escura do contorno pega a cor do que está atrás e o fio de luz ganha a cor do conteúdo. Liga o vidro pela GPU junto.");
     lente.enabled = gpu.enabled;
+    // vidro_animacoes: as interações do rust-glass (molas, lente nos botões, luz do toque, gotas, menus que crescem)
+    let mut liquidas = toggle("Animações líquidas", is1("vidro_animacoes", "1"), |v| {
+        set_setting("vidro_animacoes", if v { "1" } else { "0" });
+        comum::liquido::set_ligado(v);
+        rebuild();
+    }, "Molas, o botão dos controles que vira lente e estica, a luz do toque, gotas que se fundem e menus que crescem de onde foram abertos, como no rust-glass. Desligado, as animações de antes.");
+    liquidas.enabled = liquid;
     let mut frosted = toggle("Vidro fosco", is1("vidro_fosco", "0"), flag_set_rb("vidro_fosco"), "Desfoque mais suave e ajuste de saturação e brilho nos modos Claro e Escuro. Desligado, usa o Liquid Glass padrão.");
     frosted.enabled = liquid;
     let mut refr = slider("Refração nas bordas", 0.0, 1.0, || num("liquid_refracao", "0.6"), set_num2("liquid_refracao"), "Nenhum", "Forte");
@@ -221,12 +228,12 @@ pub fn transparencia_efeitos() -> Page {
         }
     }
     if liquid && !reduce && leve_on {
-        p.groups.push(g(vec![mat, lg, real, gpu, lente, note("O Modo leve está ligado e deixa o vidro fosco. Para usar o vidro real, mude o Modo leve para Desligado, em Desempenho, mais abaixo."), frosted, refr, fio, redo], "Vidro", sub));
+        p.groups.push(g(vec![mat, lg, real, gpu, lente, liquidas, note("O Modo leve está ligado e deixa o vidro fosco. Para usar o vidro real, mude o Modo leve para Desligado, em Desempenho, mais abaixo."), frosted, refr, fio, redo], "Vidro", sub));
     } else if reduce {
         // issue #140: as opções de vidro ficam cinza; aqui diz por quê
-        p.groups.push(g(vec![mat, lg, note("\"Reduzir transparência\" está ligado, mais abaixo: ele deixa o vidro quase opaco e trava o Liquid Glass e o vidro real. Desligue para mudar estas opções."), real, gpu, lente, frosted, refr, fio, redo], "Vidro", sub));
+        p.groups.push(g(vec![mat, lg, note("\"Reduzir transparência\" está ligado, mais abaixo: ele deixa o vidro quase opaco e trava o Liquid Glass e o vidro real. Desligue para mudar estas opções."), real, gpu, lente, liquidas, frosted, refr, fio, redo], "Vidro", sub));
     } else {
-        p.groups.push(g(vec![mat, lg, real, gpu, lente, frosted, refr, fio, redo], "Vidro", sub));
+        p.groups.push(g(vec![mat, lg, real, gpu, lente, liquidas, frosted, refr, fio, redo], "Vidro", sub));
     }
     let red = toggle("Reduzir transparência", is1("reduzir_transparencia", "0"), flag_set_rb("reduzir_transparencia"), "Deixa o vidro quase opaco (e desliga o Liquid Glass).");
     let mut tint = slider("Transparência do vidro", 0.0, 1.0, || num("vidro_tinta", "0.5"), set_num2("vidro_tinta"), "Transparente", "Opaco");
