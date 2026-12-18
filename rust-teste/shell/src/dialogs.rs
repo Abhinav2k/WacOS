@@ -53,6 +53,13 @@ struct Shared {
     /// o Finder que atende cada um (para fechar se o Shell sair): thread do processo próprio ou a janela da reserva
     finder_tid: HashMap<isize, u32>,
     finder_wnd: HashMap<isize, isize>,
+    /// a janela de arquivos que cada thread do programa tem com o Finder agora (uma por thread: o diálogo é modal nela)
+    por_thread: HashMap<u32, isize>,
+    /// outra janela de arquivos da mesma thread enquanto a 1ª é atendida (o diálogo se refez): fica escondida e vai
+    /// para o Finder que já está aberto, nunca para um 2º
+    seguinte: HashMap<u32, Request>,
+    /// quando cada #32770 nasceu (hora do EVENT_OBJECT_CREATE): o log mede até o Finder aparecer
+    nasceu: HashMap<isize, u32>,
 }
 static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
 fn shared<R>(f: impl FnOnce(&mut Shared) -> R) -> R {
@@ -228,11 +235,64 @@ fn is_file_dialog(dlg: HWND) -> bool {
     if ok && !name_edit(dlg).0.is_null() && (has_child_class(dlg, "DirectUIHWND") || has_child_class(dlg, "SHELLDLL_DefView")) {
         return true;
     }
-    // "Procurar Pasta" (SHBrowseForFolder) com campo de texto: dá para preencher
-    ok && !dlg_item(dlg, 0x3744).0.is_null() && has_child_class(dlg, "SysTreeView32")
+    // "Procurar Pasta" (SHBrowseForFolder), com ou sem o campo de texto: o com campo é preenchido; o sem campo recebe a
+    // pasta na árvore (escolhe_na_arvore)
+    ok && ((!dlg_item(dlg, 0x3744).0.is_null() && has_child_class(dlg, "SysTreeView32")) || is_browse(dlg))
+}
+/// a janela "Procurar Pasta" do SHBrowseForFolder: a árvore das pastas dentro do "ShellNameSpace Control" (estilo novo)
+/// ou direto no diálogo com o número 0x3741 (estilo antigo)
+fn is_browse(dlg: HWND) -> bool {
+    has_child_class(dlg, "SHBrowseForFolder ShellNameSpace Control") || (class_of(dlg_item(dlg, 0x3741)) == "SysTreeView32" && !dlg_item(dlg, IDOK_).0.is_null())
+}
+/// Escolhe a pasta na árvore do "Procurar Pasta" sem campo de texto: BFFM_SETSELECTIONW, a mensagem que o próprio
+/// SHBrowseForFolder entende (é a que os programas usam no callback para abrir numa pasta). O caminho vai escrito na
+/// memória do programa (o lParam é um ponteiro lá dentro). true = a seleção da árvore mudou ou já estava num item
+fn escolhe_na_arvore(dlg: HWND, path: &str) -> bool {
+    use comum::windows::Win32::System::Diagnostics::Debug::WriteProcessMemory;
+    use comum::windows::Win32::System::Memory::*;
+    const BFFM_SETSELECTIONW: u32 = WM_USER + 103;
+    const TVM_GETNEXTITEM: u32 = 0x1100 + 10;
+    const TVGN_CARET: usize = 9;
+    let Some(tree) = children(dlg).into_iter().find(|&c| class_of(c) == "SysTreeView32") else { return false };
+    let caret = || {
+        let mut r = 0usize;
+        unsafe { SendMessageTimeoutW(tree, TVM_GETNEXTITEM, WPARAM(TVGN_CARET), LPARAM(0), SMTO_ABORTIFHUNG, 2000, Some(&mut r)) };
+        r
+    };
+    let antes = caret();
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(dlg, Some(&mut pid));
+        let Ok(hp) = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_WRITE, false, pid) else { return false };
+        let w16 = wz(path);
+        let n = w16.len() * 2;
+        let mem = VirtualAllocEx(hp, None, n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        let mut ok = false;
+        if !mem.is_null() {
+            if WriteProcessMemory(hp, mem, w16.as_ptr() as *const _, n, None).is_ok() {
+                ok = SendMessageTimeoutW(dlg, BFFM_SETSELECTIONW, WPARAM(1), LPARAM(mem as isize), SMTO_ABORTIFHUNG, 5000, None).0 != 0;
+            }
+            let _ = VirtualFreeEx(hp, mem, 0, MEM_RELEASE);
+        }
+        let _ = CloseHandle(hp);
+        let depois = caret();
+        ok && depois != 0 && (depois != antes || antes != 0)
+    }
 }
 fn folder_edit(dlg: HWND) -> HWND {
     dlg_item(dlg, 0x3744)
+}
+/// o modo já dá para saber (o read não devolveria None)? Sem mensagens para o programa: o texto do OK pelo
+/// GetWindowText, que não espera a thread dele
+fn modo_pronto(dlg: HWND) -> bool {
+    let mut t = [0u16; 64];
+    let n = unsafe { GetWindowTextW(dlg_item(dlg, IDOK_), &mut t) };
+    let ok = String::from_utf16_lossy(&t[..n.max(0) as usize]).to_lowercase();
+    initial_mode(&ok, !type_combo(dlg).0.is_null(), name_edit(dlg).0.is_null() && (!folder_edit(dlg).0.is_null() || is_browse(dlg))).is_some()
+}
+/// ms desde que a janela nasceu (None: nasceu antes do Shell ou sem o evento)
+fn idade(k: isize) -> Option<u32> {
+    shared(|s| s.nasceu.get(&k).copied()).map(|b| unsafe { GetTickCount() }.wrapping_sub(b))
 }
 /// marca para a barra do Mac (WacOSWindow.dll) esconder o que ela desenha em volta; o reposicionamento sem mudar nada
 /// faz ela reavaliar na hora
@@ -436,6 +496,8 @@ fn same_folder(a: &str, b: &str) -> bool {
 #[derive(Clone)]
 struct Request {
     dlg: isize,
+    /// a thread do programa dona da janela
+    tid: u32,
     owner: isize,
     /// 0 abrir, 1 salvar, 2 pasta
     mode: i32,
@@ -476,8 +538,8 @@ fn read(dlg: HWND) -> Option<Request> {
     let ok = text(dlg_item(dlg, IDOK_)).to_lowercase();
     let combo = type_combo(dlg);
     let ne = name_edit(dlg);
-    let mode = initial_mode(&ok, !combo.0.is_null(), ne.0.is_null() && !folder_edit(dlg).0.is_null())?;
-    let mut r = Request { dlg: hk(dlg), owner: hk(unsafe { GetWindow(dlg, GW_OWNER).unwrap_or_default() }), mode, types: Vec::new(), ty: 0, name: String::new(), folder: String::new() };
+    let mode = initial_mode(&ok, !combo.0.is_null(), ne.0.is_null() && (!folder_edit(dlg).0.is_null() || is_browse(dlg)))?;
+    let mut r = Request { dlg: hk(dlg), tid: 0, owner: hk(unsafe { GetWindow(dlg, GW_OWNER).unwrap_or_default() }), mode, types: Vec::new(), ty: 0, name: String::new(), folder: String::new() };
     if !combo.0.is_null() {
         // "Imagens (*.png;*.jpg)" → descrição + padrões; com tempo-limite (o combo é do programa que pediu a janela)
         let ms = TEXT_MS.with(|t| t.get());
@@ -621,6 +683,29 @@ fn finish(r: &Request, paths: &[String], ty: i32) {
     }
     TEXT_MS.with(|t| t.set(2000));
     responde(dlg, 10000);
+    if r.mode == 2 && folder_edit(dlg).0.is_null() && name_edit(dlg).0.is_null() && is_browse(dlg) {
+        // "Procurar Pasta" sem campo de texto: a pasta é escolhida na árvore e vai o OK
+        let foi = escolhe_na_arvore(dlg, &paths[0]);
+        log!("  Procurar Pasta sem campo: {} na árvore", if foi { "pasta escolhida" } else { "a árvore não aceitou a pasta" });
+        if foi {
+            post_ok(dlg);
+            for _ in 0..60 {
+                if !unsafe { IsWindow(dlg).as_bool() } {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        // não fechou (pasta que o programa não aceita, ou a árvore recusou): a original volta para a tela, com a pasta
+        // escolhida já marcada, para o usuário confirmar
+        log!("  a original continua aberta; de volta à tela");
+        unsafe {
+            let _ = SetWindowPos(dlg, HWND_TOP, 100, 100, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+            let _ = SetLayeredWindowAttributes(dlg, COLORREF(0), 255, LWA_ALPHA);
+            let _ = SetForegroundWindow(dlg);
+        }
+        return;
+    }
     if r.mode == 1 {
         *LAST.lock().unwrap() = (paths[0].clone(), unsafe { GetTickCount64() });
     }
@@ -848,8 +933,15 @@ fn q(s: &str) -> String {
     r.push('"');
     r
 }
+/// atende a janela e, se a mesma thread abriu outra enquanto isso (aninhada), depois atende aquela
 fn serve(r: Request) {
-    let dlg = hw(r.dlg);
+    let mut proxima = Some(r);
+    while let Some(r) = proxima.take() {
+        proxima = serve_um(r);
+    }
+}
+fn serve_um(mut r: Request) -> Option<Request> {
+    let mut dlg = hw(r.dlg);
     let finder = format!("{}\\{}", shell::dir(), comum::nomes::EXE_FINDER);
     let res = format!("{}\\dlg{:x}.tmp", std::env::temp_dir().to_string_lossy().trim_end_matches('\\'), unsafe { GetTickCount64() } ^ (r.dlg as u64));
     let _ = std::fs::write(&res, b"");
@@ -875,7 +967,10 @@ fn serve(r: Request) {
     if r.owner != 0 {
         cmd += &format!(" --pai {}", r.owner as usize);
     }
-    log!("diálogo por fora: {cmd}");
+    match idade(r.dlg) {
+        Some(ms) => log!("diálogo por fora ({ms} ms depois de a original nascer): {cmd}"),
+        None => log!("diálogo por fora: {cmd}"),
+    }
     let (mut paths, mut ty) = (Vec::new(), -1);
     // direto para o Finder reserva (já aberto e escondido): a janela aparece na hora
     let mut proc_ = HANDLE::default();
@@ -904,7 +999,11 @@ fn serve(r: Request) {
                 }
             }
             if !proc_.is_invalid() {
-                log!("  pela reserva do Finder");
+                // a reserva só responde depois de a janela estar na tela: é o 1º quadro do diálogo do Mac
+                match idade(r.dlg) {
+                    Some(ms) => log!("  pela reserva do Finder: na tela {ms} ms depois de a original nascer"),
+                    None => log!("  pela reserva do Finder"),
+                }
             }
         }
         let mut via_spare = !proc_.is_invalid();
@@ -918,6 +1017,9 @@ fn serve(r: Request) {
                 proc_ = pi.hProcess;
                 tid = pi.dwThreadId;
                 via_spare = false;
+                // sem reserva pronta: o Finder novo leva a abertura de um processo inteiro (o tempo aparece no log)
+                let _ = WaitForInputIdle(proc_, 5000);
+                log!("  sem reserva pronta: Finder novo, na tela {} ms depois de a original nascer", idade(r.dlg).map(|m| m as i64).unwrap_or(-1));
             }
         }
         if !proc_.is_invalid() {
@@ -938,6 +1040,26 @@ fn serve(r: Request) {
                     }
                 }
                 if !IsWindow(dlg).as_bool() {
+                    // a original se refez (a mesma thread abriu outra janela de arquivos): o mesmo Finder fica com a nova
+                    let nova = shared(|s| s.seguinte.remove(&r.tid));
+                    if let Some(n) = nova.filter(|n| IsWindow(hw(n.dlg)).as_bool()) {
+                        log!("  a original se refez; o Finder aberto atende a nova");
+                        shared(|s| {
+                            s.busy.remove(&r.dlg);
+                            s.orig_pos.remove(&r.dlg);
+                            s.nasceu.remove(&r.dlg);
+                            if let Some(t) = s.finder_tid.remove(&r.dlg) {
+                                s.finder_tid.insert(n.dlg, t);
+                            }
+                            if let Some(w_) = s.finder_wnd.remove(&r.dlg) {
+                                s.finder_wnd.insert(n.dlg, w_);
+                            }
+                            s.por_thread.insert(n.tid, n.dlg);
+                        });
+                        r = n;
+                        dlg = hw(r.dlg);
+                        continue;
+                    }
                     // o programa desistiu
                     if via_spare {
                         let _ = PostMessageW(spare, WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -961,7 +1083,7 @@ fn serve(r: Request) {
     }
     let _ = std::fs::remove_file(&res);
     if STOPPING.load(Ordering::SeqCst) {
-        return; // a original já foi devolvida à tela por stop: fica com o usuário
+        return None; // a original já foi devolvida à tela por stop: fica com o usuário
     }
     finish(&r, &paths, ty);
     log!("  {}", paths.first().map(|s| s.as_str()).unwrap_or("cancelado"));
@@ -970,7 +1092,21 @@ fn serve(r: Request) {
         s.orig_pos.remove(&r.dlg);
         s.finder_tid.remove(&r.dlg);
         s.finder_wnd.remove(&r.dlg);
-    });
+        s.nasceu.remove(&r.dlg);
+        if s.por_thread.get(&r.tid) == Some(&r.dlg) {
+            s.por_thread.remove(&r.tid);
+        }
+        // outra da mesma thread esperando (aninhada, a 1ª continuou aberta até agora): a vez dela, uma depois da outra
+        let n = s.seguinte.remove(&r.tid)?;
+        if unsafe { IsWindow(hw(n.dlg)).as_bool() } {
+            s.por_thread.insert(n.tid, n.dlg);
+            Some(n)
+        } else {
+            s.busy.remove(&n.dlg);
+            s.orig_pos.remove(&n.dlg);
+            None
+        }
+    })
 }
 /// janelas montadas pelo próprio programa (ex.: o Ableton) ganham a área do Explorador e o campo do nome um pouco
 /// DEPOIS de aparecer: ficam invisíveis e são olhadas de novo a cada 15 ms por até 600 ms
@@ -981,7 +1117,7 @@ unsafe extern "system" fn recheck_timer(_: HWND, _: u32, _: usize, _: u32) {
     for (&h, &at) in u.recheck.iter() {
         if !IsWindow(hw(h)).as_bool() {
             gone.push(h);
-        } else if is_file_dialog(hw(h)) {
+        } else if is_file_dialog(hw(h)) && modo_pronto(hw(h)) {
             ready.push(h);
         } else if now.wrapping_sub(at) > 600 {
             gone.push(h);
@@ -1013,7 +1149,7 @@ const FICA_ORIGINAL: &[&str] = &["PickerHost.exe", "Illustrator.exe"];
 fn shift() -> bool {
     unsafe { GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000 != 0 }
 }
-unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: i32, child: i32, _: u32, _: u32) {
+unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: i32, child: i32, _: u32, quando: u32) {
     if obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || hwnd.0.is_null() || class_of(hwnd) != "#32770" {
         return;
     }
@@ -1023,7 +1159,7 @@ unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: 
         return;
     }
     let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    let tid = GetWindowThreadProcessId(hwnd, Some(&mut pid));
     if pid == SELF_PID.load(Ordering::Relaxed) {
         return;
     }
@@ -1037,7 +1173,12 @@ unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: 
         let mut p = [0u16; 260];
         let mut n = p.len() as u32;
         // e o Adobe Illustrator (issue #486): o Salvar Como dele abria as duas, a do Windows e o Finder
-        let r = QueryFullProcessImageNameW(hp, PROCESS_NAME_WIN32, PWSTR(p.as_mut_ptr()), &mut n).is_ok() && FICA_ORIGINAL.iter().any(|e| file_name(&String::from_utf16_lossy(&p[..n as usize])).eq_ignore_ascii_case(e));
+        // PickerHost.exe (o FileOpenPicker/FileSavePicker dos apps da Loja e WinUI) só com dialogo_loja=1, em teste: em
+        // 09/11/2026 ("Adicionar exclusão" da Segurança do Windows) a resposta escrita na janela dele não chegou ao
+        // app, e a original escondida deixou o app desativado
+        let loja = shell::setting("dialogo_loja", "0") == "1";
+        let r = QueryFullProcessImageNameW(hp, PROCESS_NAME_WIN32, PWSTR(p.as_mut_ptr()), &mut n).is_ok()
+            && FICA_ORIGINAL.iter().filter(|e| !(loja && e.eq_ignore_ascii_case("PickerHost.exe"))).any(|e| file_name(&String::from_utf16_lossy(&p[..n as usize])).eq_ignore_ascii_case(e));
         let _ = CloseHandle(hp);
         r
     });
@@ -1055,6 +1196,12 @@ unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: 
             return;
         }
         veil(hwnd);
+        shared(|s| {
+            if s.nasceu.len() > 64 {
+                s.nasceu.clear();
+            }
+            s.nasceu.insert(hk(hwnd), if quando != 0 { quando } else { GetTickCount() });
+        });
         if u.veil_timer == 0 {
             u.veil_timer = SetTimer(None, 0, 120, Some(veil_timer));
         }
@@ -1090,11 +1237,29 @@ unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: 
     if !shared(|s| s.busy.insert(k)) {
         return;
     }
-    let Some(r) = read(hwnd) else {
+    let Some(mut r) = read(hwnd) else {
         shared(|s| s.busy.remove(&k));
+        // recém-nascida e ainda sem o modo (o programa põe "Salvar" no OK ou os tipos logo depois de mostrar): mais
+        // uma olhada curta, escondida. Antes a original aparecia e, na olhada seguinte, vinha também o Finder
+        // (eram duas janelas, uma depois da outra)
+        if idade(k).is_some_and(|ms| ms < 300) && !ui_().recheck.contains_key(&k) && !shift() {
+            if !ui_().veiled.contains_key(&k) {
+                veil(hwnd);
+            }
+            if let Some(v) = ui_().veiled.get_mut(&k) {
+                v.at = GetTickCount();
+            }
+            let u = ui_();
+            u.recheck.insert(k, GetTickCount().wrapping_sub(600 - 250)); // espera no máximo 250 ms
+            if u.recheck_timer == 0 {
+                u.recheck_timer = SetTimer(None, 0, 15, Some(recheck_timer));
+            }
+            return;
+        }
         unveil(hwnd);
         return;
     };
+    r.tid = tid;
     mark(hwnd, true); // a barra do Mac do programa some com ela
     let mut orig = RECT::default();
     let _ = GetWindowRect(hwnd, &mut orig);
@@ -1105,6 +1270,22 @@ unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: 
     if SetWindowPos(hwnd, None, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE).is_err() {
         shared(|s| s.busy.remove(&k));
         unveil(hwnd);
+        return;
+    }
+    // uma janela de arquivos por thread com o Finder: outra da mesma thread (o diálogo se refez, ou abriu outro por
+    // cima) fica escondida e vai para o Finder já aberto; nunca um 2º Finder
+    let adotada = shared(|s| match s.por_thread.get(&tid) {
+        Some(&a) if a != k && IsWindow(hw(a)).as_bool() => {
+            s.seguinte.insert(tid, r.clone());
+            true
+        }
+        _ => {
+            s.por_thread.insert(tid, k);
+            false
+        }
+    });
+    if adotada {
+        log!("diálogos por fora: a mesma thread abriu outra janela de arquivos; fica com o Finder que já está aberto");
         return;
     }
     std::thread::spawn(move || serve(r));
@@ -1131,6 +1312,11 @@ pub fn start() {
         return;
     }
     SELF_PID.store(unsafe { GetCurrentProcessId() }, Ordering::Relaxed);
+    // o mapa das pastas especiais custava centenas de ms na 1ª janela (lido na thread da interface, com a original
+    // esperando escondida): montado agora, no fundo
+    std::thread::spawn(|| {
+        let _ = known_folder_by_name("");
+    });
     let u = ui_();
     unsafe {
         u.hook = SetWinEventHook(EVENT_SYSTEM_DIALOGSTART, EVENT_SYSTEM_DIALOGSTART, None, Some(on_dialog), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio());
