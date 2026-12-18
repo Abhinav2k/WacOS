@@ -186,6 +186,7 @@ pub(crate) fn end_common() {
     let h = st.a.target;
     let (restore, rb) = (st.a.restore, st.a.real_back);
     st.a.target = HWND::default();
+    GENIO_ALVO.store(0, std::sync::atomic::Ordering::Relaxed);
     if restore && unsafe { IsWindow(h).as_bool() } && !rb {
         shell::restaurar(h);
         unsafe {
@@ -1711,6 +1712,7 @@ fn start(h: HWND, slot: RECT, restore: bool) {
         st.last_min_hwnd = h;
     }
     let escala = shell::setting("minimizar_efeito", "genio") == "escala";
+    GENIO_ALVO.store(h.0 as isize, std::sync::atomic::Ordering::Relaxed);
     st.a = Anim { target: h, win: vis, slot, src, restore, inset, maxed, escala, dur: DURATION * anim::velocidade(), n: ((vis.bottom - vis.top) / 5).clamp(24, MAX_STRIPS), ..Default::default() };
     let motor = shell::setting("genio_motor", "composicao");
     if !escala && motor == "gpu" && comp_init(shell::inst()) && crate::genio_gpu::start(shell::inst(), h, st.ov_rect, restore) {
@@ -1810,7 +1812,15 @@ fn burst_minimize(h: HWND) -> bool {
     }
     false
 }
-unsafe extern "system" fn on_minimize(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
+unsafe extern "system" fn on_minimize(hk: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, a: i32, b: u32, c_: u32) {
+    if obj != OBJID_WINDOW.0 || ev != EVENT_SYSTEM_MINIMIZESTART {
+        return;
+    }
+    on_minimize_(hk, ev, h, obj, a, b, c_);
+    // a capa (se apareceu) sai: no quadro seguinte ao gênio, ou já, se esta minimização não tem gênio
+    capa_esconde(s().running && s().a.target == h);
+}
+unsafe fn on_minimize_(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
     if obj != OBJID_WINDOW.0 || ev != EVENT_SYSTEM_MINIMIZESTART || !wanted(h) {
         return;
     }
@@ -1848,6 +1858,194 @@ static COMP_INICIADO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 /// Reduzir movimento: sem o gênio (a janela minimiza e volta como no Windows, sem deformar e deslizar até o Dock)
 fn ligado() -> bool {
     LIGADO.load(std::sync::atomic::Ordering::Relaxed) && !anim::reduce_motion()
+}
+// ---------------------------------------------------------------------------
+// capa: a janela da frente já pronta para cobrir o próprio lugar no instante em que minimiza.
+// Sem a WacOSWindow.dll (Ajustes > janelas do Mac desligado), o Shell só sabe da minimização pelo
+// EVENT_SYSTEM_MINIMIZESTART, com a janela já saindo da tela; até a miniatura do gênio entrar (6-9 ms de preparo, mais
+// a fila da thread da interface) a tela mostrava o que estava atrás por 1 a 4 quadros (gravado a 60 Hz: a janela
+// "piscava" e só depois o gênio começava). Aqui, numa thread só para isso, a miniatura do DWM da janela da frente já
+// fica registrada numa janela escondida, com o lugar dela sempre atualizado; ao minimizar basta mostrá-la (uma
+// chamada), e a interface a esconde quando o gênio já está na tela (ou na hora, se não houver gênio)
+const WM_CAPA_ESCONDE: u32 = WM_APP + 1;
+const WM_CAPA_ESCONDE_DEPOIS: u32 = WM_APP + 2;
+const T_CAPA: usize = 1;
+static CAPA_WND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+/// a janela que o gênio está animando (começou pela pergunta do Windows ou pelo aviso da DLL): a capa não entra
+static GENIO_ALVO: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+#[derive(Default)]
+struct Capa {
+    wnd: HWND,
+    fg: HWND,
+    th: isize,
+    rect: RECT,
+    loc: HWINEVENTHOOK,
+}
+thread_local! {
+    static CAPA: std::cell::RefCell<Capa> = std::cell::RefCell::new(Capa::default());
+}
+fn capa_elegivel(h: HWND) -> bool {
+    unsafe {
+        if h.0.is_null() || GetAncestor(h, GA_ROOT) != h || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if pid == std::process::id() {
+            return false;
+        }
+        let st = GetWindowLongW(h, GWL_STYLE) as u32;
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        ex & WS_EX_TOOLWINDOW.0 == 0 && st & (WS_CAPTION.0 | WS_MINIMIZEBOX.0) != 0
+    }
+}
+/// o lugar da janela na tela (só enquanto ela está na tela de verdade)
+fn capa_lugar(c: &mut Capa) {
+    let mut r = RECT::default();
+    unsafe {
+        if !IsIconic(c.fg).as_bool() && GetWindowRect(c.fg, &mut r).is_ok() && r.left > -30000 && r.top > -30000 && r.right > r.left && r.bottom > r.top {
+            c.rect = r;
+        }
+    }
+}
+fn capa_esconde_ja(c: &mut Capa) {
+    unsafe {
+        let _ = KillTimer(c.wnd, T_CAPA);
+        let _ = ShowWindow(c.wnd, SW_HIDE);
+        if c.th != 0 {
+            let tp = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_VISIBLE, fVisible: false.into(), ..Default::default() };
+            let _ = DwmUpdateThumbnailProperties(c.th, &tp);
+        }
+    }
+}
+/// outra janela na frente: a miniatura passa a ser dela, e o lugar dela é acompanhado (só os avisos do programa dela)
+fn capa_frente(h: HWND) {
+    CAPA.with(|c| {
+        let c = &mut *c.borrow_mut();
+        if h == c.fg {
+            return;
+        }
+        unsafe {
+            if c.th != 0 {
+                capa_esconde_ja(c);
+                let _ = DwmUnregisterThumbnail(c.th);
+                c.th = 0;
+            }
+            if !c.loc.is_invalid() {
+                let _ = UnhookWinEvent(c.loc);
+                c.loc = HWINEVENTHOOK::default();
+            }
+            c.fg = HWND::default();
+            c.rect = RECT::default();
+            if !capa_elegivel(h) {
+                return;
+            }
+            let Ok(th) = DwmRegisterThumbnail(c.wnd, h) else { return };
+            c.th = th;
+            c.fg = h;
+            capa_lugar(c);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            c.loc = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(capa_evento), pid, 0, WINEVENT_OUTOFCONTEXT);
+        }
+    });
+}
+fn capa_mostra(h: HWND) {
+    CAPA.with(|c| {
+        let c = &mut *c.borrow_mut();
+        if h != c.fg || c.th == 0 || c.rect.right <= c.rect.left || !ligado() || GENIO_ALVO.load(std::sync::atomic::Ordering::Relaxed) == h.0 as isize {
+            return;
+        }
+        unsafe {
+            // só a parte dentro do monitor dela (a maximizada passa uns pixels para o monitor vizinho)
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(MonitorFromRect(&c.rect, MONITOR_DEFAULTTONEAREST), &mut mi);
+            let m = mi.rcMonitor;
+            let r = c.rect;
+            let v = RECT { left: r.left.max(m.left), top: r.top.max(m.top), right: r.right.min(m.right), bottom: r.bottom.min(m.bottom) };
+            if v.right <= v.left || v.bottom <= v.top {
+                return;
+            }
+            let tp = DWM_THUMBNAIL_PROPERTIES {
+                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
+                rcSource: RECT { left: v.left - r.left, top: v.top - r.top, right: v.right - r.left, bottom: v.bottom - r.top },
+                rcDestination: RECT { left: 0, top: 0, right: v.right - v.left, bottom: v.bottom - v.top },
+                fVisible: true.into(),
+                opacity: 255,
+                fSourceClientAreaOnly: false.into(),
+                ..Default::default()
+            };
+            let _ = DwmUpdateThumbnailProperties(c.th, &tp);
+            let _ = SetWindowPos(c.wnd, HWND_TOPMOST, v.left, v.top, v.right - v.left, v.bottom - v.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            // rede de segurança: se a interface não avisar, some sozinha
+            SetTimer(c.wnd, T_CAPA, 300, None);
+        }
+    });
+}
+unsafe extern "system" fn capa_evento(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
+    if obj != OBJID_WINDOW.0 {
+        return;
+    }
+    match ev {
+        EVENT_SYSTEM_FOREGROUND => capa_frente(h),
+        EVENT_SYSTEM_MINIMIZESTART => capa_mostra(h),
+        EVENT_OBJECT_LOCATIONCHANGE => CAPA.with(|c| {
+            let c = &mut *c.borrow_mut();
+            if h == c.fg {
+                capa_lugar(c);
+            }
+        }),
+        _ => {}
+    }
+}
+unsafe extern "system" fn capa_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
+    match m {
+        WM_CAPA_ESCONDE | WM_CAPA_ESCONDE_DEPOIS | WM_TIMER => {
+            if m == WM_CAPA_ESCONDE_DEPOIS {
+                let _ = DwmFlush(); // o gênio já foi entregue ao DWM: some no quadro seguinte, sem buraco entre os dois
+            }
+            CAPA.with(|c| capa_esconde_ja(&mut c.borrow_mut()));
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(h, m, w_, l),
+    }
+}
+fn capa_inicia(hi: HINSTANCE) {
+    if CAPA_WND.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+        return;
+    }
+    CAPA_WND.store(-1, std::sync::atomic::Ordering::Relaxed);
+    let hi = hi.0 as isize;
+    std::thread::spawn(move || unsafe {
+        let hi = HINSTANCE(hi as *mut _);
+        // o aviso precisa ser atendido antes do próximo quadro do DWM: a thread não pode esperar na fila
+        let _ = comum::windows::Win32::System::Threading::SetThreadPriority(comum::windows::Win32::System::Threading::GetCurrentThread(), comum::windows::Win32::System::Threading::THREAD_PRIORITY_TIME_CRITICAL);
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(capa_proc), hInstance: hi, lpszClassName: w!("ShellGenioCapa"), ..Default::default() });
+        let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT;
+        let Ok(wnd) = CreateWindowExW(ex, w!("ShellGenioCapa"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, hi, None) else {
+            return;
+        };
+        CAPA.with(|c| c.borrow_mut().wnd = wnd);
+        CAPA_WND.store(wnd.0 as isize, std::sync::atomic::Ordering::Relaxed);
+        let f = WINEVENT_OUTOFCONTEXT | shell::sem_proprio();
+        let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(capa_evento), 0, 0, f);
+        let _ = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, None, Some(capa_evento), 0, 0, f);
+        capa_frente(GetForegroundWindow());
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    });
+}
+/// a interface avisa a capa: `depois` = o gênio desta janela já está na tela (some no próximo quadro); senão, some já
+fn capa_esconde(depois: bool) {
+    let w_ = CAPA_WND.load(std::sync::atomic::Ordering::Relaxed);
+    if w_ > 0 {
+        unsafe {
+            let _ = PostMessageW(HWND(w_ as *mut _), if depois { WM_CAPA_ESCONDE_DEPOIS } else { WM_CAPA_ESCONDE }, WPARAM(0), LPARAM(0));
+        }
+    }
 }
 pub fn create(hi: HINSTANCE) -> bool {
     if LIGADO.load(std::sync::atomic::Ordering::Relaxed) {
@@ -1898,6 +2096,7 @@ pub fn create(hi: HINSTANCE) -> bool {
         LIGADO.store(true, std::sync::atomic::Ordering::Relaxed);
         st.hook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, None, Some(on_minimize), 0, 0, WINEVENT_OUTOFCONTEXT | shell::sem_proprio());
     }
+    capa_inicia(hi);
     log!("gênio: ligado (animação do Windows {})", if st.changed_anim { "desligada nesta sessão" } else { "já estava desligada" });
     true
 }
