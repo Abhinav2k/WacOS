@@ -259,6 +259,15 @@ struct Spr {
 }
 impl Spr {
     fn step(&mut self, dt_ms: f32, response: f32, damping: f32, eps: f32) -> bool {
+        if comum::liquido::ligado() {
+            // "Animações líquidas": a solução exata da mola do rust-glass (igual em qualquer taxa de quadros, interrompível)
+            let mut m = comum::liquido::Spring::new(self.x);
+            m.velocity = self.v;
+            let mexe = m.step_within(self.t, comum::liquido::Tuning::new(response, damping), dt_ms / 1000.0, eps);
+            self.x = m.value;
+            self.v = m.velocity;
+            return mexe;
+        }
         let wn = 6.283_185_3 / response;
         let (k, c) = (wn * wn, 4.0 * std::f32::consts::PI * damping / response);
         let mut left = dt_ms / 1000.0;
@@ -472,6 +481,9 @@ struct S {
     frame_at: f64,
     spring_kind: i32,
     w: Spr,
+    /// "Animações líquidas": a aceleração da largura suavizada (ThumbFlex do rust-glass): a ilha estica ao acelerar
+    /// e encolhe na altura, mantendo a área
+    estica: comum::liquido::Spring,
     h: Spr,
     rt: Spr,
     rb: Spr,
@@ -581,6 +593,7 @@ fn s() -> &'static mut S {
         frame_at: 0.0,
         spring_kind: 0,
         w: Spr::default(),
+        estica: comum::liquido::Spring::new(0.0),
         h: Spr::default(),
         rt: Spr::default(),
         rb: Spr::default(),
@@ -8318,7 +8331,14 @@ fn outline(p: RectF, rb: f32) -> Option<ID2D1PathGeometry> {
 }
 fn shape_rect() -> RectF {
     let st = s();
-    let (w, h, top) = (st.w.x.max(1.0), st.h.x.max(1.0), top_off());
+    let (mut w, mut h, top) = (st.w.x.max(1.0), st.h.x.max(1.0), top_off());
+    if comum::liquido::ligado() && !anim::reduce_motion() {
+        // o estique do rust-glass: amount × tanh(aceleração / at), a largura cresce e a altura cede (área igual)
+        let f = comum::liquido::ThumbFlex::THUMB;
+        let k = 1.0 + f.amount * ((st.estica.velocity / 1000.0) / (f.at * (h / 24.0).clamp(1.0, 3.0))).tanh();
+        w *= k;
+        h /= k;
+    }
     rf((wmax() - w) / 2.0, top, (wmax() + w) / 2.0, top + h)
 }
 /// o recorte da janela para a forma atual (px da janela)
@@ -8585,6 +8605,11 @@ fn frame() {
     }
     let mut moving = false;
     moving |= st.w.step(dt, resp, damp, 0.05);
+    if comum::liquido::ligado() && !anim::reduce_motion() {
+        moving |= st.estica.step_within(st.w.v, comum::liquido::ThumbFlex::THUMB.chase, dt / 1000.0, 0.5);
+    } else {
+        st.estica = comum::liquido::Spring::new(0.0);
+    }
     moving |= st.h.step(dt, resp, damp, 0.05);
     moving |= st.rt.step(dt, resp, damp, 0.05);
     moving |= st.rb.step(dt, resp, damp, 0.05);
