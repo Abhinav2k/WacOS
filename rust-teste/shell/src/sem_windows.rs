@@ -6,7 +6,9 @@
 //!  - esconder_telas_windows: a sugestão de janelas do encaixe (Snap Assist) e a barra do encaixe no alto da tela, a
 //!    Game Bar e a gravação em segundo plano (GameDVR), o botão dos Widgets, o Copilot (a política de usuário
 //!    documentada TurnOffWindowsCopilot e o botão), o Print Screen abrindo a Ferramenta de Captura (o PrtSc vai para a
-//!    nossa Captura de Tela pelo gancho do teclado). O aviso de reinício do Windows Update só tem políticas da máquina
+//!    nossa Captura de Tela pelo gancho do teclado). O Mixer de Volume do Windows (sndvol.exe) fecha ao aparecer e
+//!    abre o menu Som da barra de menus no lugar (sem a barra: Ajustes > Som; a página de som das Configurações já
+//!    vira Ajustes > Som pelo ajustes_no_lugar_windows). O aviso de reinício do Windows Update só tem políticas da máquina
 //!    (HKLM): fica de fora. Os Widgets também só têm política da máquina (Dsh\AllowNewsAndInterests): fica só o botão.
 //!  - crash_mac: Windows Error Reporting\DontShowUI=1, sem o "X parou de funcionar"; o Shell mostra o alerta do Mac
 //!    "X fechou inesperadamente." (falhas.rs).
@@ -14,7 +16,6 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
 use comum::windows::Win32::System::Registry::*;
 use comum::windows::Win32::UI::Accessibility::*;
@@ -133,7 +134,46 @@ pub fn sync() {
     }
 }
 
-/// na partida: aplica os valores
+// ---------------------------------------------------------------- o Mixer de Volume do Windows (sndvol.exe)
+
+static PIDS: Mutex<Option<HashMap<u32, bool>>> = Mutex::new(None);
+
+fn e_sndvol(pid: u32) -> bool {
+    let mut g = PIDS.lock().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_or_insert_with(HashMap::new);
+    if let Some(v) = m.get(&pid) {
+        return *v;
+    }
+    if m.len() > 256 {
+        m.clear();
+    }
+    let v = apps::exe_of_pid(pid).to_lowercase().ends_with("\\sndvol.exe");
+    m.insert(pid, v);
+    v
+}
+unsafe extern "system" fn ao_mostrar(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
+    if obj != OBJID_WINDOW.0 || child != 0 || h.0.is_null() || !ESCONDER.load(Ordering::Relaxed) || GetAncestor(h, GA_ROOT) != h || !GetWindow(h, GW_OWNER).unwrap_or_default().0.is_null() {
+        return;
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(h, Some(&mut pid));
+    if pid == 0 || !e_sndvol(pid) {
+        return;
+    }
+    // some já (não pisca) e fecha; o nosso menu Som abre no lugar (sem a barra de menus: Ajustes > Som)
+    let _ = SetWindowPos(h, None, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    let _ = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
+    log!("sem_windows: Mixer de Volume do Windows fechado; menu Som no lugar");
+    shell::na_interface(Box::new(|| match menubar::sound_icon() {
+        Some(r) if !som::is_open() => som::toggle(r),
+        Some(_) => {}
+        None => shell::open_settings("ms-settings:sound"),
+    }));
+}
+/// na partida: aplica os valores e vigia o Mixer de Volume
 pub fn iniciar() {
     sync();
+    unsafe {
+        let _ = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(ao_mostrar), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    }
 }
