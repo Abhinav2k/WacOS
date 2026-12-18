@@ -245,6 +245,8 @@ pub struct App {
     pub senha_pedido: Option<(String, String, String)>,
     /// o pedido esperando a foto da página (aba): o painel abre quando ela chega, para a página não sumir antes
     pub senha_espera: Option<(u32, (String, String, String))>,
+    /// o painel abriu sem a foto (ela não chegou a tempo): a página fica à vista, com um buraco onde está o painel
+    pub senha_sem_foto: bool,
     /// web app (Arquivo > Adicionar ao Dock, `--app <endereço>`): a janela só do site, sem abas nem campo; "" = normal
     pub app_web: String,
     /// as abas "sem grupo" desta janela enquanto ela mostra um grupo. Ficam na memória da janela: no arquivo
@@ -466,12 +468,15 @@ pub fn posicionar() {
 
 /// o painel de senha ou o zoom da aba estão por cima da página
 pub fn pagina_coberta() -> bool {
-    a().senha_pedido.is_some() || liq::senha_fechando() || liq::zoom_ativo()
+    (a().senha_pedido.is_some() && !a().senha_sem_foto) || liq::senha_fechando() || liq::zoom_ativo()
 }
 /// fecha o painel de senha (a forma volta para o campo com as animações líquidas)
 fn fechar_pedido_senha() {
     a().senha_pedido = None;
-    liq::senha_fechar(ui::ret_senha());
+    // sem a foto a página está à vista: fecha direto (a forma voltando ficaria atrás da página)
+    if !std::mem::take(&mut a().senha_sem_foto) {
+        liq::senha_fechar(ui::ret_senha());
+    }
     posicionar();
     invalidar();
 }
@@ -490,7 +495,7 @@ fn margem_borda() -> i32 {
 
 /// as janelas-filhas do WebView2 (a página) ganham o mesmo canto da janela por dentro do fio: sem isso, nos cantos de
 /// baixo a página cobria a borda e a curva ficava serrilhada
-fn recortar_paginas() {
+pub fn recortar_paginas() {
     let h = a().hwnd;
     if h.0.is_null() || app2d::modo_foto() {
         return;
@@ -500,21 +505,39 @@ fn recortar_paginas() {
         let mut wr = RECT::default();
         let _ = GetClientRect(h, &mut wr);
         let raio = ((ui::raio_janela() * sc()).round() as i32 - k).max(0);
+        // o painel de senha aberto sem a foto da página: um buraco nela, onde ele fica (px da janela)
+        let s_ = sc();
+        let buraco = if a().senha_pedido.is_some() && a().senha_sem_foto {
+            let r = ui::ret_senha();
+            (r.right > r.left).then(|| RECT { left: (r.left * s_) as i32, top: (r.top * s_) as i32, right: (r.right * s_).ceil() as i32, bottom: (r.bottom * s_).ceil() as i32 })
+        } else {
+            None
+        };
         let mut f = GetWindow(h, GW_CHILD).unwrap_or_default();
         while !f.0.is_null() {
             // só as do motor: o campo de endereço também é janela-filha (recortado, ele sumia)
             let mut cls = [0u16; 64];
             let n = GetClassNameW(f, &mut cls);
             if String::from_utf16_lossy(&cls[..n.max(0) as usize]).starts_with("Chrome_WidgetWin") {
-                if k == 0 {
+                if k == 0 && buraco.is_none() {
                     let _ = SetWindowRgn(f, None, true);
                 } else {
                     let mut cr = RECT::default();
                     let _ = GetWindowRect(f, &mut cr);
                     let mut pt0 = POINT { x: cr.left, y: cr.top };
                     let _ = ScreenToClient(h, &mut pt0);
-                    let rg = regiao_squircle(wr.right - 2 * k, wr.bottom - 2 * k, raio);
-                    let _ = OffsetRgn(rg, k - pt0.x, k - pt0.y);
+                    let rg = if k == 0 {
+                        CreateRectRgn(0, 0, cr.right - cr.left, cr.bottom - cr.top)
+                    } else {
+                        let rg = regiao_squircle(wr.right - 2 * k, wr.bottom - 2 * k, raio);
+                        let _ = OffsetRgn(rg, k - pt0.x, k - pt0.y);
+                        rg
+                    };
+                    if let Some(b) = buraco {
+                        let fura = CreateRectRgn(b.left - pt0.x, b.top - pt0.y, b.right - pt0.x, b.bottom - pt0.y);
+                        let _ = CombineRgn(rg, rg, fura, RGN_DIFF);
+                        let _ = DeleteObject(fura);
+                    }
                     let _ = SetWindowRgn(f, rg, true);
                 }
             }
@@ -964,7 +987,8 @@ pub fn comando(c: u16) {
             } else {
                 capturar_todas();
                 // Animações líquidas: a foto da página encolhe até o cartão dela na grade
-                if a().vista == Vista::Pagina && !a().cur().inicio {
+                // sem foto da aba, a troca é direta
+                if a().vista == Vista::Pagina && !a().cur().inicio && a().cur().miniatura.is_some() {
                     liq::zoom_fechar(a().cur().id, ui::layout().pagina);
                 }
                 ui::animar("vista", 220);
@@ -2200,6 +2224,10 @@ fn ao_evento(e: web::Ev) {
             a().bitmaps.remove(&(id, 1));
             // o painel de senha esperava esta foto
             if a().senha_espera.as_ref().is_some_and(|x| x.0 == id) {
+                unsafe {
+                    let _ = KillTimer(a().hwnd, 11);
+                }
+                a().senha_sem_foto = false;
                 a().senha_pedido = a().senha_espera.take().map(|x| x.1);
                 posicionar();
             }
@@ -2302,7 +2330,12 @@ fn ao_evento(e: web::Ev) {
                     let id = a().cur().id;
                     a().senha_espera = Some((id, (site, usuario, senha)));
                     web::capturar(id, &wv);
+                    // a foto não chegou em 300 ms (ou o motor falhou): abre mesmo assim, com a página à vista
+                    unsafe {
+                        SetTimer(a().hwnd, 11, 300, None);
+                    }
                 } else {
+                    a().senha_sem_foto = true;
                     a().senha_pedido = Some((site, usuario, senha));
                     posicionar();
                     invalidar();
@@ -2561,7 +2594,7 @@ fn clique(x: f32, y: f32, direito: bool, duplo: bool) {
             Acao::Aba(i) => {
                 if direito {
                     ui::menu_aba(i);
-                } else if a().vista == Vista::VisaoAbas && liq::ligado() && i < a().abas.len() {
+                } else if a().vista == Vista::VisaoAbas && liq::ligado() && i < a().abas.len() && a().abas[i].miniatura.is_some() {
                     // Animações líquidas: a foto da aba cresce do cartão até a página numa mola; a janela do motor
                     // só aparece quando ela assenta
                     liq::zoom_abrir(a().abas[i].id, r, r);
@@ -2732,6 +2765,16 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             WM_TIMER => {
+                if w_.0 == 11 {
+                    // o painel de senha esperou a foto da página e ela não veio: abre sem cobrir a página
+                    let _ = KillTimer(h, 11);
+                    if let Some((_, pedido)) = a().senha_espera.take() {
+                        a().senha_sem_foto = true;
+                        a().senha_pedido = Some(pedido);
+                        posicionar();
+                        invalidar();
+                    }
+                }
                 if w_.0 == 2 {
                     atualizar_downloads();
                 }
@@ -3090,6 +3133,7 @@ fn main() {
         app_web: arg_valor("--app").unwrap_or_default(),
         senha_pedido: None,
         senha_espera: None,
+        senha_sem_foto: false,
         sem_grupo: Vec::new(),
         fixadas_lidas: Vec::new(),
         rolagem_abas: 0.0,

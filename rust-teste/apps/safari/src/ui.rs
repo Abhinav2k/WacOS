@@ -1336,7 +1336,12 @@ fn painel_senha(l: &Layout) {
     let h = 150.0;
     let x0 = ((campo.left + campo.right) / 2.0 - w / 2.0).clamp(8.0, (l.w - w - 8.0).max(8.0));
     let cheio = rf(x0, campo.bottom + 8.0, x0 + w, campo.bottom + 8.0 + h);
+    // sem a foto da página o painel fica num buraco da janela do motor: refaz o buraco quando o lugar muda
+    let mudou = *RET_SENHA.get() != cheio;
     *RET_SENHA.get() = cheio;
+    if mudou && a().senha_sem_foto {
+        crate::recortar_paginas();
+    }
     let fundo = if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) };
     let (forma, raio, mostrar) = match crate::liq::surgir("senha", true, campo, cheio) {
         Some(q) => {
