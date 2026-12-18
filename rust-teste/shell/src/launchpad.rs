@@ -1794,15 +1794,19 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
     let tahoe = liquid::on();
     let leo_vazio = liquid::leopard() && st.query.is_empty();
     let rad = if tahoe { (sr.bottom - sr.top) / 2.0 } else { 7.0 * g.k };
+    // "Animações líquidas": o campo de busca e as categorias são vidro do rust-glass (as categorias com o toque)
+    let liq = tahoe && comum::liquido::ligado();
     if tahoe {
-        liquid::tile(&rt, sr, rad, true, 1.2);
+        if !(liq && comum::kit::vidro_liquido(&rt, sr, rad, true, comum::liquido::Material::REGULAR, false)) {
+            liquid::tile(&rt, sr, rad, true, 1.2);
+        }
         for (i, cr) in cat_rects(g).iter().enumerate() {
             let pr = (cr.bottom - cr.top) / 2.0;
             if i as i32 == st.cat {
                 br.SetColor(&col(1.0, 1.0, 1.0, 0.30));
                 dc.FillRoundedRectangle(&comum::rr(*cr, pr, pr), &br);
                 liquid::rim(&rt, *cr, pr, true, 0.9, 1.0, -1.0, -1.0);
-            } else {
+            } else if !(liq && comum::kit::vidro_liquido(&rt, *cr, pr, true, comum::liquido::Material::REGULAR, true)) {
                 liquid::tile(&rt, *cr, pr, true, 0.6);
             }
             let n = tr(CATS[i]);
