@@ -1530,3 +1530,4 @@
 { L"O atalho precisa ter de 1 a 32 caracteres, sem espaços.", L"缩写必须为 1 到 32 个字符，且不含空格。" },
 { L"O texto que entra no lugar do atalho.", L"用来代替缩写的文本。" },
 { L"Não foi possível salvar a lista.", L"无法存储列表。" },
+{ L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"关闭 Siri 后，聚焦搜索会恢复 macOS Tahoe 的样式：带放大镜的胶囊栏，没有麦克风，也不能向 Siri 提问。" },

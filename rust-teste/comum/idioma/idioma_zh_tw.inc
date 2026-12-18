@@ -3475,3 +3475,4 @@
 { L"O atalho precisa ter de 1 a 32 caracteres, sem espaços.", L"縮寫必須為 1 到 32 個字元，且不含空格。" },
 { L"O texto que entra no lugar do atalho.", L"用來取代縮寫的文字。" },
 { L"Não foi possível salvar a lista.", L"無法儲存列表。" },
+{ L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"關閉 Siri 後，Spotlight 會回到 macOS Tahoe 的樣式：有放大鏡的膠囊列，沒有麥克風，也不能向 Siri 提問。" },

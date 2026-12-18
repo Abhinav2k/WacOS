@@ -3102,3 +3102,4 @@
 { L"System 1: preto e branco, sem vidro e sem animações.", L"System 1: čiernobiely, bez skla a bez animácií." },
 { L"Mostrar o Dock", L"Zobraziť Dock" },
 { L"O Mac de 1984 não tinha Dock: os discos ficam na mesa e o Finder abre por eles. Ligado, o Dock volta em preto e branco.", L"Mac z roku 1984 nemal Dock: disky sú na ploche a Finder sa otvára cez ne. Po zapnutí sa Dock vráti v čiernobielom." },
+{ L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"Keď je Siri vypnutá, Spotlight sa vráti k štýlu macOS Tahoe: kapsula s lupou, bez mikrofónu a bez otázok pre Siri." },

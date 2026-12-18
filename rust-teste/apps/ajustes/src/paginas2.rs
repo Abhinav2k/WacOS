@@ -333,6 +333,10 @@ pub fn inteligencia() -> Page {
     });
     let mut rows = vec![rp];
     let mut nota = String::new();
+    if prov == 0 && crate::golden() {
+        // macOS 27: sem a Siri, o Spotlight volta à cápsula do macOS 26 (shell/src/spotlight.rs, mod liquid)
+        nota = tr("Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.");
+    }
     if prov > 0 {
         let pv = &provs[prov];
         if pv.fmt == siri::Formato::Cli {

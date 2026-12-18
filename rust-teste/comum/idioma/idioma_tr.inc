@@ -1545,3 +1545,4 @@
 { L"O atalho precisa ter de 1 a 32 caracteres, sem espaços.", L"Kısaltma 1 ile 32 karakter arasında ve boşluksuz olmalıdır." },
 { L"O texto que entra no lugar do atalho.", L"Kısaltmanın yerini alacak metin." },
 { L"Não foi possível salvar a lista.", L"Liste kaydedilemedi." },
+{ L"Com a Siri desligada, o Spotlight volta ao estilo do macOS Tahoe: a cápsula com a lupa, sem o microfone e sem perguntas à Siri.", L"Siri kapalıyken Spotlight, macOS Tahoe stiline döner: büyüteçli kapsül, mikrofon yok ve Siri'ye soru sorulamaz." },
