@@ -1387,3 +1387,7 @@
 { L"Só a tecla Windows", L"Windows key only" },
 { L"Com Só a tecla Windows, apertar a tecla Windows abre o Spotlight no lugar do Launchpad.", L"With Windows key only, pressing the Windows key opens Spotlight instead of Launchpad." },
 { L"Cache de miniaturas", L"Thumbnail Cache" },
+{ L"Pular como no Mac", L"Mac-style attention bounce" },
+{ L"O app que pede atenção pula 60 segundos e depois 3 segundos a cada minuto, até você abri-lo.", L"An app requesting attention bounces for 60 seconds, then 3 seconds every minute until you bring it to the front." },
+{ L"Ampliação com a curva do Mac", L"Mac-style magnification curve" },
+{ L"Usa o alcance e a curva da ampliação do Dock do macOS 27.", L"Uses the macOS 27 Dock magnification reach (3 icons) and half-sine falloff curve." },
