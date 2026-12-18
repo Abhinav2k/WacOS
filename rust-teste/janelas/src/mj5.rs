@@ -699,7 +699,15 @@ fn cria_fabricas() {
         if let Some(t) = &tf_s1 {
             centro(t);
         }
-        *FAB.get() = Some(Fab { d2d, dw, tf, tf_leo, tf_tool, tf_s1 });
+        let tf_integrada = cjk::format(&dw, "Segoe UI", DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, 12.0, "pt-br");
+        if let Some(t) = &tf_integrada {
+            let _ = t.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = t.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let trimming = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
+            let ellipsis = dw.CreateEllipsisTrimmingSign(t).ok();
+            let _ = t.SetTrimming(&trimming, ellipsis.as_ref());
+        }
+        *FAB.get() = Some(Fab { d2d, dw, tf, tf_integrada, tf_leo, tf_tool, tf_s1 });
     }
 }
 pub fn attach(h: HWND, mode: i32) {
@@ -728,6 +736,7 @@ pub fn attach(h: HWND, mode: i32) {
             return;
         }
         i.custom = mode == 2;
+        i.aceita_integrada = mode == 1 && !i.tool && !own_app() && unified_bar(h) == 0;
         i.recusa = i.custom; // só desenha sobre uma barra própria depois de medir espaço para os botões
         let phoenix = i.custom && jogos::discord_phoenix(&class_name(h), &exe_name());
         i.phoenix = phoenix;
