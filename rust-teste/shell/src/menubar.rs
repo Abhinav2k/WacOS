@@ -1986,7 +1986,17 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             || (k == Kind::Net && crate::wifi_barra::is_open());
         if lit || (bs().hits.len() as i32 - 1 == s().open && bar == s().open_bar) {
             // Sequoia: o fundo do nome do app e dos títulos de menu vai 16 além do texto (o item tem 11), como no Mac
-            let mais = if !liquid::on() && !leo && matches!(k, Kind::App | Kind::Menu) { MENU_FUNDO_EXTRA } else { 0.0 };
+            // e o dos símbolos da direita vai 12,5 além do desenho (o item tem 10 de cada lado), medido no macOS 15 na Central
+            // e no Espelhamento abertos
+            let mais = if liquid::on() || leo || s1 {
+                0.0
+            } else if matches!(k, Kind::App | Kind::Menu) {
+                MENU_FUNDO_EXTRA
+            } else if matches!(k, Kind::Logo | Kind::Clock) {
+                0.0
+            } else {
+                2.5
+            };
             highlight(rf(r.left - mais, r.top, r.right + mais, r.bottom));
         }
     };
