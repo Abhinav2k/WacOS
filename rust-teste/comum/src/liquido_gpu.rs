@@ -415,7 +415,10 @@ fn compilar(entrada: &str, perfil: &str) -> Result<Vec<u8>> {
         let m = LoadLibraryW(w!("d3dcompiler_47.dll")).ok()?;
         GetProcAddress(m, s!("D3DCompile")).map(|p| p as usize)
     });
-    let Some(f) = *f else { return Err(E_FAIL.into()) };
+    let Some(f) = *f else {
+        RECUSADO.with(|r| *r.borrow_mut() = Some("d3dcompiler_47.dll indisponível".into()));
+        return Err(E_FAIL.into());
+    };
     let comp: D3DCompileFn = unsafe { std::mem::transmute(f) };
     let e = std::ffi::CString::new(entrada).unwrap();
     let p = std::ffi::CString::new(perfil).unwrap();
@@ -423,7 +426,8 @@ fn compilar(entrada: &str, perfil: &str) -> Result<Vec<u8>> {
     let hr = unsafe { comp(HLSL.as_ptr() as *const _, HLSL.len(), s!("liquido.hlsl"), std::ptr::null(), std::ptr::null_mut(), PCSTR(e.as_ptr() as *const u8), PCSTR(p.as_ptr() as *const u8), 1 << 15, 0, &mut code, &mut err) };
     if hr.is_err() {
         let msg = err.map(|er| unsafe { String::from_utf8_lossy(std::slice::from_raw_parts(er.GetBufferPointer() as *const u8, er.GetBufferSize())).into_owned() }).unwrap_or_default();
-        ESTADO.with(|s| s.borrow_mut().erro = format!("{entrada}: {}", msg.trim()));
+        // (sem mexer no ESTADO: quem compila está dentro dele) o shader recusado não muda: desiste nesta sessão
+        RECUSADO.with(|r| *r.borrow_mut() = Some(format!("{entrada}: {}", msg.trim())));
         return Err(hr.into());
     }
     let code = code.ok_or(Error::from(E_FAIL))?;
@@ -470,6 +474,8 @@ struct Estado {
     medidas: Vec<(u64, f32, f32)>,
 }
 thread_local! {
+    /// o shader foi recusado pelo compilador (a mensagem)
+    static RECUSADO: RefCell<Option<String>> = const { RefCell::new(None) };
     /// a cor de baixo do fundo copiado (onde ele é transparente)
     static BASE: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
     static ESTADO: RefCell<Estado> = RefCell::new(Estado::default());
@@ -612,8 +618,13 @@ pub unsafe fn desenhar(dc: &ID2D1DeviceContext, v: &Vidro, mut fundo: Fundo, cha
             if e.erro.is_empty() {
                 e.erro = format!("{:08X} {}", er.code().0 as u32, er.message());
             }
-            // falha de dispositivo/textura: tenta de novo no próximo; o shader recusado não tenta mais
+            // falha de dispositivo/textura: quem chamou desenha o de sempre neste quadro e o próximo tenta de novo
+            // (só o shader recusado, em compilar, desiste de vez)
             if e.gpu.ps_vidro.is_none() {
+                e.gpu.dev = None;
+            }
+            if let Some(m) = RECUSADO.with(|r| r.borrow_mut().take()) {
+                e.erro = m;
                 e.gpu.falhou = true;
             }
         }

@@ -2300,12 +2300,41 @@ pub mod rg {
                     }
                 }
                 Camada::Lente(v) => {
-                    let _ = desenhar(dc, v, Fundo::Alvo, 0);
+                    if !desenhar(dc, v, Fundo::Alvo, 0) {
+                        botao_solido(dc, v);
+                    }
                 }
             }
         }
         dc.SetTransform(&old);
         ok
+    }
+    /// o vidro do shader falhou neste quadro: o trilho e o botão continuam (sólidos) por cima da peça de sempre
+    unsafe fn draw_camadas_resto(dc: &ID2D1DeviceContext, p: &Piece, ox: f32, oy: f32, px: f32) {
+        let mut old = comum::windows::Foundation::Numerics::Matrix3x2::default();
+        dc.GetTransform(&mut old);
+        dc.SetTransform(&comum::windows::Foundation::Numerics::Matrix3x2 { M11: px, M12: 0.0, M21: 0.0, M22: px, M31: ox, M32: oy });
+        for c in &p.camadas {
+            match c {
+                Camada::Vidro(..) => {}
+                Camada::Cheio(r, rad, cor) => {
+                    if let Ok(b) = dc.CreateSolidColorBrush(cor, None) {
+                        dc.FillRoundedRectangle(&rr(*r, *rad, *rad), &b);
+                    }
+                }
+                Camada::Lente(v) => botao_solido(dc, v),
+            }
+        }
+        dc.SetTransform(&old);
+    }
+    /// o botão do slider como um botão branco comum (sem o shader)
+    unsafe fn botao_solido(dc: &ID2D1DeviceContext, v: &comum::liquido::Vidro) {
+        let r = v.formas[0].rect;
+        let rad = (r.bottom - r.top).min(r.right - r.left) / 2.0;
+        let c = v.material.tint.map(|t| t.alpha(1.0).d2d()).unwrap_or(col(1.0, 1.0, 1.0, 1.0));
+        if let Ok(b) = dc.CreateSolidColorBrush(&c, None) {
+            dc.FillRoundedRectangle(&rr(r, rad, rad), &b);
+        }
     }
 
     unsafe fn draw_piece_and_lentes(dc: &ID2D1DeviceContext, e: &Entry, ox: f32, oy: f32, wx: f32, wy: f32, px: f32, cromatico: i32) {
@@ -2449,6 +2478,9 @@ pub mod rg {
                     std::mem::ManuallyDrop::into_inner(lp.geometricMask);
                     draw_piece(&dc, ox + p.r.left, oy + p.r.top, wx + p.r.left, wy + p.r.top, pw, ph, p.radius, px, e.piece_tint, true, e.piece_frost, p.piso);
                     dc.PopLayer();
+                    if liquido && !p.camadas.is_empty() {
+                        draw_camadas_resto(&dc, p, ox, oy, px);
+                    }
                 }
             }
             let _ = si.EndDraw();

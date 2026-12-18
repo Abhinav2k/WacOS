@@ -45,7 +45,15 @@ pub fn terminar() {
         if let Some(dc) = dc {
             for v in f.iter() {
                 unsafe {
-                    comum::liquido_gpu::desenhar(&dc, v, comum::liquido_gpu::Fundo::Alvo, 0);
+                    if !comum::liquido_gpu::desenhar(&dc, v, comum::liquido_gpu::Fundo::Alvo, 0) {
+                        // o shader falhou neste quadro: o botão sólido de sempre, nunca sem botão
+                        let r = v.formas[0].rect;
+                        let rad = (r.bottom - r.top).min(r.right - r.left) / 2.0;
+                        let c = v.material.tint.map(|t| t.alpha(1.0).d2d()).unwrap_or(comum::col(1.0, 1.0, 1.0, 1.0));
+                        if let Ok(b) = dc.CreateSolidColorBrush(&c, None) {
+                            dc.FillRoundedRectangle(&comum::rr(r, rad, rad), &b);
+                        }
+                    }
                 }
             }
         }
