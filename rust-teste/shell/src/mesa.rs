@@ -4491,7 +4491,9 @@ fn create_desk() {
         for (r, primary_) in monitor_rects() {
             let (ww, hh) = (r.right - r.left, r.bottom - r.top);
             let mut m = Mon { r, primary: primary_, ..Default::default() };
-            m.h = CreateWindowExW(WS_EX_TOOLWINDOW, DESK_CLASS, w!("Mesa"), WS_POPUP | WS_CLIPCHILDREN, r.left, r.top, ww, hh, None, None, st.hi, None).unwrap_or_default();
+            // issue #282: sem título, a mesa não aparece na lista "Janela" do compartilhar tela dos navegadores (o WebRTC pula
+            // janelas sem título); ninguém a procura pelo título (FindWindow só pela classe)
+            m.h = CreateWindowExW(WS_EX_TOOLWINDOW, DESK_CLASS, w!(""), WS_POPUP | WS_CLIPCHILDREN, r.left, r.top, ww, hh, None, None, st.hi, None).unwrap_or_default();
             m.wall_dc = CreateCompatibleDC(screen);
             m.buf_dc = CreateCompatibleDC(screen);
             let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: ww, biHeight: -hh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
