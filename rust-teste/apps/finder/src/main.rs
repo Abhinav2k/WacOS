@@ -27,6 +27,7 @@ mod desenho;
 mod drop;
 mod escolher;
 mod estado;
+mod nuvem;
 mod info;
 mod lateral;
 mod media;
@@ -2293,10 +2294,10 @@ unsafe fn on_wheel(h: HWND, w: WPARAM, l: LPARAM) {
 }
 unsafe fn on_timer(h: HWND, id: usize) {
     match id {
+        nuvem::TIMER => nuvem::tick(),
         T_ZIP => {
-            if zipar::progresso().is_none() {
-                let _ = KillTimer(h, T_ZIP);
-            }
+            // Uma pasta na nuvem pode demorar a responder antes do primeiro byte.
+            // WM_APP_ZIPDONE encerra o timer ao terminar a tarefa.
             invalidate();
         }
         T_DRIVES => {

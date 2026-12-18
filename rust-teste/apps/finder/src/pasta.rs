@@ -466,6 +466,7 @@ pub fn read_entries(folder: &str) -> Vec<Entry> {
                 if !skip {
                     let mut e = Entry {
                         path: join(folder, &name),
+                        placeholder_nuvem: at & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 && crate::nuvem::tag_cloud(fd.dwReserved0),
                         dir: at & FILE_ATTRIBUTE_DIRECTORY.0 != 0,
                         hidden,
                         mtime: ft(&fd.ftLastWriteTime),

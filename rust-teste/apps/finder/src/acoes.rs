@@ -257,31 +257,49 @@ pub fn launch_archive(mode: &str, paths: &[String]) -> bool {
 pub fn is_zip(p: &str) -> bool {
     ext_lower(p) == ".zip" && !is_dir(p)
 }
-/// expande um .zip ao lado (pasta "x", ou o item único do topo); devolve o caminho criado. Bloqueia (tar.exe)
+/// O menu "Expandir aqui" e a abertura pela linha de comando mantêm o item único.
 pub fn expand_one(z: &str) -> Option<String> {
+    extract_next_to(z, false)
+}
+
+fn extract_next_to(z: &str, always_folder: bool) -> Option<String> {
     unsafe {
         let sys = std::env::var("SystemRoot").unwrap_or("C:\\Windows".into()) + "\\System32";
         let folder = parent(z);
         let (stem, _) = stem_of(&file_name(z));
-        let tmp = join(&folder, &format!(".{stem}.expandindo-{}", GetCurrentProcessId()));
-        let _ = std::fs::remove_dir_all(&tmp);
+        // Nunca apagar uma pasta preexistente. Outra janela pode estar extraindo o mesmo ZIP.
+        let id = CoCreateGuid().ok()?;
+        // O Dropbox trata o prefixo .~ como temporário. Assim só começa a
+        // sincronizar os arquivos após a troca para o nome definitivo.
+        let tmp = join(&folder, &format!(".~expandindo-{id:?}"));
         std::fs::create_dir(&tmp).ok()?;
         // GitLab #11: pelo zip do próprio Finder (o tar.exe caía com emoji no nome); o tar fica de reserva
         let code = match crate::zipar::extrai(z, &tmp) {
             Ok(()) => 0,
-            Err(_) if crate::zipar::cancelado() => {
+            Err(_) if always_folder || crate::zipar::cancelado() => {
                 let _ = std::fs::remove_dir_all(&tmp);
-                return None; // a pessoa cancelou: não tenta de novo pelo tar.exe
+                return None;
             }
             Err(e) => {
                 eprintln!("finder: expandir pelo zip falhou ({e}); tenta o tar.exe");
                 let _ = std::fs::remove_dir_all(&tmp);
-                let _ = std::fs::create_dir(&tmp);
+                std::fs::create_dir(&tmp).ok()?;
                 run_hidden(&format!("\"{sys}\\tar.exe\" -x -f \"{z}\" -C \"{tmp}\""))
             }
         };
         let itens: Vec<std::fs::DirEntry> = std::fs::read_dir(&tmp).map(|r| r.flatten().collect()).unwrap_or_default();
         if code != 0 || itens.is_empty() {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return None;
+        }
+        if always_folder {
+            // Publicar só depois da extração completa, sem substituir um destino criado em paralelo.
+            let stem = stem.trim_end_matches([' ', '.']);
+            let stem = if stem.is_empty() { "ZIP" } else { stem };
+            let d = join(&folder, &free_name(&folder, stem, ""));
+            if rename_no_replace(&tmp, &d).is_ok() {
+                return Some(d);
+            }
             let _ = std::fs::remove_dir_all(&tmp);
             return None;
         }
@@ -299,7 +317,7 @@ pub fn expand_one(z: &str) -> Option<String> {
         };
         match destino {
             Ok(d) => Some(d),
-            Err(_) => {
+            Err(_e) => {
                 let _ = std::fs::remove_dir_all(&tmp);
                 None
             }
@@ -311,6 +329,10 @@ pub fn expand_one(z: &str) -> Option<String> {
 /// ao lado (nada pela metade fica com o nome final) e sem as janelas de progresso que travavam (WinRAR, Explorador).
 fn expand_items(paths: &[String]) {
     let zips: Vec<String> = paths.iter().filter(|p| is_zip(p)).cloned().collect();
+    expand_async(zips, false);
+}
+
+fn expand_async(zips: Vec<String>, always_folder: bool) {
     if zips.is_empty() {
         return;
     }
@@ -321,7 +343,7 @@ fn expand_items(paths: &[String]) {
         let mut ultimo = String::new();
         let mut ok = true;
         for z in &zips {
-            match expand_one(z) {
+            match extract_next_to(z, always_folder) {
                 Some(d) => ultimo = d,
                 None => ok = false,
             }

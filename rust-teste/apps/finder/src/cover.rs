@@ -109,6 +109,9 @@ pub unsafe fn draw_list_rows(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Sol
     let (mut n, mut last_bottom) = (0, 0.0);
     let active = s().win_active;
     let rows = s().rows.clone();
+    let items = &s().items;
+    crate::nuvem::linhas(rows.iter().filter(|r| r.item >= 0 && r.y + r.h + dy >= c.top && r.y + dy <= c.bottom)
+        .map(|r| &items[r.item as usize]));
     for row in &rows {
         last_bottom = row.y + row.h;
         if row.y + row.h + dy < (if items_scene() { 0.0 } else { c.top }) || row.y + dy > c.bottom {
@@ -156,6 +159,12 @@ pub unsafe fn draw_list_rows(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Sol
         if i as i32 != s().rename_idx {
             let mut lr = to_view(label_doc(i));
             let dots = tag_dots_width(e.tags);
+            if let Some(status) = crate::nuvem::estado(&e.path) {
+                if lr.right - lr.left > dots + 34.0 {
+                    draw_sync(rt, b, status, lr.right - 6.0, (top + bottom) / 2.0);
+                    lr.right -= 18.0;
+                }
+            }
             if dots > 0.0 {
                 lr.right -= dots + 8.0;
             }
