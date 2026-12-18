@@ -2339,6 +2339,11 @@ pub mod rg {
 
     unsafe fn draw_piece_and_lentes(dc: &ID2D1DeviceContext, e: &Entry, ox: f32, oy: f32, wx: f32, wy: f32, px: f32, cromatico: i32) {
         draw_piece(dc, ox, oy, wx, wy, e.w, e.h, e.radius, px, e.tint_in, false, 0.0, 0.0);
+        draw_lentes(dc, e, ox, oy, wx, wy, px, cromatico);
+    }
+    /// as lentes dos ícones de vidro (Dock, Transparente/Tingido) por cima do vidro da janela
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn draw_lentes(dc: &ID2D1DeviceContext, e: &Entry, ox: f32, oy: f32, wx: f32, wy: f32, px: f32, cromatico: i32) {
         // ícones de vidro (Dock, estilo Transparente/Tingido): uma lente do shader atrás de cada um, lendo a
         // mesma tela de fundo, com a borda mais grossa que a do Dock (peça pequena e funda, como no macOS 26)
         if !e.lentes.is_empty() && gpu::ligado() {
@@ -2481,6 +2486,10 @@ pub mod rg {
                     if liquido && !p.camadas.is_empty() {
                         draw_camadas_resto(&dc, p, ox, oy, px);
                     }
+                }
+                // os ícones de vidro também por cima das peças (o Dock com as animações líquidas)
+                if !e.lentes.is_empty() {
+                    draw_lentes(&dc, e, ox, oy, wx, wy, px, cromatico);
                 }
             }
             let _ = si.EndDraw();
