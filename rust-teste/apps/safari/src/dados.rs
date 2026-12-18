@@ -12,7 +12,7 @@ pub fn pasta() -> PathBuf {
 /// o perfil em uso: favoritos, histórico, Lista de Leitura, abas fixadas, sessão, privacidade e o vínculo com o
 /// Chrome são de cada perfil (o "Personal" fica na raiz, como antes; os outros em perfis\<nome>)
 static PERFIL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-const DO_PERFIL: &[&str] = &["ext_verificado.txt", "grupos.txt", "abas_sem_grupo.txt", "permissoes.txt", "zoom_sites.txt", "leitor_sites.txt", "favoritos.txt", "leitura.txt", "historico.txt", "fixadas.txt", "sessao.txt", "privacidade.txt", "chrome.txt", "extensoes.txt", "extensoes_pendentes.txt", "extensoes_ocultas.txt"];
+const DO_PERFIL: &[&str] = &["ext_verificado.txt", "grupos.txt", "abas_sem_grupo.txt", "permissoes.txt", "zoom_sites.txt", "leitor_sites.txt", "favoritos.txt", "leitura.txt", "historico.txt", "fixadas.txt", "sessao.txt", "privacidade.txt", "chrome.txt", "extensoes.txt", "extensoes_pendentes.txt", "extensoes_ocultas.txt", "senhas_nunca.txt", "senhas_apagadas.txt"];
 
 pub fn usar_perfil(p: &str) {
     *PERFIL.lock().unwrap() = p.to_string();
@@ -947,6 +947,29 @@ pub fn grupos() -> Vec<(String, Vec<String>)> {
 }
 pub fn salvar_grupos(v: &[(String, Vec<String>)]) {
     gravar("grupos.txt", &v.iter().map(|(n, us)| std::iter::once(limpa(n)).chain(us.iter().map(|u| limpa(u))).collect::<Vec<_>>().join("\t")).collect::<Vec<_>>());
+}
+
+/// Senhas: os sites em que o usuário pediu para nunca salvar
+pub fn senha_nunca(site: &str) -> bool {
+    ler("senhas_nunca.txt").iter().any(|x| x == site)
+}
+pub fn marcar_senha_nunca(site: &str) {
+    let mut v = ler("senhas_nunca.txt");
+    if !v.iter().any(|x| x == site) {
+        v.push(limpa(site));
+        gravar("senhas_nunca.txt", &v);
+    }
+}
+/// as senhas apagadas neste PC (ids): a sincronização não as traz de volta de outro PC
+pub fn senhas_apagadas() -> Vec<String> {
+    ler("senhas_apagadas.txt").into_iter().filter(|x| !x.trim().is_empty()).collect()
+}
+pub fn anotar_senha_apagada(id: &str) {
+    let mut v = senhas_apagadas();
+    if !v.iter().any(|x| x == id) {
+        v.push(limpa(id));
+        gravar("senhas_apagadas.txt", &v);
+    }
 }
 
 /// quando as extensões foram conferidas na loja pela última vez

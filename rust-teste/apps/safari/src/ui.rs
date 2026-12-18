@@ -1959,11 +1959,41 @@ fn ajustes(p: RectF) {
                 &t("Passwords"),
                 &[
                     ln(t("Offer to save passwords"), b(aj.autofill_senhas), 32),
-                    ln(t("Remove all saved passwords"), format!("!{}", t("Remove All…")), 34),
+                    ln(t("Import passwords from a CSV file (Chrome, Edge, Firefox)"), format!("!{}", t("Import…")), 43),
                     ln(t("Remove all AutoFill data"), format!("!{}", t("Remove All…")), 35),
                 ],
             );
-            nota(&mut y, &t("Saved passwords are kept by the web engine for this profile, filled in on the sign-in page. Passwords from Chrome can't be imported: Chrome encrypts them for itself."));
+            // a lista: só depois do Windows Hello (ou da senha da conta), por 5 minutos
+            if crate::senhas::aberta() {
+                let v = crate::senhas::lista_ordenada();
+                let mut linhas: Vec<Linha> = v
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        let i = i as u16;
+                        let mostra = crate::senhas::mostrando(&s.id);
+                        let sub = format!("{} — {}", if s.usuario.is_empty() { "—".to_string() } else { s.usuario.clone() }, if mostra { s.senha.clone() } else { "••••••••".to_string() });
+                        Linha {
+                            rot: s.site.clone(),
+                            sub,
+                            icone: None,
+                            ctls: vec![
+                                (format!("!{}", t("Delete")), 16000 + i),
+                                (format!("!{}", t("Edit…")), 14000 + i),
+                                (format!("!{}", if mostra { t("Hide") } else { t("Show") }), 12000 + i),
+                                (format!("!{}", t("Copy")), 10000 + i),
+                            ],
+                        }
+                    })
+                    .collect();
+                if linhas.is_empty() {
+                    linhas.push(ln(t("No saved passwords."), String::new(), 0));
+                }
+                caixa(&mut y, &t("Saved Passwords"), &linhas);
+            } else {
+                caixa(&mut y, &t("Saved Passwords"), &[ln(t("Unlock with Windows Hello to see your passwords."), format!("!{}", t("Unlock…")), 42)]);
+            }
+            nota(&mut y, &t("Safari keeps passwords encrypted for your Windows account and fills them in on the sign-in page. To bring passwords from Chrome, export them in Chrome (Settings > Passwords > Export) and import the CSV file here."));
         }
         10 => {
             caixa(
@@ -2026,6 +2056,19 @@ fn ajustes(p: RectF) {
 }
 
 pub fn mudar_ajuste(k: u16, r: RectF) {
+    // Senhas: os botões da lista (copiar, mostrar, editar, apagar) e o desbloqueio
+    if k >= 10000 {
+        crate::senhas::acao_ajustes(k, r);
+        return;
+    }
+    if k == 42 {
+        crate::senhas::desbloquear(r);
+        return;
+    }
+    if k == 43 {
+        crate::senhas::escolher_csv();
+        return;
+    }
     let aj = &mut a().ajustes;
     match k {
         0 => {

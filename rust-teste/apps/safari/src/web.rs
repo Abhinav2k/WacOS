@@ -48,6 +48,10 @@ pub enum Ev {
     ExtAtualizada(String, String, String),
     /// a sincronização com o Chrome terminou (favoritos, visitas, extensões novos)
     Sincronizado(Box<crate::chrome::Lido>),
+    /// a página enviou um formulário com senha: (site, usuário, senha)
+    SalvarSenha(String, String, String),
+    /// a resposta do Windows Hello (None: sem Hello) e onde fica o botão (para o campo da senha da conta)
+    Desbloqueio(Option<bool>, f32, f32, f32, f32),
 }
 
 /// um item do menu do motor (lido no evento; o menu abre depois, fora dele)
@@ -292,13 +296,39 @@ fn configurar(id: u32, ctl: ICoreWebView2Controller) {
             let js = wz(BORDA_JS);
             let _ = wv.AddScriptToExecuteOnDocumentCreated(pc(&js), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))));
         }
+        // Senhas: o formulário enviado avisa o Safari (o cofre pergunta se guarda)
+        if !a().privado {
+            let js = wz(crate::senhas::CAPTURA_JS);
+            let _ = wv.AddScriptToExecuteOnDocumentCreated(pc(&js), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))));
+        }
+        // as mensagens dos scripts do Safari na página (chrome.webview.postMessage com {"sf": ...})
+        let mut tk0 = EventRegistrationToken::default();
+        let _ = wv.add_WebMessageReceived(
+            &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let origem = texto_de(|p| args.Source(p));
+                let txt = texto_de(|p| args.TryGetWebMessageAsString(p));
+                if txt.len() > 64 * 1024 {
+                    return Ok(());
+                }
+                if let Ok(j) = serde_json::from_str::<serde_json::Value>(&txt) {
+                    match j.get("sf").and_then(|v| v.as_str()) {
+                        Some("senha") => crate::senhas::mensagem(&origem, &j),
+                        _ => {}
+                    }
+                }
+                Ok(())
+            })),
+            &mut tk0,
+        );
         if let Ok(st) = wv.Settings() {
             let _ = st.SetIsStatusBarEnabled(true);
             let _ = st.SetAreDevToolsEnabled(true);
             let _ = st.SetIsZoomControlEnabled(true);
             if let Ok(s4) = st.cast::<ICoreWebView2Settings4>() {
                 // AutoPreenchimento: senhas e formulários (guardados no perfil do Chromium; Ajustes > Preenchimento)
-                let _ = s4.SetIsPasswordAutosaveEnabled(a().ajustes.autofill_senhas);
+                // as senhas ficam com o cofre do Safari (senhas.rs): o balão do motor competiria com a pergunta dele
+                let _ = s4.SetIsPasswordAutosaveEnabled(false);
                 let _ = s4.SetIsGeneralAutofillEnabled(a().ajustes.autofill_geral);
             }
             let _ = st.SetIsScriptEnabled(a().ajustes.javascript);
@@ -945,7 +975,7 @@ pub fn aplicar_seguranca() {
             if let Ok(st) = wv.Settings() {
                 let _ = st.SetIsScriptEnabled(a().ajustes.javascript);
                 if let Ok(s4) = st.cast::<ICoreWebView2Settings4>() {
-                    let _ = s4.SetIsPasswordAutosaveEnabled(a().ajustes.autofill_senhas);
+                    let _ = s4.SetIsPasswordAutosaveEnabled(false);
                     let _ = s4.SetIsGeneralAutofillEnabled(a().ajustes.autofill_geral);
                 }
             }

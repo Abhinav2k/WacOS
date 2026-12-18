@@ -10,6 +10,7 @@ mod chrome;
 mod dados;
 mod extensoes;
 mod padrao;
+mod senhas;
 mod texto;
 mod ui;
 mod web;
@@ -1176,6 +1177,12 @@ pub fn comando(c: u16) {
             a().chrome_perfis = chrome::perfis();
             ui::animar("vista", 200);
             a().vista = if a().vista == Vista::Ajustes { Vista::Pagina } else { Vista::Ajustes };
+            // sair dos Ajustes tranca a lista de senhas de novo; abrir lê o cofre de novo (outra janela pode ter mudado)
+            if a().vista != Vista::Ajustes {
+                senhas::trancar();
+            } else {
+                senhas::esquecer_cache();
+            }
             a().rolagem = 0.0;
             posicionar();
             invalidar();
@@ -1972,6 +1979,10 @@ fn ao_evento(e: web::Ev) {
         Ev::Concluido(id, _ok) => {
             medir("página carregada");
             guardar_sessao_viva();
+            // Senhas: o site tem usuário e senha guardados? preenche
+            if let Some((wv, url)) = a().aba(id).and_then(|t| t.wv.clone().map(|w| (w, t.url.clone()))) {
+                senhas::preencher(&wv, &url);
+            }
             // teste: --testar-sugestao abre o campo, escreve "git" e clica na 1ª sugestão (timer 7)
             if tem_arg("--testar-sugestao") {
                 static FEITO2: std::sync::Once = std::sync::Once::new();
@@ -2167,6 +2178,8 @@ fn ao_evento(e: web::Ev) {
             let _ = pd.adiar.Complete();
             invalidar();
         },
+        Ev::SalvarSenha(site, usuario, senha) => senhas::perguntar_salvar(&site, &usuario, &senha),
+        Ev::Desbloqueio(ok, l_, t_, r_, b_) => senhas::resposta_desbloqueio(ok, rf(l_, t_, r_, b_)),
         Ev::Sincronizado(l) => {
             let r = chrome::aplicar_sincronizacao(&l);
             a().favoritos = dados::favoritos();
