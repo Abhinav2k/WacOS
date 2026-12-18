@@ -279,6 +279,12 @@ fn posta_vol_fora(w: usize) {
 /// Windows. Por ~1,2 s esconde o aviso de volume do Windows 11: a janela XamlExplorerHostIslandWindow pequena, visível,
 /// centrada na parte de baixo de um monitor (o Iniciar, a Central de Ações e as notificações são maiores ou ficam fora).
 pub(crate) fn esconde_osd_windows() {
+    esconde_osd_windows_por(30);
+}
+/// `vezes` × 40 ms procurando o aviso do Windows. O do brilho pede mais tempo: a tecla do brilho não passa pelo gancho
+/// de teclado (é do controlador do laptop), então quem avisa é o evento do WMI, que pode chegar bem antes de o Windows
+/// mostrar o aviso dele; em 1,2 s a ronda já tinha terminado e os dois avisos ficavam na tela (Austin [GD], 25H2)
+pub(crate) fn esconde_osd_windows_por(vezes: u32) {
     static RODANDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if RODANDO.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
@@ -321,7 +327,7 @@ pub(crate) fn esconde_osd_windows() {
             }
             TRUE
         }
-        for _ in 0..30 {
+        for _ in 0..vezes {
             unsafe {
                 let _ = EnumWindows(Some(cb), LPARAM(0));
             }
@@ -1452,8 +1458,9 @@ unsafe extern "system" fn hud_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             // (ilha_volume), o brilho vai para ela, como o volume: nunca os dois avisos ao mesmo tempo
             let pct = (w_.0 as i32).clamp(0, 100);
             // issue #90: o aviso de brilho do Windows aparecia junto com o nosso; é o mesmo do volume, escondido pelo
-            // mesmo caminho. Se a Ilha mostrar o brilho, a chamada dela é a segunda e não faz nada (RODANDO)
-            esconde_osd_windows();
+            // mesmo caminho. Se a Ilha mostrar o brilho, a chamada dela é a segunda e não faz nada (RODANDO).
+            // A ronda é mais longa que a do volume: o evento do WMI pode chegar antes de o aviso do Windows abrir
+            esconde_osd_windows_por(75);
             if ilha::on() && shell::setting("ilha_volume", "1") != "0" {
                 ilha::brilho(pct);
                 return LRESULT(0);
