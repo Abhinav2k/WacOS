@@ -176,6 +176,44 @@ float3 sample_wide(float2 p, float r) {
     else res = bicubic(q / G0.zw, lod);
     return res;
 }
+float4 bicubic4(float2 uv, float lod) {
+    uint w, h, nl;
+    T0.GetDimensions((uint)lod, w, h, nl);
+    float2 dim = float2(w, h);
+    float2 x = uv * dim - 0.5;
+    float2 f = frac(x);
+    float2 i = floor(x);
+    float2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    float2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    float2 w3 = f * f * f / 6.0;
+    float2 w2 = 1.0 - w0 - w1 - w3;
+    float2 g0 = w0 + w1;
+    float2 g1 = w2 + w3;
+    float2 h0 = (i - 0.5 + w1 / g0) / dim;
+    float2 h1 = (i + 1.5 + w3 / g1) / dim;
+    float4 a = T0.SampleLevel(S0, float2(h0.x, h0.y), lod);
+    float4 b = T0.SampleLevel(S0, float2(h1.x, h0.y), lod);
+    float4 c = T0.SampleLevel(S0, float2(h0.x, h1.y), lod);
+    float4 d = T0.SampleLevel(S0, float2(h1.x, h1.y), lod);
+    return lerp(lerp(d, c, g0.x), lerp(b, a, g0.x), g0.y);
+}
+// sample_bg com o alfa: a camada transparente (o conteúdo de um menu) desfocada sem virar preto
+float4 sample_bg4(float2 p, float r) {
+    float2 q = clamp(p, 0.5, G0.xy - 0.5);
+    float2 uv = q / G0.zw;
+    float4 res;
+    if (r < 0.35) {
+        res = T0.SampleLevel(S0, uv, 0.0);
+    } else {
+        float lod = clamp(log2(1.0 + r * 0.75), 0.0, 5.0);
+        float l0 = floor(lod);
+        float4 a = bicubic4(uv, l0);
+        float4 first = a;
+        if (l0 < 0.5) first = T0.SampleLevel(S0, uv, 0.0);
+        res = (lod - l0 < 0.02) ? a : lerp(first, bicubic4(uv, min(l0 + 1.0, 5.0)), lod - l0);
+    }
+    return res;
+}
 float3 vibrance(float3 c, float s) { return max(lerp(luma(c).xxx, c, s), 0.0); }
 
 float4 shade(float2 p) {
@@ -301,6 +339,12 @@ float4 shade(float2 p) {
 // o vidro: saída em G2.z (1 = pixel cheio, 2 = meia resolução do miolo)
 float4 ps_vidro(V i) : SV_Target {
     float2 p = G2.xy + i.pos.xy * G2.z;
+    if (conta.y > 0.5) {
+        // forming_blur numa camada transparente: o desfocado no lugar do nítido, pela cobertura e pela presença
+        float a = edge_aa(field_d(conta.w, p)) * smoothstep(0.0, 0.25, disp.w);
+        float4 o = T0.SampleLevel(S0, clamp(p, 0.5, G0.xy - 0.5) / G0.zw, 0.0);
+        return lerp(o, sample_bg4(p, disp.y), a) * clip_coverage(clipr, p);
+    }
     if (G2.z < 1.5 && interior.z > interior.x && p.x > interior.x && p.y > interior.y && p.x < interior.z && p.y < interior.w) {
         // o miolo desenhado em meia resolução, ampliado (o filtro bilinear do rust-glass)
         return T1.SampleLevel(S0, (p - interior.xy + 2.0) / (2.0 * G3.xy), 0) * clip_coverage(clipr, p);
@@ -313,6 +357,7 @@ float4 ps_copia(V i) : SV_Target {
     float2 q = clamp(i.pos.xy, G2.xy + 0.5, G3.xy - 0.5);
     // G1.rgb: a cor de baixo onde o fundo é transparente (pré-multiplicado por cima dela)
     float4 c = T0.SampleLevel(S0, q * G3.zw, 0);
+    if (G2.w > 0.5) return c; // camada: mantém o alfa
     return float4(c.rgb + G1.rgb * (1.0 - c.a), 1);
 }
 // blur.wgsl fs: o filtro tenda (G3.xy = 1/tamanho do destino)
@@ -690,7 +735,7 @@ unsafe fn desenhar_em(e: &mut Estado, dc: &ID2D1DeviceContext, inst: &mut Inst, 
     ctx.PSSetSamplers(0, Some(&[g.samp.clone()]));
     ctx.PSSetConstantBuffers(0, Some(&[g.cb.clone()]));
     let mut k = Consts { inst: *inst, g0: [0.0; 4], g1: [0.0; 4], g2: [0.0; 4], g3: [0.0; 4] };
-    k.g2 = [valido[0], valido[1], 0.0, 0.0];
+    k.g2 = [valido[0], valido[1], 0.0, inst.conta[1]];
     let base = BASE.with(|b| b.get());
     k.g1 = [base[0], base[1], base[2], 1.0];
     k.g3 = [valido[2], valido[3], 1.0 / fw as f32, 1.0 / fh as f32];
@@ -721,7 +766,7 @@ unsafe fn desenhar_em(e: &mut Estado, dc: &ID2D1DeviceContext, inst: &mut Inst, 
     i2.brilho[1] -= y0;
     // o miolo em meia resolução (rust-glass `interior`): uma forma só, desfoque grande, e sobra lugar
     let mut meia = false;
-    if i2.conta[0] as usize == 1 && i2.disp[1] >= HALF_BLUR * s && i2.disp[3] > 0.0 {
+    if i2.conta[0] as usize == 1 && i2.conta[1] < 0.5 && i2.disp[1] >= HALF_BLUR * s && i2.disp[3] > 0.0 {
         let f = i2.formas[0];
         let curve = i2.lente[1].max(i2.lente[3]).max(i2.pinch[1]).max(2.0 * s);
         let inset = curve + 8.0 * i2.aro[1].max(0.9) + 4.0 * s + 0.3 * f[1][0].max(f[1][1]);
@@ -776,7 +821,15 @@ unsafe fn desenhar_em(e: &mut Estado, dc: &ID2D1DeviceContext, inst: &mut Inst, 
     dc.GetDpi(&mut dx, &mut dy);
     let kk = 96.0 / dx;
     dc.SetTransform(&windows::Foundation::Numerics::Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 });
+    // a camada desfocada substitui o que estava ali (o shader já misturou com o nítido)
+    let camada = inst.conta[1] > 0.5;
+    if camada {
+        dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+    }
     dc.DrawBitmap(&bmp, Some(&RectF { left: ow0 * kk, top: oh0 * kk, right: ow1 * kk, bottom: oh1 * kk }), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, Some(&RectF { left: 0.0, top: 0.0, right: sw as f32, bottom: sh as f32 }), None);
+    if camada {
+        dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+    }
     dc.SetTransform(&old);
     // a próxima peça reescreve as mesmas texturas: entrega esta já
     dc.Flush(None, None)?;
@@ -864,6 +917,7 @@ pub unsafe fn desfocar(dc: &ID2D1DeviceContext, r: RectF, raio: f32, blur: f32, 
     if blur < 0.5 || presence <= 0.001 {
         return true;
     }
-    let v = Vidro::new(r, crate::liquido::Corner::Radius(raio.max(0.0)), crate::liquido::Material::blur(blur)).presence(presence);
+    let mut v = Vidro::new(r, crate::liquido::Corner::Radius(raio.max(0.0)), crate::liquido::Material::blur(blur)).presence(presence);
+    v.camada = true;
     desenhar(dc, &v, Fundo::Alvo, 0)
 }

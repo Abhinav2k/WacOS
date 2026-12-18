@@ -40,6 +40,8 @@ const T_SCROLL: usize = 3;
 const T_CHOOSECHECK: usize = 4;
 const T_SHOWNOW: usize = 5;
 const T_VIGIA: usize = 6;
+/// os quadros do menu crescendo (Animações líquidas)
+const T_LIQ: usize = 7;
 const WM_MENU_MOVE: u32 = WM_APP + 1;
 const WM_MENU_CLICK: u32 = WM_APP + 2;
 const WM_MENU_WHEEL: u32 = WM_APP + 3;
@@ -86,6 +88,12 @@ struct Level {
     view: f32,
     scroll: f32,
     scale: f32,
+    /// "Animações líquidas": o menu cresce de onde foi aberto (popup do rust-glass) com o vidro do shader
+    liq: bool,
+    surgir: comum::liquido::Surgir,
+    rel: comum::liquido::Relogio,
+    /// ainda crescendo (o relógio T_LIQ redesenha)
+    morf: bool,
 }
 #[derive(Default)]
 struct MenuVidro {
@@ -447,7 +455,9 @@ unsafe fn paint_on(l: &Level, rt: &ID2D1DeviceContext) {
     let dark = ui::dark() && !s1;
     let clear = l.glass && menu_glass_on(); // vidro do Dock: a tinta fica quase toda no vidro
     let Ok(br) = rt.CreateSolidColorBrush(&if s1 { col(1.0, 1.0, 1.0, 1.0) } else if dark { col(0.16, 0.16, 0.17, if clear { 0.22 } else { 0.40 }) } else { col(0.97, 0.97, 0.97, if clear { 0.24 } else { 0.45 }) }, None) else { return };
-    rt.FillRectangle(&rf(0.0, 0.0, l.w, l.view), &br);
+    if !l.liq {
+        rt.FillRectangle(&rf(0.0, 0.0, l.w, l.view), &br); // com as animações líquidas o vidro do shader é o material
+    }
     let (up, down) = (up_arrow(l), down_arrow(l));
     let mut base = mat::ident();
     rt.GetTransform(&mut base);
@@ -535,7 +545,7 @@ unsafe fn paint_on(l: &Level, rt: &ID2D1DeviceContext) {
         rt.DrawRectangle(&rf(t / 2.0, t / 2.0, l.w - t / 2.0, l.view - t / 2.0), &br, t, None);
         return;
     }
-    if l.glass {
+    if l.glass && !l.liq {
         // contorno fino no canto arredondado (no lugar da borda do Windows)
         br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.14) } else { col(0.0, 0.0, 0.0, 0.12) });
         let inn = 0.5 / l.scale;
@@ -545,8 +555,56 @@ unsafe fn paint_on(l: &Level, rt: &ID2D1DeviceContext) {
 }
 fn paint(l: &mut Level) {
     let (wpx, hpx) = ((l.w * l.scale).ceil() as i32, (l.view * l.scale).ceil() as i32);
+    // "Animações líquidas": o popup do rust-glass. O vidro (Material regular virando thick, a presença subindo) cresce
+    // de um pedaço do topo do menu em molas separadas para o centro e o tamanho; o conteúdo, desenhado no tamanho
+    // final, aparece entre 30 % e 85 % do caminho e entra em foco (desfoque de 10 pt sumindo)
+    let quadro = if l.liq {
+        let dt = l.rel.dt();
+        let cheio = rf(0.0, 0.0, l.w, l.view);
+        let origem = rf(0.0, 0.0, l.w.min(80.0), 22.0f32.min(l.view));
+        let q = l.surgir.passo(true, origem, cheio, menu_r(), dt);
+        if !q.movendo {
+            l.morf = false;
+            l.rel.parar();
+        }
+        let v = comum::liquido::Vidro::new(q.shape, comum::liquido::Corner::Radius(q.raio), comum::liquido::material_popup(q.t)).presence(q.presence).darkness(ui::dark() as u32 as f32);
+        let k = l.scale;
+        let pcs = [backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: menu_r() * k, camadas: vec![backdrop::Camada::Vidro(v, 0)], ..Default::default() }];
+        backdrop::set_menu(l.back, wpx as f32, hpx as f32, &pcs, if ui::dark() { col(0.13, 0.13, 0.14, 0.62) } else { col(0.97, 0.97, 0.98, 0.66) }, 18.0);
+        Some(q)
+    } else {
+        None
+    };
     let Some(rt) = ui::gpu_begin(&mut l.s, wpx, hpx, l.scale) else { return };
-    unsafe { paint_on(l, &rt) };
+    unsafe {
+        match quadro {
+            Some(q) if q.t < 0.999 || q.movendo => {
+                // o conteúdo recortado na forma de agora, deslocado para o centro dela (0,6) e com a opacidade da revelação
+                let cheio = rf(0.0, 0.0, l.w, l.view);
+                let (cx, cy) = (((q.shape.left + q.shape.right) - (cheio.left + cheio.right)) * 0.3, ((q.shape.top + q.shape.bottom) - (cheio.top + cheio.bottom)) * 0.3);
+                rt.Clear(Some(&col(0.0, 0.0, 0.0, 0.0)));
+                if let Ok(g) = ui::d2d().CreateRoundedRectangleGeometry(&rr(q.shape, q.raio, q.raio)) {
+                    let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(Some(g.into())), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: q.show, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
+                    rt.PushLayer(&lp, None);
+                    let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
+                    let mut base = mat::ident();
+                    rt.GetTransform(&mut base);
+                    rt.SetTransform(&mat::mul(&mat::trans(cx, cy), &base));
+                    paint_on(l, &rt);
+                    rt.SetTransform(&base);
+                    rt.PopLayer();
+                }
+                let s_ = q.shape;
+                comum::liquido_gpu::desfocar(&rt, rf(s_.left + 1.0, s_.top + 1.0, s_.right - 1.0, s_.bottom - 1.0), (q.raio - 1.0).max(0.0), q.blur, q.presence);
+            }
+            _ => {
+                if l.liq {
+                    rt.Clear(Some(&col(0.0, 0.0, 0.0, 0.0)));
+                }
+                paint_on(l, &rt)
+            }
+        }
+    }
     ui::gpu_end(&mut l.s);
     if l.glass && !l.clipped {
         // o desenho recortado no mesmo canto do vidro
@@ -985,7 +1043,7 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
     let st = s();
     st.last_native = native;
     st.next_id += 1;
-    let mut l = Box::new(Level { id: st.next_id, native, menu, wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: false, clipped: false, items: Vec::new(), hover: -1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: 1.0 });
+    let mut l = Box::new(Level { id: st.next_id, native, menu, wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: false, clipped: false, items: Vec::new(), hover: -1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: 1.0, liq: false, surgir: Default::default(), rel: Default::default(), morf: false });
     read_items(&mut l);
     unsafe {
         if l.items.is_empty() || shell::native_for(native, "native_menu_apps") {
@@ -1083,6 +1141,11 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
         let _ = DwmSetWindowAttribute(l.wnd, DWMWINDOWATTRIBUTE(34), &border as *const _ as *const _, 4);
         let glass = l.glass;
         let (wnd, back) = (l.wnd, l.back);
+        l.liq = glass && comum::liquido::ligado() && !crate::liquid::system1() && !crate::liquid::leopard();
+        l.morf = l.liq;
+        if l.liq {
+            SetTimer(st.host, T_LIQ, 16, None);
+        }
         paint(&mut l); // desenha antes de aparecer: sem um quadro vazio piscando
         st.levels.push(l);
         update_rects();
@@ -1258,6 +1321,18 @@ unsafe extern "system" fn host_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
             T_SHOWNOW => {
                 let _ = KillTimer(h, T_SHOWNOW);
                 show_now();
+            }
+            T_LIQ => {
+                let mut algum = false;
+                for i in 0..s().levels.len() {
+                    if s().levels[i].morf {
+                        paint_idx(i);
+                        algum |= s().levels[i].morf;
+                    }
+                }
+                if !algum {
+                    let _ = KillTimer(h, T_LIQ);
+                }
             }
             T_SCROLL => {
                 let mut p = POINT::default();
@@ -1515,7 +1590,7 @@ pub fn stop() {
 /// modo foto: um menu de exemplo (Abrir, Copiar, um marcado, um desativado, um submenu) no meio da tela
 pub fn foto(tela_w: f32, tela_h: f32) {
     let k = ui::foto_scale();
-    let mut l = Level { id: 1, native: HWND::default(), menu: HMENU::default(), wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: true, clipped: true, items: Vec::new(), hover: 1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: k };
+    let mut l = Level { id: 1, native: HWND::default(), menu: HMENU::default(), wnd: HWND::default(), back: HWND::default(), s: ui::GpuSurface::default(), glass: true, clipped: true, items: Vec::new(), hover: 1, w: 0.0, h: 0.0, text_l: TEXTL, view: 0.0, scroll: 0.0, scale: k , liq: false, surgir: Default::default(), rel: Default::default(), morf: false};
     let it = |label: &str, sc: &str| Item { label: tr(label), shortcut: sc.into(), ..Default::default() };
     l.items = vec![
         it("Abrir", "Ctrl+O"),
