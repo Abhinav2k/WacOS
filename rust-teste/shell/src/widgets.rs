@@ -1965,11 +1965,31 @@ fn place_at_desktop(i: usize) {
         st.placing = true;
         // Discord (build-66): sem a janela da mesa visível (ainda não achada, ou escondida) os widgets iam para o TOPO e
         // cobriam os apps; aí ficam no fundo da pilha
-        let depois = if desk.0.is_null() { HWND_BOTTOM } else if above.0.is_null() { HWND_TOP } else { above };
+        // a mesa no topo da pilha só acontece na abertura (a janela da mesa acabou de nascer e ainda não desceu): aí os
+        // widgets também vão para o fundo, e não para o topo por cima dos apps
+        let depois = if desk.0.is_null() || above.0.is_null() { HWND_BOTTOM } else { above };
         let _ = SetWindowPos(st.w[i].wnd, depois, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         let _ = SetWindowPos(st.w[i].back, st.w[i].wnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         st.placing = false;
     }
+}
+/// o widget ficou por cima da janela de algum app (na abertura do Shell, com um app já aberto na frente)?
+fn above_an_app(i: usize) -> bool {
+    let st = s();
+    unsafe {
+        let mut h = GetWindow(st.w[i].wnd, GW_HWNDNEXT).unwrap_or_default();
+        while !h.0.is_null() {
+            if mesa::is_desk_class(&class_of(h)) && IsWindowVisible(h).as_bool() {
+                return false;
+            }
+            let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+            if !is_ours(h) && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && ex & WS_EX_TOOLWINDOW.0 == 0 && ex & WS_EX_TOPMOST.0 == 0 && GetWindow(h, GW_OWNER).unwrap_or_default().0.is_null() {
+                return true;
+            }
+            h = GetWindow(h, GW_HWNDNEXT).unwrap_or_default();
+        }
+    }
+    false
 }
 /// alguém (o Explorer, "mostrar a mesa") pôs a mesa por cima dos widgets?
 fn below_desktop(i: usize) -> bool {
@@ -2858,6 +2878,9 @@ unsafe fn sync_weather_animation(st: &mut S, foreground: Option<RECT>) {
     }
 }
 
+/// o timer que confere, logo depois da abertura, se nenhum widget ficou por cima de um app
+const TIMER_PILHA: usize = 0x5057;
+static CONFERIDAS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 unsafe extern "system" fn timer_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let st = s();
     match m {
@@ -2867,7 +2890,7 @@ unsafe extern "system" fn timer_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
             LRESULT(0)
         }
         WM_WG_DESK => {
-            if st.drag.is_none() && (0..st.w.len()).any(|i| st.w[i].on && below_desktop(i)) {
+            if st.drag.is_none() && (0..st.w.len()).any(|i| st.w[i].on && (below_desktop(i) || above_an_app(i))) {
                 for i in 0..st.w.len() {
                     if st.w[i].on {
                         place_at_desktop(i);
@@ -2947,6 +2970,14 @@ unsafe extern "system" fn timer_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 }
             }
             LRESULT(0)
+        }
+        // na abertura a mesa ainda pode estar subindo e descendo: confere a pilha 5 vezes, a cada 2 s, e para
+        WM_TIMER if wp.0 == TIMER_PILHA => {
+            let n = CONFERIDAS.fetch_add(1, Ordering::Relaxed) + 1;
+            if n >= 5 {
+                let _ = KillTimer(h, TIMER_PILHA);
+            }
+            return timer_proc(h, WM_WG_DESK, WPARAM(0), LPARAM(0));
         }
         WM_TIMER if wp.0 == 2 => {
             fetch();
@@ -3106,6 +3137,7 @@ pub fn create(hi: HINSTANCE) -> bool {
     unsafe {
         SetTimer(st.timer, 1, 1000, None);
         SetTimer(st.timer, 2, 15 * 60 * 1000, None);
+        SetTimer(st.timer, TIMER_PILHA, 2000, None);
         let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
     }
     settings_changed(); // guarda o lugar atual do tempo
