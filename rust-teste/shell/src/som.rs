@@ -335,6 +335,11 @@ fn dono_osd(exe: &str) -> bool {
 fn posicao_osd(r: RECT, m: RECT, dpi: u32) -> bool {
     let k = dpi.max(96) as i32;
     let (w, h) = (r.right - r.left, r.bottom - r.top);
+    // Windows 10: o aviso (NativeHWNDHost do explorer) fica no canto de cima à esquerda, em pé (só a barra) ou
+    // mais largo (com os controles da mídia)
+    if r.left - m.left <= 120 * k / 96 && r.top - m.top <= 140 * k / 96 && (40 * k / 96..=420 * k / 96).contains(&w) && (80 * k / 96..=260 * k / 96).contains(&h) {
+        return true;
+    }
     w >= 150 * k / 96 && w <= 360 * k / 96 && h >= 30 * k / 96 && h <= 100 * k / 96
         && w >= h * 2
         && ((r.left + r.right) / 2 - (m.left + m.right) / 2).abs() < 48 * k / 96
@@ -369,6 +374,24 @@ pub(crate) fn esconde_osd_windows_por(ms: u64) {
     posta_osd(HWND::default());
 }
 
+/// Windows 10: minimiza o aviso de volume/brilho do explorer já na partida, se ele já existe (os nossos avisos o
+/// substituem); assim nem a primeira tecla de brilho o mostra
+pub(crate) fn minimiza_osd_win10() {
+    if shell::setting("aviso_volume_fora", "1") == "0" {
+        return;
+    }
+    unsafe {
+        let mut h = HWND::default();
+        while let Ok(w) = FindWindowExW(HWND::default(), h, w!("NativeHWNDHost"), None) {
+            h = w;
+            let filho = FindWindowExW(w, HWND::default(), w!("DirectUIHWND"), None).unwrap_or_default();
+            if !filho.0.is_null() && dono_osd(&apps::exe_of_window(w)) && !IsIconic(w).as_bool() {
+                let _ = ShowWindowAsync(w, SW_MINIMIZE);
+                log!("som: aviso do Windows 10 minimizado na partida");
+            }
+        }
+    }
+}
 pub(crate) fn osd_mostrado(h: HWND) {
     if !classe_osd(&shell::class_name(h)) {
         return;
@@ -400,6 +423,13 @@ unsafe fn ocultar_osd(h: HWND, limite: bool) -> bool {
     }
     if !classe_osd(&classe) || !dono_osd(&apps::exe_of_window(h)) {
         return false;
+    }
+    // Windows 10: o aviso do canto de cima minimizado não volta mais (é o que fazem os utilitários que o escondem); só
+    // escondido, ele aparecia por um instante a cada tecla de brilho antes de sumir
+    if classe == "NativeHWNDHost" && r.left - mi.rcMonitor.left <= 120 * GetDpiForWindow(h).max(96) as i32 / 96 {
+        let _ = ShowWindowAsync(h, SW_MINIMIZE);
+        log!("som: aviso do Windows 10 minimizado");
+        return true;
     }
     if ShowWindowAsync(h, SW_HIDE).as_bool() {
         log!("som: aviso do Windows escondido ({} {}x{})", classe, r.right - r.left, r.bottom - r.top);
@@ -1895,6 +1925,7 @@ pub fn create(hi: HINSTANCE) -> bool {
     if !shell::foto() {
         // issue #172: o aviso também para o volume mudado por fora; a troca da saída padrão passa o aviso para a nova
         VOL_AVISO.store(st.h.wnd.0 as isize, std::sync::atomic::Ordering::Relaxed);
+        minimiza_osd_win10();
         read(false);
         let obj: IUnknown = VolCb.into();
         if let (Ok(cb), Ok(nc)) = (obj.cast::<Endpoints::IAudioEndpointVolumeCallback>(), obj.cast::<IMMNotificationClient>()) {
