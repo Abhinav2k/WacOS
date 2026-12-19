@@ -2170,6 +2170,17 @@ fn header_height(g: &Group, w_: f32) -> f32 {
 }
 
 // ================= Desenho dos controles
+/// os tons dos controles cheios no Sequoia (topo, meio, base), medidos no macOS 15; nos outros temas, nada
+fn tons_controle() -> Option<[Cor; 3]> {
+    if !comum::tema::sequoia() || comum::tema::system1() {
+        return None;
+    }
+    comum::ajustes::controle_hex(&setting("destaque", "azul"), a().dark).map(|t| [gg_rgb(t[0]), gg_rgb(t[1]), gg_rgb(t[2])])
+}
+/// a cor de um controle cheio: o tom do meio medido no Sequoia, o destaque nos outros temas
+pub fn cor_controle(c: &Ctx) -> Cor {
+    tons_controle().map(|t| t[1]).unwrap_or(c.accent)
+}
 fn draw_toggle(c: &Ctx, r: RectF, on: bool, t: f32, enabled: bool, chave: &str) {
     let dark = a().dark;
     unsafe {
@@ -2217,13 +2228,20 @@ fn draw_toggle(c: &Ctx, r: RectF, on: bool, t: f32, enabled: bool, chave: &str) 
         let (x, y) = (r.right - 10.0 - 26.0, (r.top + r.bottom) / 2.0 - 7.5);
         let pos = if on { t } else { 1.0 - t };
         let off = if dark { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.09) };
-        let onc = c.accent;
+        let onc = cor_controle(c);
         let mut cl = col(off.r + (onc.r - off.r) * pos, off.g + (onc.g - off.g) * pos, off.b + (onc.b - off.b) * pos, off.a + (onc.a - off.a) * pos);
         if !enabled {
             cl.a *= 0.5;
         }
         let track = rf(x, y, x + 26.0, y + 15.0);
         fill_rr(c, track, 7.5, cl);
+        // Sequoia: a chave ligada é um degradê do tom de cima ao de baixo, como no Mac
+        if let (Some(tons), true) = (tons_controle(), enabled && pos > 0.0) {
+            if let Some(g) = paginas::gradient(c, &[(0.0, tons[0]), (1.0, tons[2])], pt(x, y), pt(x, y + 15.0)) {
+                g.SetOpacity(pos);
+                c.rt.FillRoundedRectangle(&rr(track, 7.5, 7.5), &g);
+            }
+        }
         if !dark && pos < 0.5 {
             stroke_rr(c, track, 7.5, col(0.0, 0.0, 0.0, 0.06), 0.6);
         }
@@ -2374,7 +2392,7 @@ fn draw_slider(c: &Ctx, r: &Row, row: RectF, arrastando: bool, chave: &str) {
         let knob = if dark { comum::liquido::Cor4 { r: 0.85, g: 0.85, b: 0.86, a: 1.0 } } else { comum::liquido::Cor4::WHITE };
         let liq_x = if a().tahoe { liq::slider(chave, t, v, arrastando, 18.0, knob, dark) } else { None };
         let kx = liq_x.map(|x| x.max(t.left + (t.bottom - t.top))).unwrap_or(kx);
-        fill_rr(c, rf(t.left, t.top, kx, t.bottom), 2.0, c.accent);
+        fill_rr(c, rf(t.left, t.top, kx, t.bottom), 2.0, cor_controle(c));
         let small = a().f.small.clone();
         if r.has_def {
             // marca do padrão: tracinho embaixo do trilho e "Padrão" centralizado nele, como no Mac
@@ -2429,9 +2447,9 @@ fn draw_number_slider(c: &Ctx, r: &Row, row: RectF, gi: i32, ri: i32) {
     unsafe {
         fill_rr(c, track, 2.0, c.control);
         if r.enabled {
-            fill_rr(c, rf(track.left, track.top, thumb, track.bottom), 2.0, c.accent);
+            fill_rr(c, rf(track.left, track.top, thumb, track.bottom), 2.0, cor_controle(c));
         }
-        fill_ellipse(c, pt(thumb, cy), 7.0, if r.enabled { c.accent } else { c.text3 });
+        fill_ellipse(c, pt(thumb, cy), 7.0, if r.enabled { cor_controle(c) } else { c.text3 });
     }
     if r.enabled {
         a().hits.push(hit(H::Slider, rf(track.left - 10.0, cy - 12.0, track.right + 10.0, cy + 12.0), gi, ri));

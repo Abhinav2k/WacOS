@@ -417,6 +417,23 @@ pub const SELECOES: [(&str, u32, u32); 8] = [
     ("verde", 0x339815, 0x349C16),
     ("grafite", 0xB6B6B6, 0x787878),
 ];
+/// a cor dos controles cheios do Sequoia (chave ligada, botão de opção, caixa marcada, trilho do controle deslizante): o
+/// Mac usa um tom mais fundo que o destaque, em degradê de cima para baixo. Medido na chave dos Ajustes do Sistema do
+/// macOS 15: nome, (claro: topo, meio, base), (escuro: topo, meio, base)
+pub const CONTROLES: [(&str, [u32; 3], [u32; 3]); 8] = [
+    ("azul", [0x027AFC, 0x1284FF, 0x248DFC], [0x145FCE, 0x1664D8, 0x1769E5]),
+    ("roxo", [0x9D14A1, 0xA623AA, 0xA932AD], [0xB729B7, 0xC02BC0, 0xCA2DCA]),
+    ("rosa", [0xE84B93, 0xEB579C, 0xEA63A2], [0xCE4382, 0xD8478A, 0xE54A90]),
+    ("vermelho", [0xD91920, 0xDE282F, 0xDD373E], [0xD6393D, 0xE03D41, 0xED4044]),
+    ("laranja", [0xF36C00, 0xF67608, 0xF37E1B], [0xDA6700, 0xE76C00, 0xF27200]),
+    ("amarelo", [0xECB100, 0xF2B70A, 0xEFBA1D], [0xD29D03, 0xDCA604, 0xE7AF04]),
+    ("verde", [0x3CAB1A, 0x49B329, 0x56B738], [0x439F28, 0x47A82B, 0x4CAF2D]),
+    ("grafite", [0x7B7B7B, 0x848484, 0x8A8A8A], [0x959595, 0x959595, 0x959595]),
+];
+/// os três tons (topo, meio, base) dos controles cheios pelo nome do destaque; a lavanda não existe no Mac
+pub fn controle_hex(nome: &str, escuro: bool) -> Option<[u32; 3]> {
+    CONTROLES.iter().find(|d| d.0 == nome).map(|d| if escuro { d.2 } else { d.1 })
+}
 /// o tom da linha escolhida (0xRRGGBB) pelo nome do destaque; a lavanda não existe no Mac e fica sem tom
 pub fn selecao_hex(nome: &str, escuro: bool) -> Option<u32> {
     SELECOES.iter().find(|d| d.0 == nome).map(|d| if escuro { d.2 } else { d.1 })
