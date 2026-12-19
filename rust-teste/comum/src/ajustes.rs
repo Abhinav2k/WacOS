@@ -450,8 +450,24 @@ pub fn destaque_menu_rgb(escuro: bool) -> Option<(f32, f32, f32)> {
 }
 /// a cor de destaque (0xRRGGBB) pelo nome do ajuste "destaque", no tema claro ou escuro
 pub fn destaque_hex(nome: &str, escuro: bool) -> Option<u32> {
+    // os valores medidos valem só no Sequoia; os outros temas ficam com as cores de antes
+    if !crate::tema::sequoia() || crate::tema::system1() {
+        return DESTAQUES_ANTIGOS.iter().find(|d| d.0 == nome).map(|d| d.1);
+    }
     DESTAQUES.iter().find(|d| d.0 == nome).map(|d| if escuro { d.2 } else { d.1 })
 }
+/// as cores de destaque de antes (uma só para o claro e o escuro), dos temas que não são o Sequoia
+const DESTAQUES_ANTIGOS: [(&str, u32); 9] = [
+    ("azul", 0x007AFF),
+    ("roxo", 0x953D96),
+    ("rosa", 0xF74F9E),
+    ("vermelho", 0xE0383E),
+    ("laranja", 0xF7821B),
+    ("amarelo", 0xFCB827),
+    ("verde", 0x62BA46),
+    ("grafite", 0x8C8C8C),
+    ("lavanda", 0x98A8D9),
+];
 /// shell::Setting(chave, padrão) lendo o arquivo na hora
 pub fn setting(chave: &str, padrao: &str) -> String {
     ler_padrao().get(chave).cloned().unwrap_or_else(|| padrao.to_string())
