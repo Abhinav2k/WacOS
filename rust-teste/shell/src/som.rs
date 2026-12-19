@@ -962,9 +962,13 @@ fn sep_y3() -> f32 {
 fn menu_h() -> f32 {
     sep_y3() + 33.0
 }
+/// o raio dos menus da barra (Som, Foco, Wi-Fi, Tempo, Bateria); no Sequoia, 7 como no macOS 15 (medido nos menus do Som e
+/// do Foco, que têm o mesmo canto)
 pub(crate) fn menu_r() -> f32 {
     if liquid::on() {
         14.0
+    } else if !liquid::leopard() && !liquid::system1() && comum::tema::sequoia() {
+        7.0
     } else {
         10.0
     }
