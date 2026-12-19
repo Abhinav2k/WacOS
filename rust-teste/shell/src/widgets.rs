@@ -1958,18 +1958,34 @@ fn place_at_desktop(i: usize) {
     let st = s();
     unsafe {
         let desk = desktop_top();
-        let mut above = if desk.0.is_null() { HWND::default() } else { GetWindow(desk, GW_HWNDPREV).unwrap_or_default() };
-        while !above.0.is_null() && is_ours(above) {
-            above = GetWindow(above, GW_HWNDPREV).unwrap_or_default(); // acima dos outros widgets também
-        }
         st.placing = true;
+        let fl = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        // o widget pertence ao fundo dele (o dono), e o Windows não deixa a janela ficar abaixo do dono: desce o fundo
+        // primeiro e depois põe o widget logo acima dele. A janela de referência é a de cima da mesa; se o Windows
+        // recusar (janela de um programa aberto como administrador), tenta a próxima para cima
+        let mut feito = false;
+        if !desk.0.is_null() {
+            let mut above = GetWindow(desk, GW_HWNDPREV).unwrap_or_default();
+            let mut tentativas = 0;
+            while !above.0.is_null() && tentativas < 64 {
+                if !is_ours(above) {
+                    tentativas += 1;
+                    if SetWindowPos(st.w[i].back, above, 0, 0, 0, 0, fl).is_ok() {
+                        let _ = SetWindowPos(st.w[i].wnd, above, 0, 0, 0, 0, fl);
+                        feito = true;
+                        break;
+                    }
+                }
+                above = GetWindow(above, GW_HWNDPREV).unwrap_or_default(); // acima dos outros widgets também
+            }
+        }
         // Discord (build-66): sem a janela da mesa visível (ainda não achada, ou escondida) os widgets iam para o TOPO e
-        // cobriam os apps; aí ficam no fundo da pilha
-        // a mesa no topo da pilha só acontece na abertura (a janela da mesa acabou de nascer e ainda não desceu): aí os
-        // widgets também vão para o fundo, e não para o topo por cima dos apps
-        let depois = if desk.0.is_null() || above.0.is_null() { HWND_BOTTOM } else { above };
-        let _ = SetWindowPos(st.w[i].wnd, depois, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        let _ = SetWindowPos(st.w[i].back, st.w[i].wnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // cobriam os apps; aí, e também com a mesa no topo da pilha (na abertura), ficam no fundo da pilha
+        if !feito {
+            let _ = SetWindowPos(st.w[i].back, HWND_BOTTOM, 0, 0, 0, 0, fl);
+            let _ = SetWindowPos(st.w[i].wnd, HWND_BOTTOM, 0, 0, 0, 0, fl);
+            let _ = SetWindowPos(st.w[i].back, st.w[i].wnd, 0, 0, 0, 0, fl);
+        }
         st.placing = false;
     }
 }
