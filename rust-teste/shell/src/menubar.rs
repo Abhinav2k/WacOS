@@ -3198,8 +3198,11 @@ fn fim_da_troca() {
     }
 }
 fn click(p: Ponto, right: bool) {
-    let achado = bs().hits.iter().position(|h| p.x >= h.r.left && p.x < h.r.right);
-    // PR #552 (Enesuygurs): clicar na barra fecha os painéis abertos pelos outros botões (Som, Central de Controle,
+    // como no Mac: o canto esquerdo da tela (antes do fundo da maçã) também abre o menu da maçã, em todos os temas
+    let achado = bs().hits.iter().position(|h| p.x >= h.r.left && p.x < h.r.right).or_else(|| {
+        let i = bs().hits.iter().position(|h| h.kind == Kind::Logo)?;
+        (p.x < bs().hits[i].r.left).then_some(i)
+    });    // PR #552 (Enesuygurs): clicar na barra fecha os painéis abertos pelos outros botões (Som, Central de Controle,
     // Notificações): a barra não ativa, então eles não percebiam o clique. O botão do próprio painel continua alternando
     let tipo = achado.map(|i| bs().hits[i].kind);
     if tipo != Some(Kind::Sound) && som::is_open() {
