@@ -2285,7 +2285,7 @@ fn rebuild() {
         take(&files, k, if k == Kind::Image { 14 } else { 4 }, &mut groups);
     }
     if st.mode == 0 {
-        let mut web = vec![res(Kind::Web, &format!("{}{}”", tr("Pesquisar no Google por “"), st.query), &st.query.clone(), "", 0)];
+        let mut web = vec![res(Kind::Web, &format!("{}{}{}", tr("Pesquisar no Google por “"), st.query, tr("”")), &st.query.clone(), "", 0)];
         let fq = fold(&st.query);
         let sf = fold(&st.sugg_for);
         if sf == fq || (!st.sugg_for.is_empty() && fq.starts_with(&sf)) {
@@ -2301,7 +2301,7 @@ fn rebuild() {
             }
         }
         if siri::pronta() {
-            groups.push(("Siri".into(), vec![res(Kind::Ai, &format!("{}{}”", tr("Perguntar à Siri: “"), st.query), &st.query.clone(), "", 0)]));
+            groups.push(("Siri".into(), vec![res(Kind::Ai, &format!("{}{}{}", tr("Perguntar à Siri: “"), st.query, tr("”")), &st.query.clone(), "", 0)]));
         }
         groups.push((tr("Sugestões do Google"), web));
     }

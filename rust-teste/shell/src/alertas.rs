@@ -991,7 +991,7 @@ fn take(dlg: HWND) {
         achou = true;
     }
     if achou {
-        st.title = if name.is_empty() { tr("Já existe um item com este nome. Deseja substituí-lo?") } else { format!("“{name}{}", tr("” já existe. Deseja substituí-lo?")) };
+        st.title = if name.is_empty() { tr("Já existe um item com este nome. Deseja substituí-lo?") } else { format!("{}{name}{}", tr("“"), tr("” já existe. Deseja substituí-lo?")) };
         st.info = tr("Já existe um arquivo com o mesmo nome. Substituí-lo irá sobrescrever o conteúdo atual.");
         st.yes = tr("Substituir");
         st.no = tr("Cancelar");
@@ -1035,7 +1035,7 @@ fn take(dlg: HWND) {
     let to_bin = !permanent && (lq.contains("recycle bin") || lq.contains("lixeira") || comeca_com(&lq, &sis().lixeira));
     let count: u32 = lq.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0);
     let what = if !file.is_empty() && count == 0 {
-        format!("“{file}”")
+        format!("{}{file}{}", tr("“"), tr("”"))
     } else if count > 1 {
         format!("{}{count}{}", tr("estes "), tr(" itens"))
     } else {

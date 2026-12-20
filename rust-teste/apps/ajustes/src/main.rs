@@ -3355,7 +3355,7 @@ fn pedido_renomear(id: &str) -> bool {
     let atual = p[0].clone();
     let chaves: Vec<String> = p[1..].to_vec();
     select_side_id("dock");
-    ask_text(&format!("{} “{}”", tr("Renomear"), atual), &tr("O nome novo aparece no Dock, no Launchpad e na barra de menus. Deixe vazio para voltar ao nome original."), "Renomear", false, Rc::new(move |novo: String| {
+    ask_text(&format!("{} {}{}{}", tr("Renomear"), tr("“"), atual, tr("”")), &tr("O nome novo aparece no Dock, no Launchpad e na barra de menus. Deixe vazio para voltar ao nome original."), "Renomear", false, Rc::new(move |novo: String| {
         if modo_foto() {
             return;
         }

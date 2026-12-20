@@ -1803,7 +1803,7 @@ unsafe fn draw_sheet(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, pal: &Pa
         let tb = wrap_fmt(13.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING);
         text(rt, br, &tr("Tem certeza de que deseja encerrar este processo?"), &tb, rf(r.left + 84.0, r.top + 20.0, r.right - 20.0, r.top + 56.0), pal.text);
         let msg = &a().sheet_msg;
-        let corpo = if msg.is_empty() { format!("“{}{}{}{}", p.name, tr("” (PID "), p.pid, tr("). Forçar o encerramento fecha o processo na hora, sem salvar nada.")) } else { msg.clone() };
+        let corpo = if msg.is_empty() { format!("{}{}{}{}{}", tr("“"), p.name, tr("” (PID "), p.pid, tr("). Forçar o encerramento fecha o processo na hora, sem salvar nada.")) } else { msg.clone() };
         text(rt, br, &corpo, &wrap, rf(r.left + 84.0, r.top + 58.0, r.right - 20.0, r.top + 100.0), if msg.is_empty() { pal.text2 } else { col(0.92, 0.27, 0.25, 1.0) });
         let by = r.bottom - 40.0;
         sheet_button(rt, br, pal, rf(r.left + 84.0, by, r.left + 236.0, by + 26.0), "Forçar Encerramento", false, 2);

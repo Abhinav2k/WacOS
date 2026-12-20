@@ -2179,7 +2179,7 @@ fn delete_folder_cmd(id: &str) {
     let id = id.to_string();
     a().sheet = Sheet {
         on: true,
-        title: format!("{}{}”?", tr("Apagar a pasta “"), f.name),
+        title: format!("{}{}{}?", tr("Apagar a pasta “"), f.name, tr("”")),
         msg: tr("As notas desta pasta vão para Apagadas Recentemente."),
         ok: tr("Apagar"),
         act: Some(Rc::new(move || {

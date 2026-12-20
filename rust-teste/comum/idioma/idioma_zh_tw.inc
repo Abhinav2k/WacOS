@@ -3413,3 +3413,6 @@
 { L"Uma palavra curta, sem espaços (ex.: \"tr\"). Depois escolha a ação dela na lista.|A short word with no spaces (e.g. \"tr\"). Then pick its action in the list.", L"簡短且不含空格的關鍵字（例如「tr」）。然後在列表中選擇它的動作。" },
 { L"Pinça com quatro dedos (experimental)", L"四指捏合與張開（實驗性）" },
 { L"Junte o polegar e mais três dedos para abrir o Launchpad. Afaste-os para mostrar a mesa. Faça o gesto inverso para voltar.", L"拇指與其他三指捏合可開啟 Launchpad；張開可顯示桌面。反向操作即可返回。" },
+{ L"“", L"「" },
+{ L"”", L"」" },
+{ L"O nome “", L"名稱「" },

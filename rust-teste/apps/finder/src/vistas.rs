@@ -419,7 +419,7 @@ fn rename_no_replace(de: &str, para: &str) -> std::result::Result<(), (bool, u32
 }
 /// o alerta do Finder do Mac para nome repetido
 fn name_taken(nome: &str) {
-    let q = format!("{}“{nome}”{}", tr("O nome "), tr(" já está sendo usado. Escolha outro nome."));
+    let q = format!("{}{nome}{}{}", tr("O nome “"), tr("”"), tr(" já está sendo usado. Escolha outro nome."));
     app2d::message_box(&q, "Finder", MB_OK | MB_ICONWARNING);
 }
 pub fn end_rename(commit: bool) {

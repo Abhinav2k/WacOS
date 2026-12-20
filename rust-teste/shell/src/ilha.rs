@@ -5882,7 +5882,7 @@ unsafe fn draw_lista(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, l: f32,
                 // as rotinas
                 let ro = &d.rotinas[k];
                 sym(dc, br, "arrow.counterclockwise", rf(rw.left + 3.0, rw.top + 3.0, rw.left + 14.0, rw.bottom - 3.0), ORANGE);
-                t = format!("“{}” → {}", ro.gatilho, ro.acao);
+                t = format!("{}{}{} → {}", tr("“"), ro.gatilho, tr("”"), ro.acao);
                 tx += 16.0;
             }
         }
@@ -7367,7 +7367,7 @@ unsafe fn draw_inicio_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
     if hab.is_empty() {
         mini(c2, 5, "calendar.badge.clock", format!("{}/{}", rs.habitos_hoje, rs.habitos), tr("hábitos hoje"), 5);
     } else {
-        mini(c2, 5, "calendar.badge.clock", format!("{seq} {}", tr(if seq == 1 { "dia" } else { "dias" })), format!("{} “{hab}”", tr("sequência em")), 5);
+        mini(c2, 5, "calendar.badge.clock", format!("{seq} {}", tr(if seq == 1 { "dia" } else { "dias" })), format!("{} {}{hab}{}", tr("sequência em"), tr("“"), tr("”")), 5);
     }
     cartao(dc, br, c3, 13.0, false);
     let qy = (c3.top + c3.bottom) / 2.0;
