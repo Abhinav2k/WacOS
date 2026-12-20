@@ -328,14 +328,14 @@ pub fn bar_button(r: RectF) {
 /// WM_SETTEXT numa janela sem a barra do Windows: o DefWindowProc pintava a barra clássica (com o nome novo) por cima do
 /// topo do app, por um quadro, a cada troca de título (issue #281). Sem o WS_VISIBLE durante a troca ele só guarda o texto
 pub unsafe fn troca_titulo(h: HWND, padrao: impl FnOnce() -> LRESULT) -> LRESULT {
-    let estilo = GetWindowLongPtrW(h, GWL_STYLE);
+    let estilo = crate::util::get_wlp(h, GWL_STYLE);
     let visivel = WS_VISIBLE.0 as isize;
     if estilo & visivel == 0 {
         return padrao();
     }
-    SetWindowLongPtrW(h, GWL_STYLE, estilo & !visivel);
+    crate::util::set_wlp(h, GWL_STYLE, estilo & !visivel);
     let r = padrao();
-    SetWindowLongPtrW(h, GWL_STYLE, GetWindowLongPtrW(h, GWL_STYLE) | visivel);
+    crate::util::set_wlp(h, GWL_STYLE, crate::util::get_wlp(h, GWL_STYLE) | visivel);
     r
 }
 pub extern "system" fn unified_sub(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
