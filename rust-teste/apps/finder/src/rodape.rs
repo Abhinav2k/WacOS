@@ -105,9 +105,12 @@ pub unsafe fn draw_slider(rt: &ID2D1RenderTarget, _pal: &Palette, b: &ID2D1Solid
 /// barra fina de progresso à direita do rodapé enquanto o Finder comprime/expande (GitLab #29)
 pub unsafe fn draw_zip_progress(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1SolidColorBrush, _sw: f32, w_: f32, h: f32) {
     let Some((_, f)) = crate::zipar::progresso() else { return };
-    let (bw, bh) = (150.0f32, 5.0f32);
+    let (mut bw, bh) = (150.0f32, 5.0f32);
     let cy = h - s().lay.status_h / 2.0;
-    let r = rf(w_ - 16.0 - bw, cy - bh / 2.0, w_ - 16.0, cy + bh / 2.0);
+    // issue #349: na visão de ícones o controle do tamanho fica no mesmo canto; a barra vai para a esquerda dele
+    let direita = if s().view == View::Icons { slider_rect().left - 16.0 } else { w_ - 16.0 };
+    bw = bw.min((direita - _sw - 16.0).max(40.0));
+    let r = rf(direita - bw, cy - bh / 2.0, direita, cy + bh / 2.0);
     fill_rr(rt, b, r, bh / 2.0, if s().dark { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.10) });
     if f > 0.0 {
         fill_rr(rt, b, rf(r.left, r.top, r.left + (bw * f).max(bh), r.bottom), bh / 2.0, pal.accent);
@@ -143,18 +146,52 @@ pub fn status_text() -> String {
         }
         if s().search_busy {
             t += &tr(" \u{2014} buscando\u{2026}");
+        } else if s().search_limited {
+            t += " · ";
+            t += &tr("A análise com tempo limitado retornou resultados parciais.");
         } else if n >= 3000 {
             t += &tr(" (limite)");
         }
         return t;
     }
-    let mut fr = 0u64;
-    let fw = wz(&s().folder);
-    let free = unsafe {
-        if comum::windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(pc(&fw), Some(&mut fr), None, None).is_ok() {
-            free_size(fr)
+    let free = if !crate::modo_foto() && s_pronto() && !s().hwnd.0.is_null() {
+        let now = unsafe { GetTickCount() };
+        if let Some((ref f_path, fb)) = s().folder_free {
+            if same_path(f_path, &s().folder) {
+                free_size(fb)
+            } else {
+                "?".into()
+            }
+        } else if let Some(root) = crate::listing::drive_prefix_root(&s().folder) {
+            if let Some(meta) = s().drive_cache.get(&root) {
+                if now.wrapping_sub(meta.probed_at_ms) > 15_000 {
+                    crate::listing::request_drive_probe(s().hwnd, &root, false);
+                }
+                if meta.exists && meta.total_bytes > 0 {
+                    free_size(meta.free_bytes)
+                } else {
+                    "?".into()
+                }
+            } else {
+                crate::listing::request_drive_probe(s().hwnd, &root, false);
+                if s().loading { "...".into() } else { "?".into() }
+            }
+        } else if s().loading {
+            "...".into()
         } else {
             "?".into()
+        }
+    } else {
+        let mut fr = 0u64;
+        let fw = wz(&s().folder);
+        unsafe {
+            if crate::foto_exemplo() {
+                free_size(crate::listing::EXEMPLO_LIVRE)
+            } else if comum::windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(pc(&fw), Some(&mut fr), None, None).is_ok() {
+                free_size(fr)
+            } else {
+                "?".into()
+            }
         }
     };
     let sc = sel_count();
@@ -236,7 +273,17 @@ pub unsafe fn draw_path_bar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Soli
     let bb = br(b);
     let mut x = sbw + 12.0;
     let n = segs.len();
+    // "Animações líquidas": o trecho da pasta nova entra deslizando 12 pt e acendendo, na mesma mola do conteúdo
+    let e = crate::entrada_pasta_e();
+    let mut anterior = Default::default();
     for (i, seg) in segs.iter_mut().enumerate() {
+        let entra = i + 1 == n && e < 1.0;
+        if entra {
+            rt.GetTransform(&mut anterior);
+            rt.SetTransform(&crate::mat::mul(&crate::mat::trans(12.0 * (1.0 - e), 0.0), &anterior));
+            let lp = D2D1_LAYER_PARAMETERS { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(None), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: crate::mat::ident(), opacity: e.clamp(0.0, 1.0), opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
+            rt.PushLayer(&lp, None);
+        }
         if i as i32 == s().drop_seg {
             // vai receber o que está sendo arrastado
             b.SetColor(&pal.hover);
@@ -255,6 +302,10 @@ pub unsafe fn draw_path_bar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Soli
         b.SetColor(&if i + 1 == n { pal.text } else { pal.text2 });
         text(rt, &seg.label, &tfp, rf(tx, top, tx + seg.w + 2.0, top + lay::PATH_H), &bb);
         seg.rect = rf(x - 2.0, top, tx + seg.w + 2.0, top + lay::PATH_H);
+        if entra {
+            rt.PopLayer();
+            rt.SetTransform(&anterior);
+        }
         x = tx + seg.w;
         if i + 1 < n {
             b.SetColor(&pal.text2);

@@ -37,6 +37,8 @@ pub struct Layout {
     pub busca: RectF,
     /// faixa "Adicionar ao Safari" numa página de extensão da Chrome Web Store
     pub loja: RectF,
+    /// faixa da tradução ("Esta página está em japonês. Traduzir para português")
+    pub traducao: RectF,
     pub pagina: RectF,
 }
 
@@ -49,10 +51,16 @@ pub fn animar(nome: &'static str, dur: u32) {
     }
     let v = ANIM.get();
     v.retain(|x| x.0 != nome);
+    // Ajustes > "Velocidade das animações": 2× = metade do tempo
+    let dur = ((dur as f32) / comum::liquido::velocidade()).round().max(1.0) as u32;
     v.push((nome, crate::tick(), dur));
     unsafe {
         comum::windows::Win32::UI::WindowsAndMessaging::SetTimer(a().hwnd, 5, 15, None);
     }
+}
+/// a animação `nome` ainda está correndo
+pub fn anim_rodando(nome: &str) -> bool {
+    ANIM.get().iter().any(|x| x.0 == nome)
 }
 /// 0..1 com desaceleração (a curva "ease out" do macOS); 1 quando parada
 /// a mola (como a do SwiftUI: resposta ~0,4 s, amortecimento 0,72): passa um pouco do ponto e assenta; 1 parada
@@ -80,8 +88,12 @@ pub fn anim_suave(nome: &str) -> f32 {
 pub fn tique_anim() -> bool {
     let agora = crate::tick();
     let v = ANIM.get();
-    let mexe_pagina = v.iter().any(|x| matches!(x.0, "lateral" | "busca"));
+    // a barra lateral anima só o painel: a janela do motor muda de tamanho uma vez, no fim (redimensionar a página a
+    // cada quadro da mola fazia o Chromium refazer o layout em todo quadro: travava e piscava uma barra de rolagem)
+    let tinha_lateral = v.iter().any(|x| x.0 == "lateral");
+    let mexe_pagina = v.iter().any(|x| x.0 == "busca");
     v.retain(|x| agora.wrapping_sub(x.1) < x.2 + 20);
+    let mexe_pagina = mexe_pagina || (tinha_lateral && !v.iter().any(|x| x.0 == "lateral"));
     if v.is_empty() {
         unsafe {
             let _ = comum::windows::Win32::UI::WindowsAndMessaging::KillTimer(a().hwnd, 5);
@@ -100,7 +112,7 @@ fn liquid() -> bool {
     a().tema != Tema::Sequoia
 }
 fn tem_barra_abas() -> bool {
-    a().ajustes.layout != "compacto" && (a().abas.len() > 1 || a().ajustes.sempre_barra_abas) && a().vista != Vista::VisaoAbas
+    a().app_web.is_empty() && a().ajustes.layout != "compacto" && (a().abas.len() > 1 || a().ajustes.sempre_barra_abas) && a().vista != Vista::VisaoAbas
 }
 
 pub fn layout() -> Layout {
@@ -121,7 +133,9 @@ fn layout_base() -> Layout {
     // a barra lateral entra e sai deslizando pela esquerda
     let p = anim("lateral");
     let abertura = if a().ajustes.barra_lateral { p } else { 1.0 - p };
-    let lat = abertura > 0.001 && a().vista == Vista::Pagina;
+    // janela estreita demais para a barra lateral e a página (menos de 360 pt de página): a barra recolhe sozinha, como
+    // no Safari do Mac, em vez de deixar a página com largura quase zero
+    let lat = abertura > 0.001 && a().vista == Vista::Pagina && a().app_web.is_empty() && w >= LATERAL_W + 16.0 + 360.0;
     let fora = (1.0 - abertura) * (LATERAL_W + 16.0);
     let lateral = if !lat {
         rf(0.0, 0.0, 0.0, h)
@@ -136,7 +150,7 @@ fn layout_base() -> Layout {
     let ab = if tem_barra_abas() { if liquid() { 38.0 } else { 30.0 } } else { 0.0 };
     let abas = rf(x0, y, w, y + ab);
     y += ab;
-    let fv = if a().ajustes.barra_favoritos && a().vista == Vista::Pagina { 28.0 } else { 0.0 };
+    let fv = if a().ajustes.barra_favoritos && a().vista == Vista::Pagina && a().app_web.is_empty() { 28.0 } else { 0.0 };
     let favs = rf(x0, y, w, y + fv);
     y += fv;
     let bh = if a().busca.is_some() && a().vista == Vista::Pagina { 34.0 * anim("busca") } else { 0.0 };
@@ -145,8 +159,16 @@ fn layout_base() -> Layout {
     let lh = if a().vista == Vista::Pagina && !a().privado && !a().abas.is_empty() && !a().cur().inicio && crate::extensoes::id_da_loja(&a().cur().url).is_some() { 44.0 } else { 0.0 };
     let loja = rf(x0, y, w, y + lh);
     y += lh;
-    let pagina = rf(if lat && liquid() { (lateral.right + 8.0 * abertura).max(0.0) } else { x0 }, y, w, h);
-    Layout { w, h, lateral, barra, abas, favs, busca, loja, pagina }
+    let th = if a().vista == Vista::Pagina && !a().abas.is_empty() && !a().cur().inicio && matches!(a().cur().traducao, crate::traducao::OFERECIDA | crate::traducao::TRADUZINDO | crate::traducao::TRADUZIDA) { 38.0 } else { 0.0 };
+    let traducao = rf(x0, y, w, y + th);
+    y += th;
+    // barra lateral sobre a página: a página ocupa a largura toda e a barra flutua por cima dela
+    let pagina = if lat && a().ajustes.lateral_sobre {
+        rf(0.0, y, w, h)
+    } else {
+        rf(if lat && liquid() { (lateral.right + 8.0 * abertura).max(0.0) } else { x0 }, y, w, h)
+    };
+    Layout { w, h, lateral, barra, abas, favs, busca, loja, traducao, pagina }
 }
 
 // ------------------------------------------------------------------ cores
@@ -283,6 +305,8 @@ pub fn fontes() {
         ("titulo", f(22.0, b, L, disp.as_deref())),
         ("grande", f(40.0, b, L, disp.as_deref())),
         ("wrap", wrap),
+        // a assinatura digitada no PDF
+        ("assinatura", f(26.0, n, L, Some("Segoe Script"))),
         ("wrapc", wrapc),
         ("i11", f(11.0, n, C, Some(&ic))),
         ("i12", f(12.0, n, C, Some(&ic))),
@@ -312,10 +336,20 @@ pub fn carregar_icones() {
 
 pub fn vidro_dos_menus() {
     ctxmenu::init();
-    ctxmenu::set_glass(ctxmenu::Glass { liquid: liquid(), golden: a().tema == Tema::Golden, leopard: false, alpha: None });
+    ctxmenu::set_glass(ctxmenu::Glass { liquid: liquid(), golden: a().tema == Tema::Golden, leopard: false, system1: false, alpha: None });
 }
 
 /// PNG -> bitmap do Direct2D no rt atual (cache por chave e pelo rt: no modo --foto o rt é outro)
+/// as páginas do PDF (pdf.rs) usam o mesmo cache de imagens
+pub fn bitmap_pdf(chave: (u32, u8), img: &[u8]) -> Option<ID2D1Bitmap> {
+    bitmap(chave, img)
+}
+pub fn desenhar_bitmap(b: &ID2D1Bitmap, r: RectF) {
+    desenha_bmp(b, r, 1.0)
+}
+pub fn quente_pub(r: &RectF) -> bool {
+    quente(r)
+}
 fn bitmap(chave: (u32, u8), png: &[u8]) -> Option<ID2D1Bitmap> {
     let rtp = rt().as_raw() as usize;
     if let Some((r, n, b)) = a().bitmaps.get(&chave) {
@@ -372,7 +406,7 @@ fn icone_do_site(url: &str, chave_aba: Option<u32>) -> Option<ID2D1Bitmap> {
 }
 
 // ------------------------------------------------------------------ peças
-fn hit(r: RectF, ac: Acao) {
+pub fn hit(r: RectF, ac: Acao) {
     a().hits.push((r, ac));
 }
 fn quente(r: &RectF) -> bool {
@@ -395,16 +429,39 @@ fn sombra(r: RectF, rad: f32, forte: f32) {
         fill(rf(r.left - k * 0.3, r.top + k * 0.5, r.right + k * 0.3, r.bottom + k), col(0.0, 0.0, 0.0, 0.025 * forte), rad + k);
     }
 }
+/// o aro do Liquid Glass do WacOS (comum::vidro::borda, o mesmo da Central de Controle e dos menus): o fio claro
+/// em volta e o brilho especular nos cantos, que vira para o lado do ponteiro quando ele chega perto (como no macOS 26)
+fn aro_vidro(r: RectF, rad: f32, e: bool, forca: f32) {
+    if r.right - r.left < 4.0 || r.bottom - r.top < 4.0 {
+        return;
+    }
+    let (mx, my) = a().mouse;
+    // (-1, -1): o ponteiro saiu da janela
+    let (lx, ly) = if mx >= 0.0 && my >= 0.0 && in_rect(&inflate(r, 24.0), mx, my) {
+        (((mx - r.left) / (r.right - r.left)).clamp(0.0, 1.0), ((my - r.top) / (r.bottom - r.top)).clamp(0.0, 1.0))
+    } else {
+        (-1.0, -1.0)
+    };
+    let spec = if lx >= 0.0 { 1.25 } else { 1.0 };
+    unsafe {
+        comum::vidro::borda(rt(), r, rad, 1.0, e, forca, true, spec, lx, ly);
+    }
+}
 /// cápsula de vidro (Tahoe e Golden Gate) sobre a barra de cor `fundo`
 fn capsula(r: RectF, fundo: Cor) {
     let rad = (r.bottom - r.top) / 2.0;
     let e = luminancia(fundo) < 0.5;
+    // Animações líquidas: o vidro do rust-glass com o toque (cresce, estica para o dedo, acende onde tocou)
+    if crate::liq::capsula(r, e) {
+        return;
+    }
     match a().tema {
         Tema::Tahoe => {
-            // vidro mais presente: corpo claro, sombra e o contorno especular
+            // Liquid Glass (Safari 26): sombra curta e difusa, corpo claro que deixa passar a cor da barra (a do site),
+            // o aro especular do WacOS e um fio escuro bem fino por fora para separar do fundo
             sombra(r, rad, if e { 2.5 } else { 1.4 });
             fill(r, if e { mistura(fundo, rgb(255, 255, 255, 1.0), 0.13) } else { mistura(fundo, rgb(255, 255, 255, 1.0), 0.85) }, rad);
-            stroke_rect(inflate(r, -0.5), if e { col(1.0, 1.0, 1.0, 0.18) } else { col(1.0, 1.0, 1.0, 0.9) }, rad - 0.5, 1.0);
+            aro_vidro(r, rad, e, 1.0);
             stroke_rect(r, if e { col(0.0, 0.0, 0.0, 0.35) } else { col(0.0, 0.0, 0.0, 0.07) }, rad, 0.5);
         }
         _ => {
@@ -597,13 +654,22 @@ fn barra(l: &Layout) {
     // --- esquerda
     let mut x;
     if liquid() {
-        if !lat_aberta {
+        // abrindo/fechando a barra lateral: os semáforos ficam parados (como no Mac), o botão da barra lateral anda
+        // entre o lugar dele na barra e na lateral (desenhado por cima do painel, em botoes_lateral_animando) e o
+        // Voltar/Avançar desliza junto, sem trocar de lugar de repente no fim
+        let animando = anim_rodando("lateral");
+        let ab = abertura_lateral(l);
+        if !lat_aberta || animando {
             semaforos(25.75, 0.0);
+        }
+        if animando {
+            x = liquido_lerp(95.0 + 63.0 + 8.5, 8.0 + LATERAL_W + 8.0, ab);
+        } else if !lat_aberta {
             x = 95.0;
         } else {
             x = r.left + 8.0;
         }
-        if !lat_aberta {
+        if !lat_aberta && !animando {
             let c1 = rf(x, 8.0, x + 63.0, 44.0);
             capsula(c1, fundo);
             botao(rf(c1.left + 2.0, 8.0, c1.left + 40.0, 44.0), Acao::Lateral, "", "i16", fundo, true);
@@ -659,13 +725,32 @@ fn barra(l: &Layout) {
         chevron(ba, ca, 1, 1.0);
         x = ba.right;
     }
+    // web app: só voltar/avançar e o nome do site no meio (sem campo, abas nem botões da direita)
+    if !a().app_web.is_empty() {
+        let tb = a().cur();
+        let titulo = if tb.titulo.is_empty() { dados::dominio(&tb.url) } else { tb.titulo.clone() };
+        let esq = x + 12.0;
+        text(&titulo, tf("aba"), rf(esq.max(l.w * 0.2), 0.0, l.w - esq.max(l.w * 0.2), BARRA), tc);
+        if a().cur().carregando {
+            let p = rf(esq.max(l.w * 0.2), BARRA - 3.0, l.w - esq.max(l.w * 0.2), BARRA - 1.0);
+            fill(p, col(tc.r, tc.g, tc.b, 0.15), 1.0);
+        }
+        return;
+    }
     // --- direita
     let dir_ini;
     if liquid() {
-        let c3 = rf(l.w - 8.0 - 111.0, 8.0, l.w - 8.0, 44.0);
-        capsula(c3, fundo);
         let passo = 35.5;
-        let bs = [rf(c3.left + 2.0, 8.0, c3.left + 2.0 + passo, 44.0), rf(c3.left + 2.0 + passo, 8.0, c3.left + 2.0 + 2.0 * passo, 44.0), rf(c3.left + 2.0 + 2.0 * passo, 8.0, c3.right - 2.0, 44.0)];
+        // o botão de Ajustes entra e sai abrindo espaço (a cápsula cresce com uma mola)
+        let ke = engrenagem();
+        let c3 = rf(l.w - 8.0 - 111.0 - passo * ke, 8.0, l.w - 8.0, 44.0);
+        capsula(c3, fundo);
+        let x0 = c3.left + 2.0 + passo * ke;
+        if ke > 0.02 {
+            let bg = rf(c3.left + 2.0, 8.0, x0, 44.0);
+            botao(bg, Acao::Ajustes, "\u{E713}", "i14", fundo, true);
+        }
+        let bs = [rf(x0, 8.0, x0 + passo, 44.0), rf(x0 + passo, 8.0, x0 + 2.0 * passo, 44.0), rf(x0 + 2.0 * passo, 8.0, c3.right - 2.0, 44.0)];
         let tem_pagina = !a().cur().inicio && a().vista == Vista::Pagina;
         botao(bs[0], Acao::Compartilhar, "", "i14", fundo, tem_pagina);
         let mut cs = tc;
@@ -689,7 +774,16 @@ fn barra(l: &Layout) {
     } else {
         let bt = rf(l.w - 44.0, 12.0, l.w - 14.0, 40.0);
         let bm = rf(bt.left - 36.0, 12.0, bt.left - 6.0, 40.0);
+        let ke = engrenagem();
         let bs = rf(bm.left - 36.0, 12.0, bm.left - 6.0, 40.0);
+        let bs = if ke > 0.02 {
+            let bg = rf(bs.left, 12.0, bs.right, 40.0);
+            let bs2 = rf(bs.left - 36.0 * ke, 12.0, bs.right - 36.0 * ke, 40.0);
+            botao(rf(bg.left, bg.top, bg.right, bg.bottom), Acao::Ajustes, "\u{E713}", "i14", fundo, true);
+            bs2
+        } else {
+            bs
+        };
         let tem_pagina = !a().cur().inicio && a().vista == Vista::Pagina;
         botao(bs, Acao::Compartilhar, "", "i14", fundo, tem_pagina);
         let mut cs = tc;
@@ -756,6 +850,21 @@ fn barra(l: &Layout) {
         cx = dir - larg / 2.0;
     }
     let campo = if liquid() { rf(cx - larg / 2.0, 8.0, cx + larg / 2.0, 44.0) } else { rf(cx - larg / 2.0, 11.0, cx + larg / 2.0, 41.0) };
+    // Animações líquidas: o campo cresce numa mola ao focar (até 80 pt, dentro do espaço livre) e volta ao sair
+    let campo = if a().editando && crate::liq::ligado() {
+        let extra = ((dir - esq) - larg).clamp(0.0, 80.0) / 2.0;
+        let mut c = rf(campo.left - extra, campo.top, campo.right + extra, campo.bottom);
+        if c.left < esq {
+            c = rf(esq, c.top, esq + (c.right - c.left), c.bottom);
+        }
+        if c.right > dir {
+            c = rf(dir - (c.right - c.left), c.top, dir, c.bottom);
+        }
+        c
+    } else {
+        campo
+    };
+    let campo = crate::liq::campo(campo);
     campo_endereco(campo, fundo, golden);
 }
 
@@ -789,6 +898,9 @@ fn campo_endereco(campo: RectF, fundo: Cor, golden: bool) {
             sombra(campo, rad, 1.0);
         }
         fill(campo, cor_fundo_campo, rad);
+        if a().tema == Tema::Tahoe {
+            aro_vidro(campo, rad, true, 0.8);
+        }
     } else if liquid() {
         capsula(campo, fundo);
         cor_fundo_campo = if a().tema == Tema::Tahoe {
@@ -928,6 +1040,8 @@ fn abas_compactas(esq: f32, dir: f32, fundo: Cor) {
 fn barra_abas(l: &Layout) {
     let r = l.abas;
     if r.bottom <= r.top {
+        // a barra de abas sumiu (sobrou 1 aba): a prévia que estava aberta some junto
+        esconder_previa();
         return;
     }
     push_clip(r);
@@ -976,15 +1090,29 @@ fn barra_abas_dentro(l: &Layout) {
             let rad = (canal.bottom - canal.top) / 2.0;
             fill(canal, if e { col(0.0, 0.0, 0.0, 0.28) } else { col(0.0, 0.0, 0.0, 0.055) }, rad);
             let pos = posicoes_abas(canal.left + 2.0, canal.right - 2.0);
+            // Animações líquidas: as abas andam e abrem espaço numa mola; a ativa é a gota da TabBar do rust-glass
+            let dt = crate::liq::abas_inicio();
             for i in 0..n {
                 let (x, w_) = pos[i];
-                let ab = rf(x + 1.0, canal.top + 2.0, x + w_ - 1.0, canal.bottom - 2.0);
+                let alvo = rf(x + 1.0, canal.top + 2.0, x + w_ - 1.0, canal.bottom - 2.0);
+                let ab = crate::liq::aba(a().abas[i].id, alvo, dt);
                 let rr_ = (ab.bottom - ab.top) / 2.0;
                 if i == atual {
-                    sombra(ab, rr_, 1.0);
-                    fill(ab, if e { mistura(fundo, rgb(255, 255, 255, 1.0), 0.16) } else { rgb(255, 255, 255, 1.0) }, rr_);
-                    if a().tema == Tema::Tahoe {
-                        stroke_rect(inflate(ab, -0.5), col(1.0, 1.0, 1.0, if e { 0.15 } else { 0.9 }), rr_ - 0.5, 1.0);
+                    let branco = if e { mistura(fundo, rgb(255, 255, 255, 1.0), 0.16) } else { rgb(255, 255, 255, 1.0) };
+                    if let Some((g, lift)) = crate::liq::gota(ab, a().arrastando == Some(i), dt) {
+                        // parada é a pílula clara; levantada (arrastando) some no vidro da lente, desenhada no fim
+                        let k = (1.0 - lift * 1.5).max(0.0);
+                        let gr = (g.bottom - g.top) / 2.0;
+                        sombra(g, gr, k);
+                        fill(g, Cor { a: branco.a * k, ..branco }, gr);
+                        aro_vidro(g, gr, e, 0.9 * k);
+                    } else {
+                        sombra(ab, rr_, 1.0);
+                        fill(ab, branco, rr_);
+                        if a().tema == Tema::Tahoe {
+                            // a aba ativa é uma gota de vidro dentro da canaleta
+                            aro_vidro(ab, rr_, e, 0.9);
+                        }
                     }
                 } else {
                     if quente(&ab) {
@@ -995,6 +1123,15 @@ fn barra_abas_dentro(l: &Layout) {
                     }
                 }
                 conteudo_aba(i, ab, fundo, i == atual);
+            }
+            let vivas: Vec<u32> = a().abas.iter().map(|t| t.id).collect();
+            crate::liq::abas_fim(&vivas);
+            // a gota levantada vira lente (presa na barra de abas); o título da aba vai nítido por cima, como os rótulos
+            // dentro da gota do rust-glass
+            if let Some(gr) = crate::liq::lente_da_gota(e, rf(r.left, r.top, r.right, r.bottom)) {
+                if atual < n {
+                    conteudo_aba(atual, gr, fundo, true);
+                }
             }
         }
     }
@@ -1052,6 +1189,14 @@ fn alto_falante(r: RectF, i: usize, c: Cor) {
 }
 
 fn conteudo_aba(i: usize, ab: RectF, fundo: Cor, ativa: bool) {
+    // Containers: uma faixa na cor do container embaixo da aba
+    if let Some(c) = crate::cor_container(&a().abas[i].container) {
+        fill(rf(ab.left + 10.0, ab.bottom - 3.0, ab.right - 10.0, ab.bottom - 1.0), c, 1.0);
+    }
+    // Economia de memória: a aba suspensa fica mais apagada
+    if a().abas[i].suspensa && !ativa {
+        fill(ab, col(fundo.r, fundo.g, fundo.b, 0.35), 0.0);
+    }
     if a().abas[i].fixada {
         // fixada: só o ícone do site, centrado
         let (url, id) = (a().abas[i].url.clone(), a().abas[i].id);
@@ -1177,6 +1322,278 @@ fn faixa_loja(l: &Layout) {
     }
 }
 
+/// a faixa da tradução: o idioma da página e os botões (Traduzir / Mostrar Original) e o X
+fn faixa_traducao(l: &Layout) {
+    let r = l.traducao;
+    if r.bottom <= r.top {
+        return;
+    }
+    let fundo = cor_barra();
+    let e = luminancia(fundo) < 0.5;
+    fill(r, mistura(fundo, rgb(0, 0, 0, 1.0), if e { 0.15 } else { 0.03 }), 0.0);
+    fill(rf(r.left, r.bottom - 0.5, r.right, r.bottom), col(0.0, 0.0, 0.0, 0.14), 0.0);
+    let tc = tinta(fundo);
+    let tb = a().cur();
+    let (estado, idioma) = (tb.traducao, tb.idioma.clone());
+    glifo("\u{E8C1}", "i16", rf(r.left + 12.0, r.top, r.left + 38.0, r.bottom), azul());
+    let destino = crate::traducao::nome_do_idioma(&comum::idioma::code().to_ascii_lowercase());
+    let msg = match estado {
+        crate::traducao::TRADUZINDO => t("Translating…"),
+        crate::traducao::TRADUZIDA => t("Translated to %").replace('%', &destino),
+        _ if !idioma.is_empty() => t("This page is in %.").replace('%', &crate::traducao::nome_do_idioma(&idioma)),
+        _ => String::new(),
+    };
+    text(&msg, tf("corpo"), rf(r.left + 44.0, r.top, r.right - 260.0, r.bottom), tc);
+    let fechar = rf(r.right - 34.0, r.top + 7.0, r.right - 10.0, r.bottom - 7.0);
+    botao(fechar, Acao::FecharTraducao, "\u{E711}", "i11", fundo, true);
+    if estado == crate::traducao::TRADUZINDO {
+        return;
+    }
+    let (rot, ac) = if estado == crate::traducao::TRADUZIDA { (t("Show Original"), Acao::MostrarOriginal) } else { (t("Translate to %").replace('%', &destino), Acao::Traduzir) };
+    let tw = text_w(tf("corpoC"), &rot) + 28.0;
+    let b = rf(fechar.left - 8.0 - tw, r.top + 7.0, fechar.left - 8.0, r.bottom - 7.0);
+    let rad = if liquid() { (b.bottom - b.top) / 2.0 } else { 6.0 };
+    // "Mostrar Original" é vidro (com as animações líquidas); "Traduzir" fica na cor de destaque
+    if !(estado == crate::traducao::TRADUZIDA && crate::liq::botao(b, rad, e)) {
+        fill(b, if estado == crate::traducao::TRADUZIDA { if e { rgb(70, 70, 74, 1.0) } else { rgb(255, 255, 255, 1.0) } } else { azul() }, rad);
+    }
+    text(&rot, tf("corpoC"), b, if estado == crate::traducao::TRADUZIDA { tc } else { rgb(255, 255, 255, 1.0) });
+    hit(b, ac);
+}
+
+/// a foto da aba (a miniatura que a Visão de Abas usa) cobrindo `r`, com o canto `raio`
+fn foto_da_aba(id: u32, r: RectF, raio: f32) {
+    let mini = a().aba(id).and_then(|t| t.miniatura.clone());
+    sombra(r, raio.max(1.0), 2.0);
+    unsafe {
+        let Ok(g) = d2d().CreateRoundedRectangleGeometry(&rr(r, raio, raio)) else { return };
+        let lp = D2D1_LAYER_PARAMETERS { contentBounds: r, geometricMask: std::mem::ManuallyDrop::new(g.cast().ok()), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: comum::windows::Foundation::Numerics::Matrix3x2::identity(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
+        rt().PushLayer(&lp, None);
+        match mini.and_then(|png| bitmap((id, 1), &png)) {
+            Some(b) => desenha_bmp_cobre(&b, r),
+            None => fill(r, fundo_pagina(), 0.0),
+        }
+        rt().PopLayer();
+        let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
+    }
+}
+
+/// a Tela dividida: o vão entre as duas páginas, com uma alça no meio
+fn divisoria(l: &Layout) {
+    if a().vista != Vista::Pagina || a().dividida.is_none() {
+        return;
+    }
+    let (p1, p2) = crate::areas_divididas(l.pagina);
+    let Some(p2) = p2 else { return };
+    let x = if p2.left > p1.right { (p1.right + p2.left) / 2.0 } else { (p2.right + p1.left) / 2.0 };
+    let e = crate::escuro();
+    fill(rf(x - 3.0, l.pagina.top, x + 3.0, l.pagina.bottom), fundo_pagina(), 0.0);
+    let cy = (l.pagina.top + l.pagina.bottom) / 2.0;
+    fill(rf(x - 1.5, cy - 18.0, x + 1.5, cy + 18.0), if e { col(1.0, 1.0, 1.0, 0.35) } else { col(0.0, 0.0, 0.0, 0.25) }, 1.5);
+    // a aba ativa (a que a barra mostra) ganha um fio de destaque em cima
+    fill(rf(p1.left, p1.top, p1.right, p1.top + 2.0), azul(), 0.0);
+}
+
+/// onde o painel de vidro está (o buraco da janela do motor sem a foto)
+static RET_SOBRE: Global<RectF> = Global::new(rf(0.0, 0.0, 0.0, 0.0));
+pub fn ret_sobre() -> RectF {
+    *RET_SOBRE.get()
+}
+/// os painéis de vidro sobre a página (QR, Resumo, Gerenciador de Tarefas): THICK do rust-glass saindo do campo de
+/// endereço (Surgir); clicar fora fecha
+fn painel_sobre(l: &Layout) {
+    let Some(s) = a().sobre.clone() else {
+        crate::liq::esquecer("sobre");
+        return;
+    };
+    let campo = *RET_CAMPO.get();
+    let e = crate::escuro();
+    let tc = texto_c();
+    let (w, h) = match &s {
+        crate::extras::Sobre::Qr(..) => (300.0f32, 360.0f32),
+        crate::extras::Sobre::Resumindo(..) => (420.0, 130.0),
+        crate::extras::Sobre::Resumo(_, f, _) => (560.0, (110.0 + f.iter().map(|x| 20.0 * ((text_w(tf("wrap"), x) / 500.0).ceil().max(1.0)) + 10.0).sum::<f32>()).min(l.h - campo.bottom - 30.0)),
+        crate::extras::Sobre::Tarefas(v) => (580.0, (96.0 + v.len().min(14) as f32 * 30.0).min(l.h - campo.bottom - 30.0)),
+    };
+    let w = w.min(l.w - 16.0);
+    let x0 = ((campo.left + campo.right) / 2.0 - w / 2.0).clamp(8.0, (l.w - w - 8.0).max(8.0));
+    let cheio = rf(x0, campo.bottom + 8.0, x0 + w, campo.bottom + 8.0 + h);
+    let mudou = *RET_SOBRE.get() != cheio;
+    *RET_SOBRE.get() = cheio;
+    if mudou && a().sobre_sem_foto {
+        crate::recortar_paginas();
+    }
+    // clicar fora fecha (o painel inteiro segura os cliques dele)
+    hit(rf(0.0, 0.0, l.w, l.h), Acao::FecharSobre);
+    hit(cheio, Acao::Nada);
+    let fundo = if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) };
+    let (forma, raio, mostrar) = match crate::liq::surgir("sobre", true, campo, cheio) {
+        Some(q) => {
+            if !crate::liq::corpo_popup(&q, e) {
+                fill(q.shape, fundo, q.raio);
+            }
+            (q.shape, q.raio, q.show)
+        }
+        None => {
+            sombra(cheio, 16.0, 2.0);
+            fill(cheio, fundo, 16.0);
+            (cheio, 16.0, 1.0)
+        }
+    };
+    stroke_rect(inflate(forma, -0.5), if e { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.1) }, raio - 0.5, 1.0);
+    push_clip(forma);
+    crate::liq::camada_inicio(mostrar);
+    match &s {
+        crate::extras::Sobre::Qr(url, m) => {
+            text(&t("Scan to open this page on your phone"), tf("corpoB"), rf(cheio.left + 16.0, cheio.top + 14.0, cheio.right - 16.0, cheio.top + 36.0), tc);
+            // o código em quadradinhos pretos num cartão branco (com a margem de 4 módulos que os leitores pedem)
+            let n = m.len() as f32;
+            let lado = 236.0;
+            let cartao = rf((cheio.left + cheio.right) / 2.0 - lado / 2.0, cheio.top + 48.0, (cheio.left + cheio.right) / 2.0 + lado / 2.0, cheio.top + 48.0 + lado);
+            fill(cartao, rgb(255, 255, 255, 1.0), 12.0);
+            let k = (lado - 24.0) / n;
+            for (y, linha) in m.iter().enumerate() {
+                for (x, escuro) in linha.iter().enumerate() {
+                    if *escuro {
+                        let (px, py) = (cartao.left + 12.0 + x as f32 * k, cartao.top + 12.0 + y as f32 * k);
+                        fill(rf(px, py, px + k + 0.3, py + k + 0.3), rgb(0, 0, 0, 1.0), 0.0);
+                    }
+                }
+            }
+            text(&dados::dominio(url), tf("corpo"), rf(cheio.left + 16.0, cartao.bottom + 12.0, cheio.right - 16.0, cartao.bottom + 34.0), cinza_c());
+        }
+        crate::extras::Sobre::Resumindo(titulo, servico) => {
+            glifo("\u{E8BD}", "i16", rf(cheio.left + 16.0, cheio.top + 14.0, cheio.left + 40.0, cheio.top + 38.0), azul());
+            text(&t("Summary"), tf("corpoB"), rf(cheio.left + 46.0, cheio.top + 14.0, cheio.right - 16.0, cheio.top + 38.0), tc);
+            text(titulo, tf("corpo"), rf(cheio.left + 46.0, cheio.top + 36.0, cheio.right - 16.0, cheio.top + 56.0), cinza_c());
+            // os três pontinhos andando enquanto o serviço responde
+            let fase = (crate::tick() / 300) % 4;
+            let pontos = ".".repeat(fase as usize);
+            text(&format!("{} {servico}{pontos}", t("Summarizing with")), tf("corpo"), rf(cheio.left + 46.0, cheio.top + 70.0, cheio.right - 16.0, cheio.top + 92.0), tc);
+            text(&t("Close the panel to cancel."), tf("peq"), rf(cheio.left + 46.0, cheio.top + 94.0, cheio.right - 16.0, cheio.top + 112.0), cinza_c());
+            animar("resumindo", 400);
+        }
+        crate::extras::Sobre::Resumo(titulo, frases, origem) => {
+            glifo("\u{E8BD}", "i16", rf(cheio.left + 16.0, cheio.top + 14.0, cheio.left + 40.0, cheio.top + 38.0), azul());
+            text(&t("Summary"), tf("corpoB"), rf(cheio.left + 46.0, cheio.top + 14.0, cheio.right - 16.0, cheio.top + 38.0), tc);
+            text(titulo, tf("corpo"), rf(cheio.left + 46.0, cheio.top + 36.0, cheio.right - 16.0, cheio.top + 56.0), cinza_c());
+            let mut y = cheio.top + 66.0;
+            for f in frases {
+                let alt = 20.0 * ((text_w(tf("wrap"), f) / 500.0).ceil().max(1.0));
+                fill(rf(cheio.left + 20.0, y + 7.0, cheio.left + 24.0, y + 11.0), azul(), 2.0);
+                text(f, tf("wrap"), rf(cheio.left + 34.0, y, cheio.right - 20.0, y + alt), tc);
+                y += alt + 10.0;
+            }
+            let b = rf(cheio.right - 16.0 - 90.0, cheio.bottom - 40.0, cheio.right - 16.0, cheio.bottom - 14.0);
+            if !crate::liq::botao(b, 13.0, e) {
+                fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(236, 236, 240, 1.0) }, 13.0);
+            }
+            text(&t("Copy"), tf("corpoC"), b, tc);
+            hit(b, Acao::CopiarResumo);
+            let rodape = if origem.is_empty() { t("Made on this computer from the page's own sentences.") } else { origem.trim_start_matches('!').to_string() };
+            text(&rodape, tf("peqC"), rf(cheio.left + 16.0, cheio.bottom - 40.0, b.left - 8.0, cheio.bottom - 14.0), cinza_c());
+        }
+        crate::extras::Sobre::Tarefas(v) => {
+            text(&t("Browser Task Manager"), tf("corpoB"), rf(cheio.left + 16.0, cheio.top + 14.0, cheio.right - 16.0, cheio.top + 38.0), tc);
+            let total: f64 = v.iter().map(|p| p.mb).sum();
+            text(&format!("{} {:.0} MB", t("Total memory:"), total), tf("corpo"), rf(cheio.left + 16.0, cheio.top + 36.0, cheio.right - 16.0, cheio.top + 56.0), cinza_c());
+            let mut y = cheio.top + 66.0;
+            for p in v.iter().take(14) {
+                let r = rf(cheio.left + 10.0, y, cheio.right - 10.0, y + 28.0);
+                if quente(&r) {
+                    fill(r, if e { col(1.0, 1.0, 1.0, 0.06) } else { col(0.0, 0.0, 0.0, 0.04) }, 7.0);
+                }
+                text(&p.tipo, tf("corpo"), rf(r.left + 8.0, r.top, r.left + 120.0, r.bottom), cinza_c());
+                text(&p.nome, tf("corpo"), rf(r.left + 124.0, r.top, r.right - 200.0, r.bottom), tc);
+                text(&format!("{:.0} MB", p.mb), tf("corpoR"), rf(r.right - 196.0, r.top, r.right - 110.0, r.bottom), tc);
+                if p.pode_encerrar {
+                    let b = rf(r.right - 100.0, r.top + 2.0, r.right - 4.0, r.bottom - 2.0);
+                    if !crate::liq::botao(b, 12.0, e) {
+                        fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(236, 236, 240, 1.0) }, 12.0);
+                    }
+                    text(&t("End Process"), tf("peqC"), b, tc);
+                    hit(b, Acao::EncerrarProcesso(p.pid));
+                }
+                y += 30.0;
+            }
+        }
+    }
+    crate::liq::camada_fim(mostrar);
+    pop_clip();
+}
+
+/// onde o painel de senha estava (para a forma voltar ao campo)
+static RET_SENHA: Global<RectF> = Global::new(rf(0.0, 0.0, 0.0, 0.0));
+pub fn ret_senha() -> RectF {
+    *RET_SENHA.get()
+}
+/// "Salvar senha?" como o balão do Safari: vidro grosso (THICK) saindo do campo de endereço (Surgir), com "Salvar
+/// Senha", "Agora Não" e "Nunca Neste Site" (os dois últimos de vidro, com o toque). A página fica na foto dela
+fn painel_senha(l: &Layout) {
+    let campo = *RET_CAMPO.get();
+    let e = crate::escuro();
+    let Some((site, usuario, _)) = a().senha_pedido.clone() else {
+        crate::liq::senha_volta(campo, e);
+        return;
+    };
+    let existe = crate::senhas::todas().iter().any(|s| s.site == site && s.usuario == usuario);
+    let botoes = [(t("Never for This Website"), Acao::SenhaNunca, false), (t("Not Now"), Acao::SenhaAgoraNao, false), (t("Save Password"), Acao::SenhaSalvar, true)];
+    let larg_botoes: f32 = botoes.iter().map(|b| text_w(tf("corpoC"), &b.0) + 28.0).sum::<f32>() + 8.0 * 2.0;
+    let w = (larg_botoes + 32.0).max(360.0).min(l.w - 16.0);
+    let h = 150.0;
+    let x0 = ((campo.left + campo.right) / 2.0 - w / 2.0).clamp(8.0, (l.w - w - 8.0).max(8.0));
+    let cheio = rf(x0, campo.bottom + 8.0, x0 + w, campo.bottom + 8.0 + h);
+    // sem a foto da página o painel fica num buraco da janela do motor: refaz o buraco quando o lugar muda
+    let mudou = *RET_SENHA.get() != cheio;
+    *RET_SENHA.get() = cheio;
+    if mudou && a().senha_sem_foto {
+        crate::recortar_paginas();
+    }
+    let fundo = if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) };
+    let (forma, raio, mostrar) = match crate::liq::surgir("senha", true, campo, cheio) {
+        Some(q) => {
+            if !crate::liq::corpo_popup(&q, e) {
+                fill(q.shape, fundo, q.raio);
+            }
+            (q.shape, q.raio, q.show)
+        }
+        None => {
+            sombra(cheio, 16.0, 2.0);
+            fill(cheio, fundo, 16.0);
+            (cheio, 16.0, 1.0)
+        }
+    };
+    stroke_rect(inflate(forma, -0.5), if e { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.1) }, raio - 0.5, 1.0);
+    push_clip(forma);
+    crate::liq::camada_inicio(mostrar);
+    let tc = texto_c();
+    glifo("\u{E8D7}", "i16", rf(cheio.left + 18.0, cheio.top + 18.0, cheio.left + 46.0, cheio.top + 46.0), azul());
+    let titulo = if existe { t("Update the saved password?") } else { t("Would you like to save this password?") };
+    text(&titulo, tf("corpoB"), rf(cheio.left + 56.0, cheio.top + 14.0, cheio.right - 16.0, cheio.top + 36.0), tc);
+    let quem = if usuario.is_empty() { site.clone() } else { format!("{usuario} — {site}") };
+    text(&quem, tf("corpo"), rf(cheio.left + 56.0, cheio.top + 38.0, cheio.right - 16.0, cheio.top + 58.0), cinza_c());
+    text(&t("Saved passwords are encrypted for your Windows account and filled in on the sign-in page."), tf("wrap"), rf(cheio.left + 56.0, cheio.top + 60.0, cheio.right - 16.0, cheio.top + 96.0), cinza_c());
+    let mut x = cheio.right - 16.0;
+    for (rot, ac, principal) in botoes.iter().rev() {
+        let tw = text_w(tf("corpoC"), rot) + 28.0;
+        let b = rf(x - tw, cheio.bottom - 44.0, x, cheio.bottom - 16.0);
+        let rb = (b.bottom - b.top) / 2.0;
+        if *principal {
+            fill(b, azul(), rb);
+            text(rot, tf("corpoC"), b, rgb(255, 255, 255, 1.0));
+        } else {
+            if !crate::liq::botao(b, rb, e) {
+                fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(236, 236, 240, 1.0) }, rb);
+            }
+            text(rot, tf("corpoC"), b, tc);
+        }
+        hit(b, ac.clone());
+        x = b.left - 8.0;
+    }
+    crate::liq::camada_fim(mostrar);
+    pop_clip();
+}
+
 fn barra_busca(l: &Layout) {
     let r = l.busca;
     if r.bottom <= r.top {
@@ -1188,8 +1605,11 @@ fn barra_busca(l: &Layout) {
     fill(rf(r.left, r.bottom - 0.5, r.right, r.bottom), col(0.0, 0.0, 0.0, 0.14), 0.0);
     let tc = tinta(fundo);
     let fim = rf(r.right - 70.0, r.top + 5.0, r.right - 12.0, r.bottom - 5.0);
-    fill(fim, if e { col(1.0, 1.0, 1.0, 0.12) } else { col(1.0, 1.0, 1.0, 1.0) }, if liquid() { 12.0 } else { 5.0 });
-    stroke_rect(fim, col(0.0, 0.0, 0.0, 0.12), if liquid() { 12.0 } else { 5.0 }, 0.5);
+    // Animações líquidas: "OK" é um botão de vidro do rust-glass com o toque
+    if !crate::liq::botao(fim, (fim.bottom - fim.top) / 2.0, e) {
+        fill(fim, if e { col(1.0, 1.0, 1.0, 0.12) } else { col(1.0, 1.0, 1.0, 1.0) }, if liquid() { 12.0 } else { 5.0 });
+        stroke_rect(fim, col(0.0, 0.0, 0.0, 0.12), if liquid() { 12.0 } else { 5.0 }, 0.5);
+    }
     text(&t("Done"), tf("corpoC"), fim, tc);
     hit(fim, Acao::BuscaFim);
     let campo = rf(fim.left - 250.0, r.top + 5.0, fim.left - 10.0, r.bottom - 5.0);
@@ -1214,7 +1634,103 @@ fn barra_busca(l: &Layout) {
     chevron(prox, tc, 1, 0.8);
 }
 
+/// o canto do painel da barra lateral: concêntrico com o da janela (o raio dela menos a margem de 8), como os painéis
+/// internos do macOS; com raio próprio, os dois arcos ficavam paralelos com um vão escuro entre eles
+fn raio_painel_lateral() -> f32 {
+    (raio_janela() - 8.0).max(6.0)
+}
+fn liquido_lerp(a_: f32, b_: f32, t_: f32) -> f32 {
+    a_ + (b_ - a_) * t_
+}
+/// quanto a barra lateral está aberta agora (0 fechada, 1 aberta), pela posição do painel
+fn abertura_lateral(l: &Layout) -> f32 {
+    let r = l.lateral;
+    if r.right <= r.left {
+        return 0.0;
+    }
+    let aberta_dir = if liquid() { 8.0 + LATERAL_W } else { LATERAL_W };
+    (1.0 - (aberta_dir - r.right) / (LATERAL_W + 16.0)).clamp(0.0, 1.0)
+}
+/// durante a animação da barra lateral: o botão dela e a setinha dos grupos, por cima do painel, andando entre o lugar
+/// da barra de ferramentas (fechada) e o alto da lateral (aberta)
+fn botoes_lateral_animando(l: &Layout) {
+    if !liquid() || !anim_rodando("lateral") {
+        return;
+    }
+    let ab = abertura_lateral(l);
+    let tc = texto_c();
+    let fundo = cor_barra();
+    let bx = liquido_lerp(95.0 + 2.0, 8.0 + LATERAL_W - 72.0, ab);
+    let by = liquido_lerp(8.0, 12.0, ab);
+    let bb = liquido_lerp(44.0, 40.0, ab);
+    let bl = rf(bx, by, bx + 36.0, bb);
+    botao(bl, Acao::Lateral, "", "i16", fundo, true);
+    icone_lateral(bl, tc);
+    let bg = rf(bl.right, by, bl.right + 22.0, bb);
+    botao(bg, Acao::Grupos, "", "i12", fundo, true);
+    chevron(bg, tc, 2, 0.9);
+}
 // ------------------------------------------------------------------ barra lateral
+/// a barra lateral sobre a página: embaixo dela, a foto da página (a janela do motor é recortada ali para os cliques
+/// chegarem à barra; a foto é renovada a cada 0,7 s enquanto a barra está aberta) e, por cima, o vidro do rust-glass
+/// que dobra e desfoca essa foto. Nada de fora da janela entra. Sem o Liquid Glass: a foto sob um véu fosco
+fn lateral_sobre_pagina(l: &Layout, r: RectF, rad: f32, e: bool, fundo_l: Cor) {
+    let p = l.pagina;
+    let (id, mini) = (a().cur().id, a().cur().miniatura.clone());
+    // a foto recortada no canto arredondado do painel (num retângulo ela aparecia quadrada fora da curva, nos cantos)
+    let mascara = unsafe { comum::squircle::squircle(d2d(), r, rad) }.and_then(|g| unsafe {
+        let gm: ID2D1Geometry = comum::windows::core::Interface::cast(&g).ok()?;
+        let layer = rt().CreateLayer(None).ok()?;
+        let lp = D2D1_LAYER_PARAMETERS {
+            contentBounds: rf(r.left, r.top, r.right, r.bottom),
+            geometricMask: std::mem::ManuallyDrop::new(Some(gm)),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform: comum::windows::Foundation::Numerics::Matrix3x2::identity(),
+            opacity: 1.0,
+            opacityBrush: std::mem::ManuallyDrop::new(None),
+            layerOptions: D2D1_LAYER_OPTIONS_NONE,
+        };
+        rt().PushLayer(&lp, &layer);
+        let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
+        Some(())
+    });
+    fill(r, fundo_l, rad);
+    if let Some(b) = mini.and_then(|png| bitmap((id, 1), &png)) {
+        desenha_bmp(&b, rf(p.left, p.top, p.left + unsafe { b.GetSize() }.width, p.top + unsafe { b.GetSize() }.height), 1.0);
+    }
+    if mascara.is_some() {
+        unsafe {
+            rt().PopLayer();
+        }
+    }
+    let vidro = crate::liq::ligado() && unsafe { comum::kit::vidro_liquido(rt(), r, rad, e, { let mut m = comum::liquido::Material::THICK; m.blur = 24.0; m }, false) };
+    // o véu da cor do painel: a lista continua legível sobre uma página clara (ou escura, no tema claro)
+    fill(r, Cor { a: if vidro { 0.55 } else { 0.80 }, ..fundo_l }, rad);
+}
+/// quanto o botão de Ajustes da barra está à vista (0..1), andando ao ligar e desligar
+fn engrenagem() -> f32 {
+    let k = anim_suave("engrenagem");
+    if a().ajustes.botao_ajustes { k } else { 1.0 - k }
+}
+/// botão direito na barra de ferramentas: mostrar ou esconder o botão de Ajustes (e a barra de favoritos), como o
+/// "Personalizar Barra de Ferramentas" do Mac
+pub fn menu_barra(x: f32, y: f32) {
+    let itens = vec![
+        Item::new(t("Show Settings Button in Toolbar"), 1).checked(a().ajustes.botao_ajustes),
+        Item::new(t("Show Favorites Bar"), 2).checked(a().ajustes.barra_favoritos),
+    ];
+    let id = menu_em(rf(x, y, x, y), &itens);
+    match id {
+        1 => crate::comando(crate::cmd::BOTAO_AJUSTES),
+        2 => crate::comando(crate::cmd::BARRA_FAVORITOS),
+        _ => {}
+    }
+}
+/// a barra lateral está aberta sobre a página (para o recorte da janela do motor e a foto renovada)
+pub fn lateral_sobre_aberta() -> Option<RectF> {
+    let l = layout();
+    (a().ajustes.lateral_sobre && a().vista == Vista::Pagina && !a().abas.is_empty() && !a().cur().inicio && l.lateral.right > l.lateral.left).then_some(l.lateral)
+}
 fn lateral(l: &Layout) {
     let r = l.lateral;
     if r.right <= r.left {
@@ -1235,21 +1751,26 @@ fn lateral(l: &Layout) {
     }
     if vidro {
         // o painel de vidro de baixo (tahoe::frame) aparece pelo furo, no mesmo canto
-        let rad = if liquid() { 18.0 } else { 0.0 };
+        let rad = if !liquid() { 0.0 } else { raio_painel_lateral() };
         comum::tahoe::set_panel(a().hwnd, r, rad);
     }
     if liquid() {
-        let rad = if a().tema == Tema::Golden { 16.0 } else { 18.0 };
+        let rad = raio_painel_lateral();
         sombra(r, rad, 1.6);
+        let sobre = a().ajustes.lateral_sobre && a().vista == Vista::Pagina && !a().cur().inicio;
         if vidro {
             furar(r, rad);
+        } else if sobre {
+            lateral_sobre_pagina(l, r, rad, e, fundo_l);
         } else {
             fill(r, fundo_l, rad);
         }
-        stroke_rect(r, if e { col(1.0, 1.0, 1.0, 0.1) } else { col(0.0, 0.0, 0.0, 0.08) }, rad, 0.5);
-        if a().tema == Tema::Tahoe {
-            stroke_rect(inflate(r, -0.75), col(1.0, 1.0, 1.0, if e { 0.12 } else { 0.85 }), rad - 0.75, 1.0);
-        }
+        // o contorno do painel, igual em volta toda e visível sobre qualquer fundo (a página clara ou escura embaixo):
+        // um fio escuro por fora e um fio claro de vidro por dentro. Antes o fio claro a 10% sumia sobre a foto da
+        // página e o contorno parecia parar no meio; o aro especular (forte nos cantos) virava um arco claro
+        stroke_rect(inflate(r, 0.25), if e { col(0.0, 0.0, 0.0, 0.55) } else { col(0.0, 0.0, 0.0, 0.12) }, rad + 0.25, 0.5);
+        let claro = if crate::liq::ligado() { if e { 0.16 } else { 0.6 } } else if e { 0.10 } else { 0.5 };
+        stroke_rect(inflate(r, -0.75), col(1.0, 1.0, 1.0, claro), (rad - 0.75).max(0.0), 0.75);
         semaforos(25.75, 0.0);
     } else {
         if vidro {
@@ -1260,15 +1781,17 @@ fn lateral(l: &Layout) {
         fill(rf(r.right - 1.0, 0.0, r.right, r.bottom), col(0.0, 0.0, 0.0, if e { 0.5 } else { 0.1 }), 0.0);
         semaforos(26.0, 0.0);
     }
-    // botões no alto da lateral (barra lateral e grupos)
+    // botões no alto da lateral (barra lateral e grupos); animando, quem os desenha é botoes_lateral_animando
     let tc = texto_c();
-    let topo = if liquid() { rf(r.right - 72.0, 12.0, r.right - 8.0, 40.0) } else { rf(r.right - 66.0, 12.0, r.right - 8.0, 40.0) };
-    let bl = rf(topo.left, topo.top, topo.left + 34.0, topo.bottom);
-    botao(bl, Acao::Lateral, "", "i16", fundo_l, true);
-    icone_lateral(bl, tc);
-    let bg = rf(bl.right, topo.top, topo.right, topo.bottom);
-    botao(bg, Acao::Grupos, "", "i12", fundo_l, true);
-    chevron(bg, tc, 2, 0.9);
+    if !(liquid() && anim_rodando("lateral")) {
+        let topo = if liquid() { rf(r.right - 72.0, 12.0, r.right - 8.0, 40.0) } else { rf(r.right - 66.0, 12.0, r.right - 8.0, 40.0) };
+        let bl = rf(topo.left, topo.top, topo.left + 34.0, topo.bottom);
+        botao(bl, Acao::Lateral, "", "i16", fundo_l, true);
+        icone_lateral(bl, tc);
+        let bg = rf(bl.right, topo.top, topo.right, topo.bottom);
+        botao(bg, Acao::Grupos, "", "i12", fundo_l, true);
+        chevron(bg, tc, 2, 0.9);
+    }
     // seções
     let x0 = r.left + 10.0;
     let x1 = r.right - 10.0;
@@ -1312,6 +1835,8 @@ fn lateral(l: &Layout) {
                 }
                 v
             }
+            // a janela privada não usa Grupos de Abas (trocar fecharia as abas privadas e gravaria o grupo)
+            Secao::Grupos if a().privado => Vec::new(),
             Secao::Grupos => {
                 let mut v: Vec<(String, String, Acao, bool)> = vec![(t("No Group"), String::new(), Acao::Grupo(usize::MAX), a().grupo.is_empty())];
                 for (k, (g, _)) in dados::grupos().into_iter().enumerate() {
@@ -1485,7 +2010,9 @@ fn pagina_inicial(p: RectF) {
         // o escudo com o número
         glifo("\u{EA18}", "i32", esc, rgb(110, 110, 115, 1.0));
         text(&total.to_string(), tf("titulo"), rf(esc.right + 6.0, c.top + 16.0, esc.right + 100.0, c.top + 48.0), texto_c());
-        let frase = if total == 0 {
+        let frase = if !a().ajustes.bloquear_rastreadores {
+            t("Tracker blocking is off. Turn on Prevent cross-site tracking in Settings > Privacy.")
+        } else if total == 0 {
             t("Safari has not prevented any trackers from profiling you in the last 30 days.")
         } else {
             format!("{} {} {}", t("In the last 30 days, Safari has prevented"), total, t("trackers from profiling you."))
@@ -1582,19 +2109,36 @@ fn visao_abas(p: RectF) {
     fill(bf, if e { col(1.0, 1.0, 1.0, 0.08) } else { col(1.0, 1.0, 1.0, 0.9) }, 11.5);
     stroke_rect(bf, col(0.0, 0.0, 0.0, 0.12), 11.5, 0.5);
     icone_lupa(rf(bf.left + 4.0, bf.top, bf.left + 24.0, bf.bottom), cinza_c());
-    text(&if a().filtro.is_empty() { t("Search Tabs") } else { a().filtro.clone() }, tf("corpo"), rf(bf.left + 26.0, bf.top, bf.right - 8.0, bf.bottom), cinza_c());
+    // Buscar nas Abas: um filtro só desta vista (o do Histórico é outro)
+    *RET_BUSCA_ABAS.get() = bf;
+    let filtro = FILTRO_ABAS.get().clone();
+    if app2d::s().field.h.0.is_null() {
+        let (rot, cor) = if filtro.is_empty() { (t("Search Tabs"), cinza_c()) } else { (filtro.clone(), texto_c()) };
+        text(&rot, tf("corpo"), rf(bf.left + 26.0, bf.top, bf.right - 8.0, bf.bottom), cor);
+    }
+    hit(bf, Acao::BuscaAbas);
     let (cw, ch, gap, cab) = (238.0, 170.0, 19.0, 26.0);
     let area = rf(p.left + 48.0, p.top + 60.0, p.right - 48.0, p.bottom);
     let cols = (((area.right - area.left + gap) / (cw + gap)).floor() as usize).max(1);
     let total_w = cols as f32 * (cw + gap) - gap;
     let x0 = (area.left + area.right) / 2.0 - total_w / 2.0;
     push_clip(rf(p.left, p.top + 40.0, p.right, p.bottom));
-    let n = a().abas.len();
+    // as abas que batem com a busca (título ou endereço); os cartões ficam em ordem, sem buracos
+    let fl = filtro.to_lowercase();
+    let visiveis: Vec<usize> = (0..a().abas.len())
+        .filter(|&i| {
+            let tb = &a().abas[i];
+            fl.is_empty() || tb.titulo.to_lowercase().contains(&fl) || tb.url.to_lowercase().contains(&fl)
+        })
+        .collect();
+    let n = visiveis.len();
     let y0 = area.top - a().rolagem;
-    for i in 0..=n {
-        let (cx, ly) = ((i % cols) as f32, (i / cols) as f32);
+    // Animações líquidas: os cartões entram numa mola, em onda
+    let dt = crate::liq::cartoes_inicio();
+    for k in 0..=n {
+        let (cx, ly) = ((k % cols) as f32, (k / cols) as f32);
         let r = rf(x0 + cx * (cw + gap), y0 + ly * (ch + gap + 6.0), x0 + cx * (cw + gap) + cw, y0 + ly * (ch + gap + 6.0) + ch);
-        if i == n {
+        if k == n {
             // cartão de nova aba
             fill(r, if e { col(1.0, 1.0, 1.0, 0.08) } else { col(0.0, 0.0, 0.0, 0.07) }, 12.0);
             let pc_ = centro(&r);
@@ -1603,6 +2147,15 @@ fn visao_abas(p: RectF) {
             hit(r, Acao::NovaAba);
             break;
         }
+        let i = visiveis[k];
+        // voltando da página: a foto chega neste cartão (desenhada por cima); ele só fica clicável
+        crate::liq::zoom_alvo_cartao(a().abas[i].id, r);
+        if crate::liq::zoom_voltando(a().abas[i].id) {
+            hit(r, Acao::Aba(i));
+            continue;
+        }
+        let (r, entrada) = crate::liq::cartao(a().abas[i].id, k, r, dt);
+        crate::liq::camada_inicio(entrada);
         let tb = &a().abas[i];
         let (id, url, inicio, mini) = (tb.id, tb.url.clone(), tb.inicio, tb.miniatura.clone());
         let titulo = if inicio { t("Start Page") } else if tb.titulo.is_empty() { dados::dominio(&tb.url) } else { tb.titulo.clone() };
@@ -1622,6 +2175,8 @@ fn visao_abas(p: RectF) {
                     fill(corpo, if e { rgb(40, 40, 42, 1.0) } else { rgb(246, 246, 246, 1.0) }, 0.0);
                 }
                 rt().PopLayer();
+                // devolve a geometria da máscara (no ManuallyDrop ela vazava uma por cartão a cada quadro)
+                let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
             }
         }
         if i == a().atual {
@@ -1638,6 +2193,7 @@ fn visao_abas(p: RectF) {
         glifo("\u{E711}", "i11", x, cinza_c());
         hit(r, Acao::Aba(i));
         hit(x, Acao::FecharAba(i));
+        crate::liq::camada_fim(entrada);
     }
     let linhas = (n + 1).div_ceil(cols) as f32;
     a().rolagem_total = (linhas * (ch + gap + 6.0) + 80.0 - (p.bottom - area.top)).max(0.0);
@@ -1737,9 +2293,14 @@ fn ajustes(p: RectF) {
                     let on = valor == "1";
                     let sw = rf(cx - 38.0, ctl_t + 1.0, cx, ctl_t + 23.0);
                     let sr = (sw.bottom - sw.top) / 2.0;
-                    fill(sw, if on { azul() } else if e { rgb(80, 80, 84, 1.0) } else { rgb(225, 225, 228, 1.0) }, sr);
-                    let ccx = if on { sw.right - sr } else { sw.left + sr };
-                    circle(pt(ccx, (sw.top + sw.bottom) / 2.0), sr - 2.0, rgb(255, 255, 255, 1.0), true, 0.0);
+                    if crate::liq::ligado() {
+                        // Animações líquidas: o interruptor do comum::kit (o Toggle do rust-glass, a bolinha vira lente)
+                        comum::kit::interruptor(sw, on, true);
+                    } else {
+                        fill(sw, if on { azul() } else if e { rgb(80, 80, 84, 1.0) } else { rgb(225, 225, 228, 1.0) }, sr);
+                        let ccx = if on { sw.right - sr } else { sw.left + sr };
+                        circle(pt(ccx, (sw.top + sw.bottom) / 2.0), sr - 2.0, rgb(255, 255, 255, 1.0), true, 0.0);
+                    }
                     hit(sw, Acao::Ajuste(*id));
                     cx = sw.left - 12.0;
                 } else {
@@ -1748,10 +2309,13 @@ fn ajustes(p: RectF) {
                     let tw = text_w(tf("corpo"), rot) + if simples { 24.0 } else { 34.0 };
                     let b = rf(cx - tw, ctl_t, cx, ctl_t + 24.0);
                     let rb = if liquid() { 12.0 } else { 6.0 };
-                    fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(244, 244, 246, 1.0) }, rb);
-                    stroke_rect(b, col(0.0, 0.0, 0.0, 0.1), rb, 0.5);
-                    if quente(&b) {
-                        fill(b, col(0.0, 0.0, 0.0, 0.05), rb);
+                    // Animações líquidas: os botões dos Ajustes são vidro do rust-glass com o toque
+                    if !crate::liq::botao(b, rb, e) {
+                        fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(244, 244, 246, 1.0) }, rb);
+                        stroke_rect(b, col(0.0, 0.0, 0.0, 0.1), rb, 0.5);
+                        if quente(&b) {
+                            fill(b, col(0.0, 0.0, 0.0, 0.05), rb);
+                        }
                     }
                     if simples {
                         text(rot, tf("corpoC"), b, texto_c());
@@ -1798,6 +2362,8 @@ fn ajustes(p: RectF) {
             );
         }
         1 => {
+            caixa(&mut y, &t("Appearance"), &[ln(t("Use Liquid Glass"), b(aj.liquid_glass), 62), ln(t("Show Settings Button in Toolbar"), b(aj.botao_ajustes), 64), ln(t("Sidebar"), if aj.lateral_sobre { t("Over the Page") } else { t("Beside the Page") }, 63)]);
+            nota(&mut y, &t("Off: Safari uses frosted glass without the liquid lens and springs, even when Liquid animations are on in System Settings."));
             caixa(
                 &mut y,
                 &t("Tabs"),
@@ -1808,6 +2374,14 @@ fn ajustes(p: RectF) {
                     ln(t("Show Favorites Bar"), b(aj.barra_favoritos), 5),
                 ],
             );
+            let mem = match aj.suspender_min {
+                0 => t("Never"),
+                5 => t("After 5 minutes"),
+                15 => t("After 15 minutes"),
+                60 => t("After 1 hour"),
+                _ => t("After 30 minutes"),
+            };
+            caixa(&mut y, &t("Memory and Media"), &[ln(t("Put inactive tabs to sleep"), mem, 57), ln(t("Picture in Picture when leaving a tab with video"), b(aj.pip_auto), 58)]);
             caixa(&mut y, &t("Start Page"), &[ln(t("Favorites"), b(aj.inicial_favoritos), 39), ln(t("Frequently Visited"), b(aj.inicial_frequentes), 6), ln(t("Privacy Report"), b(aj.inicial_privacidade), 7), ln(t("Reading List"), b(aj.inicial_leitura), 8)]);
         }
         2 => {
@@ -1815,6 +2389,21 @@ fn ajustes(p: RectF) {
         }
         3 => {
             caixa(&mut y, &t("Privacy"), &[ln(t("Prevent cross-site tracking"), b(aj.bloquear_rastreadores), 4), ln(t("Clear History and Website Data"), t("Clear History…"), 12)]);
+            let nivel = match aj.rastreio.as_str() {
+                "nenhum" => t("Off"),
+                "basico" => t("Basic"),
+                "estrito" => t("Strict"),
+                _ => t("Balanced"),
+            };
+            caixa(
+                &mut y,
+                "",
+                &[
+                    ln(t("Tracking prevention"), nivel, 54),
+                    ln(t("Delete cookies and website data when Safari closes"), b(aj.limpar_ao_fechar), 55),
+                ],
+            );
+            nota(&mut y, &t("Strict tracking prevention also blocks most third-party cookies."));
         }
         4 => {
             let perfis = dados::perfis();
@@ -1902,6 +2491,18 @@ fn ajustes(p: RectF) {
                 nota(&mut y, &s_);
             }
             nota(&mut y, &t("Safari brings what's new in the linked Chrome profile every time it opens: bookmarks, sites visited and extensions. Nothing is deleted and nothing is sent back to Chrome. Passwords and cookies stay in Chrome."));
+            // entre os computadores do usuário, por uma pasta da nuvem dele
+            let pasta = if aj.sync_pasta.is_empty() { t("Off") } else { std::path::Path::new(&aj.sync_pasta).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(aj.sync_pasta.clone()) };
+            let mut v = vec![Linha { rot: t("Sync folder"), sub: a().aviso_sync.clone(), icone: None, ctls: vec![(pasta, 49)] }];
+            if !aj.sync_pasta.is_empty() {
+                v.push(ln(t("Passwords (encrypted with your passphrase)"), b(aj.sync_senhas), 50));
+                if aj.sync_senhas {
+                    v.push(ln(t("Passphrase"), if crate::sincronia::frase().is_empty() { t("Not Set") } else { "••••••••".into() }, 51));
+                }
+                v.push(ln(t("Sync now"), format!("!{}", t("Sync Now")), 52));
+            }
+            caixa(&mut y, &t("Sync Between Computers"), &v);
+            nota(&mut y, &t("Choose a folder that OneDrive, Dropbox or Google Drive keeps in sync on every computer. Safari writes this computer's bookmarks, Reading List, history and open tabs there and brings in the other computers' when it opens. Nothing is deleted. Passwords go only if you turn them on, encrypted with a passphrase you type on each computer."));
         }
         8 => {
             caixa(&mut y, &t("AutoFill"), &[ln(t("User names and passwords"), b(aj.autofill_senhas), 32), ln(t("Other forms (addresses, contact info)"), b(aj.autofill_geral), 33)]);
@@ -1913,11 +2514,41 @@ fn ajustes(p: RectF) {
                 &t("Passwords"),
                 &[
                     ln(t("Offer to save passwords"), b(aj.autofill_senhas), 32),
-                    ln(t("Remove all saved passwords"), format!("!{}", t("Remove All…")), 34),
+                    ln(t("Import passwords from a CSV file (Chrome, Edge, Firefox)"), format!("!{}", t("Import…")), 43),
                     ln(t("Remove all AutoFill data"), format!("!{}", t("Remove All…")), 35),
                 ],
             );
-            nota(&mut y, &t("Saved passwords are kept by the web engine for this profile, filled in on the sign-in page. Passwords from Chrome can't be imported: Chrome encrypts them for itself."));
+            // a lista: só depois do Windows Hello (ou da senha da conta), por 5 minutos
+            if crate::senhas::aberta() {
+                let v = crate::senhas::lista_ordenada();
+                let mut linhas: Vec<Linha> = v
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        let i = i as u16;
+                        let mostra = crate::senhas::mostrando(&s.id);
+                        let sub = format!("{} — {}", if s.usuario.is_empty() { "—".to_string() } else { s.usuario.clone() }, if mostra { s.senha.clone() } else { "••••••••".to_string() });
+                        Linha {
+                            rot: s.site.clone(),
+                            sub,
+                            icone: None,
+                            ctls: vec![
+                                (format!("!{}", t("Delete")), 16000 + i),
+                                (format!("!{}", t("Edit…")), 14000 + i),
+                                (format!("!{}", if mostra { t("Hide") } else { t("Show") }), 12000 + i),
+                                (format!("!{}", t("Copy")), 10000 + i),
+                            ],
+                        }
+                    })
+                    .collect();
+                if linhas.is_empty() {
+                    linhas.push(ln(t("No saved passwords."), String::new(), 0));
+                }
+                caixa(&mut y, &t("Saved Passwords"), &linhas);
+            } else {
+                caixa(&mut y, &t("Saved Passwords"), &[ln(t("Unlock with Windows Hello to see your passwords."), format!("!{}", t("Unlock…")), 42)]);
+            }
+            nota(&mut y, &t("Safari keeps passwords encrypted for your Windows account and fills them in on the sign-in page. To bring passwords from Chrome, export them in Chrome (Settings > Passwords > Export) and import the CSV file here."));
         }
         10 => {
             caixa(
@@ -1973,13 +2604,69 @@ fn ajustes(p: RectF) {
                     ln(t("Save articles for offline reading automatically"), b(aj.leitura_offline), 31),
                 ],
             );
+            // Tradução dentro da página: o serviço e a chave do usuário
+            let servico = match aj.traducao_servico.as_str() {
+                "deepl" => "DeepL".to_string(),
+                "microsoft" => "Microsoft Translator".to_string(),
+                _ => t("Google Translate (opens the page)"),
+            };
+            let mut v = vec![ln(t("Offer to translate pages in other languages"), b(aj.traduzir_oferecer), 45), ln(t("Translation service"), servico, 46)];
+            if !aj.traducao_servico.is_empty() {
+                v.push(ln(t("API key"), if crate::traducao::chave().is_empty() { t("Not Set") } else { "••••••••".into() }, 47));
+            }
+            if aj.traducao_servico == "microsoft" {
+                v.push(ln(t("Region"), if aj.traducao_regiao.is_empty() { t("Global") } else { aj.traducao_regiao.clone() }, 48));
+            }
+            caixa(&mut y, &t("Translation"), &v);
+            // Resumo da página com o Claude: a chave da API do próprio usuário
+            let servico = match aj.resumo_servico.as_str() {
+                "claude_code" => t("Claude Code (local)"),
+                "codex" => t("Codex (local)"),
+                "api" => t("Claude API (key)"),
+                "local" => t("This computer only"),
+                _ => t("Automatic"),
+            };
+            caixa(&mut y, &t("Summary"), &[ln(t("Summarize with"), servico, 61), ln(t("Claude API key"), if crate::extras::chave_ia().is_empty() { t("Not Set") } else { "••••••••".into() }, 59)]);
+            nota(&mut y, &t("Automatic uses the first one available: Claude Code, then Codex (both already installed and signed in on this computer, run with no tools and read-only), then the API key, then this computer. If one fails, the next one is tried."));
+            nota(&mut y, &t("With your Claude API key (console.anthropic.com), View > Summarize Page asks Claude for the summary; the page's text goes out only when you ask. Without a key, Safari picks the page's own key sentences on this computer."));
+            nota(&mut y, &t("With a DeepL or Microsoft Translator key, Safari translates the page in place. The page's text is sent to the service only when you click Translate. Without a key, the page opens through Google Translate."));
         }
     }
     a().rolagem_total = (y - y_ini + 40.0 - (corpo.bottom - corpo.top)).max(0.0);
     pop_clip();
 }
 
+/// a frase das senhas sincronizadas (campo mascarado; Enter guarda e sincroniza)
+fn pedir_frase(r: RectF) {
+    field_open(r, "", 13.0, false, |texto, tecla| {
+        if tecla == 0x0D && !texto.is_empty() {
+            crate::sincronia::guardar_frase(&texto);
+            crate::sincronia::sincronizar(true);
+            crate::invalidar();
+        }
+    });
+    let fh = app2d::s().field.h;
+    if !fh.0.is_null() {
+        unsafe {
+            let _ = SendMessageW(fh, 0x00CC /* EM_SETPASSWORDCHAR */, WPARAM(0x25CF), LPARAM(0));
+        }
+    }
+}
+
 pub fn mudar_ajuste(k: u16, r: RectF) {
+    // Senhas: os botões da lista (copiar, mostrar, editar, apagar) e o desbloqueio
+    if k >= 10000 {
+        crate::senhas::acao_ajustes(k, r);
+        return;
+    }
+    if k == 42 {
+        crate::senhas::desbloquear(r);
+        return;
+    }
+    if k == 43 {
+        crate::senhas::escolher_csv();
+        return;
+    }
     let aj = &mut a().ajustes;
     match k {
         0 => {
@@ -2000,6 +2687,151 @@ pub fn mudar_ajuste(k: u16, r: RectF) {
         2 => aj.sempre_barra_abas = !aj.sempre_barra_abas,
         3 => aj.cor_na_barra = !aj.cor_na_barra,
         4 => aj.bloquear_rastreadores = !aj.bloquear_rastreadores,
+        45 => aj.traduzir_oferecer = !aj.traduzir_oferecer,
+        61 => {
+            let atual = aj.resumo_servico.clone();
+            let ops = [
+                ("auto", t("Automatic"), true),
+                ("claude_code", t("Claude Code (local)"), crate::extras::acha_claude().is_some()),
+                ("codex", t("Codex (local)"), crate::extras::acha_codex().is_some()),
+                ("api", t("Claude API (key)"), !crate::extras::chave_ia().is_empty()),
+                ("local", t("This computer only"), true),
+            ];
+            let itens: Vec<Item> = ops.iter().enumerate().map(|(i, (k, n, ok))| Item::new(n.clone(), i as i32 + 1).checked(atual == *k).disabled(!ok)).collect();
+            let id = menu_em(r, &itens);
+            if id > 0 {
+                a().ajustes.resumo_servico = ops[(id - 1) as usize].0.into();
+            }
+        }
+        59 => {
+            // a chave colada no campo, mascarada (Enter guarda; vazio apaga)
+            app2d::field_open(r, "", 13.0, false, |texto, tecla| {
+                if tecla == 0x0D {
+                    crate::extras::guardar_chave_ia(&texto);
+                    crate::invalidar();
+                }
+            });
+            let fh = app2d::s().field.h;
+            if !fh.0.is_null() {
+                unsafe {
+                    let _ = SendMessageW(fh, 0x00CC /* EM_SETPASSWORDCHAR */, WPARAM(0x25CF), LPARAM(0));
+                }
+            }
+            return;
+        }
+        54 => {
+            let atual = aj.rastreio.clone();
+            let ops = [("nenhum", t("Off")), ("basico", t("Basic")), ("equilibrado", t("Balanced")), ("estrito", t("Strict"))];
+            let itens: Vec<Item> = ops.iter().enumerate().map(|(i, (k, n))| Item::new(n.clone(), i as i32 + 1).checked(atual == *k)).collect();
+            let id = menu_em(r, &itens);
+            if id > 0 {
+                a().ajustes.rastreio = ops[(id - 1) as usize].0.into();
+                // vale na hora para as abas abertas (é do perfil do motor)
+                for tb in &a().abas {
+                    if let Some(wv) = &tb.wv {
+                        crate::web::aplicar_perfil(wv);
+                    }
+                }
+            }
+        }
+        55 => aj.limpar_ao_fechar = !aj.limpar_ao_fechar,
+        57 => {
+            let atual = aj.suspender_min;
+            let ops = [(0, t("Never")), (5, t("After 5 minutes")), (15, t("After 15 minutes")), (30, t("After 30 minutes")), (60, t("After 1 hour"))];
+            let itens: Vec<Item> = ops.iter().enumerate().map(|(i, (k, n))| Item::new(n.clone(), i as i32 + 1).checked(atual == *k)).collect();
+            let id = menu_em(r, &itens);
+            if id > 0 {
+                a().ajustes.suspender_min = ops[(id - 1) as usize].0;
+            }
+        }
+        58 => aj.pip_auto = !aj.pip_auto,
+        // vale na hora: o próximo quadro já sai com (ou sem) o vidro do rust-glass e as molas
+        62 => aj.liquid_glass = !aj.liquid_glass,
+        64 => {
+            aj.botao_ajustes = !aj.botao_ajustes;
+            animar("engrenagem", 420);
+        }
+        63 => {
+            let atual = aj.lateral_sobre;
+            let itens = vec![Item::new(t("Beside the Page"), 1).checked(!atual), Item::new(t("Over the Page"), 2).checked(atual)];
+            let id = menu_em(r, &itens);
+            if id > 0 {
+                a().ajustes.lateral_sobre = id == 2;
+            }
+        }
+        49 => {
+            // a pasta: as nuvens achadas, outra pasta ou desligado
+            let nuvens = crate::sincronia::nuvens();
+            let atual = aj.sync_pasta.clone();
+            let mut itens: Vec<Item> = nuvens.iter().enumerate().map(|(i, (nome, p))| Item::new(format!("{nome} — {p}"), 10 + i as i32).checked(*p == atual)).collect();
+            if !itens.is_empty() {
+                itens.push(Item::sep());
+            }
+            itens.push(Item::new(t("Choose Folder…"), 1));
+            itens.push(Item::new(t("Off"), 2).checked(atual.is_empty()));
+            match menu_em(r, &itens) {
+                1 => {
+                    if let Some(p) = crate::extensoes::escolher_pasta_pub() {
+                        a().ajustes.sync_pasta = p;
+                    }
+                }
+                2 => a().ajustes.sync_pasta = String::new(),
+                k if k >= 10 => {
+                    if let Some((_, p)) = nuvens.get((k - 10) as usize) {
+                        a().ajustes.sync_pasta = p.clone();
+                    }
+                }
+                _ => {}
+            }
+            dados::salvar_ajustes(&a().ajustes);
+            crate::sincronia::sincronizar(true);
+        }
+        50 => {
+            aj.sync_senhas = !aj.sync_senhas;
+            if aj.sync_senhas && crate::sincronia::frase().is_empty() {
+                pedir_frase(r);
+            }
+        }
+        51 => {
+            pedir_frase(r);
+            return;
+        }
+        52 => crate::sincronia::sincronizar(true),
+        46 => {
+            let atual = aj.traducao_servico.clone();
+            let itens = [
+                Item::new(t("Google Translate (opens the page)"), 1).checked(atual.is_empty()),
+                Item::new("DeepL".to_string(), 2).checked(atual == "deepl"),
+                Item::new("Microsoft Translator".to_string(), 3).checked(atual == "microsoft"),
+            ];
+            match menu_em(r, &itens) {
+                1 => a().ajustes.traducao_servico = String::new(),
+                2 => a().ajustes.traducao_servico = "deepl".into(),
+                3 => a().ajustes.traducao_servico = "microsoft".into(),
+                _ => {}
+            }
+        }
+        47 => {
+            // a chave colada no campo (Enter guarda; vazio apaga)
+            app2d::field_open(r, "", 13.0, false, |texto, tecla| {
+                if tecla == 0x0D {
+                    crate::traducao::guardar_chave(&texto);
+                    crate::invalidar();
+                }
+            });
+            return;
+        }
+        48 => {
+            let reg = aj.traducao_regiao.clone();
+            app2d::field_open(r, &reg, 13.0, false, |texto, tecla| {
+                if tecla == 0x0D {
+                    a().ajustes.traducao_regiao = texto.trim().to_string();
+                    dados::salvar_ajustes(&a().ajustes);
+                    crate::invalidar();
+                }
+            });
+            return;
+        }
         5 => aj.barra_favoritos = !aj.barra_favoritos,
         6 => aj.inicial_frequentes = !aj.inicial_frequentes,
         7 => aj.inicial_privacidade = !aj.inicial_privacidade,
@@ -2200,27 +3032,9 @@ pub fn mudar_ajuste(k: u16, r: RectF) {
             a().painel = 5;
         }
         100..=139 => crate::extensoes::ativar((k - 100) as usize),
-        140..=179 => {
-            let i = (k - 140) as usize;
-            if let Some(x) = a().extensoes.get(i) {
-                let q = format!("{} “{}”?", t("Remove the extension"), x.nome);
-                if message_box(&q, "Safari", MB_OKCANCEL | MB_ICONQUESTION) == IDOK {
-                    crate::extensoes::remover(i);
-                }
-            }
-        }
+        140..=179 => remover_extensao((k - 140) as usize),
         180..=199 => importar_chrome((k - 180) as usize, r),
-        220..=299 => {
-            if let Some(x) = a().extensoes.get((k - 220) as usize) {
-                let mut v = dados::extensoes_ocultas();
-                if v.contains(&x.id) {
-                    v.retain(|y| *y != x.id);
-                } else {
-                    v.push(x.id.clone());
-                }
-                dados::salvar_extensoes_ocultas(&v);
-            }
-        }
+        220..=299 => alternar_extensao_oculta((k - 220) as usize),
         200..=219 => {
             if let Some(p) = dados::perfis().get((k - 200) as usize) {
                 let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -2237,6 +3051,22 @@ pub fn mudar_ajuste(k: u16, r: RectF) {
 
 // ------------------------------------------------------------------ Histórico
 static RET_BUSCA_HIST: Global<RectF> = Global::new(rf(0.0, 0.0, 0.0, 0.0));
+static FILTRO_ABAS: Global<String> = Global::new(String::new());
+static RET_BUSCA_ABAS: Global<RectF> = Global::new(rf(0.0, 0.0, 0.0, 0.0));
+/// a Visão Geral das Abas abriu: a busca começa vazia
+pub fn limpar_busca_abas() {
+    FILTRO_ABAS.get().clear();
+}
+pub fn editar_busca_abas() {
+    let r = *RET_BUSCA_ABAS.get();
+    let ft = FILTRO_ABAS.get().clone();
+    field_open(rf(r.left + 26.0, r.top + 2.0, r.right - 6.0, r.bottom - 2.0), &ft, 13.0, false, |texto, _tecla| {
+        *FILTRO_ABAS.get() = texto;
+        a().rolagem = 0.0;
+        crate::invalidar();
+    });
+}
+
 pub fn editar_busca_historico(_r: RectF) {
     let r = *RET_BUSCA_HIST.get();
     let ft = a().filtro.clone();
@@ -2326,6 +3156,12 @@ fn fuso_local() -> i64 {
     let r = unsafe { GetTimeZoneInformation(&mut tz) };
     let bias = tz.Bias + if r == 2 { tz.DaylightBias } else { 0 };
     -(bias as i64) * 60
+}
+/// agora, na hora local ("18/12/2026 14:05")
+pub fn hora_agora() -> String {
+    let s = dados::agora() + fuso_local();
+    let hm = s.rem_euclid(86400);
+    format!("{} {:02}:{:02}", data_de(s), hm / 3600, hm % 3600 / 60)
 }
 fn data_de(s: i64) -> String {
     // dias desde 1970 -> data civil
@@ -2421,15 +3257,21 @@ fn borda_janela(l: &Layout) {
             draw_geo(&g, if e { col(0.0, 0.0, 0.0, 0.85) } else { col(0.0, 0.0, 0.0, 0.22) }, px);
         }
         if e {
+            // o brilho claro de dentro só na moldura (barra, abas): em volta da página ele caía na margem transparente
+            // e virava um arquinho claro nos cantos de baixo
             if let Some(g) = comum::squircle::squircle(d2d(), rf(1.5 * px, 1.5 * px, l.w - 1.5 * px, l.h - 1.5 * px), (rr - 1.5) * px) {
+                let topo = if a().vista == Vista::Pagina { l.pagina.top } else { l.h };
+                rt().PushAxisAlignedClip(&rf(0.0, 0.0, l.w, topo), D2D1_ANTIALIAS_MODE_ALIASED);
                 draw_geo(&g, col(1.0, 1.0, 1.0, 0.13), px);
+                rt().PopAxisAlignedClip();
             }
         }
     }
 }
 
 // ------------------------------------------------------------------ vidro (Liquid Glass)
-// Tahoe e Sequoia: a janela desenha numa swap chain da Composição (comum::tahoe::Gfx, por baixo da página do motor) e
+// Tahoe e Sequoia: a janela desenha numa swap chain da Composição (comum::tahoe::Gfx, por cima das janelas-filhas:
+// por baixo, o alvo do vidro (tahoe::frame) falhava com DCOMPOSITION_ERROR_WINDOW_ALREADY_COMPOSED e a lateral ficava transparente) e
 // o vidro desfocado do papel de parede (tahoe::frame) aparece onde a barra lateral fica transparente (set_panel),
 // como no Finder e nos Ajustes. Golden Gate: a barra lateral é quase chapada (macOS 27), sem vidro.
 static GFX: Global<Option<comum::tahoe::Gfx>> = Global::new(None);
@@ -2439,9 +3281,10 @@ static VIDRO_FALHOU: Global<bool> = Global::new(false);
 fn quer_vidro() -> bool {
     !app2d::modo_foto() && !*VIDRO_FALHOU.get()
 }
-/// o vidro de verdade na barra lateral: Tahoe e Sequoia (no Golden Gate ela é quase chapada)
+/// o recorte da barra lateral para o vidro do sistema (o desktop atrás da janela): desligado. O vidro da barra lateral
+/// só pode mostrar o que é da própria janela, nunca o que está atrás dela (pedido do usuário)
 pub fn vidro_ativo() -> bool {
-    GFX.get().is_some() && quer_vidro() && a().tema != Tema::Golden
+    false
 }
 /// o tamanho da swap chain segue a janela (WM_SIZE)
 pub fn vidro_tamanho() {
@@ -2476,11 +3319,34 @@ fn furar(r: RectF, rad: f32) {
     }
 }
 
+/// o furo da página com a forma da janela do motor: ela tem os cantos de baixo recortados (recortar_paginas, um
+/// squircle a k px da borda da janela, de pixels inteiros). Com o furo retangular, o pedaço do canto fora da janela do
+/// motor ficava transparente e mostrava o que está atrás da swap chain: um arco claro nos cantos de baixo. Agora o
+/// furo segue a mesma curva, sem suavizar (o pixel entra quando o centro está dentro, como na região), e o resto do
+/// canto fica com a cor do fundo, igual ao fio das bordas retas
+fn furar_pagina(l: &Layout, p: RectF) {
+    let k = crate::margem_borda() as f32;
+    if k <= 0.0 {
+        furar(p, 0.0);
+        return;
+    }
+    let s_ = sc();
+    let kd = k / s_;
+    let raio = (((raio_janela() * s_).round() - k).max(0.0)) / s_;
+    unsafe {
+        rt().PushAxisAlignedClip(&p, D2D1_ANTIALIAS_MODE_ALIASED);
+        rt().SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+        furar(rf(kd, kd, l.w - kd, l.h - kd), raio);
+        rt().SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        rt().PopAxisAlignedClip();
+    }
+}
+
 pub fn pintar() {
     if quer_vidro() {
         let h = a().hwnd;
         if GFX.get().is_none() {
-            match comum::tahoe::Gfx::init_below_children(h) {
+            match comum::tahoe::Gfx::init(h) {
                 Some(g) => {
                     *GFX.get() = Some(g);
                     // o quadro do DWM na janela inteira: senão a superfície do Windows aparecia numa coluna de 1 px
@@ -2520,6 +3386,12 @@ pub fn pintar() {
     end_paint();
 }
 
+/// a vista (Ajustes, Histórico...) está entrando em escala (0,94 -> 1): o vidro do rust-glass é desenhado pelo shader
+/// direto em pixels, sem a transformação do D2D, e saía fora do lugar (a bolinha dos interruptores fora do trilho)
+static ESCALANDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn escalando() -> bool {
+    ESCALANDO.load(std::sync::atomic::Ordering::Relaxed)
+}
 fn corpo() {
     a().hits.clear();
     // os cantos: fora da curva fica transparente (na janela o recorte já corta; na foto vira o canto de verdade)
@@ -2547,6 +3419,7 @@ fn corpo() {
     // área da página
     let pv = anim("vista");
     let escala_vista = pv < 1.0 && a().vista != Vista::Pagina;
+    ESCALANDO.store(escala_vista, std::sync::atomic::Ordering::Relaxed);
     if escala_vista {
         let k = 0.94 + 0.06 * pv;
         let (cx, cy) = ((l.barra.left + l.w) / 2.0, (BARRA + l.h) / 2.0);
@@ -2559,12 +3432,16 @@ fn corpo() {
         Vista::Ajustes => ajustes(rf(l.barra.left, BARRA, l.w, l.h)),
         Vista::Historico => historico(rf(l.barra.left, BARRA, l.w, l.h)),
         Vista::Favoritos => editar_favoritos(rf(l.barra.left, BARRA, l.w, l.h)),
+        Vista::Pdf => crate::pdf::desenhar(rf(l.barra.left, l.pagina.top, l.w, l.h)),
         Vista::Pagina => {
             let tb = a().cur();
             let (inicio, id, mini) = (tb.inicio, tb.id, tb.miniatura.clone());
             if inicio {
                 pagina_inicial(p);
-            } else if !a().sugestoes.is_empty() && !app2d::modo_foto() {
+            } else if crate::liq::zoom_ativo() {
+                // a foto da aba está crescendo do cartão: o fundo (a foto vem por cima, logo abaixo)
+                fill(p, fundo_pagina(), 0.0);
+            } else if (!a().sugestoes.is_empty() || crate::pagina_coberta()) && !app2d::modo_foto() {
                 // digitando no campo: a página vira a imagem dela (a janela-filha não deixa nada por cima)
                 match mini.and_then(|png| bitmap((id, 1), &png)) {
                     Some(b) => desenha_bmp(&b, rf(p.left, p.top, p.left + unsafe { b.GetSize() }.width, p.top + unsafe { b.GetSize() }.height), 1.0),
@@ -2572,7 +3449,18 @@ fn corpo() {
                 }
             } else if a().erro_motor {
                 fill(p, fundo_pagina(), 0.0);
-                text(&t("Safari can't open pages because the Microsoft Edge WebView2 Runtime isn't installed."), tf("corpoC"), rf(p.left, p.top + 80.0, p.right, p.top + 110.0), cinza_c());
+                let msg = if crate::web::tem_runtime() { t("Safari couldn't start its web engine. Quit Safari and open it again.") } else { t("Safari can't open pages because the Microsoft Edge WebView2 Runtime isn't installed.") };
+                text(&msg, tf("corpoC"), rf(p.left, p.top + 80.0, p.right, p.top + 110.0), cinza_c());
+            } else if !app2d::modo_foto() && GFX.get().is_some() && crate::web_visivel() {
+                // só onde a janela do motor está agora (no meio da animação da barra lateral ela ainda tem o tamanho
+                // de antes): o resto fica com a cor da página, nunca o que está atrás da janela
+                let posta = crate::pagina_posta();
+                let p = rf(p.left.max(posta.left), p.top.max(posta.top), p.right.min(posta.right), p.bottom.min(posta.bottom));
+                // a página de verdade é a janela-filha do motor, e a swap chain do Safari fica POR CIMA das janelas-
+                // filhas: a área dela tem de ficar transparente, senão o fundo cobre a página ("não aparece nada")
+                if p.right > p.left && p.bottom > p.top {
+                    furar_pagina(&l, p);
+                }
             } else if app2d::modo_foto() {
                 // a janela-filha do WebView2 não entra na foto: a imagem da página vem do motor (DevTools)
                 if let Some(b) = mini.and_then(|png| bitmap((id, 1), &png)) {
@@ -2588,17 +3476,27 @@ fn corpo() {
             rt().SetTransform(&comum::windows::Foundation::Numerics::Matrix3x2::identity());
         }
     }
+    ESCALANDO.store(false, std::sync::atomic::Ordering::Relaxed);
+    // Animações líquidas: a foto da aba andando entre o cartão da Visão de Abas e a página
+    if let Some((id, r, raio)) = crate::liq::zoom_quadro() {
+        foto_da_aba(id, r, raio);
+    }
     let fv = anim_suave("vista");
     if fv < 1.0 && a().vista != Vista::Pagina {
         fill(rf(l.barra.left, BARRA, l.w, l.h), col(fundo_pagina().r, fundo_pagina().g, fundo_pagina().b, 1.0 - fv), 0.0);
     }
     barra_busca(&l);
     faixa_loja(&l);
+    faixa_traducao(&l);
     barra_favoritos(&l);
     barra_abas(&l);
     barra(&l);
     lateral(&l);
+    botoes_lateral_animando(&l);
     lista_sugestoes();
+    divisoria(&l);
+    painel_senha(&l);
+    painel_sobre(&l);
     if mascara.is_some() {
         pop_geo_layer();
         borda_janela(&l);
@@ -2698,8 +3596,11 @@ pub fn fechar_campo(tecla: i32) {
     a().sugestoes.clear();
     a().sug_sel = -1;
     if tecla == 0x0D {
-        match escolhida {
-            Some(sg) => crate::ir_para(&sg.url),
+        // Enter: a sugestão escolhida (as especiais viram ação); com ">", o 1º comando; senão o texto
+        let primeira = crate::rapido::sugestoes(&texto).into_iter().find(|x| x.0 == 8).map(|x| x.2);
+        match escolhida.map(|s| s.url).or(primeira) {
+            Some(u) if crate::rapido::usar(&u) => {}
+            Some(u) => crate::ir_para(&u),
             None => crate::ir_para(&texto),
         }
     } else if let Some(wv) = a().abas.get(a().atual).filter(|t| !t.inicio).and_then(|t| t.ctl.clone()) {
@@ -2729,9 +3630,24 @@ fn mudou() {
     endereco_mudou();
     crate::invalidar();
 }
+/// a 1ª metade de um caractere fora do BMP (emoji): o WM_CHAR manda as duas metades do UTF-16 separadas
+static METADE_ALTA: Global<u32> = Global::new(0);
 /// WM_CHAR com o campo aberto
 pub fn caracter(ch: u32) -> bool {
     let Some(c) = CAMPO.get().as_mut() else { return false };
+    if (0xD800..0xDC00).contains(&ch) {
+        *METADE_ALTA.get() = ch;
+        return true;
+    }
+    let ch = if (0xDC00..0xE000).contains(&ch) {
+        let alta = std::mem::take(METADE_ALTA.get());
+        if alta == 0 {
+            return true;
+        }
+        0x10000 + ((alta - 0xD800) << 10) + (ch - 0xDC00)
+    } else {
+        ch
+    };
     let Some(ch) = char::from_u32(ch) else { return true };
     if ch < ' ' || ch == '\u{7f}' {
         return true; // Enter, Esc, Backspace e os Ctrl+letra vêm pelo WM_KEYDOWN
@@ -2745,7 +3661,8 @@ pub fn caracter(ch: u32) -> bool {
 }
 /// WM_KEYDOWN com o campo aberto: true = tratada aqui
 pub fn tecla_campo(vk: u16) -> bool {
-    let ctrl = crate::ctrl_pressionado();
+    // AltGr chega como Ctrl+Alt: com ele a tecla é um caractere (vem pelo WM_CHAR), não Ctrl+A/C/X/V
+    let ctrl = crate::ctrl_pressionado() && !crate::altgr();
     let shift = unsafe { (comum::windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x10) as u16 & 0x8000) != 0 };
     match vk {
         0x0D => {
@@ -2958,7 +3875,10 @@ fn desenhar_campo_aberto(cor_texto: Cor) {
         fill(rf(x0, cy - 9.0, x1, cy + 9.0), cor_sel, 3.0);
     }
     let s: String = c.txt.iter().collect();
-    text(&s, f, rf(r.left - c.rol, r.top, r.left - c.rol + 4000.0, r.bottom), cor_texto);
+    // a caixa do texto do tamanho dele: numa caixa fixa o formato corta com "…" e um endereço longo (rolado para
+    // o fim) sumia
+    let total = text_w(f, &s) + 40.0;
+    text(&s, f, rf(r.left - c.rol, r.top, r.left - c.rol + total.max(w), r.bottom), cor_texto);
     // o cursor pisca (e fica aceso logo depois de digitar)
     let t = crate::tick().wrapping_sub(*PISCA.get());
     if i == j && (t / 530) % 2 == 0 {
@@ -2999,6 +3919,13 @@ pub fn endereco_mudou() {
     let links = dados::sugestoes(&q, &a().favoritos, &a().historico, 7);
     let ql = q.to_lowercase();
     let mut v = Vec::new();
+    // o que o campo faz além de sites (rapido.rs): conta, conversão, atalho "@", "Ir para a Aba" e os comandos ">"
+    let especiais = crate::rapido::sugestoes(&q);
+    let so_comandos = q.starts_with('>');
+    for (tipo, titulo, url) in especiais {
+        v.push(Sugestao { tipo, titulo, url });
+    }
+    let links = if so_comandos { Vec::new() } else { links };
     let topo = links.first().filter(|l| {
         let d = dados::dominio(&l.url).to_lowercase();
         d.trim_start_matches("www.").starts_with(&ql) || d.starts_with(&ql)
@@ -3006,12 +3933,15 @@ pub fn endereco_mudou() {
     if let Some(l) = topo {
         v.push(Sugestao { tipo: 0, titulo: if l.titulo.is_empty() { dados::dominio(&l.url) } else { l.titulo.clone() }, url: l.url.clone() });
     }
-    v.push(Sugestao { tipo: 1, titulo: q.clone(), url: dados::url_de_busca(&q, &a().ajustes.motor) });
+    if !so_comandos {
+        v.push(Sugestao { tipo: 1, titulo: q.clone(), url: dados::url_de_busca(&q, &a().ajustes.motor) });
+    }
     for l in links.iter().skip(if topo.is_some() { 1 } else { 0 }) {
         v.push(Sugestao { tipo: 2, titulo: if l.titulo.is_empty() { dados::dominio(&l.url) } else { l.titulo.clone() }, url: l.url.clone() });
     }
     // completa o domínio do principal resultado enquanto digita (só ao acrescentar letras, nunca ao apagar)
-    if cresceu && !q.contains(' ') && !q.contains('/') {
+    // (com espaço no fim também não: "goo " é o começo de uma busca, não de "google.com")
+    if cresceu && !so_comandos && !q.contains(' ') && !q.contains('/') && texto.trim_start() == q {
         if let Some(l) = topo {
             let d = dados::dominio(&l.url);
             let d = d.trim_start_matches("www.");
@@ -3044,6 +3974,7 @@ pub fn endereco_mudou() {
 /// a lista de sugestões embaixo do campo (por cima da página, que fica como imagem enquanto se digita)
 fn lista_sugestoes() {
     if a().sugestoes.is_empty() || !a().editando {
+        crate::liq::esquecer("sug");
         return;
     }
     let campo = *RET_CAMPO.get();
@@ -3061,6 +3992,10 @@ fn lista_sugestoes() {
             let cab = match tipo {
                 0 => t("Top Hit"),
                 1 => format!("{} {}", dados::nome_motor(&a().ajustes.motor), t("Search")),
+                5 => t("Answer"),
+                6 => t("Search Shortcut"),
+                7 => t("Switch to Tab"),
+                8 => t("Commands"),
                 _ => t("Bookmarks and History"),
             };
             itens.push((Some(cab), None));
@@ -3070,12 +4005,27 @@ fn lista_sugestoes() {
     }
     let altura: f32 = itens.iter().map(|x| if x.0.is_some() { cab_h } else { linha_h }).sum::<f32>() + 12.0;
     let caixa = rf(x0, campo.bottom + 6.0, x0 + larg, campo.bottom + 6.0 + altura);
-    let abre = anim("sug");
-    push_clip(rf(caixa.left - 30.0, caixa.top - 10.0, caixa.right + 30.0, caixa.top + (altura + 40.0) * abre));
     let rad = if a().tema == Tema::Sequoia { 10.0 } else { 16.0 };
-    sombra(caixa, rad, 2.0);
-    fill(caixa, if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) }, rad);
-    stroke_rect(inflate(caixa, -0.5), if e { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.1) }, rad - 0.5, 1.0);
+    // Animações líquidas: a lista sai do campo (o Surgir dos popups do rust-glass) num vidro grosso e as linhas
+    // aparecem depois que a forma se abre; senão a cortina de sempre
+    let (forma, rad_f, mostrar) = match crate::liq::surgir("sug", true, campo, caixa) {
+        Some(q) => {
+            if !crate::liq::corpo_popup(&q, e) {
+                fill(q.shape, if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) }, q.raio);
+            }
+            push_clip(q.shape);
+            (q.shape, q.raio, q.show)
+        }
+        None => {
+            let abre = anim("sug");
+            push_clip(rf(caixa.left - 30.0, caixa.top - 10.0, caixa.right + 30.0, caixa.top + (altura + 40.0) * abre));
+            sombra(caixa, rad, 2.0);
+            fill(caixa, if e { rgb(44, 44, 46, 0.98) } else { rgb(250, 250, 252, 0.98) }, rad);
+            (caixa, rad, 1.0)
+        }
+    };
+    stroke_rect(inflate(forma, -0.5), if e { col(1.0, 1.0, 1.0, 0.12) } else { col(0.0, 0.0, 0.0, 0.1) }, rad_f - 0.5, 1.0);
+    crate::liq::camada_inicio(mostrar);
     let mut y = caixa.top + 6.0;
     for (cab, k) in itens {
         if let Some(c) = cab {
@@ -3093,7 +4043,17 @@ fn lista_sugestoes() {
         let tc = if sel { rgb(255, 255, 255, 1.0) } else { texto_c() };
         let t2 = if sel { rgb(255, 255, 255, 0.8) } else { cinza_c() };
         let ic = rf(r.left + 10.0, r.top + 7.0, r.left + 26.0, r.top + 23.0);
-        if sg.tipo == 1 {
+        if sg.tipo >= 5 {
+            // resposta, atalho, aba aberta, comando: um glifo e o texto
+            let g = match sg.tipo {
+                5 => "\u{E8EF}",
+                6 => "\u{E721}",
+                7 => "\u{E8A9}",
+                _ => "\u{E756}",
+            };
+            glifo(g, "i12", ic, t2);
+            text(&sg.titulo, tf("corpo"), rf(ic.right + 10.0, r.top, r.right - 10.0, r.bottom), tc);
+        } else if sg.tipo == 1 {
             icone_lupa(ic, tc);
             text(&sg.titulo, tf("corpo"), rf(ic.right + 10.0, r.top, r.right - 10.0, r.bottom), tc);
         } else {
@@ -3110,6 +4070,7 @@ fn lista_sugestoes() {
         hit(r, Acao::Sugestao(k));
         y += linha_h;
     }
+    crate::liq::camada_fim(mostrar);
     pop_clip();
 }
 
@@ -3141,6 +4102,28 @@ pub fn editar_busca() {
 }
 
 // ------------------------------------------------------------------ menus (vidro do WacOS)
+/// History > Clear History…: o período, como no Safari
+pub fn menu_limpar_historico() {
+    let itens = [
+        Item::new(t("Clear the Last Hour"), 1),
+        Item::new(t("Clear Today"), 2),
+        Item::new(t("Clear Today and Yesterday"), 3),
+        Item::sep(),
+        Item::new(t("Clear All History"), 4),
+    ];
+    let agora = dados::agora();
+    let fuso = fuso_local();
+    let meia_noite = (agora + fuso).div_euclid(86400) * 86400 - fuso;
+    let desde = match menu_em(*RET_CAMPO.get(), &itens) {
+        1 => agora - 3600,
+        2 => meia_noite,
+        3 => meia_noite - 86400,
+        4 => 0,
+        _ => return,
+    };
+    crate::limpar_historico_desde(desde);
+}
+
 fn menu_em(r: RectF, itens: &[Item]) -> i32 {
     let s_ = sc();
     let p = to_screen(a().hwnd, (r.left * s_) as i32, ((r.bottom + 4.0) * s_) as i32);
@@ -3279,6 +4262,9 @@ pub fn menu_pagina(r: RectF) {
         7 => {
             let (total, por, sites) = dados::privacidade();
             let mut s = format!("{} {} {}\n{} {}", t("In the last 30 days, Safari has prevented"), total, t("trackers from profiling you."), sites, t("websites contacted trackers"));
+            if !a().ajustes.bloquear_rastreadores {
+                s = format!("{}\n\n{s}", t("Tracker blocking is off. Turn on Prevent cross-site tracking in Settings > Privacy."));
+            }
             for (n, c) in por.iter().take(5) {
                 s.push_str(&format!("\n• {n} ({c})"));
             }
@@ -3332,6 +4318,7 @@ pub fn menu_compartilhar() {
         Item::new(t("Add Bookmark"), 4),
         Item::sep(),
         Item::new(t("Copy"), 5),
+        Item::new(t("Show QR Code for Page"), 9),
         Item::new(t("Print…"), 6),
     ];
     match menu_em(r, &itens) {
@@ -3340,6 +4327,7 @@ pub fn menu_compartilhar() {
             shell_open(&format!("mailto:?subject={}&body={}", dados::codifica(&titulo).replace('+', "%20"), dados::codifica(&corpo).replace('+', "%20")), None);
         }
         3 => crate::comando(cmd::ADD_LEITURA),
+        9 => crate::comando(cmd::QR_CODE),
         4 => crate::comando(cmd::ADD_FAVORITO),
         5 => {
             clipboard_set_text(a().hwnd, &url);
@@ -3395,10 +4383,10 @@ pub fn menu_downloads() {
     itens.push(Item::sep());
     itens.push(Item::new(t("Clear"), 1).disabled(a().downloads.iter().all(|d| d.estado == 0)));
     let mostrar = |caminho: &str| {
-        let pasta = std::path::Path::new(caminho).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        // a pasta com o download selecionado, como no Safari do Mac
         let finder = exe_dir().join(nomes::EXE_FINDER);
-        if finder.exists() && !pasta.is_empty() {
-            shell_open(&finder.to_string_lossy(), Some(&format!("\"{pasta}\"")));
+        if finder.exists() && !caminho.is_empty() {
+            shell_open(&finder.to_string_lossy(), Some(&format!("--selecionar {}", comum::aspas_caminho(caminho))));
         } else if !caminho.is_empty() {
             shell_open("explorer.exe", Some(&format!("/select,\"{caminho}\"")));
         }
@@ -3534,7 +4522,7 @@ pub fn editar_favorito(op: u8, i: usize, r: RectF) {
     }
 }
 
-pub fn favoritos_geral(op: u8, r: RectF) {
+pub fn favoritos_geral(op: u16, r: RectF) {
     match op {
         0 => {
             // a pasta nova aparece com um favorito de exemplo? Não: pasta vazia não existe no arquivo, então ela
@@ -3555,9 +4543,9 @@ pub fn favoritos_geral(op: u8, r: RectF) {
         }
         1 => crate::comando(cmd::IMPORTAR_HTML),
         2 => crate::comando(cmd::EXPORTAR_HTML),
-        x if (10..30).contains(&x) => {
+        x if (1000..2000).contains(&x) => {
             let pastas = dados::pastas(&a().favoritos);
-            let Some(p) = pastas.get((x - 10) as usize).cloned() else { return };
+            let Some(p) = pastas.get((x - 1000) as usize).cloned() else { return };
             let p0 = p.clone();
             field_open(rf(r.left, r.top + 2.0, r.right, r.bottom - 2.0), &p0, 14.0, true, move |texto, tecla| {
                 let novo = texto.trim().to_string();
@@ -3571,9 +4559,9 @@ pub fn favoritos_geral(op: u8, r: RectF) {
                 }
             });
         }
-        x if (30..50).contains(&x) => {
+        x if (2000..3000).contains(&x) => {
             let pastas = dados::pastas(&a().favoritos);
-            let Some(p) = pastas.get((x - 30) as usize).cloned() else { return };
+            let Some(p) = pastas.get((x - 2000) as usize).cloned() else { return };
             let q = format!("{} “{}”?", t("Delete the folder and its bookmarks"), p);
             if message_box(&q, "Safari", MB_OKCANCEL | MB_ICONQUESTION) == IDOK {
                 a().favoritos.retain(|f| f.pasta != p);
@@ -3596,7 +4584,7 @@ fn editar_favoritos(p: RectF) {
     text(&t("Bookmarks"), tf("titulo"), rf(x0, y, x0 + w_ * 0.4, y + 32.0), texto_c());
     // botões: pasta nova, importar, exportar
     let mut bx = x0 + w_;
-    for (rot, op) in [(t("Export…"), 2u8), (t("Import…"), 1), (t("New Folder"), 0)] {
+    for (rot, op) in [(t("Export…"), 2u16), (t("Import…"), 1), (t("New Folder"), 0)] {
         let tw = text_w(tf("corpoC"), &rot) + 26.0;
         let b = rf(bx - tw, y + 4.0, bx, y + 28.0);
         fill(b, if e { rgb(70, 70, 74, 1.0) } else { rgb(255, 255, 255, 1.0) }, if liquid() { 12.0 } else { 6.0 });
@@ -3624,8 +4612,11 @@ fn editar_favoritos(p: RectF) {
                 }
                 text(&rot, tf("peqC"), b, azul());
             }
-            hit(ren, Acao::FavGeral(10 + k as u8));
-            hit(del, Acao::FavGeral(30 + k as u8));
+            // faixas de 1000 (com 10+k e 30+k a 21ª pasta "Renomear" apagava a 1ª)
+            if k < 1000 {
+                hit(ren, Acao::FavGeral(1000 + k as u16));
+                hit(del, Acao::FavGeral(2000 + k as u16));
+            }
         }
         y += 32.0;
         let pasta = if k.is_some() { nome.clone() } else { String::new() };
@@ -3745,7 +4736,7 @@ pub fn menu_grupos(r: RectF) {
                 dados::salvar_grupos(&g);
                 // as abas já estão na janela: só muda o grupo
                 if a().grupo.is_empty() {
-                    dados::salvar_abas_sem_grupo(&[]);
+                    a().sem_grupo.clear();
                 }
                 a().grupo = nome;
                 crate::reconstruir_menu();
@@ -3830,6 +4821,26 @@ fn importar_chrome(i: usize, r: RectF) {
     crate::reconstruir_menu();
 }
 
+fn remover_extensao(i: usize) {
+    if let Some(x) = a().extensoes.get(i) {
+        let q = format!("{} “{}”?", t("Remove the extension"), x.nome);
+        if message_box(&q, "Safari", MB_OKCANCEL | MB_ICONQUESTION) == IDOK {
+            crate::extensoes::remover(i);
+        }
+    }
+}
+fn alternar_extensao_oculta(i: usize) {
+    if let Some(x) = a().extensoes.get(i) {
+        let mut v = dados::extensoes_ocultas();
+        if v.contains(&x.id) {
+            v.retain(|y| *y != x.id);
+        } else {
+            v.push(x.id.clone());
+        }
+        dados::salvar_extensoes_ocultas(&v);
+    }
+}
+
 pub fn menu_extensao(i: usize, r: RectF) {
     let Some(x) = a().extensoes.get(i).cloned() else { return };
     let itens = [
@@ -3842,14 +4853,22 @@ pub fn menu_extensao(i: usize, r: RectF) {
         Item::sep(),
         Item::new(t("Manage Extensions…"), 4),
     ];
-    match menu_em(r, &itens) {
+    let escolha = menu_em(r, &itens);
+    // a lista pode ter mudado enquanto o menu estava aberto: acha a extensão de novo pelo id
+    let i = a().extensoes.iter().position(|e| e.id == x.id).unwrap_or(usize::MAX);
+    match escolha {
         1 => crate::extensoes::abrir_opcoes(i),
         2 => crate::extensoes::ativar(i),
-        3 => mudar_ajuste(140 + i as u16, r),
+        // direto, sem passar pelos números dos Ajustes: com 40+ extensões 140+i e 220+i caíam em outros ajustes
+        // (importar do Chrome, abrir outro perfil, permissões de site)
+        3 => remover_extensao(i),
         4 => crate::comando(cmd::EXTENSOES),
-        5 => mudar_ajuste(220 + i as u16, r),
+        5 => alternar_extensao_oculta(i),
         _ => {}
     }
+    crate::reconstruir_menu();
+    crate::posicionar();
+    crate::invalidar();
 }
 
 pub fn menu_perfis(r: RectF) {
@@ -3886,6 +4905,9 @@ pub fn menu_perfis(r: RectF) {
 pub fn menu_aba(i: usize) {
     let Some(tb) = a().abas.get(i) else { return };
     let url = tb.url.clone();
+    // o menu é modal e a página continua rodando: guarda o id e acha a aba de novo depois (ela pode ter fechado
+    // ou mudado de lugar com window.close() ou uma aba nova)
+    let id = tb.id;
     let r = a().hits.iter().find(|(_, ac)| *ac == Acao::Aba(i)).map(|x| x.0).unwrap_or(rf(0.0, 0.0, 0.0, 0.0));
     let itens = vec![
         Item::new(t("New Tab"), 1),
@@ -3898,32 +4920,37 @@ pub fn menu_aba(i: usize) {
         Item::new(t("Close Tab"), 6),
         Item::new(t("Close Other Tabs"), 7).disabled(a().abas.len() < 2),
     ];
-    match menu_em(r, &itens) {
-        1 => crate::comando(cmd::NOVA_ABA),
-        2 => {
+    let escolha = menu_em(r, &itens);
+    let agora = a().abas.iter().position(|t| t.id == id);
+    match (escolha, agora) {
+        (1, _) => crate::comando(cmd::NOVA_ABA),
+        (2, _) => {
             crate::nova_aba(Some(&url), true);
         }
-        3 => {
+        (3, Some(i)) => {
+            // a janela nova herda a privacidade e o perfil desta
             let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-            shell_open(&exe, Some(&format!("\"{url}\"")));
+            shell_open(&exe, Some(format!("{} \"{url}\"", crate::args_desta_janela()).trim_start()));
             crate::fechar_aba(i);
         }
-        4 => {
+        (4, _) => {
             clipboard_set_text(a().hwnd, &url);
         }
-        5 => {
+        (5, Some(i)) => {
             let titulo = a().abas[i].titulo.clone();
             if !a().leitura.iter().any(|f| f.url == url) {
                 a().leitura.insert(0, dados::Link { titulo, url, quando: dados::agora(), ..Default::default() });
                 dados::salvar_leitura(&a().leitura);
             }
         }
-        6 => crate::fechar_aba(i),
-        7 => {
-            let id = a().abas[i].id;
-            while a().abas.len() > 1 {
-                let k = if a().abas[0].id == id { 1 } else { 0 };
-                crate::fechar_aba(k);
+        (6, Some(i)) => crate::fechar_aba(i),
+        (7, Some(_)) => {
+            // como no Safari: as fixadas ficam (fechar elas apagava o pin de vez)
+            let outras: Vec<u32> = a().abas.iter().filter(|t| t.id != id && !t.fixada).map(|t| t.id).collect();
+            for x in outras {
+                if let Some(k) = a().abas.iter().position(|t| t.id == x) {
+                    crate::fechar_aba(k);
+                }
             }
         }
         _ => {}
@@ -4066,7 +5093,10 @@ pub fn abrir_link(k: u8, i: usize, direito: bool) {
 
 // ------------------------------------------------------------------ prévia da aba (passar o mouse)
 static PREVIA: Global<(Option<usize>, u32, HWND)> = Global::new((None, 0, HWND(std::ptr::null_mut())));
+/// a prévia que está na tela (aba, tamanho da imagem, largura, posição): igual, nada é refeito a cada pintura
+static PREVIA_FEITA: Global<Option<(usize, usize, i32, i32, i32)>> = Global::new(None);
 pub fn esconder_previa() {
+    *PREVIA_FEITA.get() = None;
     let p = PREVIA.get();
     p.0 = None;
     if !p.2 .0.is_null() {
@@ -4100,6 +5130,11 @@ fn previa_aba() {
     let Some(png) = a().abas.get(i).and_then(|t| t.miniatura.clone()) else { return };
     let s_ = sc();
     let (w, h) = ((260.0 * s_) as i32, (170.0 * s_) as i32);
+    let pt0 = to_screen(a().hwnd, ((r.left + r.right) / 2.0 * s_) as i32 - w / 2, ((r.bottom + 6.0) * s_) as i32);
+    let chave = (i, png.len(), w, pt0.x, pt0.y);
+    if *PREVIA_FEITA.get() == Some(chave) {
+        return;
+    }
     let Some(mut px) = png_bgra_wh(&png, w as u32, h as u32) else { return };
     // cantos arredondados (alfa pré-multiplicado: fora do canto tudo zero)
     let rad = 10.0 * s_;
@@ -4123,7 +5158,6 @@ fn previa_aba() {
         if p.2 .0.is_null() {
             return;
         }
-        let pt0 = to_screen(a().hwnd, ((r.left + r.right) / 2.0 * s_) as i32 - w / 2, ((r.bottom + 6.0) * s_) as i32);
         let dc = comum::windows::Win32::Graphics::Gdi::GetDC(None);
         let mem = comum::windows::Win32::Graphics::Gdi::CreateCompatibleDC(dc);
         let bi = comum::windows::Win32::Graphics::Gdi::BITMAPINFO {
@@ -4144,6 +5178,7 @@ fn previa_aba() {
         let _ = comum::windows::Win32::Graphics::Gdi::DeleteDC(mem);
         comum::windows::Win32::Graphics::Gdi::ReleaseDC(None, dc);
         let _ = ShowWindow(p.2, SW_SHOWNOACTIVATE);
+        *PREVIA_FEITA.get() = Some(chave);
     }
 }
 

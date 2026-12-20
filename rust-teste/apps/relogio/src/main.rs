@@ -199,7 +199,7 @@ fn tz_info(nome: &str) -> Option<DYNAMIC_TIME_ZONE_INFORMATION> {
 fn city_time(i: i32) -> Option<SYSTEMTIME> {
     let d = tz_info(&city_tz(i))?;
     unsafe {
-        let utc = GetSystemTime();
+        let utc = comum::util::agora_utc();
         let mut out = SYSTEMTIME::default();
         SystemTimeToTzSpecificLocalTimeEx(Some(&d), &utc, &mut out).ok()?;
         Some(out)
@@ -443,6 +443,13 @@ fn start_timer(preset: Preset) {
     write_lines(&app.file.with_extension("timers.txt"), &lines);
 }
 
+/// um timer pedido de fora (0 = nenhum)
+fn timer_pedido(segundos: u32) {
+    if (1..=timer::MAX_SECONDS).contains(&segundos) {
+        start_timer(Preset { seconds: segundos, ..Default::default() });
+    }
+}
+
 fn show_timer(view: TimerView) {
     let app = a();
     app.tm_view = view;
@@ -527,14 +534,14 @@ fn dia_do_ano(u: &SYSTEMTIME) -> f64 {
     (ft(u) - ft(&j)) as f64 / 864e9
 }
 fn sub_solar() -> (f64, f64) {
-    let u = unsafe { GetSystemTime() };
+    let u = comum::util::agora_utc();
     let day = dia_do_ano(&u);
     let decl = 23.44 * (2.0 * PI * (284.0 + day) / 365.0).sin();
     let h = u.wHour as f64 + u.wMinute as f64 / 60.0 + u.wSecond as f64 / 3600.0;
     (decl, -15.0 * (h - 12.0))
 }
 fn sun_times(lat: f64, lon: f64, off_h: f64) -> Option<(f64, f64)> {
-    let u = unsafe { GetSystemTime() };
+    let u = comum::util::agora_utc();
     let n = dia_do_ano(&u) + 1.0;
     let decl = 23.44 * (2.0 * PI * (284.0 + n) / 365.0).sin() * PI / 180.0;
     let b = 2.0 * PI * (n - 81.0) / 364.0;
@@ -669,7 +676,7 @@ fn paint_world_golden(sz: D2D_SIZE_F, dark: bool) {
         let (d, off) = diff_texto(&t, &here);
         text(&(d + &off), tf(CARDSUB), rf(x0 + 6.0, cy0 + 154.0, x0 + 164.0, cy0 + 170.0), gray);
         // nascer e pôr do sol
-        let ut = unsafe { GetSystemTime() };
+        let ut = comum::util::agora_utc();
         let off_h = ((ft(&t) - ft(&ut)) as f64 / 36e9 * 4.0).round() / 4.0;
         if (i as usize) < COORDS.len() {
             if let Some((rise, set)) = sun_times(COORDS[i as usize].0, COORDS[i as usize].1, off_h) {
@@ -905,7 +912,7 @@ fn paint_timer(sz: D2D_SIZE_F, dark: bool, txt: Cor, gray: Cor, neutro: Cor) {
     let panel = if dark { rgb(38, 38, 40, 1.0) } else { rgb(246, 246, 248, 1.0) };
     let divider = if dark { rgb(67, 67, 71, 1.0) } else { rgb(210, 210, 217, 1.0) };
     let now = tick64();
-    let ft_now = unsafe { GetSystemTimeAsFileTime() };
+    let ft_now = { let mut f = FILETIME::default(); unsafe { let _ = SystemTimeToFileTime(&comum::util::agora_utc(), &mut f); } f };
     let utc_now = u64::from(ft_now.dwHighDateTime) << 32 | u64::from(ft_now.dwLowDateTime);
     let cx = sz.width / 2.0;
     let control = |hits: &mut Vec<Hit>, r: RectF, label: &str, bg: Cor, fg: Cor, kind: H, arg: i32, enabled: bool| {
@@ -1517,6 +1524,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 }
                 a().tab = w_.0 as i32;
                 a().tm_hover = None;
+                timer_pedido(l.0 as u32);
                 let _ = comum::windows::Win32::Graphics::Gdi::InvalidateRect(h, None, false);
             }
             return LRESULT(0);
@@ -1591,7 +1599,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 field_close();
                 let delta = hiword(w_.0) as i16 as f32;
                 let app = a();
-                app.tm_scroll = (app.tm_scroll - delta * (78.0 / 120.0)).clamp(0.0, app.tm_scroll_max);
+                comum::liquido::rolar_campo(&mut app.tm_scroll, -delta * (78.0 / 120.0), app.tm_scroll_max, h); // rolagem com mola e elástico (Animações líquidas)
                 app.tm_hover = None;
                 invalidate();
                 return LRESULT(0);
@@ -1813,6 +1821,8 @@ fn main() {
     if aba >= 0 {
         a().tab = aba;
     }
+    // "temporizador=300": já começa um timer de 5 minutos (o Spotlight com a Ilha desligada)
+    let segundos = cmd.split_once("temporizador=").and_then(|(_, n)| n.split_whitespace().next()).and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
     MSG_ABA.store(reg_msg("WacOSRelogioAba"), std::sync::atomic::Ordering::Relaxed);
     if !tem_arg("--foto") {
         // uma janela só, como no Mac (e na Calculadora): já aberto, troca para a aba pedida e traz para a frente
@@ -1820,7 +1830,7 @@ fn main() {
             let _one = comum::windows::Win32::System::Threading::CreateMutexW(None, true, w!("WacOSRelogioUmaJanela"));
             if GetLastError() == ERROR_ALREADY_EXISTS {
                 if let Ok(w) = FindWindowW(w!("RelogioJanela"), PCWSTR::null()) {
-                    let _ = PostMessageW(w, reg_msg("WacOSRelogioAba"), WPARAM(aba.max(0) as usize), LPARAM(0));
+                    let _ = PostMessageW(w, reg_msg("WacOSRelogioAba"), WPARAM(aba.max(0) as usize), LPARAM(segundos as isize));
                     if IsIconic(w).as_bool() {
                         let _ = ShowWindow(w, SW_RESTORE);
                     }
@@ -1833,6 +1843,7 @@ fn main() {
     }
     load();
     load_recent_timers();
+    timer_pedido(segundos);
     update_clock_formats();
     ao_trocar_tema(update_clock_formats);
     set_bar_wanted(52.0);

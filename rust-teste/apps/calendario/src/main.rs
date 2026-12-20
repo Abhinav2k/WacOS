@@ -126,6 +126,10 @@ fn find_ev(id: i32) -> Option<&'static mut Ev> {
     a().ev.iter_mut().find(|e| e.id == id)
 }
 
+thread_local! {
+    static SAVE_FAILED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn save() {
     if let Some(hc) = find_cal(HOL_CAL) {
         a().hol_on = hc.on;
@@ -140,13 +144,50 @@ fn save() {
     for e in a.ev.iter().filter(|e| e.id >= 0 && !google_ui::is_remote(e.cal)) {
         out.push(format!("E\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", e.id, e.start, e.end, if e.all_day { 1 } else { 0 }, esc(&e.title), e.color, esc(&e.notes), e.cal));
     }
-    write_lines(&a.file, &out);
+    // E rows are leaves (nothing refers to an event id); C ids are referenced by events.
+    let written = write_store(&a.file, &out, &["E"]);
+    let failed = written == StoreWrite::Failed;
+    if written == StoreWrite::Merged {
+        post(wnd(), WM_STORE_RELOAD, 0, 0);
+    }
+    SAVE_FAILED.with(|flag| flag.set(failed));
+    if failed {
+        message_box(&tr("Não foi possível salvar o documento."), &tr("Calendário"), MB_OK | MB_ICONERROR);
+    }
 }
-fn load() {
+fn valid_record(line: &str) -> bool {
+    if line.trim().is_empty() || line.starts_with('#') {
+        return true;
+    }
+    let mut fields = line.split('\t');
+    let kind = fields.next().unwrap_or_default();
+    let required = match kind {
+        "C" => 5, "E" => 7, "S" => 3,
+        _ => return false,
+    };
+    let Some(key) = fields.next() else { return false };
+    (kind == "S" || key.parse::<i32>().is_ok_and(|id| id < i32::MAX)) && fields.count() >= required - 2
+}
+
+#[test]
+fn truncated_record_cannot_replace_live_data() {
+    assert!(valid_record("# metadata"));
+    assert!(!valid_record("C\t1"));
+    assert!(!valid_record("C\t2147483647\t\t\t\t\t\t\t\t\t\t"));
+}
+
+fn load(initial: bool) -> bool {
     let a = a();
-    a.ev.clear();
-    a.cals.clear();
-    for line in read_lines(&a.file) {
+    let Ok(lines) = read_store(&a.file, initial) else { return false };
+    // Reject a truncated row before replacing any live records.
+    if !lines.iter().all(|line| valid_record(line)) {
+        return false;
+    }
+    store_loaded(&a.file, &lines);
+    // Reload only the local store. Google rows belong to the current sync session.
+    let remote_cals: Vec<_> = a.cals.drain(..).filter(|c| google_ui::is_remote(c.id)).collect();
+    a.ev.retain(|e| google_ui::is_remote(e.cal));
+    for line in lines {
         let f = split(&line);
         let ni = |i: usize| f[i].parse::<i32>().unwrap_or(0);
         let nl = |i: usize| f[i].parse::<i64>().unwrap_or(0);
@@ -194,12 +235,14 @@ fn load() {
     if !a.hol_cc.is_empty() {
         a.cals.push(Cal { id: HOL_CAL, name: tr("Feriados"), color: 1, on: a.hol_on });
     }
+    a.cals.extend(remote_cals);
     for e in &a.ev {
         a.next_id = a.next_id.max(e.id + 1);
     }
     for c in &a.cals {
         a.next_id = a.next_id.max(c.id + 1);
     }
+    true
 }
 
 fn reminders() -> Vec<RemItem> {
@@ -667,7 +710,30 @@ fn mini_month(x0: f32, bottom: f32, dark: bool, text_c: Cor) {
 }
 
 /// o conteúdo (Ano, Mês ou a grade) deslocado em x0
+/// o conteúdo; com as "Animações líquidas" o mês/semana novo entra deslizando 48 pt no sentido da troca, na mola do
+/// popup do rust-glass (0,36 / 0,80)
 fn paint_content(x0: f32, sz: (f32, f32), dark: bool, text_c: Cor, gray: Cor, rems: &[RemItem]) {
+    let (dir, quando) = NAV_LIQ.with(|n| n.get());
+    let t = quando.map(|q| q.elapsed().as_secs_f32()).unwrap_or(9.0);
+    if !comum::liquido::em_tudo() || comum::liquido::reduzir_movimento() || t >= 0.8 {
+        paint_content_cru(x0, sz, dark, text_c, gray, rems);
+        return;
+    }
+    let e = comum::liquido_mola(t, 0.36, 0.80);
+    let mut old = comum::util::mat::ident();
+    unsafe {
+        app2d::rt().GetTransform(&mut old);
+        app2d::rt().PushAxisAlignedClip(&rf(x0, 0.0, sz.0, sz.1), comum::windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED);
+        app2d::rt().SetTransform(&comum::util::mat::mul(&comum::util::mat::trans(dir as f32 * 48.0 * (1.0 - e), 0.0), &old));
+    }
+    paint_content_cru(x0, sz, dark, text_c, gray, rems);
+    unsafe {
+        app2d::rt().SetTransform(&old);
+        app2d::rt().PopAxisAlignedClip();
+    }
+    invalidate();
+}
+fn paint_content_cru(x0: f32, sz: (f32, f32), dark: bool, text_c: Cor, gray: Cor, rems: &[RemItem]) {
     let csz = (sz.0 - x0, sz.1);
     unsafe {
         app2d::rt().SetTransform(&mat::trans(x0, 0.0));
@@ -1035,7 +1101,14 @@ fn ev_menu(id: i32, scr: POINT) {
         invalidate();
     }
 }
+thread_local! {
+    /// "Animações líquidas": a última troca de mês/semana (direção e quando) para a página nova entrar deslizando
+    static NAV_LIQ: std::cell::Cell<(i32, Option<std::time::Instant>)> = const { std::cell::Cell::new((0, None)) };
+}
 fn nav(dir: i32) {
+    if dir != 0 {
+        NAV_LIQ.with(|n| n.set((dir, Some(std::time::Instant::now()))));
+    }
     let a = a();
     if dir == 0 {
         a.anchor = day_start(now_min());
@@ -1435,7 +1508,23 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 on_dpi(w_, l);
                 return LRESULT(0);
             }
-            WM_SETTINGCHANGE | WM_TIMER => {
+            WM_TIMER => {
+                // The shell assistant can add events while this window is open.
+                if app2d::s().field.h.0.is_null() && !SAVE_FAILED.with(|flag| flag.get()) && store_changed(&a().file) {
+                    load(false);
+                }
+                invalidate();
+                return LRESULT(0);
+            }
+            WM_SETTINGCHANGE => {
+                invalidate();
+                return LRESULT(0);
+            }
+            WM_STORE_RELOAD => {
+                // Another program added records that the last save kept: show them.
+                if app2d::s().field.h.0.is_null() && !SAVE_FAILED.with(|flag| flag.get()) {
+                    load(false);
+                }
                 invalidate();
                 return LRESULT(0);
             }
@@ -1469,7 +1558,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 let maximum = sidebar_scroll_max(height, golden);
                 let py = point.y as f32 / scale;
                 if a().side && point.x >= 0 && (point.x as f32 / scale) < a().side_w && py >= top && py < bottom && maximum > 0.0 {
-                    a().calendar_scroll = (a().calendar_scroll - d * 48.0).clamp(0.0, maximum);
+                    comum::liquido::rolar_campo(&mut a().calendar_scroll, -d * 48.0, maximum, h); // mola e elástico
                     invalidate();
                     return LRESULT(0);
                 }
@@ -1477,7 +1566,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     nav(if d > 0.0 { -1 } else { 1 });
                 } else {
                     let mx = (24.0 * HOUR - (size().height - a().tb - WEEKHEAD - ALLDAY)).max(0.0);
-                    a().scroll_h = (a().scroll_h - d * 60.0).clamp(0.0, mx);
+                    comum::liquido::rolar_campo(&mut a().scroll_h, -d * 60.0, mx, h); // mola e elástico
                     invalidate();
                 }
                 return LRESULT(0);
@@ -1500,7 +1589,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     let d = a().sel_day;
                     new_event(d, d + 9 * 60, a().view == V_MONTH);
                 } else if ctrl && k == 'W' as u32 {
-                    let _ = DestroyWindow(h);
+                    let _ = PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0));
                 } else if ctrl && k == 'T' as u32 {
                     nav(0);
                 } else if k == VK_LEFT.0 as u32 {
@@ -1518,6 +1607,15 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     rename(a().sel_ev);
                 }
                 return LRESULT(0);
+            }
+            WM_CLOSE => {
+                if SAVE_FAILED.with(|flag| flag.get()) {
+                    save();
+                    if SAVE_FAILED.with(|flag| flag.get()) {
+                        return LRESULT(0);
+                    }
+                }
+                return DefWindowProcW(h, m, w_, l);
             }
             WM_DESTROY => {
                 PostQuitMessage(0);
@@ -1554,7 +1652,10 @@ fn main() {
     if let Some(v) = arg_valor("--visao") {
         a().view = v.parse().unwrap_or(V_MONTH);
     }
-    load();
+    if !load(true) {
+        message_box(&tr("Não foi possível abrir o arquivo."), &tr("Calendário"), MB_OK | MB_ICONERROR);
+        return;
+    }
     google_ui::init();
     a().anchor = day_start(now_min());
     a().sel_day = a().anchor;

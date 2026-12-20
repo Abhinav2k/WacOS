@@ -22,6 +22,9 @@ pub static G_MSG_UNDO: AtomicU32 = AtomicU32::new(0);
 pub static G_MSG_ZOOM: AtomicU32 = AtomicU32::new(0);
 /// barra própria: ler a tela custa ~5,5 ms e a foto do app até ~30 ms, na thread da janela DELE (não baixar sem medir)
 pub const RELE_COR_MS: u32 = 33; // logo depois de ativar/trocar o tema: a cor do app lida a cada quadro (antes 100 ms)
+/// os primeiros 250 ms depois do evento (ativar, aba, tema), quando o app repinta na cor nova: uma volta do relógio do
+/// Windows (~15,6 ms; o SetTimer arredonda para cima, 16 virava 31 ms). Depois, RELE_COR_MS
+pub const RELE_COR_1_MS: u32 = 10;
 pub const REFOTO_MS: u32 = 250;
 pub const CLR_INVALID: u32 = 0xFFFF_FFFF;
 
@@ -30,10 +33,13 @@ pub struct Fab {
     pub d2d: ID2D1Factory,
     pub dw: IDWriteFactory,
     pub tf: Option<IDWriteTextFormat>,
+    pub tf_integrada: Option<IDWriteTextFormat>,
     /// Leopard: o título em Lucida 13 normal
     pub tf_leo: Option<IDWriteTextFormat>,
     /// título das janelas de plug-in (menor, normal)
     pub tf_tool: Option<IDWriteTextFormat>,
+    /// System 1: o título em negrito na fonte do tema
+    pub tf_s1: Option<IDWriteTextFormat>,
 }
 pub static FAB: Global<Option<Fab>> = Global::new(None);
 pub fn fab() -> Option<&'static Fab> {
@@ -77,6 +83,7 @@ pub struct Info {
     pub need_color: bool,
     /// ampliada pelo botão verde (ocupa a área de trabalho, mas não está "maximizada")
     pub zoomed: bool,
+    pub max_corrigida: bool,
     /// tamanho de antes de ampliar
     pub before: RECT,
     /// encaixada numa metade/quarto da tela
@@ -94,6 +101,8 @@ pub struct Info {
     pub shadow: sombra::Sombra,
     // modo "barra própria" (Chrome, Discord, VS Code...): o app desenha a barra e os botões dele
     pub custom: bool,
+    /// A janela aceita a barra integrada. O lado continua sendo um ajuste ao vivo.
+    pub aceita_integrada: bool,
     /// largura dos botões do app (pt); 0 = ainda não medida (PATCH_R)
     pub patch_r: f32,
     pub cor_canto_at: u32,
@@ -148,6 +157,14 @@ pub struct Info {
     pub vazio_x1: i32,
     /// o vazio está escondido agora (botão esquerdo apertado com o ponteiro na barra: arrastando uma aba)
     pub vazio_oculto: bool,
+    /// gancho das abas (Chrome 159): px a mais que a faixa da esquerda cobre além de patch_left, até passar o traço
+    /// separador que o Chrome desenha logo depois do ˅ escondido (o traço ficava como a borda de uma caixa em volta dos
+    /// botões). 0 sem traço
+    pub sep_ext: i32,
+    pub sep_pl: i32,
+    /// gancho das abas: a cor da linha de 1 px que o Chrome desenha no topo da janela (BGR da tela; CLR_INVALID quando é
+    /// a mesma do fundo). A faixa a desenha também, senão a linha parava na faixa
+    pub borda_topo: u32,
     /// abas verticais (Chrome/Edge): a coluna da esquerda é a barra lateral das abas; a faixa da esquerda sai na
     /// cor dela (não na da linha das ferramentas) e não há ˅ para copiar
     pub vert: bool,
@@ -155,6 +172,9 @@ pub struct Info {
     pub vert_pend_n: u8,
     /// borda direita da barra lateral (px a partir da esquerda do quadro); 0 = sem barra lateral
     pub vert_x: i32,
+    /// Largura útil em pontos da coluna recolhida do Chrome. Zero usa os botões normais.
+    pub coluna_pt: u8,
+    pub coluna_saindo: bool,
     /// o mouse está em cima de: 1 o grupo movido, 2 o ˅, 3 o grupo da direita (repassado ao app)
     pub sobre: i32,
     pub bar_glyph: i32,
@@ -233,11 +253,19 @@ pub struct Info {
     pub diag_at: u32,
     pub foto_motivo: &'static str,
     pub ultimo_hash: u64,
-    /// a cor da barra do app por estado ([inativa, ativa]): esquerda e direita. Lembrada no Registro por programa e
-    /// classe, a faixa já abre e troca de estado na cor certa, sem esperar a leitura da tela
-    pub cores_mem: [(u32, u32); 2],
-    pub cores_ok: [bool; 2],
+    /// a cor da barra do app por estado e tema do Windows (índice cores_k: inativa/ativa + 2 no escuro): esquerda e
+    /// direita. Lembrada no Registro por programa e classe, a faixa já abre, troca de estado e de tema na cor certa,
+    /// sem esperar a leitura da tela
+    pub cores_mem: [(u32, u32); 4],
+    pub cores_ok: [bool; 4],
+    /// a cor por título da janela (a aba da frente no Chromium), só na memória: trocar de aba já põe a cor dela no
+    /// quadro do WM_SETTEXT, antes de o app repintar. Chave: hash do título, estado e tema
+    pub cores_titulo: Vec<(u64, (u32, u32))>,
+    /// o último evento que pode trocar a cor (ativar, desativar, aba, tema): quando e qual, para a medida no log
     pub ativou_at: u32,
+    pub cor_evento: &'static str,
+    /// a última troca de título que pediu a releitura rápida (no máximo uma a cada 1,5 s)
+    pub aba_at: u32,
     pub cor_mudou_at: u32,
     pub cor_conferida: bool,
     /// tamanho com que o recorte arredondado foi feito (0 = sem recorte)
@@ -280,6 +308,7 @@ impl Info {
             fast_until: 0,
             need_color: true,
             zoomed: false,
+            max_corrigida: false,
             before: RECT::default(),
             tiled: false,
             drop_shadow: false,
@@ -290,6 +319,7 @@ impl Info {
             last_start: RECT::default(),
             shadow: sombra::Sombra::default(),
             custom: false,
+            aceita_integrada: false,
             patch_r: 0.0,
             cor_canto_at: 0,
             capas: false,
@@ -330,9 +360,14 @@ impl Info {
             vazio_x0: 0,
             vazio_x1: 0,
             vazio_oculto: false,
+            sep_ext: 0,
+            sep_pl: 0,
+            borda_topo: CLR_INVALID,
             vert: false,
             vert_pend_n: 0,
             vert_x: 0,
+            coluna_pt: 0,
+            coluna_saindo: false,
             sobre: 0,
             bar_glyph: 0,
             lp_h_log: (0, 0, 0),
@@ -382,9 +417,12 @@ impl Info {
             diag_at: 0,
             foto_motivo: "",
             ultimo_hash: 0,
-            cores_mem: [(0, 0); 2],
-            cores_ok: [false; 2],
+            cores_mem: [(0, 0); 4],
+            cores_ok: [false; 4],
+            cores_titulo: Vec::new(),
             ativou_at: 0,
+            cor_evento: "ativar",
+            aba_at: 0,
             cor_mudou_at: 0,
             cor_conferida: true,
             rgn: SIZE::default(),
@@ -1019,6 +1057,14 @@ pub fn win_app_inset(i: &Info) -> f32 {
 }
 /// posição dos três botões (pt): centro do 1º, passo entre centros e raio; o desenho e o clique usam esta
 pub fn lights_layout(i: &Info) -> (f32, f32, f32) {
+    if barra_integrada(i) {
+        return (16.0, 20.0, 6.0);
+    }
+    if i.coluna_pt != 0 && !lights_right(i) {
+        let w = f32::from(i.coluna_pt);
+        let passo = (w / 3.0).floor().min(23.0);
+        return (w / 2.0 - passo, passo, (passo / 3.0).min(7.0));
+    }
     let (mut lx0, mut lpitch, mut lr) = if i.tool { (14.0, 20.0, 6.0) } else { (19.0, 23.0, 7.0) };
     // Tahoe (guia, seção 9.1): só título = 14×14 com centro em 16, 23 entre eles; utilitário = 10×10, centro 13, 17
     if tema_tahoe() {
@@ -1072,7 +1118,8 @@ pub fn light_x(i: &Info, k: usize, ww: f32) -> f32 {
 /// largura (pt) da faixa da esquerda na barra própria: só até 6 pt depois do verde
 pub fn patch_l(i: &Info) -> f32 {
     let (lx0, lp, lr) = lights_layout(i);
-    lx0 + 2.0 * lp + lr + 6.0
+    let w = lx0 + 2.0 * lp + lr + 6.0;
+    if i.coluna_pt != 0 && !lights_right(i) { w.min(f32::from(i.coluna_pt)) } else { w }
 }
 /// a faixa da esquerda pintada: os botões e, quando há, o grupo movido para depois deles
 pub fn patch_left(i: &Info) -> f32 {
@@ -1081,6 +1128,9 @@ pub fn patch_left(i: &Info) -> f32 {
     }
     let sc = scale(i.owner);
     let mut w_ = patch_l(i);
+    if i.coluna_pt != 0 {
+        return w_; // uma cópia da medição anterior não pode cobrir o Voltar
+    }
     if i.chunk_w != 0 {
         w_ = w_.max((i.chunk_dst + i.chunk_w) as f32 / sc + 4.0);
     }
@@ -1590,7 +1640,15 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
             0.0
         };
         if !i.sem_botoes_dir && patch_left(i) > 0.0 {
-            fill(i.left_color, rf(borda, borda, patch_left(i), hh), true);
+            // gancho das abas: até depois do traço separador do Chrome, e com a linha de 1 px do topo dele por cima,
+            // para a faixa não parecer uma caixa à parte na linha das abas
+            let pl = patch_left(i) + i.sep_ext.max(0) as f32 / sc;
+            if i.borda_topo != CLR_INVALID && i.borda_topo != i.left_color && !i.phoenix {
+                fill(i.borda_topo, rf(borda, borda, pl, hh), true);
+                fill(i.left_color, rf(borda, borda + 1.0 / sc, pl, hh), true);
+            } else {
+                fill(i.left_color, rf(borda, borda, pl, hh), true);
+            }
         }
         // por cima dos botões do Windows: canto reto. Quem arredonda a janela é o DWM; o nosso arco de 8 pt não casava com o
         // dele e a ponta do Fechar aceso (vermelho) aparecia no canto (Chrome, 06/12/2026)
@@ -1734,6 +1792,10 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
         }
         rt.PopAxisAlignedClip();
     }
+    if semaforo::system1() && !i.custom && !i.tool && u == 0 {
+        paint_system1(i, rt, b, f, ww, hh, sc);
+        return;
+    }
     // os três botões no tamanho padrão do projeto: 14 pt, 23 pt entre centros
     let on = semaforo::pick([col(1.0, 0.373, 0.341, 1.0), col(0.996, 0.737, 0.18, 1.0), col(0.157, 0.784, 0.251, 1.0)], semaforo::Kind::Fill);
     let st = i.style as u32;
@@ -1791,7 +1853,17 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
     // título centralizado
     let t = window_text(owner);
     let tw = w(&t);
-    if i.tool && !t.is_empty() {
+    if barra_integrada(i) {
+        let left = patch_l(i) + 4.0;
+        let right = ww - 12.0;
+        if !t.is_empty() && right > left {
+            if let Some(tf) = f.tf_integrada.as_ref().or(f.tf.as_ref()) {
+                let v = if i.dark { 1.0 } else { 0.0 };
+                b.SetColor(&col(v, v, v, if i.active { 0.88 } else { 0.52 }));
+                rt.DrawText(&tw, tf, &rf(left, 0.0, right, hh), b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            }
+        }
+    } else if i.tool && !t.is_empty() {
         if let Some(tf) = &f.tf_tool {
             // plug-in: título cinza, menor, no meio
             b.SetColor(&col(1.0, 1.0, 1.0, if i.active { 0.62 } else { 0.38 }));
@@ -1811,13 +1883,81 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
         }
     }
 }
+/// System 1 (barra padrão): a barra branca com as listras horizontais (só na janela ativa), o título no meio numa faixa
+/// branca, a caixa de fechar quadrada à esquerda e a linha preta embaixo. Desenho próprio, em preto e branco
+unsafe fn paint_system1(i: &Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, f: &Fab, ww: f32, hh: f32, sc: f32) {
+    let px = 1.0 / sc;
+    let (preto, branco) = (col(0.0, 0.0, 0.0, 1.0), col(1.0, 1.0, 1.0, 1.0));
+    b.SetColor(&branco);
+    rt.FillRectangle(&rf(0.0, 0.0, ww, hh), b);
+    b.SetColor(&preto);
+    rt.FillRectangle(&rf(0.0, hh - px, ww, hh), b);
+    let cy = lights_y(i, hh);
+    let topo = (cy - 5.5).round();
+    if i.active {
+        // seis listras de 1 pixel, uma linha sim e outra não, de borda a borda (2 pt das pontas)
+        for k in 0..6 {
+            let y = topo + 2.0 * k as f32;
+            rt.FillRectangle(&rf(2.0, y, ww - 2.0, y + px), b);
+        }
+    }
+    // a caixa de fechar: um quadrado de 11 pt com um vão branco em volta, por cima das listras
+    let cx = light_x(i, 0, ww);
+    let caixa = rf((cx - 5.5).round(), topo, (cx - 5.5).round() + 11.0, topo + 11.0);
+    if i.active {
+        b.SetColor(&branco);
+        rt.FillRectangle(&rf(caixa.left - 2.0, caixa.top - 1.0, caixa.right + 2.0, caixa.bottom + 1.0), b);
+        b.SetColor(&preto);
+        rt.DrawRectangle(&rf(caixa.left + px / 2.0, caixa.top + px / 2.0, caixa.right - px / 2.0, caixa.bottom - px / 2.0), b, px, None);
+        if i.hover_lights {
+            // apertando/passando: o X dentro da caixa
+            comum::draw_strokes(rt, b, &[(pt(caixa.left + 3.0, caixa.top + 3.0), pt(caixa.right - 3.0, caixa.bottom - 3.0)), (pt(caixa.left + 3.0, caixa.bottom - 3.0), pt(caixa.right - 3.0, caixa.top + 3.0))], px, None);
+        }
+    }
+    // o título no meio, numa faixa branca que corta as listras
+    let t = window_text(i.owner);
+    if t.is_empty() {
+        return;
+    }
+    let Some(tf) = f.tf_s1.as_ref().or(f.tf.as_ref()) else { return };
+    let tw = w(&t);
+    let larg = f.dw.CreateTextLayout(&tw, tf, (ww - 120.0).max(10.0), hh).ok().and_then(|l| {
+        let mut m = DWRITE_TEXT_METRICS::default();
+        l.GetMetrics(&mut m).ok().map(|_| m.width)
+    });
+    let larg = larg.unwrap_or(ww * 0.4).min(ww - 120.0);
+    let x0 = ((ww - larg) / 2.0 - 8.0).round();
+    b.SetColor(&branco);
+    rt.FillRectangle(&rf(x0, 0.0, ww - x0, hh - px), b);
+    b.SetColor(&if i.active { preto } else { col(0.0, 0.0, 0.0, 0.5) });
+    let aa = rt.GetTextAntialiasMode();
+    rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_ALIASED);
+    rt.DrawText(&tw, tf, &rf(60.0, 0.0, ww - 60.0, hh), b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    rt.SetTextAntialiasMode(aa);
+}
 pub fn hit_light(i: &mut Info, client_pt: POINT) -> i32 {
     let sc = scale(i.owner);
     let r = bar_rect(i);
     let hh = (r.bottom - r.top) as f32 / sc;
     let (x, y) = (client_pt.x as f32 / sc, client_pt.y as f32 / sc);
     let ww = (r.right - r.left) as f32 / sc;
-    (0..3).find(|&k| (x - light_x(i, k as usize, ww)).abs() <= 9.0 && (y - lights_y(i, hh)).abs() <= 8.0).unwrap_or(-1)
+    // System 1: só a caixa de fechar (os outros dois não aparecem na barra)
+    if semaforo::system1() && !i.custom && !i.tool && unified_bar(i.owner) == 0 {
+        return if (x - light_x(i, 0, ww)).abs() <= 9.0 && (y - lights_y(i, hh)).abs() <= 8.0 { 0 } else { -1 };
+    }
+    botao_em(i, x, y, ww, hh)
+}
+
+fn botao_em(i: &Info, x: f32, y: f32, ww: f32, hh: f32) -> i32 {
+    if (y - lights_y(i, hh)).abs() > 8.0 {
+        return -1;
+    }
+    let compacto = i.coluna_pt != 0 && !lights_right(i);
+    let raio = if compacto { (lights_layout(i).1 / 2.0).min(9.0) } else { 9.0 };
+    (0..3).find(|&k| {
+        let dx = x - light_x(i, k as usize, ww);
+        if compacto { dx >= -raio && dx < raio } else { dx.abs() <= raio }
+    }).unwrap_or(-1)
 }
 /// bordas invisíveis de redimensionar (fora da parte visível da janela), em px da janela: (l, t, r, b)
 pub fn frame_insets(h: HWND) -> (i32, i32, i32, i32) {
@@ -1892,35 +2032,95 @@ pub fn saved_color(h: HWND) -> u32 {
     }
     CLR_INVALID
 }
-/// barra própria: as duas cores (esquerda, direita) da barra do app ativa ou inativa, por programa e classe
-fn cores_nome(h: HWND, ativa: bool) -> String {
-    format!("{}|{}|{}", exe_name(), class_name(h), if ativa { "propria-ativa" } else { "propria-inativa" })
+/// índice de cores_mem: o estado (ativa) e o tema do Windows (o Chromium segue o claro/escuro do sistema)
+pub fn cores_k(ativa: bool, escuro: bool) -> usize {
+    ativa as usize + 2 * escuro as usize
 }
-pub fn cores_lidas(h: HWND, ativa: bool) -> Option<(u32, u32)> {
-    let mut v = 0u64;
-    let mut cb = 8u32;
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, COLORS_KEY, pc(&wz(&cores_nome(h, ativa))), RRF_RT_REG_QWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut cb)) }
-        .is_ok()
-        .then_some(((v >> 32) as u32, v as u32))
+/// barra própria: as duas cores (esquerda, direita) da barra do app ativa ou inativa, por programa, classe e tema
+/// (o nome sem tema é o de antes; vale só na falta do novo)
+fn cores_nome(h: HWND, ativa: bool, escuro: Option<bool>) -> String {
+    let tema = match escuro {
+        Some(true) => "-escuro",
+        Some(false) => "-claro",
+        None => "",
+    };
+    format!("{}|{}|{}{}", exe_name(), class_name(h), if ativa { "propria-ativa" } else { "propria-inativa" }, tema)
 }
-pub fn cores_gravar(h: HWND, ativa: bool, c: (u32, u32)) {
-    let nome = cores_nome(h, ativa);
+pub fn cores_lidas(h: HWND, ativa: bool, escuro: bool) -> Option<(u32, u32)> {
+    let ler = |nome: String| {
+        let mut v = 0u64;
+        let mut cb = 8u32;
+        unsafe { RegGetValueW(HKEY_CURRENT_USER, COLORS_KEY, pc(&wz(&nome)), RRF_RT_REG_QWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut cb)) }
+            .is_ok()
+            .then_some(((v >> 32) as u32, v as u32))
+    };
+    // a lembrada sem tema (builds de antes) só vale para o tema de agora: no outro ela é de antes da troca
+    ler(cores_nome(h, ativa, Some(escuro))).or_else(|| if escuro == dark() { ler(cores_nome(h, ativa, None)) } else { None })
+}
+pub fn cores_gravar(h: HWND, ativa: bool, escuro: bool, c: (u32, u32)) {
+    let nome = cores_nome(h, ativa, Some(escuro));
     let _ = std::thread::Builder::new().spawn(move || unsafe {
         let v = ((c.0 as u64) << 32 | c.1 as u64).to_le_bytes();
         let _ = RegSetKeyValueW(HKEY_CURRENT_USER, COLORS_KEY, pc(&wz(&nome)), REG_QWORD.0, Some(v.as_ptr() as *const _), 8);
     });
 }
-/// a cor lembrada do estado `ativa` vai já para a faixa (abrir, ativar, desativar): false se não há
+/// barra própria: um evento que pode trocar a cor da barra do app (ativar, desativar, aba, tema). A medida do log (quanto
+/// tempo até a faixa ficar na cor certa) conta a partir daqui
+pub fn evento_cor(i: &mut Info, qual: &'static str) {
+    i.ativou_at = tick() | 1;
+    i.cor_evento = qual;
+    i.cor_mudou_at = 0;
+    i.cor_conferida = false;
+}
+/// a cor lembrada do estado `ativa` (no tema de agora) vai já para a faixa (abrir, ativar, desativar, trocar de tema):
+/// false se não há. A do título de agora (a aba da frente) vale mais que a do estado
 pub fn cores_do_estado(i: &mut Info, ativa: bool) -> bool {
-    let k = ativa as usize;
-    if !i.cores_ok[k] {
-        return false;
-    }
-    let (l, r) = i.cores_mem[k];
+    let escuro = dark();
+    let (l, r) = if let Some(c) = cor_do_titulo(i, &window_text(i.owner), ativa, escuro) {
+        c
+    } else {
+        let k = cores_k(ativa, escuro);
+        if !i.cores_ok[k] {
+            return false;
+        }
+        i.cores_mem[k]
+    };
     i.left_color = l;
     i.right_color = r;
     i.dark = luma_escura_(l);
     true
+}
+fn chave_titulo(t: &str, ativa: bool, escuro: bool) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hs = std::collections::hash_map::DefaultHasher::new();
+    t.hash(&mut hs);
+    ativa.hash(&mut hs);
+    escuro.hash(&mut hs);
+    hs.finish()
+}
+pub fn cor_do_titulo(i: &Info, t: &str, ativa: bool, escuro: bool) -> Option<(u32, u32)> {
+    if t.is_empty() {
+        return None;
+    }
+    let k = chave_titulo(t, ativa, escuro);
+    i.cores_titulo.iter().find(|e| e.0 == k).map(|e| e.1)
+}
+/// guarda a cor assentada do título de agora (no máximo 64 títulos por janela; sai o mais antigo)
+pub fn lembra_cor_titulo(i: &mut Info, ativa: bool, escuro: bool, c: (u32, u32)) {
+    let t = window_text(i.owner);
+    if t.is_empty() {
+        return;
+    }
+    let k = chave_titulo(&t, ativa, escuro);
+    if let Some(p) = i.cores_titulo.iter().position(|e| e.0 == k) {
+        if i.cores_titulo[p].1 == c {
+            return;
+        }
+        i.cores_titulo.remove(p);
+    } else if i.cores_titulo.len() >= 64 {
+        i.cores_titulo.remove(0);
+    }
+    i.cores_titulo.push((k, c));
 }
 fn luma_escura_(c: u32) -> bool {
     (get_r(c) as u32 * 299 + get_g(c) as u32 * 587 + get_b(c) as u32 * 114) / 1000 < 128
@@ -2022,7 +2222,8 @@ pub fn fullscreen(h: HWND) -> bool {
             return false;
         }
         let m = mi.rcMonitor;
-        let cobre = a.x <= m.left && a.y <= m.top && a.x + cr.right >= m.right && a.y + cr.bottom >= m.bottom;
+        let cobre = a.x <= m.left && a.y <= m.top && a.x + cr.right >= m.right && a.y + cr.bottom >= m.bottom
+            || comum::ampliacao::tela_cheia_com_menu(h, m, RECT { left: a.x, top: a.y, right: a.x + cr.right, bottom: a.y + cr.bottom });
         // maximizada: o Chrome entra no F11 a partir do maximizado; conta como tela cheia se cobre o monitor inteiro, além
         // da área de trabalho
         if zoomed(h) {
@@ -2061,6 +2262,24 @@ pub fn barra_propria() -> bool {
     tema_tahoe();
     G_PROPRIA.load(Ordering::SeqCst) || prova_abas()
 }
+static G_INTEGRADA: AtomicBool = AtomicBool::new(false);
+fn opcoes_barra(texto: &str) -> (bool, bool) {
+    let ajustes = comum::ajustes::interpretar(texto);
+    let ligada = |k: &str| ajustes.get(k).is_some_and(|v| v == "1");
+    let direita = ligada("semaforos_direita");
+    (direita, !direita && ligada("barra_integrada"))
+}
+#[test]
+fn integrada_exige_opcao_explicita() {
+    for texto in ["", "barra_integrada=0", "barra_integrada=10", "outra=barra_integrada=1", "barra_integrada=1\nbarra_integrada=0"] {
+        assert!(!opcoes_barra(texto).1);
+    }
+    assert_eq!(opcoes_barra("barra_integrada=1"), (false, true));
+    assert_eq!(opcoes_barra("barra_integrada=1\nsemaforos_direita=1"), (true, false));
+}
+fn barra_integrada(i: &Info) -> bool {
+    i.aceita_integrada && !lights_right(i) && G_INTEGRADA.load(Ordering::SeqCst)
+}
 pub fn tema_golden() -> bool {
     tema_tahoe() && G_GOLDEN.load(Ordering::SeqCst)
 }
@@ -2087,15 +2306,68 @@ fn ler_tema() {
     if buf.is_empty() {
         return; // o Shell está gravando (arquivo vazio por um instante): fica o que valia
     }
+    let (direita, integrada) = opcoes_barra(&String::from_utf8_lossy(&buf));
+    G_INTEGRADA.store(integrada, Ordering::SeqCst);
     let n = buf.len().min(8191);
     let s = String::from_utf8_lossy(&buf[..n]);
     G_TAHOE.store(s.contains("liquid_glass=1"), Ordering::SeqCst);
     G_GOLDEN.store(s.contains("golden_gate=1"), Ordering::SeqCst);
     G_PROPRIA.store(s.contains("barra_mac_propria=1"), Ordering::SeqCst);
-    G_DIREITA.store(s.contains("semaforos_direita=1"), Ordering::SeqCst);
+    G_DIREITA.store(direita, Ordering::SeqCst);
     G_CANTOS_DWM.store(s.contains("cantos_dwm=1"), Ordering::SeqCst);
+    // O pool de leitura e os ganchos da DLL só compartilham a decisão para este processo.
+    G_MENU_NATIVO.store(usa_menu_nativo(&String::from_utf8_lossy(&buf), &exe_name()), Ordering::SeqCst);
+    // os controles do Mac dentro das janelas (controles.rs): controles_mac=0 desliga em todos, native_controls_apps
+    // deixa os controles do Windows só nos programas da lista; destaque= é a cor de destaque dos Ajustes
+    let (ligado, nativo, destaque) = opcoes_controles(&String::from_utf8_lossy(&buf), &exe_name());
+    G_CTL_LIGADO.store(ligado, Ordering::SeqCst);
+    G_CTL_NATIVO.store(nativo, Ordering::SeqCst);
+    G_CTL_DESTAQUE.store(destaque, Ordering::SeqCst);
     // o tema dos botões (semaforo.h com SEMAFORO_SEM_ESPERA): lido aqui, fora da thread da janela
     semaforo::definir_externo(semaforo::ler_do_arquivo());
+}
+static G_MENU_NATIVO: AtomicBool = AtomicBool::new(false);
+static G_CTL_LIGADO: AtomicBool = AtomicBool::new(true);
+static G_CTL_NATIVO: AtomicBool = AtomicBool::new(false);
+/// COLORREF da cor de destaque escolhida, ou u32::MAX no azul/multicor (cada tema fica com o próprio azul)
+static G_CTL_DESTAQUE: AtomicU32 = AtomicU32::new(u32::MAX);
+/// (controles_mac ligado, este exe em native_controls_apps, destaque em COLORREF ou u32::MAX)
+fn opcoes_controles(config: &str, exe: &str) -> (bool, bool, u32) {
+    let ajustes = comum::ajustes::interpretar(config);
+    let ligado = ajustes.get("controles_mac").map_or(true, |v| v != "0");
+    let nativo = !exe.is_empty() && ajustes.get("native_controls_apps").is_some_and(|l| l.split('|').any(|n| n.trim().eq_ignore_ascii_case(exe)));
+    const CORES: [(&str, u32); 8] = [("roxo", 0x953D96), ("rosa", 0xF74F9E), ("vermelho", 0xE0383E), ("laranja", 0xF7821B), ("amarelo", 0xFCB827), ("verde", 0x62BA46), ("grafite", 0x8C8C8C), ("lavanda", 0x98A8D9)];
+    let d = ajustes.get("destaque").map(String::as_str).unwrap_or("azul");
+    let destaque = CORES.iter().find(|(n, _)| *n == d).map_or(u32::MAX, |(_, c)| (c >> 16) & 255 | ((c >> 8) & 255) << 8 | (c & 255) << 16);
+    (ligado, nativo, destaque)
+}
+#[test]
+fn opcoes_dos_controles() {
+    assert_eq!(opcoes_controles("", "notepad.exe"), (true, false, u32::MAX));
+    assert_eq!(opcoes_controles("controles_mac=0", "notepad.exe").0, false);
+    assert!(opcoes_controles("native_controls_apps=foo.exe|Notepad.exe", "notepad.exe").1);
+    assert!(!opcoes_controles("native_controls_apps=foo.exe", "notepad.exe").1);
+    assert_eq!(opcoes_controles("destaque=vermelho", "x.exe").2, 0x3E38E0);
+}
+/// os controles do Mac valem neste programa agora (controles_mac e native_controls_apps; relido a cada 3 s fora da
+/// thread da janela)
+pub fn controles_ligados() -> bool {
+    let _ = tema_tahoe_f(false);
+    G_CTL_LIGADO.load(Ordering::SeqCst) && !G_CTL_NATIVO.load(Ordering::SeqCst)
+}
+pub fn controles_destaque() -> u32 {
+    G_CTL_DESTAQUE.load(Ordering::SeqCst)
+}
+fn usa_menu_nativo(config: &str, exe: &str) -> bool {
+    let config = config.trim_start_matches('\u{feff}');
+    !exe.is_empty() && config.lines().rev().find_map(|l| l.strip_prefix("native_menu_apps=")).is_some_and(|lista| {
+        lista.trim_end_matches(' ').split('|').any(|nome| nome == exe)
+    })
+}
+/// o exe deste programa está em native_menu_apps: a DLL não toca nos menus dele
+pub fn menu_nativo_app() -> bool {
+    let _ = tema_tahoe_f(false); // relê o ajustes.txt no ritmo de sempre
+    G_MENU_NATIVO.load(Ordering::SeqCst)
 }
 /// tema Tahoe (liquid_glass=1 no ajustes.txt do Shell), lido no máximo a cada 3 s fora da thread da janela
 pub fn tema_tahoe_f(force: bool) -> bool {

@@ -1,7 +1,7 @@
 //! Modo foto do porte: desenha a tela do Shell (papel de parede, barra de menus, Dock e painéis) num PNG, sem criar
 //! janela, sem ganchos, sem esconder a barra do Windows e sem gravar nada (ajustes.txt, dock.txt, log).
 //!
-//! WacOSShell --foto=<png> [--tema=sequoia|tahoe|golden|leopard] [--escuro|--claro] [--tamanho=LxA] [--escala=N]
+//! WacOSShell --foto=<png> [--tema=sequoia|tahoe|golden|leopard|system1] [--escuro|--claro] [--tamanho=LxA] [--escala=N]
 //!            [--painel=<nome>] [--papel=<imagem>] [--exemplo]
 use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
@@ -33,6 +33,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     shell::set_foto();
+    // os SF Symbols da fonte da Apple (se estiver no PC) antes do primeiro desenho
+    comum::sf_simbolos::esperar(std::time::Duration::from_secs(60));
     EXEMPLO.store(args.iter().any(|a| a == "--exemplo"), std::sync::atomic::Ordering::Relaxed);
     if let Some(p) = val(args, "--papel=").filter(|p| std::path::Path::new(p).exists()) {
         *PAPEL.lock().unwrap() = Some(p.to_string());
@@ -46,7 +48,8 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             "leopard" => ("0", "0", "1"),
             _ => ("0", "0", "0"),
         };
-        trocas.extend([("liquid_glass", lg), ("golden_gate", gg), ("leopard", leo)]);
+        let s1 = if t == "system1" { "1" } else { "0" };
+        trocas.extend([("liquid_glass", lg), ("golden_gate", gg), ("leopard", leo), ("system1", s1)]);
     }
     if args.iter().any(|a| a == "--escuro") {
         trocas.push(("tema", "escuro"));
@@ -66,7 +69,7 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         comum::idioma::set(comum::idioma::from_code(l));
     }
     let st = backdrop::current();
-    semaforo::forcar(semaforo::Estado { grafite: shell::setting("destaque", "azul").starts_with("grafite"), aqua: st.golden, liquid: st.liquid, leopard: st.leopard });
+    semaforo::forcar(semaforo::Estado { grafite: shell::setting("destaque", "azul").starts_with("grafite"), aqua: st.golden, liquid: st.liquid, leopard: st.leopard, system1: st.system1 });
     if !ui::init() {
         return Err(E_FAIL.into());
     }
@@ -78,7 +81,15 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
     unsafe {
         dc.SetTransform(&mat::ident());
         dc.Clear(Some(&col(0.12, 0.14, 0.2, 1.0)));
-        if let Some(img) = ui::load_photo(&menubar::papel_de_parede(), 3840) {
+        let (pw, ph) = ((w * sc) as u32, (h * sc) as u32);
+        if crate::liquid::system1_pontilhado() {
+            // System 1: a mesa pontilhada, como a mesa de verdade desenha (mesa::pontilhado_s1)
+            let px = crate::mesa::pontilhado_s1(pw as i32, ph as i32);
+            let bytes = std::slice::from_raw_parts(px.as_ptr() as *const u8, px.len() * 4);
+            if let Some(bmp) = ui::bitmap(&dc.cast()?, pw, ph, bytes) {
+                dc.DrawBitmap(&bmp, None, 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
+            }
+        } else if let Some(img) = ui::load_photo(&menubar::papel_de_parede(), 3840) {
             if let Some(bmp) = ui::bitmap(&dc.cast()?, img.w, img.h, &img.px) {
                 let (pw, ph) = (w * sc, h * sc);
                 let k = (pw / img.w as f32).max(ph / img.h as f32);
@@ -129,6 +140,11 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         let (nome, extra) = p.split_once(':').unwrap_or((p, ""));
         if nome == "notificacoes" || nome == "banner" {
             crate::notificacoes::foto(w, h, nome == "banner");
+        } else if nome == "espelhar" {
+            // --painel=espelhar[:semmiracast|nenhum|procurando|wifi]: o Espelhamento de Tela da Central com telas de
+            // exemplo (nada é procurado nem conectado)
+            crate::espelhar::exemplo(extra);
+            crate::central::foto(w, Some("espelhar"), false);
         } else if nome == "central" {
             crate::central::foto(w, if extra.is_empty() || extra == "editar" { None } else { Some(extra) }, extra == "editar");
         } else if nome == "boot" {
@@ -232,6 +248,7 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         let mut partes = painel.split(':').skip(1);
         let estilo = partes.next().unwrap_or("notch");
         let modo = partes.next().unwrap_or("musica");
+        crate::ilha::foto_progresso(val(args, "--ilha-progresso=").and_then(|v| v.parse::<f32>().ok()));
         crate::ilha::foto(w, estilo, modo);
     }
     };
@@ -253,7 +270,7 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
         let mut linha = format!("{painel}\t{}\tmin {:.2} ms\tmediana {:.2} ms\tp95 {:.2} ms", v.len(), q(0.0), q(0.5), q(0.95));
         // só o desenho de novo (sem refazer a lista de apps, a busca etc.), nos painéis que sabem
         let repinta: Option<fn()> = match painel.split(':').next().unwrap_or("") {
-            "central" => Some(crate::central::foto_repinta),
+            "central" | "espelhar" => Some(crate::central::foto_repinta),
             "missioncontrol" => Some(crate::missioncontrol::foto_repinta),
             "launchpad" => Some(crate::launchpad::foto_repinta),
             "spotlight" => Some(crate::spotlight::foto_repinta),

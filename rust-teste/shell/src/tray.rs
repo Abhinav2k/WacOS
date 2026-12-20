@@ -32,6 +32,41 @@ pub struct TrayIcon {
     pub trocas: u8,
     pub trocas_desde: u32,
 }
+/// os pixels do ícone (cor e máscara) num número: o mesmo desenho dá o mesmo número, com qualquer handle
+fn icone_hash(h: HICON) -> u64 {
+    unsafe {
+        let mut ii = ICONINFO::default();
+        if GetIconInfo(h, &mut ii).is_err() {
+            return h.0 as u64;
+        }
+        let mut hs = 0xcbf2_9ce4_8422_2325u64;
+        for b in [ii.hbmColor, ii.hbmMask] {
+            if b.0.is_null() {
+                continue;
+            }
+            let mut bm = BITMAP::default();
+            GetObjectW(b, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut c_void));
+            let (w, hh) = (bm.bmWidth, bm.bmHeight.abs());
+            if w > 0 && hh > 0 && w <= 256 && hh <= 512 {
+                let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -hh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+                let mut v = vec![0u8; (w * hh * 4) as usize];
+                let dc = GetDC(None);
+                let ok = GetDIBits(dc, b, 0, hh as u32, Some(v.as_mut_ptr() as *mut c_void), &bi as *const _ as *mut _, DIB_RGB_COLORS) > 0;
+                ReleaseDC(None, dc);
+                hs ^= (w as u64) << 32 | hh as u64;
+                hs = hs.wrapping_mul(0x100_0000_01b3);
+                if ok {
+                    for x in v.chunks_exact(8) {
+                        hs ^= u64::from_le_bytes([x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]]);
+                        hs = hs.wrapping_mul(0x100_0000_01b3);
+                    }
+                }
+            }
+            let _ = DeleteObject(b);
+        }
+        hs
+    }
+}
 /// ícone todo transparente (o "apagado" de quem pisca o ícone da bandeja)
 fn icone_vazio(h: HICON) -> bool {
     unsafe {
@@ -188,6 +223,11 @@ fn apply(c: &mut TrayIcon, n: &NotifyIconData32) {
                 if !novo.0.is_null() {
                     let _ = DestroyIcon(novo);
                 }
+            } else if !c.icon.0.is_null() && !novo.0.is_null() && icone_hash(novo) == icone_hash(c.icon) {
+                // o mesmo desenho de novo (o app manda NIM_MODIFY com o ícone a cada segundo só para mudar a dica): fica
+                // com a cópia que já temos. A cópia nova tinha outro handle e a barra de menus inteira era redesenhada
+                // na thread da interface a cada segundo (~40 ms, 18/12)
+                let _ = DestroyIcon(novo);
             } else {
                 if !c.icon.0.is_null() {
                     let _ = DestroyIcon(c.icon);
@@ -218,6 +258,30 @@ fn apply(c: &mut TrayIcon, n: &NotifyIconData32) {
         }
     }
 }
+// Só a entrada da bandeja é dona da cópia criada em apply. Os clones de TrayIcon
+// usados no desenho e no clique apenas consultam o mesmo HICON.
+fn remover_icone(icons: &mut Vec<TrayIcon>, i: usize) {
+    let c = icons.remove(i);
+    if !c.icon.is_invalid() {
+        unsafe { let _ = DestroyIcon(c.icon); }
+    }
+}
+
+#[test]
+fn remover_icone_libera_apenas_a_copia_da_bandeja() {
+    unsafe {
+        let original = LoadIconW(None, IDI_APPLICATION).unwrap();
+        let copia = CopyIcon(original).unwrap();
+        let mut icons = vec![TrayIcon { icon: copia, ..Default::default() }, TrayIcon::default()];
+        remover_icone(&mut icons, 0);
+        assert!(CopyIcon(copia).is_err());
+        let outra = CopyIcon(original).unwrap();
+        DestroyIcon(outra).unwrap();
+        remover_icone(&mut icons, 0);
+        assert!(icons.is_empty());
+    }
+}
+
 fn on_notify(msg: u32, n: &NotifyIconData32) -> bool {
     let i = find(n);
     let m = NOTIFY_ICON_MESSAGE(msg);
@@ -246,12 +310,7 @@ fn on_notify(msg: u32, n: &NotifyIconData32) -> bool {
         },
         NIM_DELETE => match i {
             Some(i) => {
-                let c = s().icons.remove(i);
-                if !c.icon.0.is_null() {
-                    unsafe {
-                        let _ = DestroyIcon(c.icon);
-                    }
-                }
+                remover_icone(&mut s().icons, i);
             }
             None => return false,
         },
@@ -637,7 +696,7 @@ pub fn click(i: usize, button: u32, p: POINT) {
     let Some(c) = s().icons.get(i).cloned() else { return };
     unsafe {
         if !IsWindow(c.hwnd).as_bool() {
-            s().icons.remove(i);
+            remover_icone(&mut s().icons, i);
             if let Some(f) = &s().changed {
                 f();
             }

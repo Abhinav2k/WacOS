@@ -54,6 +54,7 @@ const WM_MS_ENDEDIT: u32 = WM_APP + 93;
 const WM_MS_REBUILD: u32 = WM_APP + 94;
 const WM_MS_WALLNOW: u32 = WM_APP + 95;
 const WM_MS_WORKSPACE: u32 = WM_APP + 96;
+const WM_MS_DIN: u32 = WM_APP + 97; // papel dinâmico (papel_din.rs) entrou, saiu ou trocou o quadro parado
 const EXPLORER_EXIT: u32 = WM_USER + 436; // "Sair do Explorador" (Shell_TrayWnd)
 const MARGIN_R: f32 = 10.0;
 const MARGIN_T: f32 = 8.0;
@@ -630,6 +631,14 @@ fn read_wall() -> Wall {
             }
         }
     }
+    // papel dinâmico escolhido (papel_din.rs): a mesa mostra o quadro parado dele, sempre preenchendo a tela como o
+    // vídeo (vale também para o Mission Control, a troca de mesas e o fundo do vidro)
+    if let Some(p) = crate::papel_din::parado() {
+        w.path = p;
+        w.style = 10;
+        w.tile = false;
+        return w;
+    }
     if w.path.is_empty() || !std::path::Path::new(&w.path).exists() {
         let t = menubar::known_folder(&FOLDERID_RoamingAppData) + "\\Microsoft\\Windows\\Themes\\TranscodedWallpaper";
         if !w.path.is_empty() && std::path::Path::new(&t).exists() {
@@ -654,7 +663,7 @@ fn papel_monitores() -> Vec<(String, RECT, String)> {
 }
 /// o papel do monitor com este retângulo: o do arquivo (pelo nome do monitor, senão pelo retângulo) ou o geral
 fn wall_for(r: &RECT, base: &Wall, lista: &[(String, RECT, String)]) -> Wall {
-    if lista.is_empty() {
+    if lista.is_empty() || crate::papel_din::parado().is_some() {
         return base.clone();
     }
     let device = unsafe {
@@ -672,8 +681,24 @@ fn wall_for(r: &RECT, base: &Wall, lista: &[(String, RECT, String)]) -> Wall {
 fn papel_monitores_key() -> String {
     std::fs::metadata(comum::data_path("papel-monitores.txt")).and_then(|m| m.modified()).map(|t| format!("{t:?}")).unwrap_or_default()
 }
+/// o "caminho" do papel do System 1 (não é arquivo): o xadrez de 1 pixel no lugar do papel de parede do Windows
+const PONTILHADO_S1: &str = "*system1-pontilhado*";
+/// System 1: o cinza de 50 % da mesa do Mac de 1984, pixels pretos e brancos alternados (BGRA)
+pub fn pontilhado_s1(ww: i32, hh: i32) -> Vec<u32> {
+    let (ww, hh) = (ww.max(0) as usize, hh.max(0) as usize);
+    let mut px = vec![0xFFFF_FFFFu32; ww * hh];
+    for y in 0..hh {
+        for x in ((y & 1)..ww).step_by(2) {
+            px[y * ww + x] = 0xFF00_0000;
+        }
+    }
+    px
+}
 /// o papel de parede montado na tela W × H (BGRA), no estilo do Windows (preencher, ajustar, esticar, centralizar, lado a lado)
 fn build_wall_px(ww: i32, hh: i32, wl: &Wall) -> Vec<u32> {
+    if wl.path == PONTILHADO_S1 {
+        return pontilhado_s1(ww, hh);
+    }
     let mut px = vec![wl.bg; (ww * hh) as usize];
     if wl.path.is_empty() {
         return px;
@@ -994,7 +1019,7 @@ fn normalize_wall_key(
 
 fn read_wall_effective(prefer_desktop_reg: bool) -> Wall {
     let mut wl = read_wall();
-    if prefer_desktop_reg && WALL_NOW.lock().unwrap().is_empty() {
+    if prefer_desktop_reg && WALL_NOW.lock().unwrap().is_empty() && crate::papel_din::parado().is_none() {
         let desktop_path = s()
             .workspace
             .or_else(crate::espacos::active_id)
@@ -1440,13 +1465,61 @@ fn reveal_frame(m: &mut Mon) -> bool {
             return false;
         }
         if finish_mon_reveal(m) && m.primary {
-            crate::backdrop::rg::papel_trocou();
+            // fim da troca do papel: captura a mesa de novo, senão o vidro do Dock seguia mostrando
+            // o papel antigo nas capturas guardadas (Discord, 16/12)
+            crate::backdrop::rg::papel_novo();
             menubar::apply_theme();
         }
     }
     true
 }
 
+/// a data de modificação do papel de parede: Some(data) do cache (relida numa thread a cada 5 s); None = ainda não
+/// lida (a thread lê e recarrega a mesa)
+fn data_do_papel(path: &str) -> Option<Option<std::time::SystemTime>> {
+    static DATAS: Mutex<Vec<(String, Option<std::time::SystemTime>, u64)>> = Mutex::new(Vec::new());
+    static LENDO: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    if path.is_empty() || shell::foto() || path == PONTILHADO_S1 {
+        return Some(if path.is_empty() || path == PONTILHADO_S1 { None } else { std::fs::metadata(path).and_then(|m| m.modified()).ok() });
+    }
+    let agora = unsafe { GetTickCount64() };
+    let achado = DATAS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|x| x.0 == path).map(|x| (x.1, x.2));
+    let vencido = achado.is_none_or(|(_, em)| agora.saturating_sub(em) > 5000);
+    if vencido {
+        let mut l = LENDO.lock().unwrap_or_else(|e| e.into_inner());
+        if !l.iter().any(|x| x == path) {
+            l.push(path.to_string());
+            let p = path.to_string();
+            let primeira = achado.is_none();
+            std::thread::spawn(move || {
+                let d = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+                let mudou = {
+                    let mut v = DATAS.lock().unwrap_or_else(|e| e.into_inner());
+                    let em = unsafe { GetTickCount64() };
+                    match v.iter_mut().find(|x| x.0 == p) {
+                        Some(x) => {
+                            let m = x.1 != d;
+                            (x.1, x.2) = (d, em);
+                            m
+                        }
+                        None => {
+                            v.push((p.clone(), d, em));
+                            true
+                        }
+                    }
+                };
+                LENDO.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| *x != p);
+                if mudou || primeira {
+                    shell::na_interface(Box::new(load_wallpapers));
+                }
+            });
+        }
+    }
+    achado.map(|(d, _)| d)
+}
+/// os papéis de parede decodificados numa thread (chave, largura, altura, pixels) e os que estão sendo lidos
+static PAPEL_PRONTO: Mutex<Vec<(String, i32, i32, Vec<u32>)>> = Mutex::new(Vec::new());
+static PAPEL_LENDO: Mutex<Vec<(String, i32, i32)>> = Mutex::new(Vec::new());
 fn load_wallpapers() {
     if workspace_transition_deferred() {
         return;
@@ -1465,14 +1538,51 @@ fn load_wallpapers() {
             continue;
         }
         let (ww, hh) = (m.r.right - m.r.left, m.r.bottom - m.r.top);
-        let wm = wall_for(&m.r, &wl, &lista);
-        let modified = std::fs::metadata(&wm.path).and_then(|m| m.modified()).ok();
+        let mut wm = wall_for(&m.r, &wl, &lista);
+        if liquid::system1_pontilhado() {
+            wm.path = PONTILHADO_S1.into(); // System 1: a mesa pontilhada (o papel do Windows continua o mesmo)
+        }
+        // a data do arquivo numa thread (cache de 5 s): na thread da interface o papel num disco ocupado travava
+        let Some(modified) = data_do_papel(&wm.path) else { continue };
         let key = normalize_wall_key(&wm.path, wm.style, wm.tile, wm.bg, modified);
         if m.reveal.as_ref().is_some_and(|r| r.target_id == key) {
             continue;
         }
         if m.reveal.is_none() && m.wall_id == key {
             continue;
+        }
+        // a imagem decodificada numa thread (um JPG de 4096 px levava ~0,8 s na thread da interface: o primeiro
+        // desenho da mesa, e qualquer troca); até chegar fica o papel de antes (ou a cor sólida da mesa)
+        if !shell::foto() && !key.is_empty() && !wall_cache.iter().any(|c| c.key == key && c.w == ww && c.h == hh) {
+            let pronto = {
+                let mut v = PAPEL_PRONTO.lock().unwrap_or_else(|e| e.into_inner());
+                v.iter().position(|x| x.0 == key && x.1 == ww && x.2 == hh).map(|i| v.remove(i).3)
+            };
+            match pronto {
+                Some(px) => {
+                    let _ = wall_cache_get_or_insert(&mut wall_cache, &key, ww, hh, || px);
+                }
+                None => {
+                    let mut lendo = PAPEL_LENDO.lock().unwrap_or_else(|e| e.into_inner());
+                    if !lendo.iter().any(|x| x.0 == key && x.1 == ww && x.2 == hh) {
+                        lendo.push((key.clone(), ww, hh));
+                        let (k2, w2) = (key.clone(), wm.clone());
+                        std::thread::spawn(move || {
+                            unsafe {
+                                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                            }
+                            let mut data = build_wall_px(ww, hh, &w2);
+                            for c in data.iter_mut() {
+                                *c |= 0xFF00_0000;
+                            }
+                            PAPEL_PRONTO.lock().unwrap_or_else(|e| e.into_inner()).push((k2.clone(), ww, hh, data));
+                            PAPEL_LENDO.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| !(x.0 == k2 && x.1 == ww && x.2 == hh));
+                            shell::na_interface(Box::new(load_wallpapers));
+                        });
+                    }
+                    continue;
+                }
+            }
         }
         let (nb, nb_px) = build_wall_cached(ww, hh, &wm, m.wall_dc, &key, &mut wall_cache);
         if nb.is_invalid() {
@@ -1533,11 +1643,9 @@ fn load_wallpapers() {
     }
     s().wall_cache = wall_cache;
     if any_immediate {
-        if any_first_init {
-            crate::backdrop::rg::papel_novo();
-        } else {
-            crate::backdrop::rg::papel_trocou();
-        }
+        // papel novo (no arranque ou trocado): o vidro captura a mesa de novo, não só remonta
+        crate::backdrop::rg::papel_novo();
+        let _ = any_first_init;
     }
     if any_changed {
         log!("mesa: papel de parede {} (estilo {}{})", wl.path, wl.style, if wl.tile { ", lado a lado" } else { "" });
@@ -1864,7 +1972,9 @@ static DISCOS_MASCARA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 static DISCOS_AJ: AtomicI32 = AtomicI32::new(-1);
 /// bit 1: discos internos, bit 2: externos
 fn discos_aj() -> i32 {
-    (shell::setting("mesa_discos_internos", "0") == "1") as i32 | ((shell::setting("mesa_discos_externos", "0") == "1") as i32) << 1
+    // System 1 sem Dock: o disco do sistema na mesa, como o disquete do Mac de 1984 (é por ele que se abre o Finder)
+    let s1 = liquid::system1_ajuste() && shell::setting("system1_dock", "0") != "1";
+    (shell::setting("mesa_discos_internos", "0") == "1" || s1) as i32 | ((shell::setting("mesa_discos_externos", "0") == "1") as i32) << 1
 }
 /// disco "fixo" que na verdade está na USB, no Thunderbolt/1394 ou num cartão (o HD externo aparece como DRIVE_FIXED)
 fn disco_na_usb(raiz: &str) -> bool {
@@ -2014,6 +2124,43 @@ fn display_name(path: &str, fallback: &str) -> String {
     }
     fallback.to_string()
 }
+/// o nome de exibição de um item da mesa (SHGetFileInfo) pelo cache; sem ele, o nome do arquivo agora e o de verdade
+/// lido numa thread (a mesa se refaz quando chega). Na thread da interface, uma pasta num disco ocupado travava
+pub fn nome_na_mesa(path: &str, fname: &str) -> String {
+    static NOMES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+    static PEDIDOS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    if shell::foto() {
+        return display_name(path, fname);
+    }
+    if let Some(n) = NOMES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(path)) {
+        return n.clone();
+    }
+    let mut p = PEDIDOS.lock().unwrap_or_else(|e| e.into_inner());
+    if !p.iter().any(|x| x == path) {
+        let primeiro = p.is_empty();
+        p.push(path.to_string());
+        if primeiro {
+            std::thread::spawn(|| {
+                unsafe {
+                    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                }
+                loop {
+                    let lote: Vec<String> = std::mem::take(&mut *PEDIDOS.lock().unwrap_or_else(|e| e.into_inner()));
+                    if lote.is_empty() {
+                        break;
+                    }
+                    for caminho in lote {
+                        let nome_arq = caminho.rsplit('\\').next().unwrap_or(&caminho).to_string();
+                        let n = display_name(&caminho, &nome_arq);
+                        NOMES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(caminho, n);
+                    }
+                }
+                post_ctl(WM_MS_CHANGED);
+            });
+        }
+    }
+    fname.to_string()
+}
 pub fn show_hidden() -> bool {
     shell::setting("mesa_ocultos", "0") == "1"
 }
@@ -2049,7 +2196,7 @@ fn reload() {
             }
             let path = format!("{dir}\\{fname}");
             let mut it = Item { key: lower(&path), dir: md.is_dir(), hidden, mtime: md.last_write_time(), col: -1, row: -1, kind: -1, ..Default::default() };
-            it.name = display_name(&path, &fname);
+            it.name = nome_na_mesa(&path, &fname);
             it.path = path;
             // o item renomeado agora há pouco herda a miniatura do antigo (sem ela, a prévia sumia até recarregar)
             let chave = if old.contains_key(&it.key) {
@@ -2076,7 +2223,17 @@ fn reload() {
     // GitHub #10: os discos na frente (sem lugar guardado, ficam no topo da grade da direita, como no Mac)
     DISCOS_AJ.store(discos_aj(), Ordering::Relaxed);
     if DISCOS_SUJO.load(Ordering::Relaxed) {
-        ler_discos();
+        // numa thread: GetVolumeInformationW, o \\.\X: do disco na USB e o nome de exibição tocam em cada disco, e um
+        // disco ocupado (uma cópia grande no F:) segurava a thread da interface por segundos (18/12: 8,6 s). A mesa
+        // fica com a lista de antes e se refaz quando a nova chega
+        static LENDO: AtomicBool = AtomicBool::new(false);
+        if !LENDO.swap(true, Ordering::SeqCst) {
+            std::thread::spawn(|| {
+                ler_discos();
+                LENDO.store(false, Ordering::SeqCst);
+                post_ctl(WM_MS_CHANGED);
+            });
+        }
     }
     let discos: Vec<Item> = DISCOS
         .lock()
@@ -2378,6 +2535,20 @@ unsafe fn draw_icons(rt: &ID2D1RenderTarget) {
         let Ok(lay) = ui::dw().CreateTextLayout(&w(&it.name), &tf, lb.right - lb.left, lb.bottom - lb.top) else { continue };
         let claro = !it.sel && nome_escuro() && label_on_light(&lb);
         let la = if it.hidden { if it.sel { 0.85 } else { 0.55 } } else { 1.0 };
+        if liquid::system1() {
+            // System 1: o nome em preto numa faixa branca sobre o pontilhado; selecionado, invertido
+            let mut tm = DWRITE_TEXT_METRICS::default();
+            let _ = lay.GetMetrics(&mut tm);
+            let h = tm.height.min(lb.bottom - lb.top);
+            br.SetColor(&if it.sel { col(0.0, 0.0, 0.0, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) });
+            rt.FillRectangle(&rf((lb.left + tm.left - 2.0 * k).round(), lb.top.round(), (lb.left + tm.left + tm.width + 2.0 * k).round(), (lb.top + h).round()), &br);
+            let aa = rt.GetTextAntialiasMode();
+            rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_ALIASED);
+            br.SetColor(&if it.sel { col(1.0, 1.0, 1.0, 1.0) } else { col(0.0, 0.0, 0.0, 1.0) });
+            rt.DrawTextLayout(pt(lb.left, lb.top), &lay, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            rt.SetTextAntialiasMode(aa);
+            continue;
+        }
         if it.sel {
             let mut tm = DWRITE_TEXT_METRICS::default();
             let _ = lay.GetMetrics(&mut tm);
@@ -2422,8 +2593,9 @@ fn label_on_light(lb: &D2D_RECT_F) -> bool {
     }
     static PX: Global<Option<Px>> = Global::new(None);
     unsafe {
-        if s().live {
+        if s().live && !crate::papel_din::mostrando() {
             // papel de parede animado: o papel de parede não está na mesa; vale a medida da tela (refresh_live_labels)
+            // (o papel dinâmico próprio deixa o quadro parado na mesa: a cor sai dele, sem copiar a tela)
             return LIVE_LIGHT.get().get(&label_key(lb)).copied().unwrap_or(false);
         }
         let Some(p) = primary() else { return false };
@@ -2660,7 +2832,7 @@ fn refresh_live_labels() {
     let st = s();
     let Some(p) = primary() else { return };
     // sem o nome escuro não há o que medir: a thread para e nenhuma cópia da tela é feita
-    if !st.live || !nome_escuro() {
+    if !st.live || crate::papel_din::mostrando() || !nome_escuro() {
         LS_RODANDO.store(false, Ordering::SeqCst);
         LIVE_LIGHT.get().clear();
         if let Ok(mut g) = LS_PEDIDO.lock() {
@@ -3816,7 +3988,8 @@ fn lp_point(l: LPARAM) -> POINT {
     POINT { x: get_x_lparam(l), y: get_y_lparam(l) }
 }
 fn live_background_host(is_primary: bool, point: POINT) -> HWND {
-    if s().live && (!is_primary || hit_client(point) < 0) {
+    // o papel dinâmico próprio não recebe cliques: o vazio da mesa continua sendo a mesa
+    if s().live && !crate::papel_din::mostrando() && (!is_primary || hit_client(point) < 0) {
         explorer_progman()
     } else {
         HWND::default()
@@ -3894,7 +4067,11 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
                     // Explorador no fundo: logo acima da mesa dele (abaixo de todas as janelas)
                     let ed = top_explorer_desk();
                     if !ed.0.is_null() {
-                        let above = GetWindow(ed, GW_HWNDPREV).unwrap_or_default();
+                        let mut above = GetWindow(ed, GW_HWNDPREV).unwrap_or_default();
+                        // o papel dinâmico fica entre esta mesa e a do Explorador: conta como se não estivesse ali
+                        while !above.0.is_null() && above != h && crate::papel_din::e_classe(&class_of(above)) {
+                            above = GetWindow(above, GW_HWNDPREV).unwrap_or_default();
+                        }
                         if above == h {
                             wpos.flags |= SWP_NOZORDER;
                         } else {
@@ -3904,6 +4081,13 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
                 }
             }
             return LRESULT(0);
+        }
+        WM_WINDOWPOSCHANGED => {
+            let wpos = &*(l.0 as *const WINDOWPOS);
+            if wpos.flags.0 & SWP_NOZORDER.0 == 0 || wpos.flags.0 & SWP_SHOWWINDOW.0 != 0 {
+                crate::papel_din::mesa_mexeu(); // o papel dinâmico volta para logo abaixo desta mesa
+            }
+            return DefWindowProcW(h, m, wp, l);
         }
         WM_MOUSEACTIVATE => {
             let mut point = POINT::default();
@@ -4456,7 +4640,9 @@ fn create_desk() {
         for (r, primary_) in monitor_rects() {
             let (ww, hh) = (r.right - r.left, r.bottom - r.top);
             let mut m = Mon { r, primary: primary_, ..Default::default() };
-            m.h = CreateWindowExW(WS_EX_TOOLWINDOW, DESK_CLASS, w!("Mesa"), WS_POPUP | WS_CLIPCHILDREN, r.left, r.top, ww, hh, None, None, st.hi, None).unwrap_or_default();
+            // issue #282: sem título, a mesa não aparece na lista "Janela" do compartilhar tela dos navegadores (o WebRTC pula
+            // janelas sem título); ninguém a procura pelo título (FindWindow só pela classe)
+            m.h = CreateWindowExW(WS_EX_TOOLWINDOW, DESK_CLASS, w!(""), WS_POPUP | WS_CLIPCHILDREN, r.left, r.top, ww, hh, None, None, st.hi, None).unwrap_or_default();
             m.wall_dc = CreateCompatibleDC(screen);
             m.buf_dc = CreateCompatibleDC(screen);
             let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: ww, biHeight: -hh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
@@ -4488,6 +4674,7 @@ fn create_desk() {
     load_positions();
     reload();
     start_watch();
+    crate::papel_din::mesa_mexeu();
     log!("mesa: janelas da mesa criadas ({} monitor(es), {} ícones)", st.mons.len(), st.items.len());
 }
 // ------------------------------------------------------------------ modo sem Explorador
@@ -4616,7 +4803,7 @@ fn tick() {
         // um instante (troca de papel, pausa, tela cheia) e a mesa voltava ao papel estático; sair do modo animado agora
         // pede 3 leituras seguidas sem ela (~6 s)
         static FALTAS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let vivo = live_wallpaper_now();
+        let vivo = live_wallpaper_now() || crate::papel_din::mostrando();
         let faltas = if vivo { 0 } else { FALTAS.load(std::sync::atomic::Ordering::Relaxed) + 1 };
         FALTAS.store(faltas, std::sync::atomic::Ordering::Relaxed);
         if vivo || !s().live || faltas >= 3 {
@@ -4885,6 +5072,20 @@ unsafe extern "system" fn ctl_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LR
             sync_workspace_change();
             return LRESULT(0);
         }
+        WM_MS_DIN => {
+            if wp.0 == 1 {
+                crate::papel_din::tique_depois();
+            } else {
+                papel_din_aplicar();
+            }
+            return LRESULT(0);
+        }
+        WM_COPYDATA => {
+            // avisos do motor do papel dinâmico (o processo WacOSShell.exe --papel-motor)
+            let cd = &*(l.0 as *const COPYDATASTRUCT);
+            let t = if cd.lpData.is_null() || cd.cbData > 64 * 1024 { String::new() } else { String::from_utf16_lossy(std::slice::from_raw_parts(cd.lpData as *const u16, cd.cbData as usize / 2)) };
+            return LRESULT(crate::papel_din::recebido(cd.dwData, &t) as isize);
+        }
         WM_MS_REBUILD => {
             // espera a tela assentar (1,2 s), só refaz se os monitores mudaram mesmo, e não no meio de um jogo
             if wp.0 != 1 {
@@ -4936,6 +5137,16 @@ pub(crate) fn show_desktop_toggle() {
         if !st.shown.iter().any(|h| IsWindow(*h).as_bool() && IsIconic(*h).as_bool()) {
             st.shown.clear();
         }
+        // issue #195: depois do Win+D, voltar a usar um app (abrir uma das minimizadas pelo Dock, ou outra) encerra o
+        // "mostrar a mesa", como no Windows. Antes o próximo Win+D devolvia as outras minimizadas em vez de mostrar a
+        // mesa, e era preciso apertar várias vezes
+        if !st.shown.is_empty() {
+            let f = GetForegroundWindow();
+            let f = if f.0.is_null() { f } else { GetAncestor(f, GA_ROOTOWNER) };
+            if !f.0.is_null() && !IsIconic(f).as_bool() && entra_no_win_d(f) {
+                st.shown.clear();
+            }
+        }
         if st.shown.is_empty() && crate::revelar::toggle() {
             return;
         }
@@ -4983,22 +5194,9 @@ pub(crate) fn show_desktop_toggle() {
             let f = if f.0.is_null() { f } else { GetAncestor(f, GA_ROOTOWNER) };
             st.frente_antes = if !f.0.is_null() && !apps::is_shell_window(f) { f.0 as isize } else { 0 };
         }
-        let host = if st.live || live_wallpaper_now() { focus_wallpaper_desktop() } else { HWND::default() };
+        let host = if (st.live && !crate::papel_din::mostrando()) || live_wallpaper_now() { focus_wallpaper_desktop() } else { HWND::default() };
         unsafe extern "system" fn cb(h: HWND, mode: LPARAM) -> BOOL {
-            if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || apps::is_shell_window(h) {
-                return TRUE;
-            }
-            let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-            if (ex & WS_EX_TOOLWINDOW.0 != 0 && ex & WS_EX_APPWINDOW.0 == 0) || (!GetWindow(h, GW_OWNER).unwrap_or_default().0.is_null() && ex & WS_EX_APPWINDOW.0 == 0) {
-                return TRUE;
-            }
-            // a barra do Mac tira o WS_MINIMIZEBOX da janela que enfeita: sem isto o Win+D a deixava na tela
-            let sem_botao = GetWindowLongW(h, GWL_STYLE) as u32 & WS_MINIMIZEBOX.0 == 0 && GetPropW(h, w!("MacJanela")).is_invalid();
-            if sem_botao || GetWindowTextLengthW(h) == 0 {
-                return TRUE;
-            }
-            let c = class_of(h);
-            if is_desk_class(&c) || c == "Shell_TrayWnd" {
+            if IsIconic(h).as_bool() || !entra_no_win_d(h) {
                 return TRUE;
             }
             s().shown.push(h);
@@ -5011,9 +5209,26 @@ pub(crate) fn show_desktop_toggle() {
         let _ = EnumWindows(Some(cb), LPARAM(mode.0 as isize));
     }
 }
+/// janela de app que o Win+D minimiza (visível, com barra de tarefas, botão de minimizar e título; nem do Shell nem a mesa)
+unsafe fn entra_no_win_d(h: HWND) -> bool {
+    if !IsWindowVisible(h).as_bool() || apps::is_shell_window(h) {
+        return false;
+    }
+    let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+    if (ex & WS_EX_TOOLWINDOW.0 != 0 && ex & WS_EX_APPWINDOW.0 == 0) || (!GetWindow(h, GW_OWNER).unwrap_or_default().0.is_null() && ex & WS_EX_APPWINDOW.0 == 0) {
+        return false;
+    }
+    // a barra do Mac tira o WS_MINIMIZEBOX da janela que enfeita: sem isto o Win+D a deixava na tela
+    let sem_botao = GetWindowLongW(h, GWL_STYLE) as u32 & WS_MINIMIZEBOX.0 == 0 && GetPropW(h, w!("MacJanela")).is_invalid();
+    if sem_botao || GetWindowTextLengthW(h) == 0 {
+        return false;
+    }
+    let c = class_of(h);
+    !(is_desk_class(&c) || c == "Shell_TrayWnd")
+}
 // ================================================================== API
 pub fn is_desk_class(cls: &str) -> bool {
-    cls == "Progman" || cls == "WorkerW" || cls == "SequoiaMesa"
+    cls == "Progman" || cls == "WorkerW" || cls == "SequoiaMesa" || crate::papel_din::e_classe(cls)
 }
 pub fn is_desk_window(h: HWND) -> bool {
     !h.0.is_null() && is_desk_class(&class_of(unsafe { GetAncestor(h, GA_ROOT) }))
@@ -5125,6 +5340,64 @@ pub fn pulse() {
         bump_pulse();
     }
 }
+// ------------------------------------------------------------------ papel dinâmico (papel_din.rs)
+static DIN_JANELAS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+/// (qualquer thread) o papel dinâmico apareceu, sumiu ou trocou o quadro parado. `esperar`: só volta depois que a mesa
+/// já ficou opaca e se desenhou (o motor esconde as janelas dele logo depois; sem esperar, piscava o que está atrás)
+pub fn papel_din_mudou(esperar: bool) {
+    let c = HWND(CTL.load(Ordering::Relaxed) as *mut _);
+    if c.0.is_null() {
+        return;
+    }
+    unsafe {
+        if esperar {
+            let _ = SendMessageTimeoutW(c, WM_MS_DIN, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG | SMTO_NORMAL, 600, None);
+        } else {
+            let _ = PostMessageW(c, WM_MS_DIN, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+/// (qualquer thread) as janelas do papel dinâmico: entram na lista das janelas do Shell (Dock, Mission Control, Win+D)
+pub fn papel_din_janelas(v: Vec<isize>) {
+    *DIN_JANELAS.lock().unwrap() = v;
+    papel_din_mudou(false);
+}
+/// (thread da interface) o mesmo, na hora (dentro do aviso do motor, que espera a mesa ficar opaca)
+pub fn papel_din_aplicar_agora() {
+    papel_din_aplicar();
+}
+/// (qualquer thread) uma thread do papel dinâmico terminou algo: o controle confere de novo na thread da interface
+pub fn papel_din_tique() {
+    let c = HWND(CTL.load(Ordering::Relaxed) as *mut _);
+    if !c.0.is_null() {
+        unsafe {
+            let _ = PostMessageW(c, WM_MS_DIN, WPARAM(1), LPARAM(0));
+        }
+    }
+}
+fn papel_din_aplicar() {
+    static ANTES: Global<Vec<isize>> = Global::new(Vec::new());
+    let novas = DIN_JANELAS.lock().unwrap().clone();
+    if *ANTES.get() != novas {
+        let antes = std::mem::replace(ANTES.get(), novas.clone());
+        apps::ours().retain(|h| !antes.contains(&(h.0 as isize)));
+        apps::ours().extend(novas.iter().map(|h| HWND(*h as *mut _)));
+    }
+    if !desk_exists() {
+        return;
+    }
+    // o quadro parado primeiro: quando a mesa ficar opaca ele já está nela
+    load_wallpapers();
+    let vivo = crate::papel_din::mostrando() || live_wallpaper_now();
+    set_live(vivo);
+    if !vivo {
+        for m in &s().mons {
+            unsafe {
+                let _ = UpdateWindow(m.h);
+            }
+        }
+    }
+}
 pub fn wallpaper_now(path: &str) {
     *WALL_NOW.lock().unwrap() = path.into();
     post_ctl(WM_MS_WALLNOW);
@@ -5160,6 +5433,7 @@ pub fn start(hi: HINSTANCE, msg_wnd: HWND) {
     log!("mesa: ajuste explorer={}, Shell registrado como shell do Windows: {}", shell::setting("explorer", "(vazio)"), if winlogon_is_ours() { "sim" } else { "não" });
     start_watchdog(); // Ctrl+Alt+Shift+F11 e Shell travado devolvem o Explorador; Shell caído também
     tick();
+    crate::papel_din::ajustes_mudaram(); // papel dinâmico escolhido: o motor liga (desligado, nada acontece)
 }
 /// o jogo fechou: a troca de tela que ficou para depois
 pub fn depois_do_jogo() {
@@ -5173,6 +5447,7 @@ pub fn depois_do_jogo() {
 }
 pub fn settings_changed() {
     let st = s();
+    crate::papel_din::ajustes_mudaram();
     log!("mesa: ajustes mudaram (explorer={})", shell::setting("explorer", "1"));
     if !st.ctl.0.is_null() {
         st.close_tries = 0;
@@ -5187,6 +5462,12 @@ pub fn settings_changed() {
         forget_icons();
         queue_icons();
         redraw();
+    }
+    // System 1: a mesa pontilhada ligou ou desligou (tema ou ajuste): o papel é montado de novo
+    static PONT_S1: AtomicI32 = AtomicI32::new(-1);
+    let pont = liquid::system1_pontilhado() as i32;
+    if PONT_S1.swap(pont, Ordering::Relaxed) != pont && primary().is_some() {
+        load_wallpapers();
     }
     // issue #48: trocou o tema: as pastas da mesa trocam junto
     let tema = if liquid::leopard() { 2 } else { liquid::on() as i32 };
@@ -5219,6 +5500,7 @@ pub fn no_explorer_on_exit() {
 }
 pub fn stop(restart_explorer: bool) {
     let st = s();
+    crate::papel_din::parar();
     restore_explorer_icons(); // os ícones do Explorador escondidos pela mesa voltam (só os marcados por ela)
     let was = standalone() || (desk_exists() && explorer_progman().0.is_null());
     if !st.ctl.0.is_null() {

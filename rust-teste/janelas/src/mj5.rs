@@ -265,7 +265,11 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
             return LRESULT(1);
         }
         if m == zoom && zoom != 0 {
-            if w_.0 == 1 && (!zoomed(h) || (!i.zoomed && !comum::ampliacao::cantos_ao_maximizar())) {
+            if w_.0 == 1 && !zoomed(h) {
+                return LRESULT(1);
+            }
+            if w_.0 == 1 && !i.zoomed && !comum::ampliacao::cantos_ao_maximizar() {
+                fix_oversize(i);
                 return LRESULT(1);
             }
             // w = 1: o app (ou o Windows) maximizou; vira o "ampliar" com cantos. w = 0: alternar (Win+↑/↓ do Shell)
@@ -522,7 +526,7 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                     if i.active && !i.overlay.0.is_null() {
                         i.need_color = true;
                         i.fast_until = tick().wrapping_add(700);
-                        SetTimer(i.overlay, 1, 16, None);
+                        SetTimer(i.overlay, 1, RELE_COR_1_MS, None);
                     }
                     return LRESULT(1);
                 }
@@ -530,19 +534,17 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 if i.custom {
                     // a cor lembrada do novo estado já neste quadro (antes ficava a do estado anterior até a leitura)
                     cores_do_estado(i, i.active);
-                    i.ativou_at = tick() | 1;
-                    i.cor_mudou_at = 0;
-                    i.cor_conferida = false;
+                    evento_cor(i, if i.active { "ativar" } else { "desativar" });
                 }
                 paint(i);
                 update_shadow(i);
                 if i.active && !i.overlay.0.is_null() {
                     i.need_color = true; // relê a cor do app logo depois de ativar
                     i.fast_until = tick().wrapping_add(700);
-                    SetTimer(i.overlay, 1, 16, None);
+                    SetTimer(i.overlay, 1, RELE_COR_1_MS, None);
                 } else if i.custom && !i.overlay.0.is_null() {
                     i.fast_until = tick().wrapping_add(700); // barra própria: a cor de inativa, logo que o app repintar
-                    SetTimer(i.overlay, 1, 33, None);
+                    SetTimer(i.overlay, 1, RELE_COR_1_MS, None);
                 }
                 // faixa filha: as cópias do ˅ e do grupo movido refeitas depois de o app repintar na cor nova (só no
                 // Chromium: fora dele a foto é a janela inteira e o WinUI piscava a cada ativação)
@@ -556,14 +558,41 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 DefSubclassProc(h, m, w_, l)
             }
             WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED if i.custom && !i.overlay.0.is_null() => {
-                // o app trocou de tema (claro/escuro, cor de destaque): relê a cor da barra a cada 33 ms por 1,5 s em vez
-                // de esperar a volta lenta do relógio (1,5 s ativa, 4 s inativa)
+                // o app trocou de tema (claro/escuro, cor de destaque): a cor lembrada do tema novo já neste quadro, e
+                // relê a cor da barra a cada quadro por 1,5 s em vez de esperar a volta lenta do relógio (1,5 s ativa,
+                // 4 s inativa)
+                let antes = dark();
+                if m == WM_SETTINGCHANGE && l.0 != 0 && PCWSTR(l.0 as *const u16).to_string().unwrap_or_default().eq_ignore_ascii_case("ImmersiveColorSet") {
+                    dark_f(true);
+                }
+                if dark() != antes && !i.phoenix && cores_do_estado(i, i.active) {
+                    paint(i);
+                }
+                evento_cor(i, "tema");
                 i.fast_until = tick().wrapping_add(1500);
-                SetTimer(i.overlay, 1, RELE_COR_MS, None);
+                SetTimer(i.overlay, 1, RELE_COR_1_MS, None);
                 DefSubclassProc(h, m, w_, l)
             }
             WM_SETTEXT => {
+                let antes = if i.custom && !i.phoenix && !i.overlay.0.is_null() { Some(window_text(h)) } else { None };
                 let r = DefSubclassProc(h, m, w_, l);
+                // barra própria: outro título é outra aba (Chromium, VS Code, Discord). A cor lembrada da aba já vai
+                // neste quadro e a barra é relida a cada quadro até o app repintar (antes: a volta de 1,5 s)
+                // (só a cada 1,5 s: a página que muda o título sem parar, contador ou relógio, não fica lendo a tela)
+                if let Some(antes) = antes {
+                    let agora = window_text(h);
+                    if agora != antes {
+                        if cor_do_titulo(i, &agora, i.active, dark()).is_some() && cores_do_estado(i, i.active) {
+                            paint(i);
+                        }
+                        if tick().wrapping_sub(i.aba_at) > 1500 {
+                            i.aba_at = tick();
+                            evento_cor(i, "trocar de aba");
+                            i.fast_until = tick().wrapping_add(500);
+                            SetTimer(i.overlay, 1, RELE_COR_1_MS, None);
+                        }
+                    }
+                }
                 // o título mudando muitas vezes por segundo (a % do WinRAR e de instaladores, issue #491): no máximo um
                 // desenho a cada 100 ms; o último sai pelo timer
                 let agora = tick();
@@ -586,6 +615,15 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                     dark_f(true);
                     apply_colors(i);
                     paint(i);
+                    // o app repinta no tema novo: a cor vem da imagem dele no WM_PAINT seguinte (no mesmo quadro), e a
+                    // leitura da tela confere a cada volta do relógio enquanto não firmar
+                    if !i.custom && !i.tool {
+                        i.need_color = true;
+                        if !i.overlay.0.is_null() {
+                            i.fast_until = tick().wrapping_add(700);
+                            SetTimer(i.overlay, 1, RELE_COR_1_MS, None);
+                        }
+                    }
                 }
                 DefSubclassProc(h, m, w_, l)
             }
@@ -602,12 +640,9 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 let mm = &mut *(l.0 as *mut MINMAXINFO);
                 let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
                 if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
-                    let dpi = GetDpiForWindow(h);
-                    let bx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-                    let by = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-                    let (wa, mon) = (mi.rcWork, mi.rcMonitor);
-                    mm.ptMaxPosition = POINT { x: wa.left - mon.left - bx, y: wa.top - mon.top - by };
-                    mm.ptMaxSize = POINT { x: (wa.right - wa.left) + 2 * bx, y: (wa.bottom - wa.top) + 2 * by };
+                    let r = area_maximizada(h, mi.rcWork);
+                    mm.ptMaxPosition = POINT { x: r.left - mi.rcMonitor.left, y: r.top - mi.rcMonitor.top };
+                    mm.ptMaxSize = POINT { x: r.right - r.left, y: r.bottom - r.top };
                 }
                 r
             }
@@ -694,7 +729,19 @@ fn cria_fabricas() {
         if let Some(t) = &tf_tool {
             centro(t);
         }
-        *FAB.get() = Some(Fab { d2d, dw, tf, tf_leo, tf_tool });
+        let tf_s1 = cjk::format(&dw, comum::tema::FONTE_SYSTEM1, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_NORMAL, 12.0, "pt-br");
+        if let Some(t) = &tf_s1 {
+            centro(t);
+        }
+        let tf_integrada = cjk::format(&dw, "Segoe UI", DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, 12.0, "pt-br");
+        if let Some(t) = &tf_integrada {
+            let _ = t.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = t.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let trimming = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
+            let ellipsis = dw.CreateEllipsisTrimmingSign(t).ok();
+            let _ = t.SetTrimming(&trimming, ellipsis.as_ref());
+        }
+        *FAB.get() = Some(Fab { d2d, dw, tf, tf_integrada, tf_leo, tf_tool, tf_s1 });
     }
 }
 pub fn attach(h: HWND, mode: i32) {
@@ -723,15 +770,19 @@ pub fn attach(h: HWND, mode: i32) {
             return;
         }
         i.custom = mode == 2;
+        i.aceita_integrada = mode == 1 && !i.tool && !own_app() && unified_bar(h) == 0;
         i.recusa = i.custom; // só desenha sobre uma barra própria depois de medir espaço para os botões
         let phoenix = i.custom && jogos::discord_phoenix(&class_name(h), &exe_name());
         i.phoenix = phoenix;
         if i.custom && !phoenix {
             // as cores lembradas deste programa: a faixa já abre na cor da barra dele, sem o cinza #202020 inicial
-            for ativa in [false, true] {
-                if let Some(c) = cores_lidas(h, ativa) {
-                    i.cores_mem[ativa as usize] = c;
-                    i.cores_ok[ativa as usize] = true;
+            for escuro in [false, true] {
+                for ativa in [false, true] {
+                    if let Some(c) = cores_lidas(h, ativa, escuro) {
+                        let k = cores_k(ativa, escuro);
+                        i.cores_mem[k] = c;
+                        i.cores_ok[k] = true;
+                    }
                 }
             }
             let ativa = GetForegroundWindow() == h;
@@ -813,7 +864,7 @@ pub fn attach(h: HWND, mode: i32) {
             limpa_fundo_auxiliar(i.overlay);
             comum::util::set_wlp(i.overlay, GWLP_USERDATA, ip as isize);
             i.fast_until = tick().wrapping_add(900);
-            SetTimer(i.overlay, 1, 16, None);
+            SetTimer(i.overlay, 1, RELE_COR_1_MS, None);
             if i.cromo {
                 SetTimer(i.overlay, 12, 40, None); // o menu do ˅ do próprio app (mj3, timer 12)
             }
@@ -837,12 +888,9 @@ pub fn attach(h: HWND, mode: i32) {
         // o dono some da captura (o "ocultar as janelas ao gravar" do OBS): a faixa e a sombra herdam a regra
         espelha_captura(h, i.overlay);
         espelha_captura(h, i.shadow.wnd);
-        // diálogos: o miolo também no visual do Mac (HKCU\Software\ShellProprio\MacJanela\Controles = 0 desliga)
-        let mut ctl = 1u32;
-        let mut cb = 4u32;
-        let _ = RegGetValueW(HKEY_CURRENT_USER, w!("Software\\ShellProprio\\MacJanela"), w!("Controles"), RRF_RT_REG_DWORD, None, Some(&mut ctl as *mut _ as *mut _), Some(&mut cb));
-        if !i.custom && ctl != 0 && controles::is_dialog(h) && !dialogo_com_controles_nativos() {
-            controles::style(h);
+        // os controles do Windows no visual do Mac: nos diálogos e nas janelas comuns de Win32 (controles_quer)
+        if controles_quer(h, i) {
+            controles_aplicar(h);
         }
         i.rgn = SIZE::default(); // refaz o recorte com tudo já decidido
         apply_region(i);
@@ -853,6 +901,60 @@ pub fn attach(h: HWND, mode: i32) {
             let _ = PostMessageW(h, zoom, WPARAM(if zoomed(h) && i.style as u32 & WS_MAXIMIZEBOX.0 != 0 { 1 } else { 2 }), LPARAM(0));
         }
         conta(h, &format!("pegou (modo {mode}{})", if i.custom && !i.cromo { ", barra própria fora do Chromium" } else { "" }));
+    }
+}
+/// os controles do Mac valem nesta janela: controles_mac=1 (Ajustes), o programa fora de native_controls_apps, sem alto
+/// contraste, a janela com a barra do Windows (as de barra própria são Chromium, Electron, WinUI...: outro desenho) e
+/// HKCU\Software\ShellProprio\MacJanela\Controles diferente de 0 (o desliga antigo). Diálogos (#32770) como antes;
+/// janelas comuns só nos programas Win32 de verdade (controles::janela_comum_ok)
+unsafe fn controles_quer(h: HWND, i: &Info) -> bool {
+    if i.custom || i.owner != h || !controles_ligados() || controles::alto_contraste() || dialogo_com_controles_nativos() {
+        return false;
+    }
+    let mut ctl = 1u32;
+    let mut cb = 4u32;
+    let _ = RegGetValueW(HKEY_CURRENT_USER, w!("Software\\ShellProprio\\MacJanela"), w!("Controles"), RRF_RT_REG_DWORD, None, Some(&mut ctl as *mut _ as *mut _), Some(&mut cb));
+    if ctl == 0 {
+        return false;
+    }
+    controles::is_dialog(h) || (controles::janela_comum_ok(h) && controles_no_processo())
+}
+unsafe fn controles_aplicar(h: HWND) {
+    if controles::is_dialog(h) {
+        controles::style(h);
+    } else {
+        controles::style_app(h);
+    }
+}
+/// programas onde os controles das janelas comuns e as dicas (tooltips) mudam: nunca os do WacOS, o Chromium/Electron,
+/// o Office (faixa de opções própria) e os com tema próprio
+pub fn controles_no_processo() -> bool {
+    !own_app()
+        && !processo_chromium()
+        && !matches!(
+            exe_name().as_str(),
+            "winword.exe" | "excel.exe" | "powerpnt.exe" | "outlook.exe" | "onenote.exe" | "msaccess.exe" | "mspub.exe" | "visio.exe" | "olk.exe" | "reaper.exe" | "printui.exe"
+        )
+}
+/// controles_mac ligado ou desligado (ou o alto contraste) na hora, sem reabrir a janela: a cada varredura da thread
+/// (no máximo a cada 400 ms)
+unsafe fn controles_sincronizar(h: HWND) {
+    if let Some(i) = info_subclass(h) {
+        if i.owner != h || i.custom {
+            return;
+        }
+        let quer = controles_quer(h, i);
+        let tem = !GetPropW(h, w!("MacCtl")).0.is_null();
+        if quer && !tem {
+            controles_aplicar(h);
+        } else if !quer && tem {
+            controles::unstyle(h);
+        }
+        return;
+    }
+    if class_name(h) == "tooltips_class32" {
+        let quer = controles_ligados() && !controles::alto_contraste() && controles_no_processo();
+        controles::tooltip(h, quer);
     }
 }
 // REAPER tem tema próprio. No PrintUI, as páginas do driver e as abas (às vezes
@@ -1422,6 +1524,7 @@ pub unsafe extern "system" fn enum_proc(h: HWND, _: LPARAM) -> BOOL {
         }
         attach_leve(h); // barra própria: o modo leve também; nas outras não faz nada
         attach_cantos(h);
+        controles_sincronizar(h);
         TRUE
     })
 }

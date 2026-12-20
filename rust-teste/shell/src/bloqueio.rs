@@ -397,6 +397,10 @@ fn clamp01(v: f32) -> f32 {
     v.clamp(0.0, 1.0)
 }
 unsafe fn glyph(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, g: u16, size: f32, c: Ponto) {
+    // o SF Symbol do macOS quando a SF Pro está no PC (a tela de bloqueio do Mac usa os símbolos)
+    if comum::simbolo::segoe(&dc.cast().unwrap(), g, (c.x, c.y), size, &br.cast().unwrap()) {
+        return;
+    }
     if let Some(l) = lay(&String::from_utf16_lossy(&[g]), &ui::icon_family(), size, DWRITE_FONT_WEIGHT_NORMAL, 60.0, false) {
         let mut tm = DWRITE_TEXT_METRICS::default();
         let _ = l.GetMetrics(&mut tm);
@@ -797,8 +801,13 @@ unsafe fn draw(dc: &ID2D1DeviceContext, m: &Mon, ww: f32, hh: f32, now: f64) {
     let sx = if (0.0..1.0).contains(&stt) { 15.0 * (stt * 2.0 * std::f32::consts::PI * 3.5).sin() * (1.0 - stt).powf(1.6) } else { 0.0 };
     let f = rf(cx - fw / 2.0 + sx, field_top, cx + fw / 2.0 + sx, field_top + fh);
     let waiting = GetTickCount64() < st.wait_until;
-    br.SetColor(&col(1.0, 1.0, 1.0, if waiting { 0.22 } else { 0.36 } * bot_a));
-    dc.FillRoundedRectangle(&rr(f, fh / 2.0, fh / 2.0), &br);
+    // "Animações líquidas": o campo da senha é vidro do rust-glass sobre o papel de parede (com o chacoalhar)
+    let rt_: ID2D1RenderTarget = dc.cast().unwrap();
+    let liq = comum::liquido::ligado() && bot_a > 0.99 && comum::kit::vidro_liquido(&rt_, f, fh / 2.0, true, comum::liquido::Material::REGULAR, false);
+    if !liq {
+        br.SetColor(&col(1.0, 1.0, 1.0, if waiting { 0.22 } else { 0.36 } * bot_a));
+        dc.FillRoundedRectangle(&rr(f, fh / 2.0, fh / 2.0), &br);
+    }
     if serif {
         // o "?" num círculo ao lado do campo (dica da senha)
         let q = pt(f.right + 18.0, (f.top + f.bottom) / 2.0);

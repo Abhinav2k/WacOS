@@ -8,8 +8,9 @@
 #![allow(dead_code)]
 
 use std::ffi::c_void;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
@@ -58,7 +59,8 @@ pub fn init() -> bool {
         return false;
     }
     // issue #283: no tema Mac OS X (Leopard) todo o texto é em Lucida (a Lucida Sans Unicode do Windows), não a SF
-    let primeira = if comum::semaforo::leopard() { "Lucida Sans Unicode" } else { "SF Pro Text" };
+    // System 1: a fonte de traço reto do tema (comum::tema::FONTE_SYSTEM1) em todo o texto do Shell
+    let primeira = if comum::semaforo::system1() { comum::tema::FONTE_SYSTEM1 } else if comum::semaforo::leopard() { "Lucida Sans Unicode" } else { "SF Pro Text" };
     *FAMILY.get() = [primeira, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI"].iter().find(|f| has_family(f)).unwrap_or(&"Segoe UI").to_string();
     *ICON_FAMILY.get() = if has_family("Segoe Fluent Icons") { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" }.into();
     log!("fonte: {}, ícones: {}", family(), icon_family());
@@ -124,6 +126,9 @@ fn tema_do_windows_escuro() -> bool {
 }
 /// ajuste "tema": auto (segue o Windows), claro ou escuro
 pub fn dark() -> bool {
+    if crate::liquid::system1() {
+        return false; // System 1: 1 bit, preto no branco (o Mac de 1984 não tinha modo escuro)
+    }
     match shell::setting("tema", "auto").as_str() {
         "claro" => false,
         "escuro" => true,
@@ -136,6 +141,21 @@ pub fn scale(h: HWND) -> f32 {
     }
     unsafe { GetDpiForWindow(h) as f32 / 96.0 }
 }
+/// Retângulo do monitor sob o cursor, em pixels do desktop virtual.
+pub(crate) fn cursor_monitor_rect() -> RECT {
+    unsafe {
+        let mut pt = POINT::default();
+        let monitor = if GetCursorPos(&mut pt).is_ok() {
+            MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+        } else {
+            MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY)
+        };
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(monitor, &mut info);
+        info.rcMonitor
+    }
+}
+
 /// a escala de um monitor. Um painel que vai abrir em outro monitor mede o tamanho por ela: a da janela ainda é a do
 /// monitor antigo (Discord: no monitor de 200 % o Spotlight e os alertas abriam cortados na 1ª vez)
 pub fn scale_mon(hm: HMONITOR) -> f32 {
@@ -258,6 +278,10 @@ pub fn end(s: &mut Surface, layered: bool, pos: POINT) {
         if rt.EndDraw(None, None).is_err() {
             s.rt = None;
             return;
+        }
+        if comum::semaforo::system1() && !s.bits.is_null() {
+            // System 1: a superfície em 1 bit antes de ir para a tela
+            comum::tema::limiar_1bit(std::slice::from_raw_parts_mut(s.bits as *mut u8, (s.w.max(0) * s.h.max(0) * 4) as usize), s.w.max(1) as usize);
         }
         if layered {
             let sz = SIZE { cx: s.w, cy: s.h };
@@ -411,6 +435,8 @@ pub struct GpuSurface {
     /// quadros seguidos desta superfície em erro: o contador geral zera quando OUTRA superfície desenha, e uma que
     /// ficou presa a um recurso do dispositivo morto nunca chegaria aos 30 do abort
     pub falhas: u32,
+    /// System 1: o alvo de verdade enquanto o quadro é desenhado à parte (comum::tema::um_bit_comeca)
+    pub alvo_1bit: Option<ID2D1Image>,
 }
 unsafe fn bind_back(s: &mut GpuSurface, dc: &ID2D1DeviceContext) {
     let Some(sw) = &s.swap else { return };
@@ -489,6 +515,7 @@ pub fn gpu_begin(s: &mut GpuSurface, w: i32, h: i32, scale: f32) -> Option<ID2D1
         g.dc.BeginDraw();
         g.dc.SetTransform(&mat::ident());
         g.dc.Clear(Some(&col(0.0, 0.0, 0.0, 0.0)));
+        s.alvo_1bit = comum::tema::um_bit_comeca(&g.dc);
         Some(g.dc.clone())
     }
 }
@@ -505,6 +532,9 @@ pub fn gpu_end_sujo(s: &mut GpuSurface, sujo: Option<RECT>) {
     }
     unsafe {
         let Some(g) = GPU.get().as_ref() else { return };
+        if let Some(v) = s.alvo_1bit.take() {
+            comum::tema::um_bit_termina(&g.dc, v);
+        }
         // a mesma contagem do gpu_end: sem ela, a Ilha (a única que usa este caminho) ficava em erro para sempre
         // depois de uma queda do dispositivo, sem recriar nem cair no abort
         let caiu = conta_end_draw(s, g.dc.EndDraw(None, None));
@@ -576,6 +606,9 @@ pub fn gpu_end(s: &mut GpuSurface) {
             return;
         }
         let Some(g) = GPU.get().as_ref() else { return };
+        if let Some(v) = s.alvo_1bit.take() {
+            comum::tema::um_bit_termina(&g.dc, v);
+        }
         let caiu = conta_end_draw(s, g.dc.EndDraw(None, None));
         if let Some(sw) = &s.swap {
             let hr = sw.Present(0, DXGI_PRESENT(0));
@@ -1043,7 +1076,8 @@ struct Clock {
     hwnd: isize,
     msg: u32,
     on: AtomicBool,
-    wake: isize,
+    closed: AtomicBool,
+    wake: OwnedHandle,
     pending: AtomicBool,
     acks: AtomicBool,
     posted_at: AtomicU32,
@@ -1052,6 +1086,9 @@ struct Clock {
     pedido: std::sync::atomic::AtomicU64,
     ultimo: std::sync::atomic::AtomicU64,
     aviso: std::sync::atomic::AtomicU64,
+    // um WM_TIMER venceu enquanto a fila tinha quadros: o relógio pula uma atualização da tela para ele sair
+    yield_: AtomicBool,
+    yielded_at: AtomicU32,
 }
 fn ms_set(a: &std::sync::atomic::AtomicU64, v: f64) {
     a.store(v.to_bits(), Ordering::Relaxed);
@@ -1059,21 +1096,57 @@ fn ms_set(a: &std::sync::atomic::AtomicU64, v: f64) {
 fn ms_get(a: &std::sync::atomic::AtomicU64) -> f64 {
     f64::from_bits(a.load(Ordering::Relaxed))
 }
-static CLOCKS: Global<Vec<&'static Clock>> = Global::new(Vec::new());
+// A lista e a thread possuem o relógio. O evento só fecha quando a última
+// referência sai, nunca enquanto a thread está em WaitForSingleObject.
+static CLOCKS: Mutex<Vec<Arc<Clock>>> = Mutex::new(Vec::new());
+fn clocks() -> std::sync::MutexGuard<'static, Vec<Arc<Clock>>> {
+    CLOCKS.lock().unwrap_or_else(|e| e.into_inner())
+}
+fn find_clock(hwnd: HWND, msg: u32) -> Option<Arc<Clock>> {
+    clocks().iter().find(|c| c.hwnd == hwnd.0 as isize && c.msg == msg).cloned()
+}
+unsafe extern "system" fn clock_window(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, id: usize, _: usize) -> LRESULT {
+    if msg == WM_NCDESTROY {
+        let _ = RemoveWindowSubclass(hwnd, Some(clock_window), id);
+        // Uma janela pode ter vários relógios. Acorde também os pausados,
+        // sem esperar pela composição da tela na thread da interface.
+        clocks().retain(|c| {
+            if c.hwnd != hwnd.0 as isize {
+                return true;
+            }
+            c.closed.store(true, Ordering::Release);
+            let _ = SetEvent(HANDLE(c.wake.as_raw_handle()));
+            false
+        });
+    }
+    DefSubclassProc(hwnd, msg, w, l)
+}
 /// no começo do tratamento do quadro: o próximo só vem depois deste (sem fila)
 pub fn frame_ack(hwnd: HWND, msg: u32) {
-    for c in CLOCKS.get().iter() {
-        if c.hwnd == hwnd.0 as isize && c.msg == msg {
-            c.acks.store(true, Ordering::Relaxed);
-            c.pending.store(false, Ordering::Relaxed);
-            if crate::desempenho::ligado() {
-                let agora = crate::anim::now();
-                let (ult, ped) = (ms_get(&c.ultimo), ms_get(&c.pedido));
-                ms_set(&c.ultimo, agora);
-                ms_set(&c.pedido, 0.0);
-                crate::desempenho::quadro(&c.nome, if ult > 0.0 { agora - ult } else { 0.0 }, (agora - ms_get(&c.aviso)).max(0.0), if ped > 0.0 { agora - ped } else { 0.0 });
+    if let Some(c) = find_clock(hwnd, msg) {
+        c.acks.store(true, Ordering::Relaxed);
+        c.pending.store(false, Ordering::Relaxed);
+        timer_vez(&c);
+        if crate::desempenho::ligado() {
+            let agora = crate::anim::now();
+            let (ult, ped) = (ms_get(&c.ultimo), ms_get(&c.pedido));
+            ms_set(&c.ultimo, agora);
+            ms_set(&c.pedido, 0.0);
+            crate::desempenho::quadro(&c.nome, if ult > 0.0 { agora - ult } else { 0.0 }, (agora - ms_get(&c.aviso)).max(0.0), if ped > 0.0 { agora - ped } else { 0.0 });
+        }
+    }
+}
+/// WM_TIMER só sai quando a fila não tem mensagens postadas: com um quadro sempre na fila, os timers da thread
+/// (fim do gênio, esconder o Dock...) nunca vencem e a animação não termina. Se há um timer vencido, o próximo
+/// quadro espera uma atualização da tela (no máximo um a cada 250 ms)
+fn timer_vez(c: &Clock) {
+    unsafe {
+        if (GetQueueStatus(QS_TIMER) >> 16) & QS_TIMER.0 != 0 {
+            let now = GetTickCount();
+            if now.wrapping_sub(c.yielded_at.load(Ordering::Relaxed)) >= 250 {
+                c.yielded_at.store(now, Ordering::Relaxed);
+                c.yield_.store(true, Ordering::Relaxed);
             }
-            return;
         }
     }
 }
@@ -1081,46 +1154,80 @@ unsafe extern "system" fn quadro_saiu(code: i32, w: WPARAM, l: LPARAM) -> LRESUL
     if code >= 0 && w.0 == PM_REMOVE.0 as usize && l.0 != 0 {
         let m = &*(l.0 as *const MSG);
         if m.message >= WM_USER {
-            for c in CLOCKS.get().iter() {
-                if c.hwnd == m.hwnd.0 as isize && c.msg == m.message {
-                    c.pending.store(false, Ordering::Relaxed);
-                    break;
-                }
+            if let Some(c) = find_clock(m.hwnd, m.message) {
+                c.pending.store(false, Ordering::Relaxed);
+                timer_vez(&c);
             }
         }
     }
     CallNextHookEx(None, code, w, l)
 }
+fn light_frame_step(refresh_hz: f64) -> u32 {
+    if refresh_hz > 75.0 { (refresh_hz / 60.0).round() as u32 } else { 1 }
+}
+
+fn monitor_refresh(hwnd: HWND) -> Option<f64> {
+    unsafe {
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if !GetMonitorInfoW(monitor, &mut info.monitorInfo).as_bool() {
+            return None;
+        }
+        let mut mode = DEVMODEW::default();
+        mode.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        if EnumDisplaySettingsW(PCWSTR(info.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode).as_bool()
+            && (24..=1000).contains(&mode.dmDisplayFrequency)
+        {
+            return Some(f64::from(mode.dmDisplayFrequency));
+        }
+        None
+    }
+}
+
+#[test]
+fn light_frame_step_uses_the_target_refresh_rate() {
+    for (rate, step) in [(60.0, 1), (75.0, 1), (120.0, 2), (144.0, 2), (240.0, 4)] {
+        assert_eq!(light_frame_step(rate), step);
+    }
+}
+
 /// quadros no ritmo do monitor: enquanto `on`, manda `msg` para `hwnd` a cada atualização da tela
 pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
     if em_foto() || hwnd.0.is_null() {
         return;
     }
-    for c in CLOCKS.get().iter() {
-        if c.hwnd == hwnd.0 as isize && c.msg == msg {
-            if on && !c.on.load(Ordering::Relaxed) {
-                ms_set(&c.pedido, crate::anim::now());
-                ms_set(&c.ultimo, 0.0);
-                c.on.store(true, Ordering::Relaxed);
-                unsafe {
-                    let _ = SetEvent(HANDLE(c.wake as *mut c_void));
-                }
-            } else if !on {
-                c.on.store(false, Ordering::Relaxed);
+    if let Some(c) = find_clock(hwnd, msg) {
+        if on && !c.on.load(Ordering::Relaxed) {
+            ms_set(&c.pedido, crate::anim::now());
+            ms_set(&c.ultimo, 0.0);
+            c.on.store(true, Ordering::Release);
+            unsafe {
+                let _ = SetEvent(HANDLE(c.wake.as_raw_handle()));
             }
-            return;
+        } else if !on {
+            c.on.store(false, Ordering::Release);
         }
+        return;
     }
     if !on {
         return;
     }
     unsafe {
-        let wake = CreateEventW(None, false, false, PCWSTR::null()).unwrap_or_default();
-        let c: &'static Clock = Box::leak(Box::new(Clock {
+        let owner = GetWindowThreadProcessId(hwnd, None);
+        if owner == 0 {
+            return;
+        }
+        let Ok(wake) = CreateEventW(None, false, false, PCWSTR::null()) else {
+            log!("relógio de quadros: falha ao criar evento");
+            return;
+        };
+        let c = Arc::new(Clock {
             hwnd: hwnd.0 as isize,
             msg,
             on: AtomicBool::new(true),
-            wake: wake.0 as isize,
+            closed: AtomicBool::new(false),
+            wake: OwnedHandle::from_raw_handle(wake.0),
             pending: AtomicBool::new(false),
             acks: AtomicBool::new(false),
             posted_at: AtomicU32::new(0),
@@ -1128,10 +1235,13 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
             pedido: std::sync::atomic::AtomicU64::new(crate::anim::now().to_bits()),
             ultimo: std::sync::atomic::AtomicU64::new(0),
             aviso: std::sync::atomic::AtomicU64::new(0),
-        }));
+            yield_: AtomicBool::new(false),
+            yielded_at: AtomicU32::new(0),
+        });
         thread_local!(static GANCHO: std::cell::Cell<isize> = const { std::cell::Cell::new(0) });
         let me = GetCurrentThreadId();
-        if GetWindowThreadProcessId(hwnd, None) == me {
+        let watched = owner == me && SetWindowSubclass(hwnd, Some(clock_window), 1, 0).as_bool();
+        if owner == me {
             if GANCHO.with(|g| g.get()) == 0 {
                 if let Ok(h) = SetWindowsHookExW(WH_GETMESSAGE, Some(quadro_saiu), None, me) {
                     GANCHO.with(|g| g.set(h.0 as isize));
@@ -1139,28 +1249,43 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
             }
             c.acks.store(GANCHO.with(|g| g.get()) != 0, Ordering::Relaxed);
         }
-        CLOCKS.get().push(c);
-        std::thread::spawn(move || {
+        {
+            let mut list = clocks();
+            if list.iter().any(|other| other.hwnd == c.hwnd && other.msg == msg) {
+                return;
+            }
+            list.push(c.clone());
+        }
+        let entry = Arc::clone(&c);
+        let worker = std::thread::Builder::new().spawn(move || {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
             let (mut since, mut frames, mut vsync, mut passo) = (GetTickCount(), 0u32, 0u32, 1u32);
             // modo leve: numa tela rápida, um quadro a cada `passo` da tela (~60 por segundo)
+            let h = HWND(c.hwnd as *mut c_void);
             let mede_passo = |passo: &mut u32| {
+                if let Some(hz) = monitor_refresh(h) {
+                    *passo = light_frame_step(hz);
+                    return;
+                }
                 *passo = 1;
                 let mut ti = DWM_TIMING_INFO { cbSize: std::mem::size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
                 if DwmGetCompositionTimingInfo(HWND::default(), &mut ti).is_ok() && ti.rateRefresh.uiDenominator != 0 {
                     let hz = ti.rateRefresh.uiNumerator as f64 / ti.rateRefresh.uiDenominator as f64;
-                    if hz > 75.0 {
-                        *passo = (hz / 60.0).round() as u32;
-                    }
+                    *passo = light_frame_step(hz);
                 }
             };
             if crate::leve::ativo() {
                 mede_passo(&mut passo);
             }
-            let h = HWND(c.hwnd as *mut c_void);
-            loop {
-                if !c.on.load(Ordering::Relaxed) {
-                    WaitForSingleObject(HANDLE(c.wake as *mut c_void), INFINITE);
+            let mut last_measure = GetTickCount();
+            while !c.closed.load(Ordering::Acquire) {
+                if !c.on.load(Ordering::Acquire) {
+                    // SetWindowSubclass exige a thread dona. Só no caminho
+                    // alternativo verifique a janela durante a pausa.
+                    let wait = WaitForSingleObject(HANDLE(c.wake.as_raw_handle()), if watched { INFINITE } else { 1000 });
+                    if wait == WAIT_FAILED || (!watched && GetWindowThreadProcessId(h, None) != owner) {
+                        break;
+                    }
                     since = GetTickCount();
                     frames = 0;
                     vsync = 0;
@@ -1172,18 +1297,29 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
                     continue;
                 }
                 let _ = DwmFlush();
-                if !c.on.load(Ordering::Relaxed) {
+                if c.closed.load(Ordering::Acquire) || GetWindowThreadProcessId(h, None) != owner {
+                    break;
+                }
+                if !c.on.load(Ordering::Acquire) {
                     continue;
                 }
+                let now = GetTickCount();
+                if now.wrapping_sub(last_measure) >= 1500 {
+                    last_measure = now;
+                    if crate::leve::ativo() {
+                        mede_passo(&mut passo);
+                    } else {
+                        passo = 1;
+                    }
+                }
+                if c.yield_.swap(false, Ordering::Relaxed) {
+                    continue; // um timer da thread está esperando: esta atualização fica para ele
+                }
                 if passo > 1 {
-                    vsync += 1;
+                    vsync = vsync.wrapping_add(1).max(1);
                     if (vsync - 1) % passo != 0 {
                         continue; // modo leve: pula este quadro da tela
                     }
-                }
-                if !IsWindow(h).as_bool() {
-                    c.on.store(false, Ordering::Relaxed);
-                    continue;
                 }
                 // issue #490: na bateria, um relógio ligado há mais de 2 s (visualizador, mola que não assenta, painel
                 // animado) vai a ~30 quadros por segundo; as animações curtas (abrir, Dock) continuam inteiras
@@ -1203,7 +1339,94 @@ pub fn frame_clock(hwnd: HWND, msg: u32, on: bool) {
                     log!("relógio de quadros: msg {} ligado há {} s", c.msg, GetTickCount().wrapping_sub(since) / 1000);
                 }
             }
+            // Uma janela nova já pode ter reutilizado o mesmo HWND.
+            clocks().retain(|other| !Arc::ptr_eq(other, &c));
         });
+        if let Err(e) = worker {
+            clocks().retain(|other| !Arc::ptr_eq(other, &entry));
+            log!("relógio de quadros: falha ao iniciar thread: {e}");
+        }
+    }
+}
+#[cfg(test)]
+mod frame_clock_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn window() -> HWND {
+        unsafe {
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WINDOW_STYLE(0),
+                0, 0, 0, 0, HWND_MESSAGE, None, None, None).unwrap()
+        }
+    }
+
+    fn wait_until(mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !done() {
+            assert!(Instant::now() < deadline, "frame clock timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn pause_reuses_clock_and_resume_posts_frames() {
+        let h = window();
+        let msg = WM_APP + 41;
+        frame_clock(h, msg, false);
+        assert!(find_clock(h, msg).is_none());
+        frame_clock(h, msg, true);
+        let first = find_clock(h, msg).unwrap();
+        for _ in 0..3 {
+            wait_until(|| unsafe { PeekMessageW(&mut MSG::default(), h, msg, msg, PM_REMOVE).as_bool() });
+            frame_ack(h, msg);
+            frame_clock(h, msg, false);
+            assert!(!first.on.load(Ordering::Acquire));
+            frame_clock(h, msg, true);
+            assert!(Arc::ptr_eq(&first, &find_clock(h, msg).unwrap()));
+        }
+        unsafe { DestroyWindow(h).unwrap() };
+        assert!(first.closed.load(Ordering::Acquire));
+        assert!(find_clock(h, msg).is_none());
+    }
+
+    #[test]
+    fn destroy_releases_active_and_paused_clocks_only_for_that_window() {
+        let other = window();
+        let msg = WM_APP + 42;
+        frame_clock(other, msg, true);
+        for _ in 0..6 {
+            let h = window();
+            frame_clock(h, msg, true);
+            frame_clock(h, msg, false);
+            frame_clock(h, msg + 1, true);
+            let paused = Arc::downgrade(&find_clock(h, msg).unwrap());
+            let active = Arc::downgrade(&find_clock(h, msg + 1).unwrap());
+            unsafe { DestroyWindow(h).unwrap() };
+            assert!(find_clock(h, msg).is_none() && find_clock(h, msg + 1).is_none());
+            wait_until(|| paused.upgrade().is_none() && active.upgrade().is_none());
+            assert!(find_clock(other, msg).is_some());
+        }
+        unsafe { DestroyWindow(other).unwrap() };
+    }
+
+    #[test]
+    fn paused_clock_exits_when_another_thread_owns_the_window() {
+        let (created, hwnd) = std::sync::mpsc::channel();
+        let (close, done) = std::sync::mpsc::channel();
+        let owner = std::thread::spawn(move || {
+            let h = window();
+            created.send(h.0 as isize).unwrap();
+            let _ = done.recv_timeout(Duration::from_secs(3));
+            unsafe { DestroyWindow(h).unwrap() };
+        });
+        let h = HWND(hwnd.recv().unwrap() as *mut c_void);
+        let msg = WM_APP + 43;
+        frame_clock(h, msg, true);
+        frame_clock(h, msg, false);
+        let paused = Arc::downgrade(&find_clock(h, msg).unwrap());
+        close.send(()).unwrap();
+        owner.join().unwrap();
+        wait_until(|| paused.upgrade().is_none());
     }
 }
 // ---------------------------------------------------------------------------
@@ -1302,13 +1525,228 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
         k += 1;
     }
     let (br_, bg_, bb_) = if cnt > 0 { ((sr / cnt as f64) as f32, (sg / cnt as f64) as f32, (sb / cnt as f64) as f32) } else { (1.0, 1.0, 1.0) };
-    let bg_l = 0.2126 * br_ + 0.7152 * bg_ + 0.0722 * bb_;
     // o quanto a borda do ícone varia de cor: num fundo de várias cores (o Mapas: ruas, verde, bege) a média não é
     // "o fundo" e quase tudo virava desenho branco
-    let espalho = if amostras.is_empty() { 0.0 } else { amostras.iter().map(|&(r, g, b)| ((r - br_).powi(2) + (g - bg_).powi(2) + (b - bb_).powi(2)).sqrt()).sum::<f32>() / amostras.len() as f32 };
+    let mut espalho = if amostras.is_empty() { 0.0 } else { amostras.iter().map(|&(r, g, b)| ((r - br_).powi(2) + (g - bg_).powi(2) + (b - bb_).powi(2)).sqrt()).sum::<f32>() / amostras.len() as f32 };
+    // fundo de duas cores com uma que manda (as Notas: a faixa amarela no alto, o resto branco): a média ficava entre
+    // as duas e o ícone inteiro virava desenho leitoso. Com uma cor em ≥ 55 % da faixa, o fundo é ela (o resto vira
+    // desenho), e o Mapas (de muitas cores, nenhuma manda) segue com a média
+    let (br_, bg_, bb_) = match cor_dominante(&amostras) {
+        Some(c) if espalho > 0.06 => {
+            espalho = 0.0;
+            c
+        }
+        _ => (br_, bg_, bb_),
+    };
     // 2) distância até a borda do formato (chamfer, duas passadas)
+    let dentro: Vec<bool> = (0..n).map(|i| px[i * 4 + 3] >= 128).collect();
+    let dist = distancia_borda(w_, h_, &dentro);
+    let s = w as f32 / 128.0;
+    let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+    // 3) a placa própria do ícone: um quadrado arredondado de cor quase lisa dentro do formato (o ícone do Windows
+    // dentro da cela cinza, Epic e afins). O desenho passa a ser o que foge da cor da placa, e a placa some
+    let placa = placa_propria(w_, h_, px, &dist, (br_, bg_, bb_));
+    let (fr, fg, fb) = placa.as_ref().map(|p| p.cor).unwrap_or((br_, bg_, bb_));
+    let fundo_l = 0.2126 * fr + 0.7152 * fg + 0.0722 * fb;
+    glass_icon_pintar(w, h, px, tinted, tr, tg, tb, dark, &dist, s, cx, cy, (fr, fg, fb), fundo_l, if placa.is_some() { 0.0 } else { espalho }, placa.as_ref());
+}
+/// a placa própria achada num ícone: a máscara (cheia, com os furos do desenho), a distância até a borda dela e a cor
+struct Placa {
+    mascara: Vec<bool>,
+    dist: Vec<f32>,
+    cor: (f32, f32, f32),
+}
+/// a cor de um pixel pré-multiplicado, sem o alfa (None se quase transparente)
+fn cor_px(px: &[u8], i: usize) -> Option<(f32, f32, f32)> {
+    let a = px[i * 4 + 3] as f32 / 255.0;
+    if a < 0.5 {
+        return None;
+    }
+    Some((px[i * 4 + 2] as f32 / 255.0 / a, px[i * 4 + 1] as f32 / 255.0 / a, px[i * 4] as f32 / 255.0 / a))
+}
+fn dist_cor(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
+    ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) + (a.2 - b.2).powi(2)).sqrt()
+}
+/// matiz (graus) e saturação de uma cor
+fn matiz_sat(r: f32, g: f32, b: f32) -> (f32, f32) {
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    let c = mx - mn;
+    let sat = if mx > 1e-3 { c / mx } else { 0.0 };
+    if c < 1e-4 {
+        return (0.0, sat);
+    }
+    let h = if mx == r {
+        ((g - b) / c).rem_euclid(6.0)
+    } else if mx == g {
+        (b - r) / c + 2.0
+    } else {
+        (r - g) / c + 4.0
+    };
+    (h * 60.0, sat)
+}
+/// a cor que manda numa lista de amostras: a média das que ficam perto da amostra com mais vizinhas, se elas forem
+/// ≥ 55 % do total
+fn cor_dominante(amostras: &[(f32, f32, f32)]) -> Option<(f32, f32, f32)> {
+    if amostras.len() < 8 {
+        return None;
+    }
+    // candidatos a centro com passo ímpar (as amostras vêm aos pares, de cima e de baixo, da esquerda e da direita:
+    // um passo par só pegava um dos lados); as vizinhas contam em todas
+    let passo = (amostras.len() / 300) | 1;
+    let v = amostras;
+    let (centro, n) = v.iter().step_by(passo).map(|&c| (c, v.iter().filter(|&&o| dist_cor(c, o) < 0.12).count())).max_by_key(|x| x.1)?;
+    if (n as f32) < v.len() as f32 * 0.55 {
+        return None;
+    }
+    let media = |v: &[&(f32, f32, f32)]| {
+        let k = v.len().max(1) as f32;
+        (v.iter().map(|c| c.0).sum::<f32>() / k, v.iter().map(|c| c.1).sum::<f32>() / k, v.iter().map(|c| c.2).sum::<f32>() / k)
+    };
+    let (perto, resto): (Vec<_>, Vec<_>) = v.iter().partition(|&&o| dist_cor(centro, o) < 0.12);
+    let m = media(&perto);
+    // o resto tem de ser outra cor de verdade (a faixa amarela das Notas), não a continuação de um degradê (o fundo
+    // do Proton VPN, do branco ao cinza): aí a média é o fundo certo
+    if resto.is_empty() || dist_cor(media(&resto), m) < 0.25 {
+        return None;
+    }
+    Some(m)
+}
+/// a faixa rente à borda de uma placa onde nada vira desenho: os ícones do pacote (Tahoe) trazem um fio claro de ~1 %
+/// gravado na borda da placa, e o ícone recortado tem o serrilhado da placa; os dois viravam um segundo contorno por
+/// dentro do vidro. 0 até 1,2 % do lado, sobe até 1 em 3 %
+fn fora_da_faixa(d: f32, w: f32) -> f32 {
+    let (b0, b1) = (w * 0.012, w * 0.03);
+    ((d - b0) / (b1 - b0).max(1e-3)).clamp(0.0, 1.0)
+}
+/// a placa própria de um ícone (dentro do formato): o que não é o fundo da borda nem alcançável a partir dela pelo
+/// fundo, numa peça só, quase quadrada, cheia como um quadrado arredondado (não um círculo nem uma engrenagem), com
+/// boa parte do formato e de cor quase lisa perto da borda. None se o ícone não tem placa (o desenho já está no fundo)
+fn placa_propria(w_: usize, h_: usize, px: &[u8], dist: &[f32], fundo: (f32, f32, f32)) -> Option<Placa> {
+    let n = w_ * h_;
+    if w_ < 16 || h_ < 16 {
+        return None;
+    }
+    let faixa = (w_ as f32 * 0.03).max(2.0);
+    let perto = |i: usize| cor_px(px, i).is_some_and(|c| dist_cor(c, fundo) < 0.12);
+    // o fundo de fora: da beirada do formato para dentro, pela faixa da borda e pelos pixels da cor do fundo
+    let mut fora = vec![false; n];
+    let mut fila: Vec<usize> = Vec::new();
+    for i in 0..n {
+        if dist[i] > 0.0 && dist[i] <= faixa {
+            fora[i] = true;
+            fila.push(i);
+        }
+    }
+    while let Some(i) = fila.pop() {
+        let (x, y) = (i % w_, i / w_);
+        for (ok, j) in [(x > 0, i.wrapping_sub(1)), (x + 1 < w_, i + 1), (y > 0, i.wrapping_sub(w_)), (y + 1 < h_, i + w_)] {
+            if ok && !fora[j] && dist[j] > 0.0 && perto(j) {
+                fora[j] = true;
+                fila.push(j);
+            }
+        }
+    }
+    // a maior peça do que sobrou (pixels de outra cor)
+    let resto: Vec<bool> = (0..n).map(|i| dist[i] > 0.0 && !fora[i] && px[i * 4 + 3] >= 128 && !perto(i)).collect();
+    let mut rotulo = vec![0u32; n];
+    let (mut melhor, mut melhor_n, mut prox) = (0u32, 0usize, 1u32);
+    for s0 in 0..n {
+        if !resto[s0] || rotulo[s0] != 0 {
+            continue;
+        }
+        let mut cnt = 0;
+        rotulo[s0] = prox;
+        fila.push(s0);
+        while let Some(i) = fila.pop() {
+            cnt += 1;
+            let (x, y) = (i % w_, i / w_);
+            for (ok, j) in [(x > 0, i.wrapping_sub(1)), (x + 1 < w_, i + 1), (y > 0, i.wrapping_sub(w_)), (y + 1 < h_, i + w_)] {
+                if ok && resto[j] && rotulo[j] == 0 {
+                    rotulo[j] = prox;
+                    fila.push(j);
+                }
+            }
+        }
+        if cnt > melhor_n {
+            (melhor, melhor_n) = (prox, cnt);
+        }
+        prox += 1;
+    }
+    let formato = dist.iter().filter(|&&d| d > 0.0).count();
+    if melhor == 0 || (melhor_n as f32) < formato as f32 * 0.30 {
+        return None;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (w_, h_, 0usize, 0usize);
+    for i in 0..n {
+        if rotulo[i] == melhor {
+            let (x, y) = (i % w_, i / w_);
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+    }
+    let (bw, bh) = ((x1 - x0 + 1) as f32, (y1 - y0 + 1) as f32);
+    if bw / bh < 0.8 || bw / bh > 1.25 {
+        return None;
+    }
+    // a peça cheia: tudo da caixa que não se liga à beirada da caixa por fora da peça (os furos do desenho entram)
+    let (cw, ch) = (x1 - x0 + 1, y1 - y0 + 1);
+    let mut vazio = vec![false; cw * ch];
+    for yy in 0..ch {
+        for xx in 0..cw {
+            if (xx == 0 || yy == 0 || xx + 1 == cw || yy + 1 == ch) && rotulo[(yy + y0) * w_ + xx + x0] != melhor {
+                vazio[yy * cw + xx] = true;
+                fila.push(yy * cw + xx);
+            }
+        }
+    }
+    while let Some(k) = fila.pop() {
+        let (xx, yy) = (k % cw, k / cw);
+        for (ok, j) in [(xx > 0, k.wrapping_sub(1)), (xx + 1 < cw, k + 1), (yy > 0, k.wrapping_sub(cw)), (yy + 1 < ch, k + cw)] {
+            if ok && !vazio[j] && rotulo[(j / cw + y0) * w_ + j % cw + x0] != melhor {
+                vazio[j] = true;
+                fila.push(j);
+            }
+        }
+    }
+    let cheia = vazio.iter().filter(|v| !**v).count();
+    // quadrado arredondado: ≥ 85 % da caixa (o círculo dá 78,5 %: engrenagem, logo redondo); e a própria peça cobre a
+    // maior parte de si (o anel de uma engrenagem não)
+    if (cheia as f32) < bw * bh * 0.85 || (melhor_n as f32) < cheia as f32 * 0.60 {
+        return None;
+    }
+    let mut mascara = vec![false; n];
+    for yy in 0..ch {
+        for xx in 0..cw {
+            if !vazio[yy * cw + xx] {
+                mascara[(yy + y0) * w_ + xx + x0] = true;
+            }
+        }
+    }
+    let pd = distancia_borda(w_, h_, &mascara);
+    // a cor da placa: logo para dentro da borda dela; quase lisa (≥ 75 % das amostras perto da média)
+    let amostras: Vec<(f32, f32, f32)> = (0..n).filter(|&i| rotulo[i] == melhor && pd[i] >= faixa && pd[i] <= 2.0 * faixa).filter_map(|i| cor_px(px, i)).collect();
+    if amostras.len() < 16 {
+        return None;
+    }
+    let media = |v: &[(f32, f32, f32)]| {
+        let k = v.len().max(1) as f32;
+        let s = v.iter().fold((0f32, 0f32, 0f32), |a, c| (a.0 + c.0, a.1 + c.1, a.2 + c.2));
+        (s.0 / k, s.1 / k, s.2 / k)
+    };
+    let m0 = media(&amostras);
+    let perto_m: Vec<(f32, f32, f32)> = amostras.iter().copied().filter(|&c| dist_cor(c, m0) < 0.12).collect();
+    if (perto_m.len() as f32) < amostras.len() as f32 * 0.75 {
+        return None;
+    }
+    let cor = media(&perto_m);
+    if dist_cor(cor, fundo) < 0.12 {
+        return None;
+    }
+    Some(Placa { mascara, dist: pd, cor })
+}
+/// distância (px) até a borda da máscara (chamfer, duas passadas); a beirada da imagem conta como borda
+fn distancia_borda(w_: usize, h_: usize, dentro: &[bool]) -> Vec<f32> {
     let inf = 1e9f32;
-    let mut dist: Vec<f32> = (0..n).map(|i| if px[i * 4 + 3] >= 128 { inf } else { 0.0 }).collect();
+    let mut dist: Vec<f32> = dentro.iter().map(|&d| if d { inf } else { 0.0 }).collect();
     for y in 0..h_ {
         for x in 0..w_ {
             let i = y * w_ + x;
@@ -1359,8 +1797,13 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
             dist[i] = d;
         }
     }
-    let s = w as f32 / 128.0;
-    let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+    dist
+}
+/// o resto do glass_icon: corpo de vidro, desenho e fio de luz, com a cor de fundo (a da placa, se o ícone tem uma)
+#[allow(clippy::too_many_arguments)]
+fn glass_icon_pintar(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb: f32, dark: bool, dist: &[f32], s: f32, cx: f32, cy: f32, fundo: (f32, f32, f32), bg_l: f32, espalho: f32, placa: Option<&Placa>) {
+    let (w_, n) = (w as usize, w as usize * h as usize);
+    let (br_, bg_, bb_) = fundo;
     // vidro pela GPU: o shader desenha a lente atrás do ícone; o corpo daqui vira só um véu e o desenho fica branco
     // translúcido, como o Clear do macOS 26 (com o corpo cheio os ícones ficavam escuros e pesados)
     let lente = crate::backdrop::vidro_gpu() && !tinted;
@@ -1385,6 +1828,10 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
     // o desenho: o quanto cada pixel foge da cor de fundo do ícone
     let mut fm = vec![0f32; n];
     let mut lm = vec![0f32; n];
+    // a luz do desenho: num fundo claro o desenho escuro (o "1" do Calendário, as linhas das Notas e dos Lembretes)
+    // conta como claro; senão ficava cinza apagado no escuro, e no Clear do macOS 26 todo desenho é branco
+    let mut lg = vec![0f32; n];
+    let (fundo_mat, fundo_sat) = matiz_sat(br_, bg_, bb_);
     for i in 0..n {
         let p = &px[i * 4..i * 4 + 4];
         let a = p[3] as f32 / 255.0;
@@ -1393,8 +1840,18 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
         }
         let (b, g, r) = (p[0] as f32 / 255.0 / a, p[1] as f32 / 255.0 / a, p[2] as f32 / 255.0 / a);
         lm[i] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        lg[i] = if bg_l > 0.6 && lm[i] < bg_l { lm[i].max(1.0 - lm[i]) } else { lm[i] };
         let dc = ((r - br_).powi(2) + (g - bg_).powi(2) + (b - bb_).powi(2)).sqrt();
         fm[i] = ((dc - 0.10) / 0.30).clamp(0.0, 1.0);
+        // sombra e degradê da placa: o mesmo matiz do fundo colorido, só mais escuro ou mais claro (a sombra embaixo
+        // do balão das Mensagens, o alto mais claro do Música e do Finder); não é desenho, virava um borrão branco. O
+        // mais claro só conta se a saturação quase não cai: o desenho claro tingido (a nota do Música, o envelope do
+        // Mail) é a cor do fundo misturada com branco
+        let (mat, sat) = matiz_sat(r, g, b);
+        if fundo_sat > 0.30 && sat > 0.35 && (lm[i] < bg_l || sat > fundo_sat * 0.75) {
+            let dm = (mat - fundo_mat).abs().min(360.0 - (mat - fundo_mat).abs());
+            fm[i] *= ((dm - 15.0) / 15.0).clamp(0.0, 1.0);
+        }
         // Tingido: o que é claro no original vira branco de verdade (o fundo do ícone escuro vira o vidro colorido)
         if tinted && bg_l < 0.62 {
             fm[i] = fm[i].max(((lm[i] - 0.62) / 0.22).clamp(0.0, 1.0));
@@ -1425,6 +1882,16 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
             fm = claro;
         }
     }
+    // a placa não vira desenho: fora dela nada, e rente à borda dela (ou à do formato, quando a placa é o próprio
+    // formato, como nos ícones do pacote) a faixa do fio gravado e do serrilhado fica de vidro liso. Senão a borda da
+    // placa aparecia como um segundo contorno dentro do vidro
+    for i in 0..n {
+        fm[i] *= match placa {
+            Some(p) if !p.mascara[i] => 0.0,
+            Some(p) => fora_da_faixa(p.dist[i], w as f32),
+            None => fora_da_faixa(dist[i], w as f32),
+        };
+    }
     if dark {
         // escuro: peça de vidro grafite com o desenho em cinza-claro em degradê vertical
         for i in 0..n {
@@ -1445,7 +1912,7 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
                 continue;
             }
             let (x, y) = ((i % w_) as f32, (i / w_) as f32);
-            let (yy, l, f, d) = (y / h as f32, lm[i], fm[i], dist[i]);
+            let (yy, l, f, d) = (y / h as f32, lg[i], fm[i], dist[i]);
             let (mut o_r, mut o_g, mut o_b, mut oa) = if lente { (1.0f32, 1.0f32, 1.0f32, body_a) } else { (0.06f32, 0.06f32, 0.065f32, 0.24f32) };
             if tinted {
                 o_r = tr * 0.30;
@@ -1503,7 +1970,7 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
             px[i * 4..i * 4 + 4].copy_from_slice(&[v, v, v, v]);
             continue;
         }
-        let (l, f) = (lm[i], fm[i]);
+        let (l, f) = (lg[i], fm[i]);
         let (x, y) = (i % w_, i / w_);
         let shadow = if y >= sh { fm[i - sh * w_] * (1.0 - f) } else { 0.0 };
         let d = dist[i];
@@ -1705,6 +2172,10 @@ pub fn text_width(tf: &IDWriteTextFormat, s: &str) -> f32 {
 /// texto num retângulo (com recorte)
 pub unsafe fn text(rt: &ID2D1RenderTarget, s: &str, tf: &IDWriteTextFormat, r: RectF, b: &ID2D1Brush) {
     if s.is_empty() {
+        return;
+    }
+    // um ícone da Segoe (ui::format com icons=true) vira o SF Symbol do macOS ou o desenho próprio
+    if comum::simbolo::texto_icone(rt, s, tf, r, b) {
         return;
     }
     let ws = w(s);
@@ -2162,6 +2633,22 @@ pub fn file_image_info(path: &str, px: i32) -> Option<(Img, String)> {
     }.or_else(|| doc_pixels(path, px)).or_else(|| shell_image(path, px, true))?;
     Some((img, assoc.nome))
 }
+/// issue #189: uma pasta comum (sem ícone próprio no desktop.ini) com a pasta do Mac do tema, como na mesa; o ícone do
+/// Windows (com a borda escura) aparecia na Pilha do Dock e na Grade/Leque dos Downloads
+pub fn mac_folder_image(path: &str, px: i32) -> Option<Img> {
+    if !std::path::Path::new(path).is_dir() || crate::mesa::icone_proprio(path) {
+        return None;
+    }
+    let png = pack_icon("folder default");
+    if png.is_empty() {
+        return None;
+    }
+    let mut i = load_png(&png)?;
+    if px > 0 {
+        downscale(&mut i, px as u32);
+    }
+    Some(i)
+}
 /// ícone de documento do Mac para arquivo sem miniatura (comum\docicone.h): folha com o canto dobrado e o tipo
 pub fn doc_pixels(name: &str, px: i32) -> Option<Img> {
     if px < 8 {
@@ -2233,6 +2720,10 @@ pub fn doc_pixels(name: &str, px: i32) -> Option<Img> {
             let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             let _ = comum::cjk::quebrar(&tf, DWRITE_WORD_WRAPPING_NO_WRAP);
             let ws = w(t);
+            // o glifo da Segoe no papel do documento vira o SF Symbol do macOS (ou o desenho próprio)
+            if comum::simbolo::texto_icone(&rt.cast().unwrap(), t, &tf, bx, &br.cast().unwrap()) {
+                return;
+            }
             rt.DrawText(&ws, &tf, &bx, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         };
         if is(&["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "cab", "iso"]) {
@@ -2387,6 +2878,12 @@ pub fn pack_icon(name: &str) -> String {
     let root = install_dir().join("icones");
     let ex = |p: std::path::PathBuf| p.exists().then(|| p.to_string_lossy().into_owned());
     let file = format!("{name}.png");
+    if crate::liquid::system1() {
+        // System 1: os ícones próprios em 1 bit (tools/icones-system1.py) antes de qualquer outro
+        if let Some(p) = ex(root.join("system1").join(&file)) {
+            return p;
+        }
+    }
     if crate::liquid::leopard() {
         if let Some(p) = ex(root.join("leopard").join(&file)) {
             return p;

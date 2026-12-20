@@ -15,6 +15,52 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::{find_window, makelparam, pc, reg_msg, wz};
 
+/// Alguns apps mantêm o menu nativo no F11. Só a faixa do menu pode
+/// separar o cliente do topo, sem título nem espaço para a barra do Shell.
+fn menu_cobre_topo(m: RECT, cliente: RECT, janela: RECT, menu: RECT) -> bool {
+    janela.left <= m.left && janela.top <= m.top && janela.right >= m.right && janela.bottom >= m.bottom
+        && cliente.left <= m.left && cliente.right >= m.right && cliente.bottom >= m.bottom
+        && menu.left <= m.left && menu.right >= m.right && menu.top <= m.top
+        && menu.bottom > m.top && (0..=2).contains(&(cliente.top - menu.bottom))
+}
+
+pub fn tela_cheia_com_menu(h: HWND, m: RECT, cliente: RECT) -> bool {
+    if cliente.top <= m.top || cliente.left > m.left || cliente.right < m.right || cliente.bottom < m.bottom {
+        return false;
+    }
+    unsafe {
+        let estilo = GetWindowLongW(h, GWL_STYLE) as u32;
+        if estilo & (WS_CHILD.0 | WS_CAPTION.0) != 0 || GetMenu(h).0.is_null() {
+            return false;
+        }
+        let mut janela = RECT::default();
+        let mut info = MENUBARINFO { cbSize: std::mem::size_of::<MENUBARINFO>() as u32, ..Default::default() };
+        GetWindowRect(h, &mut janela).is_ok()
+            && GetMenuBarInfo(h, OBJID_MENU, 0, &mut info).is_ok()
+            && menu_cobre_topo(m, cliente, janela, info.rcBar)
+    }
+}
+
+#[cfg(test)]
+mod testes_menu_f11 {
+    use super::*;
+
+    #[test]
+    fn menu_nativo_no_f11() {
+        for (x, y, altura) in [(0, 0, 38), (-2880, -1800, 19)] {
+            let m = RECT { left: x, top: y, right: x + 2880, bottom: y + 1800 };
+            let menu = RECT { bottom: y + altura, ..m };
+            let c = RECT { top: menu.bottom + 1, ..m };
+            assert!(menu_cobre_topo(m, c, m, menu));
+            assert!(!menu_cobre_topo(m, c, RECT { top: y + 60, ..m }, menu));
+            assert!(!menu_cobre_topo(m, RECT { top: c.top + 10, ..c }, m, menu));
+            assert!(!menu_cobre_topo(m, c, m, RECT { top: y + 1, ..menu }));
+            assert!(!menu_cobre_topo(m, RECT { right: c.right - 1, ..c }, m, menu));
+            assert!(!menu_cobre_topo(m, c, m, RECT::default()));
+        }
+    }
+}
+
 const T_SAFETY: usize = 0x4D4B;
 const T_PHOTO: usize = 0x4D4C;
 const SUBCLASS: usize = 0x414D504C;
@@ -448,6 +494,85 @@ pub fn janela(h: HWND) {
         unsafe {
             let _ = SetWindowSubclass(h, Some(sub_abrir), SUB_ABRIR, 0);
         }
+        maximizar_animado_na_thread();
+    }
+}
+
+thread_local! {
+    static GANCHO_MINMAX: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+}
+/// Maximizar/restaurar animado em TODAS as janelas desta thread, venha de onde vier (botão verde do próprio app,
+/// duplo clique na barra, ShowWindow, Win+↑, menu do sistema): um gancho WH_CBT pega o HCBT_MINMAX antes de o Windows
+/// mudar o tamanho e pede a animação ao Shell, como o alternar. Com a WacOSWindow.dll carregada (barramac::ligar) o
+/// gancho dela já faz isso (maximizar_animado) e este fica de fora. Sem o Shell, nada muda.
+pub fn maximizar_animado_na_thread() {
+    GANCHO_MINMAX.with(|g| {
+        if g.get() != 0 {
+            return;
+        }
+        unsafe {
+            if let Ok(hk) = SetWindowsHookExW(WH_CBT, Some(cbt_minmax), None, windows::Win32::System::Threading::GetCurrentThreadId()) {
+                g.set(hk.0 as isize);
+            }
+        }
+    });
+}
+fn dll_das_janelas() -> bool {
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    unsafe { GetModuleHandleW(windows::core::w!("WacOSWindow.dll")).is_ok() }
+}
+unsafe extern "system" fn cbt_minmax(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if code == HCBT_MINMAX as i32 {
+        let h = HWND(w.0 as *mut c_void);
+        let cmd = (l.0 & 0xFFFF) as i32;
+        let maximiza = cmd == SW_MAXIMIZE.0;
+        if (maximiza || cmd == SW_RESTORE.0 || cmd == SW_SHOWNORMAL.0) && !dll_das_janelas() {
+            antes_de_maximizar(h, maximiza);
+        }
+    }
+    CallNextHookEx(None, code, w, l)
+}
+/// a mesma conta do alternar, só que chamada antes de o Windows maximizar ou restaurar (no gancho)
+fn antes_de_maximizar(h: HWND, maximiza: bool) {
+    unsafe {
+        if !IsWindowVisible(h).as_bool()
+            || IsIconic(h).as_bool()
+            || IsZoomed(h).as_bool() == maximiza
+            || GetAncestor(h, GA_ROOT) != h
+            || GetWindowLongW(h, GWL_STYLE) as u32 & WS_THICKFRAME.0 == 0
+            || GetWindowLongW(h, GWL_EXSTYLE) as u32 & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0
+            || prop(h, "MacJanelaAbrindo")
+        {
+            return;
+        }
+        let mut c = 0i32;
+        if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut c as *mut _ as *mut c_void, 4).is_ok() && c != 0 {
+            return; // o alternar já pediu (e escondeu)
+        }
+        let mut gi = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        if GetGUIThreadInfo(windows::Win32::System::Threading::GetCurrentThreadId(), &mut gi).is_ok() && gi.flags.0 & GUI_INMOVESIZE.0 != 0 {
+            return; // arrastando (Snap)
+        }
+        let from = visivel(h);
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi);
+        let m = mi.rcMonitor;
+        if from.right - from.left < 120 || from.bottom - from.top < 80 || (from.left <= m.left && from.top <= m.top && from.right >= m.right && from.bottom >= m.bottom) {
+            return; // tela cheia não entra
+        }
+        let Some(sh) = shell() else { return };
+        let _ = SetWindowSubclass(h, Some(sub), SUBCLASS, 0);
+        let no = BOOL(1);
+        let _ = DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &no as *const _ as *const c_void, 4);
+        let msg = Msg { hwnd: h.0 as u64, from, to: from, flags: 4, cap: 0 };
+        let cd = COPYDATASTRUCT { dwData: 0x414D504C, cbData: std::mem::size_of::<Msg>() as u32, lpData: &msg as *const _ as *mut c_void };
+        let mut ok = 0usize;
+        if SendMessageTimeoutW(sh, WM_COPYDATA, WPARAM(h.0 as usize), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 400, Some(&mut ok)).0 == 0 || ok == 0 {
+            return;
+        }
+        cloak(h, true);
+        SetTimer(h, T_SAFETY, 1500, Some(seguranca));
+        SetTimer(h, T_PHOTO, 40, Some(foto));
     }
 }
 

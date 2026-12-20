@@ -194,25 +194,152 @@ pub fn show_preview(i: &mut Info, mut t: RECT) {
         let _ = SetWindowPos(i.preview, i.owner, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); // logo atrás
     }
 }
+#[cfg(test)]
+mod testes_tamanho_f11 {
+    use super::*;
+
+    #[test]
+    fn maximizada_respeita_barra_e_nao_insiste_contra_o_app() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!(""),
+                WS_OVERLAPPEDWINDOW, 20, 30, 600, 400, None, None, None, None).unwrap();
+            let mut i = Info::new(h);
+            i.style = get_style(h);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            assert!(GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool());
+            let (m, wa) = (mi.rcMonitor, mi.rcWork);
+            let ocupar = |estilo: WINDOW_STYLE| {
+                SetWindowLongW(h, GWL_STYLE, (estilo | WS_MAXIMIZE).0 as i32);
+                SetWindowPos(h, None, m.left, m.top, m.right - m.left, m.bottom - m.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED).unwrap();
+                assert!(zoomed(h));
+            };
+            let titulo = WS_CAPTION | WS_THICKFRAME;
+            ocupar(titulo);
+            fix_oversize(&mut i);
+            let primeira = win_rect(h);
+            ocupar(titulo);
+            fix_oversize(&mut i);
+            let repetida = win_rect(h);
+            ocupar(WS_POPUP);
+            fix_oversize(&mut i);
+            let cheia = win_rect(h);
+            ocupar(titulo);
+            fix_oversize(&mut i);
+            let volta = win_rect(h);
+            let dpi = GetDpiForWindow(h);
+            let bx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            let by = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            DestroyWindow(h).unwrap();
+            let esperado = if wa.top > m.top + by {
+                RECT { left: wa.left - bx, top: wa.top - by, right: wa.right + bx, bottom: wa.bottom + by }
+            } else {
+                m
+            };
+            assert_eq!(primeira, esperado);
+            assert_eq!(repetida, m);
+            assert_eq!(cheia, m);
+            assert_eq!(volta, esperado);
+        }
+    }
+
+    #[test]
+    fn f11_nao_reduz_a_janela_ao_processar_o_ajuste_pendente() {
+        unsafe {
+            let menu = CreateMenu().unwrap();
+            AppendMenuW(menu, MF_STRING, 1, w!("Menu")).unwrap();
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!(""),
+                WS_OVERLAPPEDWINDOW, 20, 30, 600, 400, None, menu, None, None).unwrap();
+            let mut i = Info::new(h);
+            i.style = get_style(h);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            assert!(GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool());
+            let m = mi.rcMonitor;
+            let colocar = |estilo: WINDOW_STYLE| {
+                SetWindowLongW(h, GWL_STYLE, estilo.0 as i32);
+                SetWindowPos(h, None, m.left, m.top, m.right - m.left, m.bottom - m.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED).unwrap();
+            };
+            // F11 mantém o HWND e o menu, mas retira a moldura após o attach.
+            let sem_titulo = WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX;
+            let mut ajustes = 0;
+            let mut reduzida = RECT::default();
+            for _ in 0..32 {
+                colocar(sem_titulo);
+                assert_eq!(win_rect(h), m);
+                fix_oversize(&mut i);
+                if win_rect(h) != m {
+                    ajustes += 1;
+                    reduzida = win_rect(h);
+                }
+            }
+            // Ao sair do F11, o ajuste de janelas normais grandes continua valendo.
+            colocar(WS_CAPTION | WS_THICKFRAME);
+            fix_oversize(&mut i);
+            let normal = win_rect(h);
+            DestroyWindow(h).unwrap();
+            assert_eq!(ajustes, 0, "F11: {m:?} -> {reduzida:?}");
+            assert!(normal.right - normal.left < m.right - m.left);
+            assert!(normal.bottom - normal.top < m.bottom - m.top);
+        }
+    }
+}
+
+// WM_GETMINMAXINFO usa coordenadas relativas ao monitor. A correção
+// posterior ao F11 usa o mesmo retângulo em coordenadas da tela.
+fn area_maximizada(h: HWND, wa: RECT) -> RECT {
+    unsafe {
+        let dpi = GetDpiForWindow(h);
+        let bx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+        let by = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+        RECT { left: wa.left - bx, top: wa.top - by, right: wa.right + bx, bottom: wa.bottom + by }
+    }
+}
+
 /// janela cobrindo o monitor inteiro com barra de título (o Ableton guarda esse tamanho como "normal"): vai para o
 /// tamanho normal, 3/4 da tela no meio. Ampliar fica com o botão verde.
 pub fn fix_oversize(i: &mut Info) {
     let h = i.owner;
-    if i.custom || i.zoomed || i.moving || zoomed(h) || iconic(h) {
+    if i.custom || i.zoomed || i.moving || i.transit || iconic(h) {
         return;
+    }
+    let maximizada = zoomed(h);
+    let titulo = get_style(h) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+    if !maximizada || !titulo {
+        i.max_corrigida = false;
     }
     let st = i.style as u32;
     if st & WS_THICKFRAME.0 == 0 || st & WS_MAXIMIZEBOX.0 == 0 {
         return;
     }
+    // A mensagem é assíncrona. No F11 o app pode ter retirado o título
+    // do mesmo HWND desde o attach e volta a ocupar a tela se o reduzirmos.
+    if !titulo {
+        return;
+    }
     let wr = win_rect(h);
-    let (l, t, r, b) = insets(i);
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
         if !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
             return;
         }
     }
+    if maximizada {
+        // Ao voltar do F11 o app pode manter rcMonitor mesmo com título.
+        // Só uma tentativa por maximização: o app pode impor outro tamanho.
+        if !i.max_corrigida && wr == mi.rcMonitor && mi.rcWork.top > mi.rcMonitor.top && !fullscreen(h) {
+            let destino = area_maximizada(h, mi.rcWork);
+            if destino.top > wr.top {
+                i.max_corrigida = true;
+                unsafe {
+                    let _ = SetWindowPos(h, None, destino.left, destino.top, destino.right - destino.left,
+                        destino.bottom - destino.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+                }
+            }
+        }
+        return;
+    }
+    let (l, t, r, b) = insets(i);
     // quase toda a área de trabalho (95%) e, além disso, maior que ela ou recém-aberta (10 s)
     let wa = mi.rcWork;
     let (vw, vh) = ((wr.right - r) - (wr.left + l), (wr.bottom - b) - (wr.top + t));
@@ -246,6 +373,7 @@ pub fn info_subclass(h: HWND) -> Option<&'static mut Info> {
 pub fn zoom_show(h: HWND) {
     unsafe {
         let _ = KillTimer(h, ZOOM_TIMER);
+        let _ = RemovePropW(h, PROP_MAX_ANIM);
         let mut i = info_subclass(h);
         // a barra (pintada por nós) pode não ter sido pintada enquanto a janela estava escondida: pinta antes e depois
         if let Some(i) = i.as_mut() {
@@ -307,6 +435,98 @@ unsafe extern "system" fn zoom_photo(w_: HWND, _: u32, id: usize, _: u32) {
 pub fn qt_window(h: HWND) -> bool {
     let c = class_name(h);
     c.starts_with("Qt") && c.contains("QWindow")
+}
+/// a janela está no maximizar/restaurar animado pedido pelo gancho do HCBT_MINMAX (maximizar_animado)
+pub const PROP_MAX_ANIM: PCWSTR = w!("MacJanelaMaxAnim");
+/// Maximizar/restaurar de verdade (ShowWindow, SC_MAXIMIZE, Win+↑) de qualquer janela comum: os apps do WacOS (Finder,
+/// Calendário, Fotos... que maximizam com ShowWindow) e os do Windows. Antes só tinham animação os do Chromium (modo
+/// leve), quem chama ampliacao::alternar (Ajustes, Notas, Terminal, Monitor) e o "ampliar" com cantos; os outros
+/// maximizavam secos (o Windows também não anima: o gênio desliga o MinAnimate). Chamado no HCBT_MINMAX, antes de o
+/// Windows mudar o tamanho: a foto de agora vai para o Shell, a janela fica escondida (cloak) e o resto é o caminho de
+/// sempre (ShellAmpliarFoto em 40 ms, MacJanelaMostrar no fim, segurança de 1,5 s)
+pub fn maximizar_animado(h: HWND, maximiza: bool) {
+    unsafe {
+        if G_FORA.load(Ordering::SeqCst)
+            || !visible(h)
+            || iconic(h)
+            || zoomed(h) == maximiza
+            || GetAncestor(h, GA_ROOT) != h
+            || get_style(h) as u32 & WS_THICKFRAME.0 == 0
+            || get_ex(h) as u32 & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0
+            || !GetPropW(h, PROP_LEVE).0.is_null() // Chromium/Electron: o modo leve anima (espera o layout novo)
+            || !GetPropW(h, PROP_MAX_ANIM).0.is_null()
+            || !GetPropW(h, w!("MacJanelaAbrindo")).0.is_null()
+        {
+            return;
+        }
+        let mut cloaked = 0i32;
+        if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok() && cloaked != 0 {
+            return; // já escondida: ampliacao::alternar (que já pediu a animação) ou outra área de trabalho
+        }
+        // arrastando (Snap do Windows maximiza/restaura no meio do arrasto): sem animação, senão a foto fica parada
+        let mut gi = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        if GetGUIThreadInfo(GetCurrentThreadId(), &mut gi).is_ok() && gi.flags.0 & GUI_INMOVESIZE.0 != 0 {
+            return;
+        }
+        let mut from = RECT::default();
+        if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut from as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32).is_err() {
+            from = win_rect(h);
+        }
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi);
+        let mon = mi.rcMonitor;
+        if from.right - from.left < 120 || from.bottom - from.top < 80 || (from.left <= mon.left && from.top <= mon.top && from.right >= mon.right && from.bottom >= mon.bottom) {
+            return; // tela cheia (F11, vídeo, jogo) não entra
+        }
+        let Some(sh) = find_window("ShellMensagens") else { return };
+        // com a nossa barra (camada à parte, fora da foto): o Shell desenha os botões e o título nas fotos
+        let mut inf = info_subclass(h).filter(|i| i.owner == h && !i.transit);
+        let (flags, cap) = match inf.as_ref() {
+            Some(i) if !i.custom => {
+                let cap = if i.cap == CLR_INVALID {
+                    if i.dark {
+                        rgb(0x2D, 0x2D, 0x2F)
+                    } else {
+                        rgb(0xE9, 0xE9, 0xEA)
+                    }
+                } else {
+                    i.cap
+                };
+                (4 | 16 | if i.tool { 3 } else { 1 }, cap)
+            }
+            _ => (4 | 16, 0),
+        };
+        #[repr(C)]
+        struct Msg {
+            hwnd: u64,
+            from: RECT,
+            to: RECT,
+            flags: i32,
+            cap: u32,
+        }
+        // to = from: o Shell lê o retângulo novo quando a foto nova é pedida
+        let msg = Msg { hwnd: h.0 as usize as u64, from, to: from, flags, cap };
+        let cd = COPYDATASTRUCT { dwData: 0x414D504C, cbData: std::mem::size_of::<Msg>() as u32, lpData: &msg as *const _ as *mut _ };
+        let mut ok = 0usize;
+        if SendMessageTimeoutW(sh, WM_COPYDATA, WPARAM(h.0 as usize), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 400, Some(&mut ok)).0 == 0 || ok == 0 {
+            return; // Reduzir Movimento, app nas exceções, sem foto: muda na hora, como o Windows
+        }
+        let _ = SetPropW(h, PROP_MAX_ANIM, HANDLE(1 as *mut _));
+        let on: i32 = 1;
+        let _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, &on as *const _ as *const _, 4);
+        if let Some(i) = inf.as_mut() {
+            // a barra, a sombra e os cantos esperam junto (zoom_show os devolve)
+            i.transit = true;
+            for x in [i.overlay, i.minis, i.shadow.wnd] {
+                if !x.0.is_null() {
+                    let _ = ShowWindow(x, SW_HIDE);
+                }
+            }
+            hide_corners(i);
+        }
+        SetTimer(h, ZOOM_TIMER, 1500, Some(zoom_safety));
+        SetTimer(h, ZOOM_TIMER + 1, 40, Some(zoom_photo));
+    }
 }
 pub fn move_animated(i: &mut Info, z: RECT) {
     let h = i.owner;
