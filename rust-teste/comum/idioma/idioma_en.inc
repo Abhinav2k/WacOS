@@ -1554,3 +1554,4 @@
 { L"Onde usar", L"Where to use" },
 { L"Como no macOS", L"Like macOS" },
 { L"Em tudo", L"Everywhere" },
+{ L"Mostrar Quando Ativo", L"Show When Active" },

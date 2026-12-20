@@ -1580,3 +1580,4 @@
 { L"Onde usar", L"使用位置" },
 { L"Como no macOS", L"与 macOS 相同" },
 { L"Em tudo", L"全部" },
+{ L"Mostrar Quando Ativo", L"启用时显示" },
