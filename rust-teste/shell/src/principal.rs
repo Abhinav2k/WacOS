@@ -3085,6 +3085,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                     }
                     static TICKS: AtomicU32 = AtomicU32::new(0);
                     let tick = TICKS.fetch_add(1, Ordering::Relaxed);
+                    janelas::recolher32();
                     if tick % 60 == 0 {
                         auto_appearance();
                         dynamic_wallpaper();
