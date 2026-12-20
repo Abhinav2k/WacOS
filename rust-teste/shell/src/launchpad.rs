@@ -1658,12 +1658,48 @@ fn cat_rects(g: &Geo) -> Vec<RectF> {
         })
         .collect()
 }
+/// Mantém o contraste do texto branco sem escurecer mais os papéis já escuros.
+fn wallpaper_shade(pixels: &[u8]) -> f32 {
+    const MIN_SHADE: f32 = 0.22;
+    const MAX_BACKGROUND_CHANNEL: u8 = 90;
+    let peak = pixels
+        .chunks_exact(4)
+        .step_by(64)
+        .map(|p| p[0].max(p[1]).max(p[2]))
+        .max()
+        .unwrap_or(0);
+    if peak <= MAX_BACKGROUND_CHANNEL {
+        return MIN_SHADE;
+    }
+    (1.0 - f32::from(MAX_BACKGROUND_CHANNEL) / f32::from(peak)).max(MIN_SHADE)
+}
+
+#[cfg(test)]
+mod backdrop_tests {
+    use super::wallpaper_shade;
+
+    #[test]
+    fn dark_wallpaper_keeps_base_shade() {
+        assert_eq!(wallpaper_shade(&[30, 55, 80, 255]), 0.22);
+        assert_eq!(wallpaper_shade(&[]), 0.22);
+    }
+
+    #[test]
+    fn bright_wallpaper_gets_more_shade() {
+        for pixel in [[242, 243, 247, 255], [255, 20, 50, 255]] {
+            let peak = f32::from(pixel[0].max(pixel[1]).max(pixel[2]));
+            assert!(peak * (1.0 - wallpaper_shade(&pixel)) <= 90.01);
+        }
+    }
+}
+
 /// papel de parede desfocado e escurecido, desenhado em `dc` (wpx × hpx)
 unsafe fn draw_backdrop(dc: &ID2D1DeviceContext, path: &str, wpx: f32, hpx: f32) {
     let mut base = Default::default();
     dc.GetTransform(&mut base);
     dc.FillRectangle(&rf(0.0, 0.0, wpx, hpx), &dc.CreateSolidColorBrush(&col(0.08, 0.12, 0.28, 1.0), None).unwrap()); // sem papel: o azul do vídeo
     let img = if path.is_empty() { None } else { ui::load_photo(path, 2560) };
+    let mut shade = wallpaper_shade(&[]);
     if let Some(i) = img {
         if let Some(src) = ui::bitmap(&dc.cast().unwrap(), i.w, i.h, &i.px) {
             let s_ = (wpx / i.w as f32).max(hpx / i.h as f32); // cobre a tela inteira
@@ -1673,13 +1709,14 @@ unsafe fn draw_backdrop(dc: &ID2D1DeviceContext, path: &str, wpx: f32, hpx: f32)
                 let _ = blur.SetValue(D2D1_GAUSSIANBLUR_PROP_BORDER_MODE.0 as u32, D2D1_PROPERTY_TYPE_ENUM, &(D2D1_BORDER_MODE_HARD.0 as u32).to_le_bytes());
                 dc.SetTransform(&mat::mul(&mat::mul(&mat::scale(s_, s_, 0.0, 0.0), &mat::trans((wpx - i.w as f32 * s_) / 2.0, (hpx - i.h as f32 * s_) / 2.0)), &base));
                 if let Ok(out) = blur.GetOutput() {
+                    shade = wallpaper_shade(&i.px);
                     dc.DrawImage(&out, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
                 }
                 dc.SetTransform(&base);
             }
         }
     }
-    if let Ok(br) = dc.CreateSolidColorBrush(&col(0.0, 0.0, 0.0, 0.22), None) {
+    if let Ok(br) = dc.CreateSolidColorBrush(&col(0.0, 0.0, 0.0, shade), None) {
         dc.FillRectangle(&rf(0.0, 0.0, wpx, hpx), &br);
     }
 }
@@ -1868,7 +1905,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
         } else {
             sr.left + 10.0 * g.k
         };
-        let c = col(1.0, 1.0, 1.0, if st.query.is_empty() { 0.50 } else { 0.92 });
+        let c = col(1.0, 1.0, 1.0, if st.query.is_empty() { 0.90 } else { 0.92 });
         txt("\u{E721}", &tf_icon, rf(tx, sr.top, tx + gw, sr.bottom), c);
         // Discord ("Overtyped"): busca longa passava da caixa. Fica recortada nela, rolada para mostrar o fim (onde se digita).
         let (x0, x1) = (tx + gw, sr.right - 10.0 * g.k);
@@ -1880,7 +1917,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
         dc.PopAxisAlignedClip();
     }
     if !ready {
-        txt(&tr("Carregando apps…"), &tf_label, rf(0.0, g.h / 2.0 - 20.0, g.w, g.h / 2.0 + 20.0), col(1.0, 1.0, 1.0, 0.6));
+        txt(&tr("Carregando apps…"), &tf_label, rf(0.0, g.h / 2.0 - 20.0, g.w, g.h / 2.0 + 20.0), col(1.0, 1.0, 1.0, 0.90));
     } else {
         let px = page_now();
         let p0 = px.floor().max(0.0) as usize;
@@ -2067,7 +2104,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
             }
         }
         if st.view.is_empty() {
-            txt(&tr("Nenhum resultado"), &tf_label, rf(0.0, g.h / 2.0 - 20.0, g.w, g.h / 2.0 + 20.0), col(1.0, 1.0, 1.0, 0.6));
+            txt(&tr("Nenhum resultado"), &tf_label, rf(0.0, g.h / 2.0 - 20.0, g.w, g.h / 2.0 + 20.0), col(1.0, 1.0, 1.0, 0.90));
         }
         let n = pages();
         if n > 1 {
