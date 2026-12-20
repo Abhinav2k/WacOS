@@ -630,6 +630,28 @@ fn all_same_dir(paths: &[String]) -> Option<String> {
         None
     }
 }
+/// Devolve à tela o diálogo original que permaneceu aberto depois do pedido enviado pelo Finder.
+fn restore_dialog(dlg: HWND, key: isize) {
+    let original = shared(|s| s.orig_pos.get(&key).copied())
+        .unwrap_or(RECT { left: 100, top: 100, right: 100, bottom: 100 });
+    unsafe {
+        if !IsWindow(dlg).as_bool() {
+            return;
+        }
+        mark(dlg, false);
+        let _ = SetLayeredWindowAttributes(dlg, COLORREF(0), 255, LWA_ALPHA);
+        let _ = SetWindowPos(
+            dlg,
+            HWND_TOP,
+            original.left,
+            original.top,
+            0,
+            0,
+            SWP_NOSIZE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS,
+        );
+        let _ = SetForegroundWindow(dlg);
+    }
+}
 fn navigate_original_dir(dlg: HWND, edit: HWND, dir: &str) -> bool {
     if dir.is_empty() {
         return false;
@@ -681,9 +703,7 @@ fn finish(r: &Request, paths: &[String], ty: i32) {
                 }
             }
             log!("  a original continua aberta; de volta à tela");
-            let _ = SetWindowPos(dlg, HWND_TOP, 100, 100, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
-            let _ = SetLayeredWindowAttributes(dlg, COLORREF(0), 255, LWA_ALPHA);
-            let _ = SetForegroundWindow(dlg);
+            restore_dialog(dlg, r.dlg);
             return;
         }
     }
@@ -705,11 +725,7 @@ fn finish(r: &Request, paths: &[String], ty: i32) {
         // não fechou (pasta que o programa não aceita, ou a árvore recusou): a original volta para a tela, com a pasta
         // escolhida já marcada, para o usuário confirmar
         log!("  a original continua aberta; de volta à tela");
-        unsafe {
-            let _ = SetWindowPos(dlg, HWND_TOP, 100, 100, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
-            let _ = SetLayeredWindowAttributes(dlg, COLORREF(0), 255, LWA_ALPHA);
-            let _ = SetForegroundWindow(dlg);
-        }
+        restore_dialog(dlg, r.dlg);
         return;
     }
     if r.mode == 1 {
@@ -811,6 +827,7 @@ fn finish(r: &Request, paths: &[String], ty: i32) {
     // a original (fora da tela) pode abrir uma pergunta depois do OK ("já existe, substituir?"): caixas de mensagem viram
     // o alerta do Mac; qualquer outra vem para o meio da tela, à frente (Firefox, issue #8)
     let mut reenviou = false;
+    let mut popup_visible = false;
     for i in 0..60 {
         if !unsafe { IsWindow(dlg).as_bool() } {
             break;
@@ -832,6 +849,7 @@ fn finish(r: &Request, paths: &[String], ty: i32) {
         }
         if class_of(pop) == "#32770" && shell::setting("alertas_mac", "1") != "0" {
             log!("  a original perguntou algo: vai para o alerta do Mac");
+            popup_visible = true;
             break;
         }
         unsafe {
@@ -847,7 +865,12 @@ fn finish(r: &Request, paths: &[String], ty: i32) {
             let _ = SetForegroundWindow(pop);
         }
         log!("  aviso da original trazido para a tela");
+        popup_visible = true;
         break;
+    }
+    if unsafe { IsWindow(dlg).as_bool() } && !popup_visible {
+        log!("  a original não fechou depois do OK; de volta à tela");
+        restore_dialog(dlg, r.dlg);
     }
 }
 /// o programa aceita vários arquivos? A lista/grade de itens (Items View pode ser List, DataGrid ou Table) diz
