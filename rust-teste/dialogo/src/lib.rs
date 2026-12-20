@@ -39,6 +39,24 @@ fn guarda<R>(padrao: R, f: impl FnOnce() -> R) -> R {
 fn guarda_com<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(E_UNEXPECTED.into()))
 }
+// The windows crate maps both S_OK and S_FALSE to Ok(()) for OnFileOk.
+fn finish_file_ok(st: &RefCell<Estado>, result: HRESULT, retry: impl FnOnce() -> Result<()>) -> Result<()> {
+    if result == S_OK {
+        return Ok(());
+    }
+    {
+        let mut st = st.borrow_mut();
+        st.chosen = false;
+        st.results.clear();
+    }
+    if result == S_FALSE {
+        // Advise also registered the application's events on the native dialog.
+        // The native dialog can stay open and honor further rejections.
+        return retry();
+    }
+    result.ok()
+}
+
 static SELF: AtomicIsize = AtomicIsize::new(0);
 const CLSID_OPEN: GUID = GUID::from_u128(0xDC1C5A9C_E88A_4DDE_A5A1_60F82A20AEF7);
 const CLSID_SAVE: GUID = GUID::from_u128(0xC0B4E2F3_BA21_4773_8DBA_335EC946EB8B);
@@ -427,7 +445,8 @@ impl IModalWindow_Impl for $t {
                             log(&format!("  OnTypeChange: tipo {tipo_antes} -> {}", self.st.borrow().type_index));
                             let _ = ev.OnTypeChange(&me);
                         }
-                        let _ = ev.OnFileOk(&me);
+                        let result = (Interface::vtable(&ev).OnFileOk)(Interface::as_raw(&ev), Interface::as_raw(&me));
+                        return finish_file_ok(&self.st, result, || self.inner.Show(owner));
                     }
                 }
                 Ok(())
@@ -1017,6 +1036,26 @@ pub extern "system" fn DllMain(h: HINSTANCE, why: u32, _: *mut core::ffi::c_void
 #[allow(dead_code)]
 fn _usa(x: &[u16]) -> String {
     from_w(x)
+}
+
+#[test]
+fn honors_a_file_ok_veto_without_returning_the_rejected_selection() {
+    let state = |chosen| RefCell::new(Estado { chosen, results: vec!["draft.txt".into()], ..Default::default() });
+    let rejected = state(true);
+    let retried = std::cell::Cell::new(false);
+    finish_file_ok(&rejected, S_FALSE, || {
+        retried.set(true);
+        assert!(!rejected.borrow().chosen);
+        assert!(rejected.borrow().results.is_empty());
+        Ok(())
+    }).unwrap();
+    assert!(retried.get());
+
+    let accepted = state(true);
+    finish_file_ok(&accepted, S_OK, || panic!("accepted selection reopened")).unwrap();
+    assert!(accepted.borrow().chosen);
+    assert!(finish_file_ok(&accepted, E_FAIL, || panic!("failed callback reopened")).is_err());
+    assert!(accepted.borrow().results.is_empty());
 }
 
 #[cfg(test)]
