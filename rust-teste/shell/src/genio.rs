@@ -1460,7 +1460,7 @@ unsafe extern "system" fn comp_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
 /// o tempo da animação (0..1) virado em progresso: com as "Animações líquidas" uma mola do rust-glass sem quique
 /// (criticamente amortecida, período = a duração), senão a curva de sempre
 fn ritmo(t: f32, escala: bool, dur: f32) -> f32 {
-    if comum::liquido::ligado() && !anim::reduce_motion() {
+    if comum::liquido::em_tudo() && !anim::reduce_motion() {
         let d = dur.max(0.05);
         return (anim::spring(t.clamp(0.0, 1.0) * d, d, 1.0) / anim::spring(d, d, 1.0)).min(1.0);
     }
@@ -1698,7 +1698,7 @@ fn start(h: HWND, slot: RECT, restore: bool) {
     // a faixa só some depois da foto (comp_start): escondida antes, a foto saía sem ela e o gênio mostrava a
     // barra de título do próprio app (iCloud, 14/12/2026). No motor antigo ela some logo abaixo, antes das faixas
     // "Animações líquidas": minimizar e voltar no meio da outra sai de onde ela estava (interrompível)
-    let volta = if st.running && st.a.target == h && st.a.restore != restore && comum::liquido::ligado() {
+    let volta = if st.running && st.a.target == h && st.a.restore != restore && comum::liquido::em_tudo() {
         let t = (((anim::now() - st.a.t0) / 1000.0) as f32 / st.a.dur.max(0.05)).min(1.0);
         Some(progresso(ritmo(t, st.a.escala, st.a.dur), st.a.restore, st.a.inicio))
     } else {

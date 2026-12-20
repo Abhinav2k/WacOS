@@ -32,6 +32,7 @@ $itens = @(
     'WacOSForceQuit|Force Quit Applications|Activity Monitor.png',
     'WacOSContacts|Contacts|Contacts.png',
     'WacOSPhotos|Photos|Photos.png',
+    'WacOSPhotoBooth|Photo Booth|Photo Booth.png',
     'WacOSTimeMachine|Time Machine|Time Machine.png',
     'WacOSTitleBars|WacOS Title Bars|',
     'WacOSSetup|WacOS Setup|repo:docs\logo-256.png',
