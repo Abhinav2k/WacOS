@@ -960,7 +960,12 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
     for (i, r) in rects {
         st.btn[i] = r;
         let (def, down) = (i == 1, st.press == i as i32 && st.hover == i as i32);
-        let mut fill = if def {
+        // o botão padrão segue a cor de destaque, como no Mac (azul só com o destaque azul)
+        let destaque = !matches!(shell::setting("destaque", "azul").as_str(), "" | "azul");
+        let acc = crate::ui::destaque_ou(col(0.0, 0.48, 1.0, 1.0));
+        let mut fill = if def && destaque {
+            acc
+        } else if def {
             col(if dark { 0.04 } else { 0.0 }, if dark { 0.52 } else { 0.48 }, 1.0, 1.0)
         } else if dark {
             col(1.0, 1.0, 1.0, 0.20)
@@ -977,9 +982,13 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, h: f
         }
         let rt: ID2D1RenderTarget = dc.cast().unwrap();
         // claro: o azul do botão padrão desce de #488EF7 a #3478F7 (print do Mac)
-        let grad = (def && !dark && !down)
-            .then(|| linear(&rt, &[(0.0, col(72.0 / 255.0, 142.0 / 255.0, 247.0 / 255.0, 1.0)), (1.0, col(52.0 / 255.0, 120.0 / 255.0, 247.0 / 255.0, 1.0))], pt(0.0, r.top), pt(0.0, r.bottom)))
-            .flatten();
+        let (topo, base) = if destaque {
+            let claro = |c: f32| c + (1.0 - c) * 0.15;
+            (col(claro(acc.r), claro(acc.g), claro(acc.b), 1.0), acc)
+        } else {
+            (col(72.0 / 255.0, 142.0 / 255.0, 247.0 / 255.0, 1.0), col(52.0 / 255.0, 120.0 / 255.0, 247.0 / 255.0, 1.0))
+        };
+        let grad = (def && !dark && !down).then(|| linear(&rt, &[(0.0, topo), (1.0, base)], pt(0.0, r.top), pt(0.0, r.bottom))).flatten();
         if let Some(lb) = &grad {
             dc.FillRoundedRectangle(&rr(r, brr, brr), lb);
         } else {
