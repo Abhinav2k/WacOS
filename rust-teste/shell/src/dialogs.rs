@@ -43,6 +43,7 @@ fn hw(k: isize) -> HWND {
 struct Veil {
     at: u32,
     had_layered: bool,
+    info_tid: Option<u32>,
 }
 #[derive(Default)]
 struct Shared {
@@ -331,7 +332,7 @@ fn veil(h: HWND) {
             }
             return;
         }
-        ui_().veiled.insert(hk(h), Veil { at: GetTickCount(), had_layered: had });
+        ui_().veiled.insert(hk(h), Veil { at: GetTickCount(), had_layered: had, info_tid: None });
     }
     mark(h, true);
 }
@@ -341,7 +342,17 @@ unsafe extern "system" fn veil_timer(_: HWND, _: u32, _: usize, _: u32) {
     let late: Vec<isize> = ui_()
         .veiled
         .iter()
-        .filter(|(h, v)| !IsWindow(hw(**h)).as_bool() || (!shared(|s| s.busy.contains(h)) && now.wrapping_sub(v.at) > 700))
+        .filter(|(h, v)| {
+            let janela = hw(**h);
+            if !IsWindow(janela).as_bool() {
+                return true;
+            }
+            let ms = now.wrapping_sub(v.at);
+            if let Some(tid) = v.info_tid {
+                return !crate::propriedades::aguarda_info(janela, tid, ms);
+            }
+            !shared(|s| s.busy.contains(h)) && ms > 700
+        })
         .map(|(h, _)| *h)
         .collect();
     for h in late {
@@ -1209,6 +1220,18 @@ unsafe extern "system" fn on_dialog(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: 
     }
     let k = hk(hwnd);
     if !is_file_dialog(hwnd) {
+        // A folha de propriedades já nasceu transparente. Conserve o mesmo véu até
+        // o Finder aparecer, sem mover a janela nem reiniciar o prazo no segundo SHOW.
+        if let Some(v) = u.veiled.get_mut(&k) {
+            if v.info_tid.is_some() {
+                return;
+            }
+            if u.veil_timer != 0 && !u.recheck.contains_key(&k) && crate::propriedades::candidata(hwnd) {
+                v.info_tid = Some(tid);
+                v.at = GetTickCount();
+                return;
+            }
+        }
         // tem os controles do modelo das janelas de arquivos (lista 1120, textos 1091...): ainda montando, olha de novo
         let montando = !dlg_item(hwnd, IDOK_).0.is_null() && (!dlg_item(hwnd, 1120).0.is_null() || !dlg_item(hwnd, 1091).0.is_null() || has_child_class(hwnd, "DUIViewWndClassName"));
         if montando && !u.recheck.contains_key(&k) && !shift() {
