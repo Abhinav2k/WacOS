@@ -2719,6 +2719,18 @@ unsafe fn path(pts: &[Ponto], filled: bool) -> Option<ID2D1PathGeometry> {
     sk.Close().ok()?;
     Some(g)
 }
+fn should_position_icons(first_layout: bool, region_moved: bool, geometry_changed: bool, visible: bool) -> bool {
+    first_layout || (region_moved && geometry_changed) || !visible
+}
+
+#[test]
+fn hidden_dock_icons_return_even_when_the_clip_region_has_not_moved() {
+    assert!(should_position_icons(false, false, false, false));
+    assert!(!should_position_icons(false, false, false, true));
+    assert!(should_position_icons(true, true, false, true));
+    assert!(should_position_icons(false, true, true, true));
+}
+
 pub fn paint() {
     each(paint_v); // PR #355: em todos os Docks
 }
@@ -2829,18 +2841,18 @@ fn paint_v() {
     }
     unsafe {
         let moved = want != st.win;
+        let first = st.win.right <= st.win.left || st.win.bottom <= st.win.top;
+        let mut cur = RECT::default();
         if moved {
             // a janela fica sempre com a faixa inteira; só a região (onde ela recebe o mouse) muda
-            let first = st.win.right <= st.win.left || st.win.bottom <= st.win.top;
             st.win = want;
             SetWindowRgn(st.icons, CreateRectRgn(want.left, want.top, want.right, want.bottom), false);
-            let mut cur = RECT::default();
             let _ = GetWindowRect(st.icons, &mut cur);
-            if first || cur != strip || !IsWindowVisible(st.icons).as_bool() {
-                ui::gpu_offset(&st.gi, 0.0, 0.0);
-                let _ = SetWindowPos(st.icons, HWND_TOPMOST, strip.left, strip.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                menus_por_cima();
-            }
+        }
+        if should_position_icons(first, moved, cur != strip, IsWindowVisible(st.icons).as_bool()) {
+            ui::gpu_offset(&st.gi, 0.0, 0.0);
+            let _ = SetWindowPos(st.icons, HWND_TOPMOST, strip.left, strip.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            menus_por_cima();
         }
     }
     paint_back();
