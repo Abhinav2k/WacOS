@@ -2664,6 +2664,22 @@ unsafe fn invoke_cmd(owner: HWND, cm: &IContextMenu, cmd: u32, p: POINT, folder:
 }
 /// Menu dos itens `paths` (todos da mesma pasta) ou, com `paths` vazio, do fundo de `folder`, no visual do macOS
 /// (as extensões do Windows reorganizadas em até 3 grupos). full = todas as opções na ordem do Windows (Shift).
+/// os itens vão para a Lixeira com o "delete" do Windows: todos num disco fixo, nenhum dentro de $Recycle.Bin, Shift solto
+fn vai_para_o_lixo(paths: &[String]) -> bool {
+    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
+    if paths.is_empty() || unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0 {
+        return false;
+    }
+    paths.iter().all(|p| {
+        let b = p.as_bytes();
+        if b.len() < 3 || b[1] != b':' || p.to_ascii_lowercase().contains("\\$recycle.bin") {
+            return false;
+        }
+        let raiz: Vec<u16> = format!("{}:\\", &p[..1]).encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe { GetDriveTypeW(PCWSTR(raiz.as_ptr())) == 3 } // DRIVE_FIXED
+    })
+}
 pub fn show(owner: HWND, p: POINT, folder: &str, paths: &[String], full: bool) -> Resultado {
     let mut res = Resultado::default();
     let bg = paths.is_empty();
@@ -2684,6 +2700,13 @@ pub fn show(owner: HWND, p: POINT, folder: &str, paths: &[String], full: bool) -
     let raw = read_menu(&sm.cm, sm.hmenu, 0, &mut no_text);
     dump_tree(&raw, 0);
     let mut items = if full { full_list(&raw) } else { organize(&raw) };
+    // o "delete" vira "Mover para o Lixo" quando vai mesmo para o Lixo: tudo num disco fixo, fora da Lixeira e sem o Shift
+    // (com ele, num pendrive ou na própria Lixeira o Windows apaga de vez e fica o rótulo dele)
+    if vai_para_o_lixo(paths) {
+        for it in items.iter_mut().filter(|m| m.verb == "delete") {
+            it.label = tr("Mover para o Lixo");
+        }
+    }
     // itens do próprio app (extra_next): logo depois do primeiro grupo (Abrir / Abrir com)
     let extra = std::mem::take(EXTRA_NEXT.get());
     if !extra.is_empty() {
