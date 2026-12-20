@@ -2043,7 +2043,7 @@
 { L"Atalhos de Espaço do Mac", L"Mac 風格的空格快速鍵" },
 { L"Alt esquerdo + Espaço abre o Spotlight. Ctrl esquerdo + Espaço alterna o idioma de entrada.", L"左 Alt + 空格開啟 Spotlight。左 Ctrl + 空格切換輸入語言。" },
 { L"Evitar conflitos com outros mapeadores", L"避免與其他鍵盤對映工具衝突" },
-{ L"Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do WacOS está ativo. Para reativá-lo, desligue esta opção e reative o módulo no PowerToys. Saia dos scripts do AutoHotkey antes de usar o mapeamento do WacOS.", L"WacOS 對映生效時會停止 PowerToys 鍵盤管理器。如需回復，請關閉此選項並在 PowerToys 中重新啟用模組。使用 WacOS 對映前，請退出 AutoHotkey 指令碼。" },
+{ L"Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do WacOS está ativo e o reinicia automaticamente ao desligar esta opção ou fechar o WacOS. Saia dos scripts do AutoHotkey antes de usar o mapeamento do WacOS.", L"WacOS 對映生效時會停止 PowerToys 鍵盤管理器，並在關閉此選項或退出 WacOS 時自動重新啟動。使用 WacOS 對映前，請退出 AutoHotkey 指令碼。" },
 { L"Mapeamento do Teclado", L"鍵盤對映" },
 { L"Usar Ícone Estilizado", L"使用風格化圖示" },
 { L"Restaurar Ícone Padrão", L"回復預設圖示" },

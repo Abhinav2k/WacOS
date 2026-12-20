@@ -2472,7 +2472,7 @@ pub fn teclado() -> Page {
         flag1("Atalhos de Espaço do Mac", "atalhos_espaco_mac", "0"),
         note("Alt esquerdo + Espaço abre o Spotlight. Ctrl esquerdo + Espaço alterna o idioma de entrada."),
         flag1("Evitar conflitos com outros mapeadores", "parar_mapeamentos_externos", "0"),
-        note("Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do WacOS está ativo. Para reativá-lo, desligue esta opção e reative o módulo no PowerToys. Saia dos scripts do AutoHotkey antes de usar o mapeamento do WacOS."),
+        note("Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do WacOS está ativo e o reinicia automaticamente ao desligar esta opção ou fechar o WacOS. Saia dos scripts do AutoHotkey antes de usar o mapeamento do WacOS."),
     ], "Mapeamento do Teclado", ""));
     p
 }

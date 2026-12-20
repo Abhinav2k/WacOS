@@ -1815,7 +1815,7 @@
 { L"Atalhos de Espaço do Mac", L"Skratky s medzerníkom ako na Macu" },
 { L"Alt esquerdo + Espaço abre o Spotlight. Ctrl esquerdo + Espaço alterna o idioma de entrada.", L"Ľavý Alt + Medzerník otvorí Spotlight. Ľavý Ctrl + Medzerník prepne jazyk zadávania." },
 { L"Evitar conflitos com outros mapeadores", L"Predísť konfliktom s inými premapovačmi" },
-{ L"Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do WacOS está ativo. Para reativá-lo, desligue esta opção e reative o módulo no PowerToys. Saia dos scripts do AutoHotkey antes de usar o mapeamento do WacOS.", L"Zastaví PowerToys Keyboard Manager, kým je aktívne premapovanie WacOS. Ak ho chcete znova spustiť, vypnite túto voľbu a zapnite modul v PowerToys. Pred použitím premapovania WacOS ukončite skripty AutoHotkey." },
+{ L"Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do WacOS está ativo e o reinicia automaticamente ao desligar esta opção ou fechar o WacOS. Saia dos scripts do AutoHotkey antes de usar o mapeamento do WacOS.", L"Zastaví PowerToys Keyboard Manager, kým je aktívne premapovanie WacOS, a automaticky ho znova spustí po vypnutí tejto voľby alebo zatvorení WacOS. Pred použitím premapovania WacOS ukončite skripty AutoHotkey." },
 { L"Mapeamento do Teclado", L"Premapovanie klávesnice" },
 { L"Usar Ícone Estilizado", L"Použiť štylizovanú ikonu" },
 { L"Restaurar Ícone Padrão", L"Obnoviť predvolenú ikonu" },

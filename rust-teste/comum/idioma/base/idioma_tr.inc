@@ -1808,7 +1808,7 @@
 { L"Atalhos de Espaço do Mac", L"Mac tarzı Boşluk kısayolları" },
 { L"Alt esquerdo + Espaço abre o Spotlight. Ctrl esquerdo + Espaço alterna o idioma de entrada.", L"Sol Alt + Boşluk Spotlight'ı açar. Sol Ctrl + Boşluk giriş dilini değiştirir." },
 { L"Evitar conflitos com outros mapeadores", L"Diğer tuş eşleyicilerle çakışmayı önle" },
-{ L"Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do WacOS está ativo. Para reativá-lo, desligue esta opção e reative o módulo no PowerToys. Saia dos scripts do AutoHotkey antes de usar o mapeamento do WacOS.", L"WacOS tuş eşlemesi etkinken PowerToys Keyboard Manager'ı durdurur. Yeniden başlatmak için bu seçeneği kapatın ve modülü PowerToys'ta yeniden etkinleştirin. WacOS tuş eşlemesini kullanmadan önce AutoHotkey betiklerinden çıkın." },
+{ L"Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do WacOS está ativo e o reinicia automaticamente ao desligar esta opção ou fechar o WacOS. Saia dos scripts do AutoHotkey antes de usar o mapeamento do WacOS.", L"WacOS tuş eşlemesi etkinken PowerToys Keyboard Manager'ı durdurur ve bu seçeneği kapattığınızda veya WacOS'tan çıktığınızda otomatik olarak yeniden başlatır. WacOS tuş eşlemesini kullanmadan önce AutoHotkey betiklerinden çıkın." },
 { L"Mapeamento do Teclado", L"Klavye Eşleme" },
 { L"Usar Ícone Estilizado", L"Stilize Simgeyi Kullan" },
 { L"Restaurar Ícone Padrão", L"Varsayılan Simgeyi Geri Yükle" },

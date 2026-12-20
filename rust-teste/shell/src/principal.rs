@@ -101,6 +101,9 @@ static SWAP_LEFT_MODS: AtomicBool = AtomicBool::new(false);
 static MAC_SPACE_KEYS: AtomicBool = AtomicBool::new(false);
 static STOP_OTHER_MAPS: AtomicBool = AtomicBool::new(false);
 static REMAP_BLOCKED: AtomicBool = AtomicBool::new(false);
+static KBM_PAUSED_BY_US: AtomicBool = AtomicBool::new(false);
+static KBM_EXE_PATH: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+const KBM_TERMINATE_EVENT: PCWSTR = w!("Local\\TerminateKBMSharedEvent-a787c967-55b6-47de-94d9-56f39fed839e");
 static SWAPPED_ALT: AtomicBool = AtomicBool::new(false);
 static SWAPPED_CTRL: AtomicBool = AtomicBool::new(false);
 static REMAP_SPACE_HELD: AtomicBool = AtomicBool::new(false);
@@ -116,15 +119,113 @@ static SIRI_PRONTA: AtomicBool = AtomicBool::new(false);
 static GANCHO_VISTO: AtomicU32 = AtomicU32::new(0);
 /// a tecla Windows física chega como F13 (Scancode Map ligado em Ajustes > Teclado)
 static TECLA_F13: AtomicBool = AtomicBool::new(false);
+fn process_image_path(pid: u32) -> Option<String> {
+    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(h);
+        if ok && len > 0 {
+            Some(String::from_utf16_lossy(&buf[..len as usize]))
+        } else {
+            None
+        }
+    }
+}
+fn restore_powertoys_kbm() {
+    if !KBM_PAUSED_BY_US.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    use std::os::windows::process::CommandExt;
+    use std::path::{Path, PathBuf};
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    use windows::Win32::System::Threading::{OpenEventW, ResetEvent, EVENT_MODIFY_STATE};
+    unsafe {
+        let mut minha = 0u32;
+        if ProcessIdToSessionId(GetCurrentProcessId(), &mut minha).is_err() {
+            return;
+        }
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return;
+        };
+        let mut kbm_running = false;
+        let mut powertoys_pid = 0u32;
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        if Process32FirstW(snap, &mut e).is_ok() {
+            loop {
+                let n = String::from_utf16_lossy(&e.szExeFile[..e.szExeFile.iter().position(|&c| c == 0).unwrap_or(0)]).to_lowercase();
+                if n == "powertoys.keyboardmanagerengine.exe" || n == "powertoys.exe" {
+                    let mut outra = 0u32;
+                    if ProcessIdToSessionId(e.th32ProcessID, &mut outra).is_ok() && outra == minha {
+                        if n == "powertoys.keyboardmanagerengine.exe" {
+                            kbm_running = true;
+                        } else if powertoys_pid == 0 {
+                            powertoys_pid = e.th32ProcessID;
+                        }
+                    }
+                }
+                if Process32NextW(snap, &mut e).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+        if kbm_running || powertoys_pid == 0 {
+            return;
+        }
+        if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, KBM_TERMINATE_EVENT) {
+            let _ = ResetEvent(ev);
+            let _ = CloseHandle(ev);
+        }
+        let pt_dir = process_image_path(powertoys_pid).and_then(|p| Path::new(&p).parent().map(Path::to_path_buf));
+        let saved = KBM_EXE_PATH.lock().ok().and_then(|g| g.clone());
+        let mut exe: Option<PathBuf> = saved.map(PathBuf::from).filter(|p| p.exists());
+        if exe.is_none() {
+            if let Some(ref dir) = pt_dir {
+                for rel in [
+                    "KeyboardManagerEngine\\PowerToys.KeyboardManagerEngine.exe",
+                    "modules\\KeyboardManager\\KeyboardManagerEngine\\PowerToys.KeyboardManagerEngine.exe",
+                ] {
+                    let cand = dir.join(rel);
+                    if cand.exists() {
+                        exe = Some(cand);
+                        break;
+                    }
+                }
+            }
+        }
+        let Some(exe) = exe else {
+            return;
+        };
+        let work_dir = pt_dir
+            .or_else(|| exe.parent().and_then(|p| p.parent()).map(Path::to_path_buf))
+            .or_else(|| exe.parent().map(Path::to_path_buf));
+        let mut cmd = std::process::Command::new(&exe);
+        cmd.arg(powertoys_pid.to_string()).creation_flags(0x0800_0000);
+        if let Some(dir) = work_dir {
+            cmd.current_dir(dir);
+        }
+        match cmd.spawn() {
+            Ok(_) => log!("PowerToys Keyboard Manager restaurado (PowerToys PID {})", powertoys_pid),
+            Err(err) => log!("falha ao restaurar PowerToys Keyboard Manager: {}", err),
+        }
+    }
+}
 fn update_keyboard_remap() {
     crate::teclas::recarregar(); // issue #568: os atalhos escolhidos em Ajustes > Teclado
     TECLA_F13.store(shell::setting("tecla_win_f13", "0") == "1", Ordering::Relaxed);
-    SWAP_LEFT_MODS.store(shell::setting("trocar_alt_ctrl_esquerdos", "0") == "1", Ordering::Relaxed);
-    MAC_SPACE_KEYS.store(shell::setting("atalhos_espaco_mac", "0") == "1", Ordering::Relaxed);
+    let swap = shell::setting("trocar_alt_ctrl_esquerdos", "0") == "1";
+    let space = shell::setting("atalhos_espaco_mac", "0") == "1";
+    SWAP_LEFT_MODS.store(swap, Ordering::Relaxed);
+    MAC_SPACE_KEYS.store(space, Ordering::Relaxed);
     let stop = shell::setting("parar_mapeamentos_externos", "0") == "1";
     STOP_OTHER_MAPS.store(stop, Ordering::Relaxed);
-    if !stop {
+    if !stop || (!swap && !space) {
         REMAP_BLOCKED.store(false, Ordering::Relaxed);
+        restore_powertoys_kbm();
         return;
     }
     use windows::Win32::System::Diagnostics::ToolHelp::*;
@@ -150,10 +251,17 @@ fn update_keyboard_remap() {
                     if ProcessIdToSessionId(e.th32ProcessID, &mut outra).is_ok() && outra == minha {
                         bloqueado = true;
                         if kbm {
+                            if let Some(path) = process_image_path(e.th32ProcessID) {
+                                if let Ok(mut g) = KBM_EXE_PATH.lock() {
+                                    *g = Some(path);
+                                }
+                            }
                             // o evento de saída do próprio módulo: os outros PowerToys continuam
                             use windows::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
-                            if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, w!("Local\\TerminateKBMSharedEvent-a787c967-55b6-47de-94d9-56f39fed839e")) {
-                                let _ = SetEvent(ev);
+                            if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, KBM_TERMINATE_EVENT) {
+                                if SetEvent(ev).is_ok() {
+                                    KBM_PAUSED_BY_US.store(true, Ordering::Relaxed);
+                                }
                                 let _ = CloseHandle(ev);
                             }
                         }
@@ -1844,6 +1952,9 @@ fn restore() {
     palco::stop();
     genio::stop();
     notificacoes::stop();
+    if !SESSION_ENDING.load(Ordering::Relaxed) {
+        restore_powertoys_kbm();
+    }
     show_taskbars();
     secondary_taskbars_restore();
     unsafe {
