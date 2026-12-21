@@ -2568,6 +2568,7 @@ pub fn is_hidden(h: HWND) -> bool {
 }
 /// traz todas as janelas para frente (ou abre)
 pub fn activate(a: &mut App) {
+    crate::memoria::acordar_exe(&a.exe, "clique no Dock");
     if a.wins.is_empty() {
         launch(a, "");
         return;

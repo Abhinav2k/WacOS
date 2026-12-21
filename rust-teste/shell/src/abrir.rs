@@ -269,6 +269,7 @@ fn ready() -> bool {
 }
 /// a DLL avisou que a janela `h` (e a barra separada `bar`, se houver) está pronta e escondida
 pub fn open(h: HWND, bar: HWND) {
+    crate::memoria::acordar_janela(h, "janela abrindo");
     TAHOE.store(liquid::on(), Ordering::Relaxed);
     if anim::reduce_motion() || shell::setting("animar_janelas", "1") != "1" || progresso::owns(h) {
         show(h); // Reduzir Movimento: a janela aparece na hora
