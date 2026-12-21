@@ -1064,6 +1064,8 @@ struct Sess {
     hot: i32,
     press: i32,
     kb: HHOOK,
+    /// o jogo que segurava o ponteiro (ClipCursor) quando a captura abriu: volta para a frente no fim
+    jogo: HWND,
 }
 impl Default for Sess {
     fn default() -> Self {
@@ -1092,7 +1094,7 @@ impl Default for Sess {
             bar_rc: RECT::default(),
             hot: -1,
             press: -1,
-            kb: HHOOK::default(),
+            jogo: HWND::default(), kb: HHOOK::default(),
         }
     }
 }
@@ -1719,6 +1721,24 @@ fn end_session() {
     s.wins.clear();
     s.drag = Drag::None;
     s.shot = Shot::default(); // a foto congelada da tela (~20 MB) não fica na memória do residente
+    let jogo = std::mem::take(&mut s.jogo);
+    unsafe {
+        if !jogo.0.is_null() && IsWindow(jogo).as_bool() {
+            let _ = SetForegroundWindow(jogo); // o jogo volta para a frente (e prende o ponteiro de novo)
+        }
+    }
+}
+/// o ponteiro está preso numa área menor que a tela toda (ClipCursor de um jogo em primeiro plano)
+fn ponteiro_preso() -> bool {
+    unsafe {
+        let mut c = RECT::default();
+        if GetClipCursor(&mut c).is_err() {
+            return false;
+        }
+        let (x, y) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
+        let (w, h) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+        c.left > x || c.top > y || c.right < x + w || c.bottom < y + h
+    }
 }
 fn launch(mut j: Job) {
     let s = ss();
@@ -1931,6 +1951,19 @@ fn start_session(kind: i32, clip: bool) {
         for o in &a().ov {
             let c = BOOL(0);
             let _ = DwmSetWindowAttribute(o.h, DWMWA_CLOAK, &c as *const _ as *const c_void, 4);
+        }
+        // um jogo (Minecraft e outros) prende o ponteiro na janela dele (ClipCursor) e o recentra a cada quadro enquanto
+        // está na frente: as camadas da captura não ativam (WS_EX_NOACTIVATE) e o ponteiro ficava preso no meio da tela,
+        // sem como escolher a área. Com o ponteiro preso, a captura vem para a frente (o jogo solta o ponteiro ao perder
+        // o foco) e o jogo volta para a frente no fim
+        if ponteiro_preso() {
+            let fg = GetForegroundWindow();
+            let i = a().ov.iter().position(|o| s.cur.x >= o.m.rc.left && s.cur.x < o.m.rc.right && s.cur.y >= o.m.rc.top && s.cur.y < o.m.rc.bottom).unwrap_or(0);
+            if let Some(o) = a().ov.get(i) {
+                focus_for_menu(o.h);
+            }
+            let _ = ClipCursor(None);
+            ss().jogo = fg;
         }
         SetCursor(cursor_now());
     }
