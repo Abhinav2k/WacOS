@@ -1127,7 +1127,7 @@ fn on_move() {
     unsafe {
         let _ = GetCursorPos(&mut p);
         if arrow_under(p).is_some() {
-            SetTimer(st.host, T_SCROLL, 16, None);
+            SetTimer(st.host, T_SCROLL, comum::liquido::QUADRO_MS, None);
         }
     }
     let Some((li, idx)) = hit_at(p) else {
@@ -1648,6 +1648,31 @@ unsafe extern "system" fn mv_tick(_: HWND, _: u32, _: usize, _: u32) {
             mv_free(v);
             return false;
         }
+        // o vidro do tamanho do cartão de AGORA: o tamanho era medido só na abertura, e o menu que muda depois (os itens
+        // das extensões do Explorador chegando, "Novo" carregado tarde) deixava o vidro maior que o cartão: uma faixa
+        // escura de cantos retos sobrando embaixo (21/12)
+        if v.fade_t0 == 0 {
+            let mut mr = RECT::default();
+            if GetWindowRect(mh, &mut mr).is_ok() {
+                let r = RECT { left: mr.left + v.margin, top: mr.top + v.margin, right: mr.right - v.margin, bottom: mr.bottom - v.margin };
+                let (nw, nh) = (r.right - r.left, r.bottom - r.top);
+                let mut br = RECT::default();
+                let _ = GetWindowRect(v.back, &mut br);
+                if nw > 0 && nh > 0 && (nw != v.w || nh != v.h || br.left != r.left || br.top != r.top) {
+                    v.w = nw;
+                    v.h = nh;
+                    let _ = SetWindowPos(v.back, mh, r.left, r.top, nw, nh, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+                    if v.liq {
+                        mv_liq_quadro(v); // a mola vai até o tamanho novo
+                        if st.mv_liq_timer == 0 {
+                            st.mv_liq_timer = SetTimer(None, 0, comum::liquido::QUADRO_MS, Some(mv_liq_tick));
+                        }
+                    } else {
+                        backdrop::set_menu(v.back, nw as f32, nh as f32, &[backdrop::Piece { r: rf(0.0, 0.0, nw as f32, nh as f32), radius: v.radius as f32, ..Default::default() }], clear_menu_tint(v.dark, 0.5), 4.0);
+                    }
+                }
+            }
+        }
         // sempre logo atrás do menu (o Dock subindo ou outro "sempre por cima" passando entre os dois cobria o texto)
         if GetWindow(mh, GW_HWNDNEXT).unwrap_or_default() != v.back {
             let _ = SetWindowPos(v.back, mh, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
@@ -1764,7 +1789,10 @@ pub fn vidro_msg(m: u32, w_: WPARAM, l: LPARAM) -> Option<LRESULT> {
             v.origem = rf(cx - 9.0, cy - 9.0, cx + 9.0, cy + 9.0);
             mv_liq_quadro(&mut v);
             if st.mv_liq_timer == 0 {
-                st.mv_liq_timer = SetTimer(None, 0, 16, Some(mv_liq_tick));
+                // QUADRO_MS (abaixo do quadro da tela), não 16 ms: o timer de 16 ms batia com os 16,7 ms da tela e o vidro
+                // pulava um quadro a cada dois ou três (o menu abria a ~20-30 q/s no vídeo de 21/12; o conteúdo, no
+                // ctxmenu, já andava em QUADRO_MS)
+                st.mv_liq_timer = SetTimer(None, 0, comum::liquido::QUADRO_MS, Some(mv_liq_tick));
             }
         } else {
             backdrop::set_menu(v.back, v.w as f32, v.h as f32, &[backdrop::Piece { r: rf(0.0, 0.0, v.w as f32, v.h as f32), radius: v.radius as f32, ..Default::default() }], clear_menu_tint(v.dark, lum), 4.0);
