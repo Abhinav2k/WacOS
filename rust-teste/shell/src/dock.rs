@@ -1749,8 +1749,13 @@ fn icon_bitmap(rt: &ID2D1RenderTarget, a: &mut App) -> Option<ID2D1Bitmap> {
     if st != "padrao" {
         ui::style_icon(a.iw, a.ih, &mut base, &st);
     }
-    let b = if base.is_empty() { None } else { ui::bitmap(rt, a.iw, a.ih, &base) };
-    d().bmps.insert(key, b.clone());
+    if base.is_empty() {
+        return None;
+    }
+    let b = ui::bitmap(rt, a.iw, a.ih, &base);
+    if b.is_some() {
+        d().bmps.insert(key, b.clone());
+    }
     b
 }
 /// magnification weight for distance d (in units of the reach): smoothstep when physics=true, else classic cos²

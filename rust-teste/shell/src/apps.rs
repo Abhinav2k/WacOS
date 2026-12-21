@@ -993,6 +993,7 @@ pub fn refresh() -> bool {
         let icon = chrome_window_icon(a.wins[0].hwnd);
         if !icon.is_empty() && icon != a.chrome_icon {
             a.chrome_icon = icon;
+            invalidar_tentativas_icone(&a.id);
             a.icon.clear();
             a.mac = false;
             if !dirty.contains(&a.id) {
@@ -1008,6 +1009,7 @@ pub fn refresh() -> bool {
             && (is_iphone_mirror(&a.exe, &a.wins) != is_iphone_mirror(&a.exe, new_windows)
                 || new_windows.iter().any(|w| !a.wins.iter().any(|v| v.hwnd == w.hwnd)))
         {
+            invalidar_tentativas_icone(&a.id);
             a.icon.clear();
             if !dirty_icons.contains(&a.id) {
                 dirty_icons.push(a.id.clone());
@@ -1081,6 +1083,7 @@ pub fn refresh() -> bool {
                         }
                         if app_da_web(&a.id, &a.exe) {
                             // with the right name, the icon chosen by the user or the theme's one can be found
+                            invalidar_tentativas_icone(&id2);
                             a.icon.clear();
                             a.mac = false;
                             crate::dock::apps_changed(&[id2.clone()]);
@@ -1107,6 +1110,7 @@ pub fn refresh() -> bool {
     let antes = PERFIS_ANTES.swap(perfis, Ordering::Relaxed);
     if antes >= 0 && (antes >= 2) != (perfis >= 2) {
         for a in list().iter_mut().filter(|a| chrome_browser(&a.id, &a.exe)) {
+            invalidar_tentativas_icone(&a.id);
             a.icon.clear();
             a.mac = false;
             if !dirty_icons.contains(&a.id) {
@@ -1645,6 +1649,15 @@ pub(crate) fn launcher_icon_path(name: &str, legacy_exe: &str, icon_exe: &str) -
 /// cada quadro até os ícones serem recarregados
 static ICONES_LENDO: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 static ICONES_TENTADOS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// Um ícone pode ser invalidado quando uma janela abre (por exemplo, o Windows só publica o ícone correto depois da
+/// criação da janela). Permite que ensure_icon tente novamente para os tamanhos já consultados.
+fn invalidar_tentativas_icone(id: &str) {
+    let prefixo = format!("{id}|");
+    ICONES_TENTADOS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|k| !k.starts_with(&prefixo));
+}
 /// O ícone do app com pelo menos `px`. A leitura (PNG do pacote, recurso do .exe por LoadLibraryEx/SHDefExtractIcon,
 /// IShellItemImageFactory, a propriedade da janela) roda numa thread: com o disco do app ocupado ela levava segundos e
 /// segurava a thread da interface (18/12: 2 s numa abertura, com uma cópia grande no F:). Enquanto isso fica o ícone
@@ -1708,6 +1721,8 @@ pub fn ensure_icon(a: &mut App, px: i32) {
                         seletor::icons_changed();
                         launchpad::icons_changed();
                         notificacoes::icons_changed();
+                    } else {
+                        log!("ícone: {} falhou ({px} px, launch={}, exe={})", x.id, x.launch, x.exe);
                     }
                 }
                 return;
@@ -1767,7 +1782,10 @@ fn ensure_icon_agora(a: &mut App, px: i32) {
         (a.iw, a.ih, a.icon, a.mac) = (i.w, i.h, i.px, false);
         return;
     }
-    let img = ui::shell_image(&a.launch, px, true).or_else(|| ui::shell_image(&a.launch, px, false)).or_else(|| if app_da_web(&a.id, &a.exe) { a.wins.iter().find_map(|w| crate::espacos::icon_px(w.hwnd)) } else { None }).or_else(|| if a.exe.is_empty() { None } else { ui::shell_image(&a.exe, px, true) });
+    let img = ui::shell_image(&a.launch, px, true)
+        .or_else(|| ui::shell_image(&a.launch, px, false))
+        .or_else(|| if app_da_web(&a.id, &a.exe) { a.wins.iter().find_map(|w| crate::espacos::icon_px(w.hwnd)) } else { None })
+        .or_else(|| if a.exe.is_empty() { None } else { ui::shell_image(&a.exe, px, true).or_else(|| ui::shell_image(&a.exe, px, false)) });
     if let Some(mut i) = img {
         ui::trim_to_square(&mut i);
         (a.iw, a.ih, a.icon) = (i.w, i.h, i.px);
