@@ -365,7 +365,11 @@ fn remember_fullscreen_window(h: HWND, periodic: bool) {
                 let _ = EXCLUSIVE_WINDOW.compare_exchange(handle, 0, Ordering::Relaxed, Ordering::Relaxed);
             }
         }
-    } else if periodic && unsafe { !IsIconic(h).as_bool() } {
+    } else if periodic && unsafe { IsIconic(h).as_bool() } {
+        // minimizado não está em tela cheia exclusiva: o Alt+Tab seguinte é do nosso seletor (antes ficava marcado e o
+        // Alt+Tab alternava: um do WacOS, que minimizava o jogo, e o seguinte do Windows, que o trazia de volta)
+        let _ = EXCLUSIVE_WINDOW.compare_exchange(handle, 0, Ordering::Relaxed, Ordering::Relaxed);
+    } else if periodic {
         // Some games take time to restore their fullscreen bounds after Alt+Tab.
         let _ = FULLSCREEN_WINDOW.compare_exchange(handle, 0, Ordering::Relaxed, Ordering::Relaxed);
         let _ = EXCLUSIVE_WINDOW.compare_exchange(handle, 0, Ordering::Relaxed, Ordering::Relaxed);
@@ -438,7 +442,11 @@ pub fn use_windows_switcher(prefer_mac_for_games: bool) -> bool {
     let pid = GAME_PID.load(Ordering::Relaxed);
     let fullscreen = last_fullscreen_window(pid);
     if prefer_mac_for_games {
-        return fullscreen.is_some_and(|h| h.0 as isize == EXCLUSIVE_WINDOW.load(Ordering::Relaxed));
+        // só o jogo em tela cheia exclusiva NA FRENTE (e não minimizado) fica com o Windows, que sabe tirá-lo da tela;
+        // com ele atrás ou minimizado, o seletor do Mac (o activate traz o jogo de volta como qualquer janela)
+        return fullscreen.is_some_and(|h| {
+            h.0 as isize == EXCLUSIVE_WINDOW.load(Ordering::Relaxed) && unsafe { !IsIconic(h).as_bool() } && window_pid(unsafe { GetForegroundWindow() }) == pid
+        });
     }
     pid != 0 && (window_pid(unsafe { GetForegroundWindow() }) == pid || fullscreen.is_some())
 }
@@ -498,7 +506,9 @@ mod switching_tests {
         remember_fullscreen_window(game.hwnd, false);
         remember_fullscreen_window(game.hwnd, true);
         assert_eq!(fullscreen_window_to_activate([launcher.hwnd, game.hwnd]), Some(game.hwnd));
-        assert!(use_windows_switcher(true));
+        // minimizado não está em tela cheia exclusiva: o seletor do Mac (o Alt+Tab não alterna mais WacOS/Windows)
+        assert!(!use_windows_switcher(true));
+        assert_eq!(EXCLUSIVE_WINDOW.load(Ordering::Relaxed), 0);
         assert_eq!(last_fullscreen_window(pid.wrapping_add(1)), None);
         let destroyed = game.hwnd;
         drop(game);
