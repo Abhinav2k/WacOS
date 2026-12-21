@@ -2567,8 +2567,19 @@ pub fn is_hidden(h: HWND) -> bool {
     true
 }
 /// traz todas as janelas para frente (ou abre)
+/// apps de conversa que "fecham" para a bandeja e aceitam várias instâncias: sem janela visível, o .exe de novo abre um
+/// segundo app ("já conectado"); a janela que já existe volta pelo ícone da bandeja (tray::abrir_pelo_icone)
+const SO_NA_BANDEJA: &[&str] = &["weixin.exe", "wechat.exe", "wechatappex.exe", "qq.exe", "tim.exe", "wxwork.exe", "dingtalk.exe", "feishu.exe", "lark.exe"];
+fn vive_na_bandeja(exe: &str) -> bool {
+    let e = exe.trim_matches('"').to_lowercase();
+    let nome = e.rsplit(['\\', '/']).next().unwrap_or(&e);
+    SO_NA_BANDEJA.contains(&nome)
+}
 pub fn activate(a: &mut App) {
     if a.wins.is_empty() {
+        if vive_na_bandeja(&a.exe) && crate::tray::abrir_pelo_icone(&a.exe) {
+            return;
+        }
         launch(a, "");
         return;
     }

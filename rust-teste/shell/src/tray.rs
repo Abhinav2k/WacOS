@@ -692,6 +692,50 @@ fn retorno_no_explorador(hwnd: HWND, uid: u32) -> u32 {
         achado
     }
 }
+/// O clique no Dock num app que está só na bandeja (o WeChat, o QQ e outros "fechar = minimizar para a bandeja": o processo
+/// roda, mas sem nenhuma janela visível). Antes o Dock abria o .exe de novo; o QQ NT e o WeChat 4 aceitam várias
+/// instâncias, então abria um segundo app que avisava "já conectado". Agora o clique vai ao ícone da bandeja do próprio
+/// processo, como o clique no ícone da barra de menus, e a janela que já existe volta. `exe`: o caminho do app (ou só o
+/// nome do .exe). true = havia um ícone desse processo e ele recebeu o clique.
+pub fn abrir_pelo_icone(exe: &str) -> bool {
+    let alvo = exe.trim().trim_matches('"').replace('/', "\\").to_lowercase();
+    if alvo.is_empty() {
+        return false;
+    }
+    let nome = |p: &str| p.rsplit('\\').next().unwrap_or(p).to_string();
+    let alvo_nome = nome(&alvo);
+    let mut por_nome: Option<usize> = None;
+    let mut achado: Option<usize> = None;
+    for (i, c) in s().icons.iter().enumerate() {
+        if c.hidden || !unsafe { IsWindow(c.hwnd).as_bool() } {
+            continue;
+        }
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(c.hwnd, Some(&mut pid)) };
+        if pid == 0 {
+            continue;
+        }
+        let dono = crate::apps::exe_of_pid(pid).to_lowercase();
+        if dono.is_empty() || dono.ends_with("\\explorer.exe") {
+            continue;
+        }
+        if dono == alvo {
+            achado = Some(i);
+            break;
+        }
+        if por_nome.is_none() && nome(&dono) == alvo_nome {
+            por_nome = Some(i);
+        }
+    }
+    let Some(i) = achado.or(por_nome) else { return false };
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+    }
+    log!("dock: {} só na bandeja; abrindo pelo ícone dela (sem abrir outra instância)", alvo_nome);
+    click(i, WM_LBUTTONUP, p);
+    true
+}
 pub fn click(i: usize, button: u32, p: POINT) {
     let Some(c) = s().icons.get(i).cloned() else { return };
     unsafe {
