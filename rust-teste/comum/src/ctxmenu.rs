@@ -2068,7 +2068,27 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
             rt.FillRectangle(&rf(0.0, r.top, ww, r.top + sc), &white);
             white.SetOpacity(1.0);
         } else if hot && !m.disabled {
+            // o destaque do primeiro/último item encostado no canto do cartão: o canto dele (hot_r) é menor que o do
+            // cartão (card_r) e ficava para fora da curva do menu ("突出来了", 21/12). Recortado pelo cartão
+            let card = rr(rf(0.0, 0.0, l.mw, l.mh), card_r() * l.scale, card_r() * l.scale);
+            let clip = rt.GetFactory().ok().and_then(|f| f.CreateRoundedRectangleGeometry(&card).ok());
+            if let Some(g) = &clip {
+                let lp = D2D1_LAYER_PARAMETERS {
+                    contentBounds: rf(-1e7, -1e7, 1e7, 1e7),
+                    geometricMask: std::mem::ManuallyDrop::new(g.cast().ok()),
+                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    maskTransform: mat::ident(),
+                    opacity: 1.0,
+                    opacityBrush: std::mem::ManuallyDrop::new(None),
+                    layerOptions: D2D1_LAYER_OPTIONS_NONE,
+                };
+                rt.PushLayer(&lp, None);
+                drop(std::mem::ManuallyDrop::into_inner(lp.geometricMask)); // a camada guarda a dela
+            }
             rt.FillRoundedRectangle(&rr(rf(inset() * sc, r.top, ww - inset() * sc, r.bottom), hot_r() * sc, hot_r() * sc), &accent);
+            if clip.is_some() {
+                rt.PopLayer();
+            }
         }
         let fg = if m.disabled {
             &dim
