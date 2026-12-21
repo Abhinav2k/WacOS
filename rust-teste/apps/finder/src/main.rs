@@ -1494,6 +1494,8 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             let mut ps = PAINTSTRUCT::default();
             BeginPaint(h, &mut ps);
             let mut more = step_scroll();
+            // as molas de rolagem (barra lateral, lista, galeria, Quick Look) no ritmo da tela, não do timer
+            more |= comum::liquido::rolagem_no_quadro();
             s().thumb_fading = false;
             paint();
             more |= s().thumb_fading;

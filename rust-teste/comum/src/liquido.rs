@@ -1628,7 +1628,9 @@ pub fn rolando(campo: &f32) -> bool {
     let p = campo as *const f32 as *mut f32;
     ROLANDO.with(|r| r.borrow().0.iter().any(|e| e.campo == p))
 }
-unsafe extern "system" fn tique_rolagem(_: windows::Win32::Foundation::HWND, _: u32, id: usize, _: u32) {
+/// Um passo das rolagens desta thread (a mola de cada campo, com o dt de verdade). true = alguma ainda anda.
+/// Os campos são válidos até `esquecer_rolagem` (o contrato de `rolar_campo`), como no timer de antes.
+unsafe fn passo_rolagens() -> bool {
     ROLANDO.with(|r| {
         let mut r = r.borrow_mut();
         r.0.retain_mut(|e| {
@@ -1658,11 +1660,28 @@ unsafe extern "system" fn tique_rolagem(_: windows::Win32::Foundation::HWND, _: 
             let _ = windows::Win32::Graphics::Gdi::InvalidateRect(windows::Win32::Foundation::HWND(e.janela as *mut _), None, false);
             mexe || e.roda_em.elapsed().as_secs_f32() <= 0.12
         });
-        if r.0.is_empty() {
-            let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(None, id);
-            r.1 = 0;
-        }
-    });
+        !r.0.is_empty()
+    })
+}
+unsafe extern "system" fn tique_rolagem(_: windows::Win32::Foundation::HWND, _: u32, id: usize, _: u32) {
+    if !passo_rolagens() {
+        ROLANDO.with(|r| {
+            let mut r = r.borrow_mut();
+            if r.0.is_empty() && r.1 == id {
+                let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(None, id);
+                r.1 = 0;
+            }
+        });
+    }
+}
+/// A rolagem no ritmo da tela: chame no começo do WM_PAINT e peça o próximo quadro enquanto devolver true. O timer
+/// de QUADRO_MS anda fora de fase com a tela: o EndDraw/Present espera a atualização, e o tique que chegava tarde no
+/// quadro deixava pouco tempo para pintar; o quadro era perdido e o seguinte pulava o dobro (a barra lateral do
+/// Finder "travando": no vídeo de 21/12, deslocamentos de +21 +0 +30 +0 +43 px por quadro). Dando o passo no próprio
+/// quadro, cada pintura sai logo depois da atualização da tela, com a mola no tempo certo. O timer continua como
+/// reserva (janela coberta, quadro que não espera a tela).
+pub fn rolagem_no_quadro() -> bool {
+    unsafe { passo_rolagens() }
 }
 /// o campo vai deixar de existir (um menu fechando): a rolagem dele para de escrever nele
 pub fn esquecer_rolagem(campo: *const f32) {
