@@ -659,6 +659,33 @@ pub(crate) fn raio_janela(h: HWND) -> f32 {
 }
 /// Foto da janela no retângulo `vis` (tela), com os botões e o título, numa camada nova (ainda sem movimento).
 /// bar: cor da barra a usar (a segunda foto, da janela escondida, vem com a barra preta); a == 0: lê da foto
+/// A tela de agora em `r`, no tamanho da foto (BGRA). Só serve se o tamanho bater com o da foto
+fn tela_em(r: RECT, fw: u32, fh: u32) -> Option<Vec<u8>> {
+    let (w, hh) = (r.right - r.left, r.bottom - r.top);
+    if w != fw as i32 || hh != fh as i32 || !(4..=16384).contains(&w) || !(4..=16384).contains(&hh) {
+        return None;
+    }
+    unsafe {
+        let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -hh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+        let sdc = GetDC(None);
+        let mdc = CreateCompatibleDC(sdc);
+        let mut bits = std::ptr::null_mut();
+        let mut px = None;
+        if let Ok(bm) = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            let old = SelectObject(mdc, bm);
+            let ok = BitBlt(mdc, 0, 0, w, hh, sdc, r.left, r.top, SRCCOPY | CAPTUREBLT).is_ok();
+            let _ = GdiFlush();
+            SelectObject(mdc, old);
+            if ok {
+                px = Some(std::slice::from_raw_parts(bits as *const u8, w as usize * hh as usize * 4).to_vec());
+            }
+            let _ = DeleteObject(bm);
+        }
+        let _ = DeleteDC(mdc);
+        ReleaseDC(None, sdc);
+        px
+    }
+}
 fn make_layer(l: &mut Layer, h: HWND, vis: RECT, flags: i32, w: &mut u32, hh: &mut u32, bar: &mut Cor, keep: Option<&mut Vec<u8>>) -> bool {
     let Some(dev) = ui::comp() else { return false };
     let wr = win_rect(h);
@@ -689,13 +716,33 @@ fn make_layer(l: &mut Layer, h: HWND, vis: RECT, flags: i32, w: &mut u32, hh: &m
     {
         // Electron/Chromium entregam a foto com partes transparentes: opaca, menos nos cantos arredondados
         let rad = if zoomed { 0 } else { (13.0 * dpi / 96.0) as u32 };
+        // janela de vidro (fundo desfocado do DWM): a parte translúcida vem preta na foto e o fechar mostrava uma
+        // sombra preta. Por baixo dela vai a tela de agora, onde a própria janela ainda aparece com o vidro
+        let mut translucido = 0usize;
+        let mut i = 3;
+        while i < px.len() {
+            if px[i] < 250 {
+                translucido += 1;
+            }
+            i += 4 * 61;
+        }
+        let tela = if translucido * 61 * 50 > px.len() / 4 { tela_em(vis, fw, fh) } else { None };
         for y in 0..fh {
             let edge_y = y < rad || y + rad >= fh;
             for x in 0..fw {
                 if edge_y && (x < rad || x + rad >= fw) {
                     continue;
                 }
-                px[((y * fw + x) * 4 + 3) as usize] = 255;
+                let i = ((y * fw + x) * 4) as usize;
+                if let Some(t) = &tela {
+                    let a = px[i + 3] as u32;
+                    if a < 255 {
+                        for c in 0..3 {
+                            px[i + c] = (px[i + c] as u32 + t[i + c] as u32 * (255 - a) / 255).min(255) as u8;
+                        }
+                    }
+                }
+                px[i + 3] = 255;
             }
         }
     }

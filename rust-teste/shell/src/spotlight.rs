@@ -96,6 +96,7 @@ struct BackdropKey {
     fg: [u32; 2],
 }
 
+static QUADRO_ADIADO: AtomicBool = AtomicBool::new(false);
 static COMMIT_PENDENTE: AtomicBool = AtomicBool::new(false);
 static COMMIT_AT: Global<f64> = Global::new(0.0);
 static LAST_GLASS_PAINT: Global<f64> = Global::new(0.0);
@@ -4474,6 +4475,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
         }
         WM_SP_COMMIT => {
             COMMIT_PENDENTE.store(false, Ordering::Release);
+            // o quadro que esperava o vidro sai agora, e não só no próximo tique: na rolagem, esperar o tique seguinte
+            // deixava os quadros com 4, 8 e 12 ms misturados e a lista andava aos trancos
+            if QUADRO_ADIADO.swap(false, Ordering::AcqRel) && st.frame_active {
+                let _ = PostMessageW(h, WM_SP_FRAME, WPARAM(0), LPARAM(0));
+            }
             return LRESULT(0);
         }
         WM_SP_FRAME => {
@@ -4486,6 +4492,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, mut l: LPARAM) -> LR
             if st.glass && st.no_vidro && st.open {
                 let now = anim::now();
                 if COMMIT_PENDENTE.load(Ordering::Acquire) && now - *COMMIT_AT.get() < 80.0 {
+                    QUADRO_ADIADO.store(true, Ordering::Release);
                     return LRESULT(0);
                 }
                 if now - *LAST_GLASS_PAINT.get() < mon_period_ms(h) - 1.5 {
