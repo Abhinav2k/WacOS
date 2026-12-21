@@ -1716,6 +1716,11 @@ fn end_session() {
             let _ = ShowWindow(o.h, SW_HIDE);
         }
     }
+    // a foto congelada também na GPU: cada camada guardava a tela inteira (≈15 MB por monitor de 2560×1440) depois da
+    // captura, e a última foto da tela ficava na memória do residente; a próxima captura a sobe de novo (upload)
+    for o in a().ov.iter_mut() {
+        o.bmp = None;
+    }
     s.wins.clear();
     s.drag = Drag::None;
     s.shot = Shot::default(); // a foto congelada da tela (~20 MB) não fica na memória do residente

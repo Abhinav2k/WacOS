@@ -1608,7 +1608,7 @@ fn load_wallpapers() {
                 use std::hash::{BuildHasher, RandomState};
                 let seed = RandomState::new().hash_one((m.h.0 as usize, std::time::Instant::now()));
                 let center = reveal_center(ww, hh, seed);
-                if SetTimer(m.h, REVEAL_TIMER, 16, None) != 0 {
+                if SetTimer(m.h, REVEAL_TIMER, comum::liquido::QUADRO_MS, None) != 0 {
                     log!("mesa: revelação circular ({ww}x{hh}, centro {},{}, aa={})", center.0, center.1, !from_px.is_empty());
                     m.wall_id.clear();
                     m.wall_px = None;

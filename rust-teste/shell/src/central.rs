@@ -3871,6 +3871,10 @@ struct Gal {
     tf: Option<[IDWriteTextFormat; 5]>,
 }
 static GAL: Global<Option<Gal>> = Global::new(None);
+thread_local! {
+    /// o relógio da rolagem com inércia da galeria
+    static GAL_REL: std::cell::RefCell<comum::liquido::Relogio> = std::cell::RefCell::new(comum::liquido::Relogio::default());
+}
 fn gal() -> &'static mut Gal {
     GAL.get().get_or_insert_with(|| Gal { w: HWND::default(), back: HWND::default(), press_item: -1, press_pt: pt(0.0, 0.0), dragging: false, s: ui::GpuSurface::default(), glass: false, open: false, cat: String::new(), query: String::new(), scroll: 0.0, scroll_m: anim::MomentumScroll::new(), content_h: 0.0, hits: Vec::new(), cats: Vec::new(), tf: None })
 }
@@ -4140,12 +4144,16 @@ unsafe extern "system" fn gal_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 g.scroll = g.scroll_m.pos();
                 gal_paint();
             } else {
-                let _ = SetTimer(h, 0x4741, 16, None);
+                GAL_REL.with(|r| r.borrow_mut().parar());
+                let _ = SetTimer(h, 0x4741, comum::liquido::QUADRO_MS, None);
             }
             return LRESULT(0);
         }
         WM_TIMER if wp.0 == 0x4741 => {
-            let moving = g.scroll_m.step(0.016);
+            // o tempo de verdade desde o último tique: com 0,016 fixo a rolagem andava na velocidade dos tiques do timer
+            // (15,6 ou 31 ms conforme a resolução do sistema), não do relógio
+            let dt = GAL_REL.with(|r| r.borrow_mut().dt());
+            let moving = g.scroll_m.step(dt);
             g.scroll = g.scroll_m.pos();
             gal_paint();
             if !moving {
