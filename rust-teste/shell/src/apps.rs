@@ -1518,6 +1518,7 @@ pub fn restore_icon(name: &str, exe: &str) {
 /// o ícone mudou: todo mundo relê
 pub fn reload_icons() {
     ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    ICONES_FALHAS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     for a in list().iter_mut() {
         a.icon.clear();
         a.iw = 0;
@@ -1645,6 +1646,52 @@ pub(crate) fn launcher_icon_path(name: &str, legacy_exe: &str, icon_exe: &str) -
 /// cada quadro até os ícones serem recarregados
 static ICONES_LENDO: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 static ICONES_TENTADOS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// issue #1089: as leituras que falharam (id|px, tentativas, quando pode tentar de novo). Antes a primeira falha ia
+/// direto para ICONES_TENTADOS e o ícone ficava vazio a sessão inteira (o Weixin fixo e apps abertos no login, com o
+/// disco ocupado logo depois da atualização). Agora tenta de novo com espera crescente e só desiste depois de
+/// ICONES_MAX_TENTATIVAS
+static ICONES_FALHAS: std::sync::Mutex<Vec<(String, u32, u32)>> = std::sync::Mutex::new(Vec::new());
+const ICONES_MAX_TENTATIVAS: u32 = 6;
+/// uma leitura do ícone `chave` não achou nada: agenda outra (1,5 s, 3 s, 6 s...) e, na hora, faz o Dock e os outros
+/// pedirem o ícone de novo; depois de ICONES_MAX_TENTATIVAS desiste até os ícones serem recarregados
+fn icone_falhou(chave: String, id: String) {
+    let agora = unsafe { GetTickCount() };
+    let mut f = ICONES_FALHAS.lock().unwrap_or_else(|e| e.into_inner());
+    let n = match f.iter_mut().find(|x| x.0 == chave) {
+        Some(x) => {
+            x.1 += 1;
+            x.1
+        }
+        None => {
+            f.push((chave.clone(), 1, 0));
+            1
+        }
+    };
+    if n >= ICONES_MAX_TENTATIVAS {
+        f.retain(|x| x.0 != chave);
+        drop(f);
+        ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).push(chave);
+        return;
+    }
+    let espera = 1500u32 << (n - 1).min(5);
+    if let Some(x) = f.iter_mut().find(|x| x.0 == chave) {
+        x.2 = agora.wrapping_add(espera);
+    }
+    drop(f);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(espera as u64 + 50));
+        shell::na_interface(Box::new(move || {
+            crate::dock::icone_chegou(&id); // tira o vazio do cache e redesenha: o Dock chama ensure_icon de novo
+            seletor::icons_changed();
+            launchpad::icons_changed();
+        }));
+    });
+}
+/// a leitura de `chave` falhou há pouco e ainda está esperando a próxima tentativa
+fn icone_esperando(chave: &str) -> bool {
+    let agora = unsafe { GetTickCount() };
+    ICONES_FALHAS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|x| x.0 == chave && (x.2.wrapping_sub(agora) as i32) > 0)
+}
 /// O ícone do app com pelo menos `px`. A leitura (PNG do pacote, recurso do .exe por LoadLibraryEx/SHDefExtractIcon,
 /// IShellItemImageFactory, a propriedade da janela) roda numa thread: com o disco do app ocupado ela levava segundos e
 /// segurava a thread da interface (18/12: 2 s numa abertura, com uma cópia grande no F:). Enquanto isso fica o ícone
@@ -1678,7 +1725,7 @@ pub fn ensure_icon(a: &mut App, px: i32) {
         return;
     }
     let chave = format!("{}|{px}", a.id);
-    if ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).contains(&chave) {
+    if ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).contains(&chave) || icone_esperando(&chave) {
         return;
     }
     {
@@ -1696,22 +1743,33 @@ pub fn ensure_icon(a: &mut App, px: i32) {
         ensure_icon_agora(&mut copia, px);
         shell::na_interface(Box::new(move || {
             ICONES_LENDO.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| *k != chave);
-            ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).push(chave);
             if copia.icon.is_empty() {
                 // a thread não achou: tenta uma vez aqui, como antes (alguns ícones só saem na thread da interface:
                 // a propriedade da janela, o ícone do app da Store)
+                let mut achou = false;
                 if let Some(x) = list().iter_mut().find(|x| x.id == copia.id && x.icon.is_empty()) {
                     ensure_icon_agora(x, px);
                     if !x.icon.is_empty() {
+                        achou = true;
                         let id = x.id.clone();
                         crate::dock::icone_chegou(&id);
                         seletor::icons_changed();
                         launchpad::icons_changed();
                         notificacoes::icons_changed();
                     }
+                } else if list().iter().any(|x| x.id == copia.id && !x.icon.is_empty()) {
+                    achou = true; // outro caminho já leu
+                }
+                if achou {
+                    ICONES_FALHAS.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| x.0 != chave);
+                    ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).push(chave);
+                } else {
+                    icone_falhou(chave, copia.id.clone());
                 }
                 return;
             }
+            ICONES_FALHAS.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| x.0 != chave);
+            ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).push(chave);
             let mut mudou = false;
             for x in list().iter_mut().filter(|x| x.id == copia.id) {
                 if x.icon.is_empty() || copia.mac || copia.iw.max(copia.ih) > x.iw.max(x.ih) {
