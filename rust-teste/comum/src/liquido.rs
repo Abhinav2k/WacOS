@@ -1282,6 +1282,27 @@ impl Vidro {
         let m = &self.material;
         expandir(self.bounds(), m.shadow_radius * 2.0 + m.shadow_y.abs() + 3.0 + self.fuse * 0.3)
     }
+    /// A sombra de fora só até onde ela cabe em `area` (a janela que recebe o desenho, em pontos). O shader pinta a
+    /// sombra em todo pixel fora da forma (`cov < 1`): numa peça do tamanho da janela (Spotlight, alertas, painéis) ou
+    /// encostada na borda durante uma mola, a sombra não tinha para onde se espalhar e enchia os cantos entre o canto
+    /// redondo e a borda reta da janela, cortada reta: o "retângulo escuro" de cantos retos em volta do vidro
+    /// (issues #997 e #1052). Agora a sombra encolhe junto com a folga que sobra até a borda; sem folga, não há sombra.
+    pub fn sombra_que_cabe(mut self, area: RectF) -> Self {
+        let b = self.bounds();
+        let m = &mut self.material;
+        let precisa = m.shadow_radius * 2.0 + m.shadow_y.abs();
+        if m.shadow <= 0.0 || precisa <= 0.0 {
+            return self;
+        }
+        let folga = (b.left - area.left).min(b.top - area.top).min(area.right - b.right).min(area.bottom - b.bottom);
+        let f = (folga / precisa).clamp(0.0, 1.0);
+        if f < 1.0 {
+            m.shadow *= f;
+            m.shadow_radius *= f;
+            m.shadow_y *= f;
+        }
+        self
+    }
 }
 
 /// Os números de um vidro para o shader (GlassInst + GShapeInst do rust-glass), em pixels. Layout = o cbuffer do
@@ -1537,6 +1558,26 @@ pub fn material_popup(t: f32) -> Material {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sombra_some_sem_folga_e_fica_inteira_com_folga() {
+        let rf = |left: f32, top: f32, right: f32, bottom: f32| RectF { left, top, right, bottom };
+        let v = Vidro::new(rf(0.0, 0.0, 200.0, 100.0), Corner::Radius(20.0), Material::THICK);
+        // a peça do tamanho da janela: nenhuma sombra (antes enchia os cantos retos da janela)
+        let s0 = v.sombra_que_cabe(rf(0.0, 0.0, 200.0, 100.0));
+        assert_eq!(s0.material.shadow, 0.0);
+        // folga de sobra: a sombra fica como estava
+        let m = v.material;
+        let longe = m.shadow_radius * 2.0 + m.shadow_y.abs() + 10.0;
+        let s1 = v.sombra_que_cabe(rf(-longe, -longe, 200.0 + longe, 100.0 + longe));
+        assert_eq!(s1.material.shadow, m.shadow);
+        assert_eq!(s1.material.shadow_radius, m.shadow_radius);
+        // meia folga: a sombra encolhe e cabe
+        let meio = (m.shadow_radius * 2.0 + m.shadow_y.abs()) / 2.0;
+        let s2 = v.sombra_que_cabe(rf(-meio, -meio, 200.0 + meio, 100.0 + meio));
+        assert!(s2.material.shadow > 0.0 && s2.material.shadow < m.shadow);
+        assert!(s2.material.shadow_radius * 2.0 + s2.material.shadow_y.abs() <= meio + 1e-3);
+    }
 
     #[test]
     fn primeiro_passo_pula() {
