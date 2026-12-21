@@ -1658,6 +1658,13 @@ pub mod rg {
                 c.ritmo_cheio();
             }
         }
+        // uma janela que está no fundo montado sumiu (escondida para a animação de fechar, fechada): ela não manda
+        // quadro novo, e a montagem só refazia o fundo com um quadro novo de alguém. O último quadro dela ficava no
+        // vidro (o reflexo da janela fechada nos widgets da mesa) até outra coisa mexer. Agora o fundo é refeito já
+        if (ev == EVENT_OBJECT_HIDE || ev == EVENT_OBJECT_DESTROY) && rg().caps.iter().any(|c| c.h == h.0 as isize) {
+            CAP_DIRTY.store(true, Ordering::SeqCst);
+            ALL_DIRTY.store(true, Ordering::SeqCst);
+        }
         post_frame(0);
     }
 
