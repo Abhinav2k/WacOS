@@ -653,9 +653,25 @@ unsafe fn draw_chrome(dc: &ID2D1DeviceContext, h: HWND, w: u32, px: &[u8], flags
 pub(crate) fn canto_na_maximizada() -> bool {
     shell::setting("cantos_dwm", "0") == "1" && shell::setting("cantos_maximizada", "1") != "0" && comum::cantos_dwm::instalado()
 }
-/// o raio que o DWM dá às janelas (o mesmo de comum::cantos_dwm::raio_do_tema), em pixels
+/// O raio de verdade dos cantos da janela `h`, em pixels: a foto das animações (fechar, ampliar, gênio) usa o mesmo, senão
+/// os cantos trocam de tamanho na hora em que a foto entra no lugar da janela (fechando, a janela "voltava aos cantos do
+/// sistema" antes de sumir). Antes era sempre 16/12 pt (e 12 pt no recorte da foto), com ou sem os cantos do DWM:
+/// - os apps do WacOS desenham o próprio canto no Tahoe/Golden Gate (comum::tahoe::window_r: 26 / 16 pt);
+/// - com os cantos do DWM (cantos_dwm, o WacOSCantos instalado): o raio do tema (comum::cantos_dwm::raio_do_tema);
+/// - sem eles: o canto do Windows 11 (8 pt).
 pub(crate) fn raio_janela(h: HWND) -> f32 {
-    (if liquid::on() { 16.0 } else { 12.0 }) * dpi_of(h) / 96.0
+    let dpi = dpi_of(h) / 96.0;
+    let exe = crate::apps::exe_of_window(h).to_lowercase();
+    let nome = exe.rsplit('\\').next().unwrap_or("");
+    if liquid::on() && nome.starts_with("wacos") {
+        return comum::tahoe::window_r(liquid::golden()) * dpi;
+    }
+    let pt = if shell::setting("cantos_dwm", "0") == "1" && comum::cantos_dwm::instalado() {
+        if liquid::on() { 16.0 } else { 12.0 }
+    } else {
+        8.0
+    };
+    pt * dpi
 }
 /// Foto da janela no retângulo `vis` (tela), com os botões e o título, numa camada nova (ainda sem movimento).
 /// bar: cor da barra a usar (a segunda foto, da janela escondida, vem com a barra preta); a == 0: lê da foto
@@ -665,7 +681,8 @@ fn make_layer(l: &mut Layer, h: HWND, vis: RECT, flags: i32, w: &mut u32, hh: &m
     let src = RECT { left: vis.left - wr.left, top: vis.top - wr.top, right: vis.right - wr.left, bottom: vis.bottom - wr.top };
     let dpi = dpi_of(h);
     let zoomed = unsafe { IsZoomed(h).as_bool() } && !canto_na_maximizada();
-    let Some((mut px, fw, fh)) = fotojanela::window(h, src, if zoomed { 0.0 } else { 12.0 * dpi / 96.0 }) else { return false };
+    let raio = if zoomed { 0.0 } else { raio_janela(h) };
+    let Some((mut px, fw, fh)) = fotojanela::window(h, src, raio) else { return false };
     if fw == 0 || fh == 0 {
         return false;
     }
@@ -688,7 +705,7 @@ fn make_layer(l: &mut Layer, h: HWND, vis: RECT, flags: i32, w: &mut u32, hh: &m
     }
     {
         // Electron/Chromium entregam a foto com partes transparentes: opaca, menos nos cantos arredondados
-        let rad = if zoomed { 0 } else { (13.0 * dpi / 96.0) as u32 };
+        let rad = if zoomed { 0 } else { raio.ceil() as u32 + 1 };
         for y in 0..fh {
             let edge_y = y < rad || y + rad >= fh;
             for x in 0..fw {
