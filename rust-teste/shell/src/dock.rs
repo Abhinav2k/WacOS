@@ -2007,7 +2007,9 @@ fn want_hidden() -> bool {
         d().cover_at = now;
         d().covered = window_over_dock();
     }
-    (!d().smart || d().covered) && !near_edge && d().press < 0 && d().ext_x < 0.0
+    // a prévia das janelas aberta com o ponteiro em cima: o Dock fica (no vídeo de 21/12 ele se escondia com a janela
+    // que o cobria e a prévia ficava sozinha no meio da tela)
+    (!d().smart || d().covered) && !near_edge && d().press < 0 && d().ext_x < 0.0 && !crate::previa::sob_ponteiro()
 }
 fn bounce_animating(nw: f64) -> bool {
     let launch_anim = shell::setting("animar_abertura", "1") == "1";
@@ -4560,6 +4562,9 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             }
             if st.autohide {
                 st.hidden = want_hidden();
+                if st.hidden && crate::previa::aberta() {
+                    crate::previa::esconde(); // o Dock se escondendo leva a prévia junto
+                }
                 if anim::reduce_motion() {
                     st.reveal = if st.hidden { 0.0 } else { 1.0 }; // Reduzir movimento: aparece e some sem deslizar
                     st.reveal_spring.snap(st.reveal);
@@ -5185,6 +5190,7 @@ fn set_fullscreen_v(on: bool) {
                 crate::neve::dock_solta();
                 crate::previa::solta();
             }
+            crate::previa::esconde(); // o Dock some na tela cheia: a prévia não fica sozinha (mesmo com o ponteiro nela)
             let _ = ShowWindow(st.icons, SW_HIDE);
             let _ = ShowWindow(st.back, SW_HIDE);
             if !st.thumb_wnd.0.is_null() {
