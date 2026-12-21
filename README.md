@@ -53,9 +53,6 @@ every Windows box and SF Symbols in every app. Safari is coming in a later build
 To switch back to Windows, uninstall from **Settings > Apps > Installed apps > WacOS** (or open `WacOSSetup.exe`
 again). Quit anytime with `Ctrl+Alt+Shift+F12`; `Ctrl+Alt+Shift+F11` is the emergency exit that brings Explorer back.
 
-If the cursor stutters over the desktop in Tahoe or Golden Gate, turn off **Real Glass (refraction)** in System
-Settings, or turn off AMD FreeSync for `WacOSShell.exe` only ([#425](https://github.com/renzyxreal/WacOS/issues/425)).
-
 ## Is it safe?
 
 The full source is in this repository, there's no telemetry or account, and it installs for your user only, with no
