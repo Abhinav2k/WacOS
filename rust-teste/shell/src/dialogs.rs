@@ -353,22 +353,28 @@ unsafe extern "system" fn veil_timer(_: HWND, _: u32, _: usize, _: u32) {
         u.veil_timer = 0;
     }
 }
+fn known_folder_priority(id: &GUID, category: KF_CATEGORY) -> u8 {
+    // As variantes Local* usam o caminho antigo mesmo quando a pasta foi redirecionada.
+    let current_user_folder = [FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads,
+        FOLDERID_Pictures, FOLDERID_Music, FOLDERID_Videos, FOLDERID_Favorites].contains(id);
+    u8::from(category == KF_CATEGORY_PERUSER) + 2 * u8::from(current_user_folder)
+}
 /// pastas especiais pelo nome que a barra de endereço mostra ("Área de Trabalho", "Bibliotecas\Documentos"): nome →
 /// caminho de todas as pastas conhecidas do Windows que têm caminho, montado uma vez (issue #15)
 fn known_folder_by_name(name: &str) -> String {
-    static MAPA: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static MAPA: OnceLock<HashMap<String, (u8, String)>> = OnceLock::new();
     let m = MAPA.get_or_init(|| {
-        let mut by: HashMap<String, String> = HashMap::new();
+        let mut by: HashMap<String, (u8, String)> = HashMap::new();
         unsafe {
             let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
             if let Ok(km) = CoCreateInstance::<_, IKnownFolderManager>(&KnownFolderManager, None, CLSCTX_INPROC_SERVER) {
                 let mut ids: *mut GUID = std::ptr::null_mut();
                 let mut n = 0u32;
                 if km.GetFolderIds(&mut ids, &mut n).is_ok() && !ids.is_null() {
-                    let perfil = std::env::var("USERPROFILE").unwrap_or_default().to_lowercase();
-                    let do_usuario = |p: &str| !perfil.is_empty() && p.to_lowercase().starts_with(&perfil);
                     for i in 0..n as usize {
-                        let Ok(kf) = km.GetFolder(&*ids.add(i)) else { continue };
+                        let id = &*ids.add(i);
+                        let Ok(kf) = km.GetFolder(id) else { continue };
+                        let priority = known_folder_priority(id, kf.GetCategory().unwrap_or(KF_CATEGORY_FIXED));
                         let Ok(pp) = kf.GetPath(0) else { continue };
                         let path = from_w(pp.as_wide());
                         CoTaskMemFree(Some(pp.0 as *const _));
@@ -389,10 +395,11 @@ fn known_folder_by_name(name: &str) -> String {
                             nomes.push(d);
                         }
                         for n_ in nomes {
-                            // o mesmo nome em duas (a Mesa do usuário e a pública): fica a do usuário
-                            let e = by.entry(n_.to_lowercase()).or_insert_with(|| path.clone());
-                            if !do_usuario(e) && do_usuario(&path) {
-                                *e = path.clone();
+                            // A pasta registrada do usuário ganha da variante Local* e da pública,
+                            // inclusive em outro disco. Estar sob USERPROFILE não prova que ela é a atual.
+                            let e = by.entry(n_.to_lowercase()).or_insert_with(|| (priority, path.clone()));
+                            if priority > e.0 {
+                                *e = (priority, path.clone());
                             }
                         }
                     }
@@ -405,7 +412,7 @@ fn known_folder_by_name(name: &str) -> String {
         }
         by
     });
-    m.get(&name.to_lowercase()).cloned().unwrap_or_default()
+    m.get(&name.to_lowercase()).map(|(_, path)| path.clone()).unwrap_or_default()
 }
 /// pasta onde a original está: a barra de endereço tem "Endereço: C:\..."; `por_nome`: só veio o nome (pasta especial)
 fn current_folder(dlg: HWND, por_nome: Option<&mut bool>) -> String {
@@ -682,6 +689,7 @@ fn navigate_original_dir(dlg: HWND, edit: HWND, dir: &str) -> bool {
     ja_nela
 }
 fn finish(r: &Request, paths: &[String], ty: i32) {
+    let started = std::time::Instant::now();
     let dlg = hw(r.dlg);
     unsafe {
         if !IsWindow(dlg).as_bool() {
@@ -823,6 +831,7 @@ fn finish(r: &Request, paths: &[String], ty: i32) {
     if !unsafe { IsWindow(dlg).as_bool() } {
         return;
     }
+    log!("  resultado preparado para a original em {} ms", started.elapsed().as_millis());
     post_ok(dlg);
     // a original (fora da tela) pode abrir uma pergunta depois do OK ("já existe, substituir?"): caixas de mensagem viram
     // o alerta do Mac; qualquer outra vem para o meio da tela, à frente (Firefox, issue #8)
@@ -1419,6 +1428,82 @@ pub fn stop() {
 #[cfg(test)]
 mod dialogs_tests {
     use super::*;
+
+    #[test]
+    fn canonical_user_folders_win_over_local_and_public_aliases() {
+        let local_desktop = GUID::from_u128(0x754ac886_df64_4cba_86b5_f7fbf4fbcef5);
+        assert!(known_folder_priority(&FOLDERID_Desktop, KF_CATEGORY_PERUSER)
+            > known_folder_priority(&local_desktop, KF_CATEGORY_PERUSER));
+        assert!(known_folder_priority(&local_desktop, KF_CATEGORY_PERUSER)
+            > known_folder_priority(&FOLDERID_PublicDesktop, KF_CATEGORY_COMMON));
+    }
+
+    #[test]
+    fn navigation_to_desktop_by_display_name_does_not_exhaust_timeout() {
+        unsafe extern "system" fn toolbar_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            DefWindowProcW(h, m, w, l)
+        }
+        unsafe {
+            let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let p = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None).unwrap();
+            let expected = from_w(p.as_wide());
+            CoTaskMemFree(Some(p.0 as *const _));
+            let item: IShellItem = SHCreateItemFromParsingName(pc(&wz(&expected)), None).unwrap();
+            let p = item.GetDisplayName(SIGDN_NORMALDISPLAY).unwrap();
+            let name = from_w(p.as_wide());
+            CoTaskMemFree(Some(p.0 as *const _));
+            // A barra só informa o nome traduzido. O pai não navega nem salva nada.
+            let instance = comum::windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap();
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(toolbar_proc),
+                hInstance: instance.into(),
+                lpszClassName: w!("ToolbarWindow32"),
+                ..Default::default()
+            };
+            let atom = RegisterClassW(&class);
+            let parent = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("Navigation test"),
+                WS_OVERLAPPED, 0, 0, 200, 200, None, None, instance, None).unwrap();
+            let toolbar = CreateWindowExW(WINDOW_EX_STYLE(0), w!("ToolbarWindow32"), pc(&wz(&format!("Address: {name}"))),
+                WS_CHILD, 0, 0, 100, 30, parent, None, instance, None).unwrap();
+            let _ = known_folder_by_name(&name);
+            let started = std::time::Instant::now();
+            let navigated = navigate_original_dir(parent, HWND::default(), &expected);
+            let elapsed = started.elapsed();
+            println!("navigation by display name completed in {elapsed:?}");
+            let _ = DestroyWindow(toolbar);
+            let _ = DestroyWindow(parent);
+            if atom != 0 {
+                let _ = UnregisterClassW(w!("ToolbarWindow32"), instance);
+            }
+            drop(item);
+            if ci.is_ok() {
+                CoUninitialize();
+            }
+            assert!(navigated);
+            assert!(elapsed < Duration::from_secs(2));
+        }
+    }
+
+    #[test]
+    fn redirected_desktop_uses_registered_known_folder_path() {
+        unsafe {
+            let p = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None).unwrap();
+            let expected = from_w(p.as_wide());
+            CoTaskMemFree(Some(p.0 as *const _));
+            let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let item: IShellItem = SHCreateItemFromParsingName(pc(&wz(&expected)), None).unwrap();
+            let p = item.GetDisplayName(SIGDN_NORMALDISPLAY).unwrap();
+            let name = from_w(p.as_wide());
+            CoTaskMemFree(Some(p.0 as *const _));
+            let actual = known_folder_by_name(&name);
+            println!("registered Desktop={expected:?}; dialog name lookup={actual:?}");
+            drop(item);
+            if ci.is_ok() {
+                CoUninitialize();
+            }
+            assert!(same_folder(&actual, &expected));
+        }
+    }
 
     #[test]
     fn file_view_control_types_accept_list_datagrid_and_table() {
