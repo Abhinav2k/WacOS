@@ -3653,6 +3653,8 @@ fn assenta() {
         s().vao_e = e;
         s().vao_d = d;
         let _ = SetWindowPos(s().bar, HWND_TOPMOST, q.left, q.top, q.right - q.left, q.bottom - q.top, SWP_NOACTIVATE);
+        // issue #1056: a barra vinha para cima da Ilha, que parava de receber o ponteiro e os cliques
+        crate::ilha::raise();
         let mut rg = HRGN::default();
         if d > e {
             rg = CreateRectRgn(0, 0, q.right - q.left, q.bottom - q.top);
@@ -4356,6 +4358,7 @@ fn revela(on: bool) {
             }
         }
     }
+    crate::ilha::raise(); // a Ilha fica acima da barra (issue #1056)
     shell::devolve_alheias(&alheias);
 }
 /// ponteiro no topo de um monitor com barra por ~120 ms: mostra; fora dela por ~400 ms: esconde
@@ -4460,6 +4463,7 @@ pub fn set_fullscreen(on: bool, mon: HMONITOR, janela: HWND) {
                 let _ = SetWindowPos(b, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
         }
+        crate::ilha::raise(); // a Ilha fica acima da barra (issue #1056)
         shell::devolve_alheias(&alheias);
     }
 }
@@ -4611,6 +4615,7 @@ pub fn displays() {
         if !baixo {
             let alheias = shell::alheias_no_topo();
             let _ = SetWindowPos(s().bar, HWND_TOPMOST, prim.1.left, prim.1.top, prim.1.right - prim.1.left, height_on(prim.0), SWP_NOACTIVATE);
+            crate::ilha::raise(); // a Ilha fica acima da barra (issue #1056)
             shell::devolve_alheias(&alheias);
         }
         // sobrando (monitor desligado): fecha
@@ -4640,6 +4645,9 @@ pub fn displays() {
             let r = others[i].1;
             let hide = escondida(*b, others[i].0);
             let _ = SetWindowPos(*b, HWND_TOPMOST, r.left, r.top, r.right - r.left, height_on(others[i].0), SWP_NOACTIVATE | if hide { SWP_HIDEWINDOW } else { SWP_SHOWWINDOW });
+        }
+        if !s().extras.is_empty() {
+            crate::ilha::raise(); // a Ilha pode estar no monitor de uma destas barras
         }
         if ocultar() {
             s().revelada = false;

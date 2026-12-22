@@ -10740,6 +10740,7 @@ pub fn raise() {
     unsafe {
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
+    vidro_segue(); // o fundo de vidro continua logo abaixo dela
 }
 /// a notificação na Ilha (no lugar do banner do canto); false = a Ilha está desligada
 /// `clique`: o que um clique na espiada faz (abrir o app da notificação)
