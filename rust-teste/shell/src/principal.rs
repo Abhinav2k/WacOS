@@ -2549,18 +2549,15 @@ fn ajustes_mudaram() {
     }
     {
         // issue #452: "as janelas não passam da barra de menus e do Dock" liga e desliga na hora, pelo Ajustes
-        static ULT_LIMITE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-        let agora = shell::setting("limitar_janelas", "1");
-        let mut ult = ULT_LIMITE.lock().unwrap();
-        if ult.as_ref().is_some_and(|a| *a != agora) {
-            if agora == "1" {
+        let ligado = shell::setting("limitar_janelas", "1") == "1";
+        if ligado != limites::active() {
+            if ligado {
                 crate::limites::start();
             } else {
                 crate::limites::stop();
             }
-            log!("limites: {} pelo Ajustes", if agora == "1" { "ligados" } else { "desligados" });
+            log!("limites: {} pelo Ajustes", if ligado { "ligados" } else { "desligados" });
         }
-        *ult = Some(agora);
     }
     // barra em todos os monitores, embaixo (issue #29) ou ocultando sozinha (issue #40): refaz as barras e o Dock
     let all = format!("{}:{}:{}", shell::setting("barra_todos_monitores", "1"), shell::setting("barra_omit", ""), shell::setting("dock_omit", ""));

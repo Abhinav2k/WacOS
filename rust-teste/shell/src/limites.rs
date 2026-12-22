@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
 use comum::windows::Win32::Graphics::Dwm::*;
-use comum::windows::Win32::Graphics::Gdi::{ClientToScreen, CreateRectRgn, GetMonitorInfoW, GetWindowRgnBox, MonitorFromRect, MonitorFromWindow, SetWindowRgn, HRGN, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL};
+use comum::windows::Win32::Graphics::Gdi::{ClientToScreen, CreateRectRgn, DeleteObject, EqualRgn, GetMonitorInfoW, GetWindowRgn, GetWindowRgnBox, MonitorFromRect, MonitorFromWindow, SetWindowRgn, HRGN, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL};
 use comum::windows::Win32::System::SystemInformation::GetTickCount;
 use comum::windows::Win32::UI::Accessibility::*;
 use comum::windows::Win32::UI::HiDpi::*;
@@ -30,8 +30,21 @@ static RECORTADAS: Mutex<Vec<(isize, RECT)>> = Mutex::new(Vec::new());
 unsafe fn tira_recorte(h: HWND) {
     let k = h.0 as isize;
     let mut l = RECORTADAS.lock().unwrap();
-    if l.iter().any(|(x, _)| *x == k) {
-        l.retain(|(x, _)| *x != k);
+    if let Some(i) = l.iter().position(|(x, _)| *x == k) {
+        let (_, rel) = l.swap_remove(i);
+        drop(l);
+        limpa_recorte(h, rel);
+    }
+}
+unsafe fn limpa_recorte(h: HWND, rel: RECT) {
+    // O HWND pode ter sido reutilizado ou o app pode ter trocado a região.
+    if RemovePropW(h, w!("ShellLimiteRecorte")).is_err() { return; }
+    let atual = CreateRectRgn(0, 0, 0, 0);
+    let nosso = CreateRectRgn(rel.left, rel.top, rel.right, rel.bottom);
+    let igual = GetWindowRgn(h, atual).0 != 0 && EqualRgn(atual, nosso).as_bool();
+    let _ = DeleteObject(atual);
+    let _ = DeleteObject(nosso);
+    if igual {
         let _ = SetWindowRgn(h, HRGN::default(), true);
     }
 }
@@ -118,12 +131,24 @@ fn candidate(h: HWND) -> bool {
         !shell::nossa(h) && !palco::estacionada(h) && GetPropW(h, w!("MacJanelaAmpliada")).is_invalid()
     }
 }
+fn same_slide(epoch: usize, active: usize, tid: u32, owner: u32, marker: usize) -> bool {
+    epoch & 1 != 0 && epoch == active && tid != 0 && tid == owner && marker == epoch
+}
 fn can_move(h: HWND, tid: u32, epoch: usize) -> bool {
     unsafe {
-        epoch & 1 != 0 && EPOCH.load(Ordering::Acquire) == epoch && tid != 0
-            && GetWindowThreadProcessId(h, None) == tid && IsWindowVisible(h).as_bool()
-            && !IsZoomed(h).as_bool() && !IsIconic(h).as_bool() && !in_move_size(h)
+        IsWindowVisible(h).as_bool() && !IsZoomed(h).as_bool() && !IsIconic(h).as_bool() && !in_move_size(h)
+            && same_slide(epoch, EPOCH.load(Ordering::Acquire), tid, GetWindowThreadProcessId(h, None), GetPropW(h, w!("ShellLimiteDeslize")).0 as usize)
     }
+}
+fn finish_slide(key: (isize, usize)) {
+    let mut sl = SLIDING.lock().unwrap();
+    let h = HWND(key.0 as *mut _);
+    unsafe {
+        if GetPropW(h, w!("ShellLimiteDeslize")).0 as usize == key.1 {
+            let _ = RemovePropW(h, w!("ShellLimiteDeslize"));
+        }
+    }
+    sl.retain(|x| *x != key);
 }
 fn slide_thread(h: isize, from: RECT, to: RECT, tid: u32, epoch: usize) {
     let hw = HWND(h as *mut _);
@@ -137,11 +162,11 @@ fn slide_thread(h: isize, from: RECT, to: RECT, tid: u32, epoch: usize) {
             let e = 1.0 - (1.0 - u).powi(3); // desacelera no fim
             let lerp = |a: i32, b: i32| (a as f64 + (b as f64 - a as f64) * e).round() as i32;
             // virou tela cheia sem borda no meio do caminho (o jogo tirou a barra e foi para o monitor inteiro): para
-            if !can_move(hw, tid, epoch) || sem_borda_cobrindo(hw) {
+            if sem_borda_cobrindo(hw) || !can_move(hw, tid, epoch) {
                 break;
             }
-            let (l, t, r, b) = (lerp(from.left, to.left), lerp(from.top, to.top), lerp(from.right, to.right), lerp(from.bottom, to.bottom));
-            let _ = SetWindowPos(hw, None, l, t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            let (l, t) = (lerp(from.left, to.left), lerp(from.top, to.top));
+            let _ = SetWindowPos(hw, None, l, t, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
             if u >= 1.0 {
                 break;
             }
@@ -222,6 +247,8 @@ fn clamp(h: HWND, na_hora: bool) {
             if na_hora || sl.len() >= 8 {
                 true
             } else {
+                // A propriedade some com a janela, mesmo se a mesma thread reutilizar o HWND.
+                if SetPropW(h, w!("ShellLimiteDeslize"), HANDLE(epoch as *mut _)).is_err() { return; }
                 sl.push(key);
                 false
             }
@@ -248,9 +275,9 @@ fn clamp(h: HWND, na_hora: bool) {
                 if !accepted && current() {
                     slide_thread(hv, wr, to, tid, epoch);
                 }
-                SLIDING.lock().unwrap().retain(|x| *x != key);
+                finish_slide(key);
             }).is_err() {
-                SLIDING.lock().unwrap().retain(|x| *x != key);
+                finish_slide(key);
             }
         }
         log!("limites: {} voltando para dentro do monitor{} (dx {dx}, dy {dy})", shell::class_name(h), if na_hora { " na hora" } else { "" });
@@ -276,6 +303,15 @@ fn keep_inside_monitor(start: i32, end: i32, min: i32, max: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{keep_inside_monitor, title_reachable, RECT};
+
+    #[test]
+    fn slide_stops_on_disable_restart_or_hwnd_reuse() {
+        assert!(super::same_slide(1, 1, 7, 7, 1));
+        assert!(!super::same_slide(1, 2, 7, 7, 1));
+        assert!(!super::same_slide(1, 3, 7, 7, 1));
+        assert!(!super::same_slide(1, 1, 7, 8, 1));
+        assert!(!super::same_slide(1, 1, 7, 7, 0));
+    }
 
     #[test]
     fn partially_offscreen_windows_keep_the_user_position() {
@@ -496,8 +532,11 @@ pub fn start() {
     }
     later(0, &[2500, 8000, 20000]); // ao ligar o PC os apps ainda estão abrindo e se ajeitando
 }
+pub fn active() -> bool {
+    EPOCH.load(Ordering::Acquire) & 1 != 0
+}
 pub fn stop() {
-    if EPOCH.load(Ordering::Acquire) & 1 != 0 { EPOCH.fetch_add(1, Ordering::AcqRel); }
+    if active() { EPOCH.fetch_add(1, Ordering::AcqRel); }
     let st = s();
     unsafe {
         if !st.hook_move.is_invalid() {
@@ -518,6 +557,10 @@ pub fn stop() {
     st.saiu_max.clear();
     st.era_max.clear();
     st.feitas.clear();
+    let recortes = std::mem::take(&mut *RECORTADAS.lock().unwrap());
+    for (k, rel) in recortes {
+        unsafe { limpa_recorte(HWND(k as *mut _), rel) };
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MaxAction {
@@ -582,9 +625,9 @@ pub fn maximizada(h: HWND) {
             }
         }
         if !IsZoomed(h).as_bool() || IsIconic(h).as_bool() {
-            tira_recorte(h);
             st.feitas.retain(|x| *x != k);
             st.antes.remove(&k);
+            tira_recorte(h);
             return;
         }
         if !IsWindowVisible(h).as_bool() || apps::is_shell_window(h) || st.feitas.contains(&k) {
@@ -631,21 +674,40 @@ pub fn maximizada(h: HWND) {
                 // de fora deixa de ser desenhada; o conteúdo continua igual)
                 let rel = RECT { left: (wa.left - wr.left).max(0), top: (wa.top - wr.top).max(0), right: (wa.right - wr.left).min(wr.right - wr.left), bottom: (wa.bottom - wr.top).min(wr.bottom - wr.top) };
                 let mut l = RECORTADAS.lock().unwrap();
-                if l.iter().any(|(x, r)| *x == k && *r == rel) {
+                let anterior = l.iter().find(|(x, _)| *x == k).map(|(_, r)| *r)
+                    .filter(|_| !GetPropW(h, w!("ShellLimiteRecorte")).is_invalid());
+                if anterior == Some(rel) {
                     return;
                 }
-                let nossa = l.iter().any(|(x, _)| *x == k);
                 let mut bx = RECT::default();
-                if !nossa && GetWindowRgnBox(h, &mut bx).0 != 0 {
+                if anterior.is_none() && GetWindowRgnBox(h, &mut bx).0 != 0 {
                     return; // a janela já tem uma região do próprio app
                 }
                 if l.len() > 64 {
-                    l.clear();
+                    l.retain(|(x, _)| !GetPropW(HWND(*x as *mut _), w!("ShellLimiteRecorte")).is_invalid());
+                }
+                let rg = CreateRectRgn(rel.left, rel.top, rel.right, rel.bottom);
+                if rg == HRGN::default() { return; }
+                if anterior.is_none() && SetPropW(h, w!("ShellLimiteRecorte"), HANDLE(1 as *mut _)).is_err() {
+                    let _ = DeleteObject(rg);
+                    return;
                 }
                 l.retain(|(x, _)| *x != k);
                 l.push((k, rel));
                 drop(l);
-                let _ = SetWindowRgn(h, CreateRectRgn(rel.left, rel.top, rel.right, rel.bottom), true);
+                if SetWindowRgn(h, rg, true) == 0 {
+                    let _ = DeleteObject(rg);
+                    let mut l = RECORTADAS.lock().unwrap();
+                    if let Some(i) = l.iter().position(|x| *x == (k, rel)) {
+                        if let Some(r) = anterior {
+                            l[i].1 = r;
+                        } else {
+                            l.swap_remove(i);
+                            let _ = RemovePropW(h, w!("ShellLimiteRecorte"));
+                        }
+                    }
+                    return;
+                }
                 log!("limites: maximizada '{}' pintava fora da área de trabalho: recortada nela", shell::class_name(h));
                 return;
             }
@@ -653,6 +715,7 @@ pub fn maximizada(h: HWND) {
                 tira_recorte(h);
             }
         }
+        let st = s();
         if st.feitas.len() > 64 {
             st.feitas.clear();
         }
