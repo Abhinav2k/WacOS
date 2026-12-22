@@ -64,6 +64,8 @@ const MENU_FUNDO_EXTRA: f32 = 5.0;
 /// Sequoia: altura da caixa dos símbolos da direita, medida num print do macOS Sequoia a 2x (Wi-Fi 17,1 x 12,35 pt,
 /// lupa 12,6 x 12,9 pt, Central de Controle 13,2 x 13,3 pt). O contorno de 1 px do desenho soma ~0,25 pt, já descontado
 const WIFI_PT_SEQUOIA: f32 = 12.1;
+/// altura do ‹···› do Ethernet na barra do macOS 27 (mais baixo e mais largo que o Wi-Fi)
+const ETHERNET_PT: f32 = 9.5;
 const LUPA_PT_SEQUOIA: f32 = 12.7;
 const CC_PT_SEQUOIA: f32 = 13.0;
 /// Sequoia: como no Mac, cada item da direita ocupa a própria largura e fica a 20 pt do vizinho (print do macOS Sequoia
@@ -76,6 +78,10 @@ fn pad_item() -> f32 {
     } else {
         pad()
     }
+}
+/// a largura do ‹···› do Ethernet (desenho próprio: em todos os temas, não só no Sequoia)
+fn larg_cabo() -> f32 {
+    unsafe { simbolo::largura(ui::d2d(), "ethernet", ETHERNET_PT) }.unwrap_or(22.0)
 }
 /// Sequoia: a largura do símbolo desenhado com a altura h, sem sobra dos lados; nos outros temas (ou sem o .svg), `padrao`
 fn larg_sym(nome: &str, h: f32, padrao: f32) -> f32 {
@@ -665,6 +671,10 @@ impl BatteryStatus {
 struct Status {
     wlan: bool,
     wifi_on: bool,
+    /// o rádio do Wi-Fi ligado (o ícone do Mac: arcos vazios ligado e sem rede, riscado só desligado)
+    wifi_radio: bool,
+    /// a qualidade do sinal da rede conectada (0 a 100), para os arcos acesos
+    wifi_sinal: u32,
     wired: bool,
     battery: Option<BatteryStatus>,
     bt: bool,
@@ -685,8 +695,34 @@ struct Status {
     net_down: f64,
     net_up: f64,
 }
-/// o Wi-Fi está conectado? (o nome da rede só sai com a permissão de localização; issue #40)
-fn wifi_name() -> Option<String> {
+/// o rádio de alguma placa de Wi-Fi está ligado (no software e no hardware)
+fn wifi_radio_ligado() -> bool {
+    unsafe {
+        let (mut ver, mut h) = (0u32, HANDLE::default());
+        if WlanOpenHandle(2, None, &mut ver, &mut h) != 0 {
+            return false;
+        }
+        let mut ligado = false;
+        let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
+        if WlanEnumInterfaces(h, None, &mut list) == 0 && !list.is_null() {
+            let l = &*list;
+            for info in std::slice::from_raw_parts(l.InterfaceInfo.as_ptr(), l.dwNumberOfItems as usize) {
+                let (mut sz, mut rs) = (0u32, std::ptr::null_mut::<c_void>());
+                if WlanQueryInterface(h, &info.InterfaceGuid, wlan_intf_opcode_radio_state, None, &mut sz, &mut rs, None) == 0 && !rs.is_null() {
+                    let r = &*(rs as *const WLAN_RADIO_STATE);
+                    let n = (r.dwNumberOfPhys as usize).min(r.PhyRadioState.len());
+                    ligado |= r.PhyRadioState[..n].iter().any(|p| p.dot11SoftwareRadioState == dot11_radio_state_on && p.dot11HardwareRadioState == dot11_radio_state_on);
+                    WlanFreeMemory(rs);
+                }
+            }
+            WlanFreeMemory(list as *const c_void);
+        }
+        WlanCloseHandle(h, None);
+        ligado
+    }
+}
+/// o Wi-Fi está conectado? O nome e a qualidade do sinal (0 a 100) da rede (o nome da rede só sai com a permissão de localização; issue #40)
+fn wifi_name() -> Option<(String, u32)> {
     unsafe {
         let (mut ver, mut h) = (0u32, HANDLE::default());
         if WlanOpenHandle(2, None, &mut ver, &mut h) != 0 {
@@ -702,14 +738,16 @@ fn wifi_name() -> Option<String> {
                     continue;
                 }
                 let mut ssid = String::new();
+                let mut sinal = 100;
                 let (mut sz, mut ca) = (0u32, std::ptr::null_mut::<c_void>());
                 if WlanQueryInterface(h, &info.InterfaceGuid, wlan_intf_opcode_current_connection, None, &mut sz, &mut ca, None) == 0 && !ca.is_null() {
                     let c = &*(ca as *const WLAN_CONNECTION_ATTRIBUTES);
                     let s_ = &c.wlanAssociationAttributes.dot11Ssid;
                     ssid = String::from_utf8_lossy(&s_.ucSSID[..s_.uSSIDLength as usize]).into_owned();
+                    sinal = c.wlanAssociationAttributes.wlanSignalQuality;
                     WlanFreeMemory(ca);
                 }
-                ok = Some(ssid);
+                ok = Some((ssid, sinal));
                 break;
             }
             WlanFreeMemory(list as *const c_void);
@@ -933,11 +971,15 @@ fn ler_status(st: &mut Status, l: &mut Leitor) {
             }
             st.ssid.clear();
             st.wifi_on = false;
+            st.wifi_radio = false;
+            st.wifi_sinal = 0;
             if st.wlan {
-                if let Some(n) = wifi_name() {
+                if let Some((n, sinal)) = wifi_name() {
                     st.ssid = n;
                     st.wifi_on = true;
+                    st.wifi_sinal = sinal;
                 }
+                st.wifi_radio = st.wifi_on || wifi_radio_ligado();
             }
             // cabo ligado (placa Ethernet com gateway)? Aí o Wi-Fi desconectado não aparece na barra
             st.wired = false;
@@ -2360,11 +2402,27 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         let r0 = r;
         match vis[j] {
             "barra_wifi" => {
-                let bx = slot(larg_sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, WIFI_PT_SEQUOIA, 18.0), Kind::Net, 0, &mut r);
-                if st.wired && !st.wifi_on {
-                    glyph(0xE839, bx); // Ethernet (Segoe Fluent Icons e MDL2 Assets)
-                } else if !sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, bx, if tema_seq() { WIFI_PT_SEQUOIA } else { 14.0 }) {
-                    glyph(0xE701, bx);
+                // Ethernet como no Mac: só o macOS 27 (Golden Gate) troca o Wi-Fi pelo símbolo do cabo (‹···›) quando a
+                // rede padrão é a do cabo; até o macOS 26 (Sequoia, Tahoe...) a barra só mostra o Wi-Fi, no estado dele
+                let cabo = st.wired && liquid::golden();
+                let nome = if cabo { "ethernet" } else if st.wifi_radio { "wifi" } else { "wifi.slash" };
+                let h = if cabo { ETHERNET_PT } else if tema_seq() { WIFI_PT_SEQUOIA } else { 14.0 };
+                let bx = slot(if cabo { larg_cabo() } else { larg_sym(nome, WIFI_PT_SEQUOIA, 18.0) }, Kind::Net, 0, &mut r);
+                // o Wi-Fi do Mac (Ajuda do Mac, "Ícones do menu Wi-Fi"): arcos acesos conforme o sinal; ligado sem rede,
+                // os arcos vazios (todos apagados); riscado só com o Wi-Fi desligado
+                let apagadas: &[usize] = if nome != "wifi" {
+                    &[]
+                } else if !st.wifi_on {
+                    &[0, 1, 2]
+                } else if st.wifi_sinal >= 72 {
+                    &[]
+                } else if st.wifi_sinal >= 45 {
+                    &[2]
+                } else {
+                    &[1, 2]
+                };
+                if !simbolo::draw_camadas(rt, nome, rf(bx.left, hh / 2.0 - h / 2.0, bx.right, hh / 2.0 + h / 2.0), &bb, apagadas, 0.3) {
+                    glyph(if cabo { 0xE839 } else { 0xE701 }, bx);
                 }
             }
             "barra_bateria" => {
@@ -3017,7 +3075,8 @@ fn largura_bateria(tf: &IDWriteTextFormat) -> f32 {
 fn largura_item(chave: &str) -> f32 {
     let st = &s().st;
     let w = match chave {
-        "barra_wifi" => larg_sym(if st.wifi_on { "wifi" } else { "wifi.slash" }, WIFI_PT_SEQUOIA, 18.0),
+        "barra_wifi" if st.wired && liquid::golden() => larg_cabo(),
+        "barra_wifi" => larg_sym(if st.wifi_radio { "wifi" } else { "wifi.slash" }, WIFI_PT_SEQUOIA, 18.0),
         "barra_som" => largura_som(st.phones, st.muted),
         "barra_bateria" => s().tf.clone().map(|tf| largura_bateria(&tf)).unwrap_or(27.0),
         "barra_spotlight" => larg_sym("magnifyingglass", LUPA_PT_SEQUOIA, 15.0),
@@ -3555,7 +3614,7 @@ fn render_if_changed() {
     *ULTIMA_LETRA.get() = letra;
     sig.push_str(&shell::setting("barra_sigla_teclado", "pais"));
     sig.push_str(&shell::setting("barra_teclado_toque", "0"));
-    sig += &format!("|{}{}{}{}{}{}|{:?}|{}|{}|{}", st.wlan as i32, st.wifi_on as i32, st.wired as i32, st.bt as i32, st.sound as i32, st.muted as i32, st.battery, (st.vol * 3.0).round(), st.hkl, st.phones as i32);
+    sig += &format!("|{}{}{}{}{}{}{}{}|{:?}|{}|{}|{}", st.wlan as i32, st.wifi_on as i32, st.wired as i32, st.wifi_radio as i32, st.wifi_sinal / 10, st.bt as i32, st.sound as i32, st.muted as i32, st.battery, (st.vol * 3.0).round(), st.hkl, st.phones as i32);
     for t in tray::icons() {
         sig += &format!("|{}{}{}", t.icon.0 as isize, t.hidden as i32, is_shown(&t) as i32);
     }
