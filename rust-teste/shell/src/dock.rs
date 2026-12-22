@@ -2050,6 +2050,11 @@ fn dock_liq_margem(k: f32) -> i32 {
     }
     (41.0 * k).round() as i32
 }
+/// a parte do ícone apertado que o vidro acompanha: só a que fica dentro da barra. O ícone ampliado passa muito do alto
+/// dela, e o vidro esticava até lá: a barra ficava alta de repente e era cortada na margem da janela
+fn area_do_toque(bg: RectF, pad: f32, tile: f32, cx: f32, size: f32) -> RectF {
+    rf(cx - size / 2.0, bg.top + pad, cx + size / 2.0, bg.top + pad + tile)
+}
 unsafe fn dock_liq(w: i32, h: i32, rad: f32, k: f32) -> bool {
     use comum::liquido::{Corner, Material, Vidro, V2};
     let st = d();
@@ -2094,6 +2099,7 @@ unsafe fn dock_liq(w: i32, h: i32, rad: f32, k: f32) -> bool {
         let p = pjan(screen_to_local(c));
         let o = pjan(screen_to_local(st.press_pt));
         let dentro = p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+        let r = jan(area_do_toque(bg, pad_top(), st.tile, it.cx, it.size));
         let e = comum::liquido::Entrada { rect: r, held, hovered: dentro, pressed: std::mem::take(&mut st.liq_desceu), pointer: Some(p), press_origin: o };
         let a = st.liq_toque.update(&e, 1.0, dt);
         st.liq_mov = a.movendo;
@@ -2240,7 +2246,9 @@ fn paint_back() {
         }
         let was_visible = IsWindowVisible(st.back).as_bool();
         let same = st.bg.left == st.last_bg.left && st.bg.top == st.last_bg.top && st.bg.right == st.last_bg.right && st.bg.bottom == st.last_bg.bottom;
-        if same && was_visible && !st.liq_mov && st.liq_idx < 0 {
+        // o vidro real ligou ou desligou com o Dock parado: a margem da sombra mudou e a janela só crescia no clique seguinte
+        let margem_igual = !st.glass || st.liq_margem == dock_liq_margem(k);
+        if same && was_visible && margem_igual && !st.liq_mov && st.liq_idx < 0 {
             return;
         }
         // Ao reaparecer (ex.: ocultar automático sobre app maximizado/tela cheia), garante que o Dock volte ao topo
@@ -5637,6 +5645,23 @@ mod mola_tests {
 #[cfg(test)]
 mod dock_apple_curves_tests {
     use super::*;
+
+    /// apertar um ícone ampliado (52 -> 128) não estica a barra até o alto dele
+    #[test]
+    fn pressing_a_magnified_icon_keeps_the_bar_inside_its_margin() {
+        use comum::liquido::{uniao, Entrada, Toque, V2};
+        let (tile, size, pad) = (52.0, 128.0, 52.0 * 0.156);
+        let bg = rf(0.0, 200.0, 700.0, 200.0 + tile * 1.304);
+        let rect = area_do_toque(bg, pad, tile, 300.0, size);
+        let p = V2 { x: 300.0, y: 180.0 };
+        let mut t = Toque::default();
+        let mut alto = bg.top;
+        for i in 0..120 {
+            let e = Entrada { rect, held: i < 60, hovered: true, pressed: i == 0, pointer: Some(p), press_origin: p };
+            alto = alto.min(uniao(bg, t.update(&e, 1.0, 1.0 / 120.0).rect).top);
+        }
+        assert!(bg.top - alto < 10.0, "a barra subiu {} pt", bg.top - alto);
+    }
 
     #[test]
     fn mag_falloff_curve_matches_classic_and_mac_shapes() {
