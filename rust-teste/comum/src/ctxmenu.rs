@@ -2070,7 +2070,9 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
         } else if hot && !m.disabled {
             // o destaque do primeiro/último item encostado no canto do cartão: o canto dele (hot_r) é menor que o do
             // cartão (card_r) e ficava para fora da curva do menu ("突出来了", 21/12). Recortado pelo cartão
-            let card = rr(rf(0.0, 0.0, l.mw, l.mh), card_r() * l.scale, card_r() * l.scale);
+            // (com o vidro líquido do Shell atrás, o canto que se vê é o do vidro: 22 pt)
+            let raio = if l.ext && l.liq { 22.0 } else { card_r() } * l.scale;
+            let card = rr(rf(0.0, 0.0, l.mw, l.mh), raio, raio);
             let clip = rt.GetFactory().ok().and_then(|f| f.CreateRoundedRectangleGeometry(&card).ok());
             if let Some(g) = &clip {
                 let lp = D2D1_LAYER_PARAMETERS {
