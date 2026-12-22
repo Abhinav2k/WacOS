@@ -83,6 +83,17 @@ fn alt_seq(nome: &str, sf: f32, desenho: f32) -> f32 {
 fn wifi_pt() -> f32 {
     alt_seq("wifi", WIFI_PT_SF, WIFI_PT_SEQUOIA)
 }
+/// a altura de cada símbolo do Wi-Fi: o Mac desenha todos no mesmo tamanho de fonte, não na mesma altura. O riscado
+/// tem a largura do Wi-Fi e desce mais (108,6 x 90,8 contra 108,6 x 79,1 na SF Pro): ~17,1 x 14,2 pt contra
+/// 17,1 x 12,35. Na mesma altura ele saía estreito (14,8 x 12,35)
+fn wifi_pt_de(nome: &str) -> f32 {
+    let f = ui::d2d();
+    let tam = |n: &str| unsafe { comum::sf_simbolos::tamanho_em_f(f, n, 100.0, comum::sf_simbolos::REGULAR) };
+    match (tam("wifi"), tam(nome)) {
+        (Some((_, hw)), Some((_, hn))) if nome != "wifi" && hw > 0.0 => wifi_pt() * hn / hw,
+        _ => wifi_pt(),
+    }
+}
 fn lupa_pt() -> f32 {
     alt_seq("magnifyingglass", LUPA_PT_SF, LUPA_PT_SEQUOIA)
 }
@@ -2427,8 +2438,8 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 // rede padrão é a do cabo; até o macOS 26 (Sequoia, Tahoe...) a barra só mostra o Wi-Fi, no estado dele
                 let cabo = st.wired && liquid::golden();
                 let nome = if cabo { "ethernet" } else if st.wifi_radio { "wifi" } else { "wifi.slash" };
-                let h = if cabo { ETHERNET_PT } else if tema_seq() { wifi_pt() } else { 14.0 };
-                let bx = slot(if cabo { larg_cabo() } else { larg_sym(nome, wifi_pt(), 18.0) }, Kind::Net, 0, &mut r);
+                let h = if cabo { ETHERNET_PT } else if tema_seq() { wifi_pt_de(nome) } else { 14.0 };
+                let bx = slot(if cabo { larg_cabo() } else { larg_sym(nome, wifi_pt_de(nome), 18.0) }, Kind::Net, 0, &mut r);
                 // o Wi-Fi do Mac (Ajuda do Mac, "Ícones do menu Wi-Fi"): arcos acesos conforme o sinal; ligado sem rede,
                 // os arcos vazios (todos apagados); riscado só com o Wi-Fi desligado
                 let apagadas: &[usize] = if nome != "wifi" {
@@ -3097,7 +3108,10 @@ fn largura_item(chave: &str) -> f32 {
     let st = &s().st;
     let w = match chave {
         "barra_wifi" if st.wired && liquid::golden() => larg_cabo(),
-        "barra_wifi" => larg_sym(if st.wifi_radio { "wifi" } else { "wifi.slash" }, wifi_pt(), 18.0),
+        "barra_wifi" => {
+            let nome = if st.wifi_radio { "wifi" } else { "wifi.slash" };
+            larg_sym(nome, wifi_pt_de(nome), 18.0)
+        }
         "barra_som" => largura_som(st.phones, st.muted),
         "barra_bateria" => s().tf.clone().map(|tf| largura_bateria(&tf)).unwrap_or(27.0),
         "barra_spotlight" => larg_sym("magnifyingglass", lupa_pt(), 15.0),
