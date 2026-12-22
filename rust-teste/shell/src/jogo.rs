@@ -210,6 +210,10 @@ fn ganchos(on: bool) {
 fn eco(on: bool) {
     // o timer fica sempre no controle do Shell (issue #463, memoria::protege_shell): sair do jogo não o devolve ao Windows
     unsafe {
+        // a thread da interface (quem chama) fica na prioridade normal mesmo com o Shell abaixo dela: com outro programa
+        // usando todos os núcleos, ela não rodava, a interface parava e em 20 s o vigia reiniciava o Shell. As outras
+        // threads continuam abaixo do jogo
+        let _ = SetThreadPriority(GetCurrentThread(), if on { THREAD_PRIORITY_HIGHEST } else { THREAD_PRIORITY_NORMAL });
         let _ = SetPriorityClass(GetCurrentProcess(), if on { BELOW_NORMAL_PRIORITY_CLASS } else { ABOVE_NORMAL_PRIORITY_CLASS });
         let s_ = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, StateMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 } };
         let _ = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &s_ as *const _ as *const _, std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32);
@@ -266,6 +270,7 @@ fn check(fg: HWND, periodic: bool) {
         }
         if frente != FRENTE.load(Ordering::Relaxed) {
             FRENTE.store(frente, Ordering::Relaxed);
+            eco(frente); // com o jogo atrás, quem está usando é a mesa
             backdrop::reload();
             // os avisos de posição só ficam desligados com o jogo na frente: com ele aberto atrás, as outras janelas
             // arrastadas deixavam a sombra (e o resto que segue a posição) no lugar antigo, como uma moldura fantasma
@@ -447,6 +452,21 @@ pub fn use_windows_switcher(prefer_mac_for_games: bool) -> bool {
 mod switching_tests {
     use super::*;
     use comum::windows::core::w;
+
+    /// base 6 (abaixo do normal) + 2 = 8, a mesma de uma thread normal
+    #[test]
+    fn game_mode_keeps_the_interface_thread_at_normal_priority() {
+        let agora = || unsafe { (GetPriorityClass(GetCurrentProcess()), GetThreadPriority(GetCurrentThread())) };
+        eco(true);
+        let jogo = agora();
+        eco(false);
+        let mesa = agora();
+        unsafe {
+            let _ = SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS);
+        }
+        assert_eq!(jogo, (BELOW_NORMAL_PRIORITY_CLASS.0, THREAD_PRIORITY_HIGHEST.0));
+        assert_eq!(mesa, (ABOVE_NORMAL_PRIORITY_CLASS.0, THREAD_PRIORITY_NORMAL.0));
+    }
 
     #[test]
     fn steam_desktop_dock_processes_are_excluded_from_game_detection() {
