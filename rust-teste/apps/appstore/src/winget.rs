@@ -5,6 +5,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::io::Read;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -40,6 +41,8 @@ pub enum Acao {
 pub enum Resposta {
     /// pfns: famílias de pacote instaladas (o mesmo registro que a Store lê); programas: nomes em Programas e Recursos
     Estado { instalados: HashSet<String>, nomes: Vec<(String, String)>, atualizacoes: Vec<Atualizacao>, pfns: HashSet<String>, programas: HashSet<String> },
+    /// o winget falhou; o que está instalado vem do registro e continua valendo
+    EstadoFalhou { pfns: HashSet<String>, programas: HashSet<String> },
     Progresso { id: String, frac: f32, fase: String },
     Fim { id: String, acao: Acao, ok: bool, msg: String },
     Aberto { id: String, ok: bool },
@@ -70,43 +73,52 @@ fn winget(args: &[&str]) -> Option<std::process::Child> {
 const OP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
 const TIMEOUT_MSG: &[u8] = b"winget: tempo limite excedido";
 
-fn pipe_output(mut child: std::process::Child, timeout: std::time::Duration, mut consume: impl FnMut(&str)) -> (bool, Vec<u8>) {
+fn pipe_output(mut child: std::process::Child, timeout: std::time::Duration, mut consume: impl FnMut(&str)) -> (Option<i32>, Vec<u8>) {
+    use comum::windows::Win32::System::Pipes::PeekNamedPipe;
     let start = std::time::Instant::now();
     let mut out = child.stdout.take().unwrap();
-    let (tx, rx) = std::sync::mpsc::sync_channel(16);
-    std::thread::spawn(move || {
-        let mut buf = [0; 4096];
-        while let Ok(n) = out.read(&mut buf) {
-            if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
-                break;
-            }
-        }
-    });
+    let h = HANDLE(out.as_raw_handle());
+    let mut buf = [0; 4096];
     let mut output = Vec::new();
     loop {
         if start.elapsed() >= timeout {
             let _ = child.kill();
-            return (false, TIMEOUT_MSG.to_vec());
+            return (None, TIMEOUT_MSG.to_vec());
         }
-        match rx.recv_timeout(std::time::Duration::from_millis(200)) {
-            Ok(data) => {
-                consume(&String::from_utf8_lossy(&data));
-                output.extend_from_slice(&data);
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => match child.try_wait() {
-                Ok(Some(status)) => return (status.success(), output),
-                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
-                Err(_) => return (false, output),
+        let Ok(status) = child.try_wait() else { return (None, output) };
+        // Um instalador pode herdar a saída e manter o cano aberto depois do winget.
+        let mut disp = 0u32;
+        if unsafe { PeekNamedPipe(h, None, 0, None, Some(&mut disp), None) }.is_ok() && disp > 0 {
+            let len = buf.len().min(disp as usize);
+            let n = out.read(&mut buf[..len]).unwrap_or(0);
+            if n > 0 {
+                consume(&String::from_utf8_lossy(&buf[..n]));
+                output.extend_from_slice(&buf[..n]);
+                continue;
             }
         }
+        if let Some(status) = status {
+            return (status.code(), output);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
 
-fn saida(args: &[&str]) -> String {
-    let Some(ch) = winget(args) else { return String::new() };
-    let (_, b) = pipe_output(ch, std::time::Duration::from_secs(120), |_| {});
-    String::from_utf8_lossy(&b).into_owned()
+fn saida(args: &[&str]) -> Option<String> {
+    let ch = winget(args)?;
+    let (cod, b) = pipe_output(ch, std::time::Duration::from_secs(120), |_| {});
+    consulta_ok(cod).then(|| String::from_utf8_lossy(&b).into_owned())
+}
+/// Uma consulta sem nenhum pacote sai com erro (APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND), mas é uma resposta: lista vazia
+fn consulta_ok(cod: Option<i32>) -> bool {
+    cod == Some(0) || cod == Some(0x8A150014u32 as i32)
+}
+#[test]
+fn consulta_vazia_nao_e_falha() {
+    assert!(consulta_ok(Some(0)));
+    assert!(consulta_ok(Some(0x8A150014u32 as i32)));
+    assert!(!consulta_ok(Some(1)));
+    assert!(!consulta_ok(None)); // tempo esgotado
 }
 
 /// largura na tela (o winget alinha as colunas pela largura: CJK e emoji ocupam 2)
@@ -158,18 +170,26 @@ pub fn tabela(t: &str) -> Vec<Vec<String>> {
 }
 
 /// apps da Store instalados (ids) e as atualizações; manda Resposta::Estado
+fn estado_falhou() {
+    let programas = icones_instalados().into_iter().map(|(d, _)| d).collect();
+    enviar(Resposta::EstadoFalhou { pfns: pacotes(), programas });
+}
 pub fn atualizar_estado() {
     std::thread::spawn(|| {
         // um winget por vez: o "upgrade" rodando junto com uma instalação voltava vazio
         let _vez = VEZ.lock().unwrap_or_else(|e| e.into_inner());
-        let l = saida(&["list", "--source", "msstore", "--accept-source-agreements", "--disable-interactivity"]);
+        let Some(l) = saida(&["list", "--source", "msstore", "--accept-source-agreements", "--disable-interactivity"]) else {
+            return estado_falhou();
+        };
         let mut inst = HashSet::new();
         let mut nomes = Vec::new();
         for c in tabela(&l) {
             inst.insert(c[1].to_uppercase());
             nomes.push((c[1].to_uppercase(), c[0].clone()));
         }
-        let u = saida(&["upgrade", "--accept-source-agreements", "--disable-interactivity"]);
+        let Some(u) = saida(&["upgrade", "--accept-source-agreements", "--disable-interactivity"]) else {
+            return estado_falhou();
+        };
         let mut at = Vec::new();
         for c in tabela(&u) {
             if c.len() < 4 || c[3].is_empty() {
@@ -399,7 +419,8 @@ fn rodar(op: Op) {
                 enviar(Resposta::Fim { id: op.id, acao: op.acao, ok: false, msg: "winget".into() });
                 return;
             };
-            pipe_output(ch, OP_TIMEOUT, tratar)
+            let (cod, b) = pipe_output(ch, OP_TIMEOUT, tratar);
+            (cod == Some(0), b)
         }
     };
     let txt = sem_vt(&String::from_utf8_lossy(&tudo));
@@ -506,9 +527,9 @@ unsafe fn pty(args: &[&str], cada: &mut dyn FnMut(&str)) -> Option<(bool, Vec<u8
     }
     // lê numa thread (o ConPTY trava se ninguém esvaziar a saída)
     let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
-    let leitor = out_r.0 as usize;
-    let th = std::thread::spawn(move || {
-        let h = HANDLE(leitor as *mut _);
+    let leitor = OwnedHandle::from_raw_handle(out_r.0);
+    std::thread::spawn(move || {
+        let h = HANDLE(leitor.as_raw_handle());
         let mut b = [0u8; 8192];
         loop {
             let mut n = 0u32;
@@ -567,21 +588,27 @@ unsafe fn pty(args: &[&str], cada: &mut dyn FnMut(&str)) -> Option<(bool, Vec<u8
     while let Ok(v) = rx.recv_timeout(std::time::Duration::from_millis(500)) {
         entrega(v, &mut tudo, &mut resto, cada);
     }
-    fechar(out_r);
-    if th.is_finished() {
-        let _ = th.join();
-    }
-    if timed_out {
-        tudo = TIMEOUT_MSG.to_vec();
-    }
     fechar(in_w);
     fechar(pi.hProcess);
     fechar(pi.hThread);
     DeleteProcThreadAttributeList(lista);
+    Some(resultado_pty(timed_out, cod, tudo))
+}
+
+fn resultado_pty(timed_out: bool, cod: u32, mut tudo: Vec<u8>) -> (bool, Vec<u8>) {
+    if timed_out {
+        return (false, TIMEOUT_MSG.to_vec());
+    }
     if cod != 0 {
         tudo.extend_from_slice(format!("\r\n(exit 0x{cod:08X})\r\n").as_bytes());
     }
-    Some((cod == 0, tudo))
+    (cod == 0, tudo)
+}
+
+#[test]
+fn tempo_limite_sem_codigo_de_saida() {
+    assert_eq!(resultado_pty(true, 1, b"parcial".to_vec()), (false, TIMEOUT_MSG.to_vec()));
+    assert_eq!(resultado_pty(false, 1, Vec::new()), (false, b"\r\n(exit 0x00000001)\r\n".to_vec()));
 }
 
 // ---- Abrir: o app no shell:AppsFolder (pela família do pacote ou pelo nome)

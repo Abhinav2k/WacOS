@@ -669,7 +669,10 @@ fn tela_atualizacoes(x: f32, mut y: f32, larg: f32) -> f32 {
     let rec = rf(x + larg - 34.0, y - 46.0, x + larg, y - 16.0);
     text("\u{E72C}", tf("icon"), rec, if quente(K::Recarregar, "") { c.texto } else { c.cinza });
     hit(K::Recarregar, "", rec);
-    if !a().estado_ok {
+    if a().falhas.contains("estado") && a().atualizacoes.is_empty() {
+        return carregando(x, y, larg, "estado");
+    }
+    if !a().estado_ok && a().estado_lendo {
         text(&tr("Procurando atualizações…"), tf("sub_c"), rf(x, y, x + larg, y + 60.0), c.cinza);
         return y + 60.0;
     }
@@ -828,7 +831,7 @@ fn tela_conta(x: f32, mut y: f32, larg: f32) -> f32 {
     hit(K::Store, "", b);
     y += 52.0;
     y = cabecalho(&tr("Apps da Microsoft Store neste PC"), x, y, larg, None);
-    if !a().estado_ok {
+    if !a().estado_ok && (a().estado_lendo || a().nomes_inst.is_empty()) {
         return carregando(x, y, larg, "estado");
     }
     let lista = a().nomes_inst.clone();
@@ -1262,6 +1265,7 @@ fn voltar() {
     }
 }
 fn ler_estado() {
+    a().falhas.remove("estado");
     a().estado_lendo = true;
     winget::atualizar_estado();
 }
@@ -1616,7 +1620,14 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                         a().programas = programas;
                         a().nomes_inst = nomes;
                         a().atualizacoes = atualizacoes;
+                        a().falhas.remove("estado");
                         a().estado_ok = true;
+                        a().estado_lendo = false;
+                    }
+                    winget::Resposta::EstadoFalhou { pfns, programas } => {
+                        a().pfns = pfns;
+                        a().programas = programas;
+                        a().falhas.insert("estado".into());
                         a().estado_lendo = false;
                     }
                     winget::Resposta::Progresso { id, frac, fase } => {
@@ -1798,6 +1809,7 @@ fn teste_anota(r: &winget::Resposta) {
         winget::Resposta::Progresso { id, frac, fase } => format!("progresso {id} {frac:.3} {fase}"),
         winget::Resposta::Fim { id, acao, ok, msg } => format!("fim {id} {acao:?} ok={ok} {msg}"),
         winget::Resposta::Estado { instalados, atualizacoes, .. } => format!("estado {} instalados, {} atualizações", instalados.len(), atualizacoes.len()),
+        winget::Resposta::EstadoFalhou { .. } => "falha ao ler estado".into(),
         winget::Resposta::Aberto { id, ok } => format!("aberto {id} {ok}"),
     };
     use std::io::Write;
