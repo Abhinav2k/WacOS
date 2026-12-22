@@ -928,16 +928,18 @@ unsafe fn draw_toggle_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush
     dc.FillEllipse(&ell(pt(kx, cy), th / 2.0 - 1.5, th / 2.0 - 1.5), br);
 }
 
-// ================= Sequoia: o menu de Wi-Fi com as medidas do Mac (298 de largura, linhas de 32, margem de 14, seções
+// ================= Sequoia: o menu de Wi-Fi com as medidas do Mac (299 de largura, linhas de 32, margem de 15, seções
 // separadas por linhas, o círculo do Wi-Fi com a força do sinal, "Outras Redes" recolhível e "Outro…" no fim)
-const SQ_W: f32 = 298.0;
-const SQ_M: f32 = 14.0;
-const SQ_TOP: f32 = 41.0;
+// medido em dois prints do macOS 15: a primeira linha a 43 do topo, o título da seção com o centro 17 abaixo da linha,
+// a primeira rede a 44, a linha seguinte 21 abaixo do centro da última rede e 35 de "Ajustes de Wi-Fi…" até o fim
+const SQ_W: f32 = 299.0;
+const SQ_M: f32 = 15.0;
+const SQ_TOP: f32 = 43.0;
 const SQ_PAD: f32 = 5.0;
-const SQ_HEAD: f32 = 22.0;
+const SQ_HEAD: f32 = 23.0;
 const SQ_ROW: f32 = 32.0;
-const SQ_OUTRO: f32 = 24.0;
-const SQ_FOOT: f32 = 31.0;
+const SQ_OUTRO: f32 = 21.0;
+const SQ_FOOT: f32 = 35.0;
 const SQ_MAX_LIST: f32 = 330.0;
 
 fn sequoia() -> bool {
@@ -990,9 +992,9 @@ unsafe fn sq_linha(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, 
     let cy = y + SQ_ROW / 2.0;
     // os símbolos são os mesmos de antes (o do Wi-Fi no círculo, o sinal e o cadeado à direita): só a grade mudou
     let _ = dark;
-    let cx = SQ_M + 11.0;
+    let cx = SQ_M + 13.0;
     br.SetColor(&if ativa { BLUE } else { p.circle });
-    dc.FillEllipse(&ell(pt(cx, cy), 11.5, 11.5), br);
+    dc.FillEllipse(&ell(pt(cx, cy), 13.0, 13.0), br);
     let tinta = if ativa { col(1.0, 1.0, 1.0, 1.0) } else { p.circle_glyph };
     let (nome, fb) = match icone {
         SqIcone::Sinal(_) => ("wifi", 0xE701),
@@ -1005,15 +1007,15 @@ unsafe fn sq_linha(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, 
         let apagadas: &[usize] = if sig >= 72 { &[] } else if sig >= 45 { &[2] } else { &[1, 2] };
         br.SetColor(&tinta);
         let rt: ID2D1RenderTarget = dc.cast().unwrap();
-        if !comum::simbolo::draw_camadas(&rt, nome, rf(cx - 6.5, cy - 6.5, cx + 6.5, cy + 6.5), &br.cast().unwrap(), apagadas, 0.3) {
-            central::sym(dc, br, nome, fb, rf(cx - 6.5, cy - 6.5, cx + 6.5, cy + 6.5), tinta);
+        if !comum::simbolo::draw_camadas(&rt, nome, rf(cx - 7.7, cy - 7.7, cx + 7.7, cy + 7.7), &br.cast().unwrap(), apagadas, 0.3) {
+            central::sym(dc, br, nome, fb, rf(cx - 7.7, cy - 7.7, cx + 7.7, cy + 7.7), tinta);
         }
     } else {
-        central::sym(dc, br, nome, fb, rf(cx - 6.5, cy - 6.5, cx + 6.5, cy + 6.5), tinta);
+        central::sym(dc, br, nome, fb, rf(cx - 7.7, cy - 7.7, cx + 7.7, cy + 7.7), tinta);
     }
-    let mut dir = mw - SQ_M - 8.0;
+    let mut dir = mw - SQ_M;
     if cadeado {
-        central::sym(dc, br, "lock.fill", 0xE72E, rf(dir - 13.0, cy - 5.5, dir - 2.0, cy + 5.5), p.text2);
+        central::sym(dc, br, "lock.fill", 0xE72E, rf(dir - 12.0, cy - 6.2, dir, cy + 6.2), p.text2);
         dir -= 18.0;
     }
     if let Some(d) = direita {
@@ -1026,8 +1028,8 @@ unsafe fn sq_linha(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, 
 }
 
 unsafe fn sq_cabecalho(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, mw: f32, titulo: &str, y: f32) {
-    let tf = ui::format(13.0, DWRITE_FONT_WEIGHT_BOLD, false, DWRITE_TEXT_ALIGNMENT_LEADING);
-    text(dc, br, titulo, rf(SQ_M, y, mw - SQ_M - 20.0, y + SQ_HEAD), &tf, col(p.text.r, p.text.g, p.text.b, p.text.a * 0.88));
+    let tf = ui::format(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, DWRITE_TEXT_ALIGNMENT_LEADING);
+    text(dc, br, titulo, rf(SQ_M, y, mw - SQ_M - 20.0, y + SQ_HEAD), &tf, col(p.text.r, p.text.g, p.text.b, p.text.a * 0.70));
 }
 
 /// o menu inteiro no Sequoia (fora o modo de senha, que é o mesmo nos dois estilos)
@@ -1035,15 +1037,18 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, rt: 
     let st = s();
     let tf = tfs();
     let px = 1.0 / sc();
-    let sep = |y: f32| {
-        br.SetColor(&p.sep);
-        dc.FillRectangle(&rf(SQ_M, y, mw - SQ_M, y + px), br);
+    // a cor das linhas é a do menu do Foco
+    let linha = if dark { col(1.0, 1.0, 1.0, 0.19) } else { col(0.0, 0.0, 0.0, 0.125) };
+    let sep_de = |x: f32, y: f32| {
+        br.SetColor(&linha);
+        dc.FillRectangle(&rf(x, y, mw - x, y + px), br);
     };
+    let sep = |y: f32| sep_de(SQ_M, y);
 
     // topo: "Wi-Fi" e a chave
-    text(dc, br, "Wi‑Fi", rf(SQ_M, 8.5, mw - 70.0, 30.5), &tf[0], p.text);
+    text(dc, br, "Wi‑Fi", rf(SQ_M, 11.0, mw - 70.0, 33.0), &ui::format(13.0, DWRITE_FONT_WEIGHT_BOLD, false, DWRITE_TEXT_ALIGNMENT_LEADING), p.text);
     if st.scan.has_adapter {
-        let sw_r = rf(mw - 13.5 - 38.0, 8.5, mw - 13.5, 30.5);
+        let sw_r = rf(mw - 14.5 - 38.0, 11.0, mw - 14.5, 33.0);
         draw_toggle(dc, br, sw_r, st.sw_pos, dark);
         st.hits.push((HitId::Toggle, sw_r));
     }
@@ -1116,9 +1121,9 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, rt: 
         ly += SQ_PAD;
         sq_cabecalho(dc, br, p, mw, &tr("Outras Redes"), ly);
         let cab = rf(5.0, ly, mw - 5.0, ly + SQ_HEAD);
-        let (chx, chy) = (mw - SQ_M - 5.0, ly + SQ_HEAD / 2.0);
-        br.SetColor(&if st.hover == Some(HitId::OutrasAbre) { p.text } else { p.text2 });
-        let pts = if st.outras_fechadas { [pt(chx - 2.0, chy - 4.5), pt(chx + 2.5, chy), pt(chx - 2.0, chy + 4.5)] } else { [pt(chx - 4.5, chy - 2.0), pt(chx, chy + 2.5), pt(chx + 4.5, chy - 2.0)] };
+        let (chx, chy) = (mw - SQ_M - 5.0, ly + SQ_HEAD / 2.0 + 0.5);
+        br.SetColor(&if st.hover == Some(HitId::OutrasAbre) { p.text } else { col(p.text.r, p.text.g, p.text.b, p.text.a * 0.88) });
+        let pts = if st.outras_fechadas { [pt(chx - 0.5, chy - 4.5), pt(chx + 4.0, chy), pt(chx - 0.5, chy + 4.5)] } else { [pt(chx - 4.5, chy - 2.0), pt(chx, chy + 2.5), pt(chx + 4.5, chy - 2.0)] };
         dc.DrawLine(pts[0], pts[1], br, 1.5, None);
         dc.DrawLine(pts[1], pts[2], br, 1.5, None);
         st.hits.push((HitId::OutrasAbre, cab));
@@ -1156,13 +1161,13 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, rt: 
     rt.PopAxisAlignedClip();
 
     // rodapé: Ajustes de Wi-Fi…
-    sep(foot_y);
-    let set_r = rf(5.0, foot_y + 3.0, mw - 5.0, h - 3.0);
+    sep_de(6.0, foot_y);
+    let set_r = rf(5.0, foot_y + 6.0, mw - 5.0, foot_y + 28.0);
     if st.hover == Some(HitId::Settings) {
         br.SetColor(&p.hover);
         dc.FillRoundedRectangle(&rr(set_r, 6.0, 6.0), br);
     }
-    text(dc, br, &tr("Ajustes de Wi‑Fi…"), rf(SQ_M, foot_y, mw - SQ_M, h), &tf[2], p.text);
+    text(dc, br, &tr("Ajustes de Wi‑Fi…"), rf(SQ_M, set_r.top, mw - SQ_M, set_r.bottom), &tf[2], p.text);
     st.hits.push((HitId::Settings, set_r));
 }
 

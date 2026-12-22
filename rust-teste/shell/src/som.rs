@@ -106,7 +106,7 @@ struct S {
     hud_bri: bool,
     bri: f32,
     // fontes
-    tf: Option<[IDWriteTextFormat; 5]>,
+    tf: Option<[IDWriteTextFormat; 4]>,
     /// modo foto: onde ficam o menu e o aviso (px)
     foto: bool,
 }
@@ -843,7 +843,7 @@ unsafe fn text(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, r: R
     br.SetColor(&c);
     dc.DrawText(&w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
-fn tfs() -> &'static [IDWriteTextFormat; 5] {
+fn tfs() -> &'static [IDWriteTextFormat; 4] {
     s().tf.get_or_insert_with(|| {
         let mk = |size: f32, wt: DWRITE_FONT_WEIGHT| {
             let tf = ui::fmt(size, wt);
@@ -853,7 +853,7 @@ fn tfs() -> &'static [IDWriteTextFormat; 5] {
             }
             tf
         };
-        [mk(13.0, DWRITE_FONT_WEIGHT_BOLD), mk(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD), mk(13.0, DWRITE_FONT_WEIGHT_NORMAL), mk(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD), mk(11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)]
+        [mk(13.0, DWRITE_FONT_WEIGHT_BOLD), mk(12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD), mk(13.0, DWRITE_FONT_WEIGHT_NORMAL), mk(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD)]
     })
 }
 pub(crate) fn layer(dc: &ID2D1DeviceContext, op: f32, mask: Option<ID2D1Geometry>) {
@@ -871,7 +871,7 @@ const KNOB_H: f32 = 16.0; // Tahoe: pílula branca em repouso
 const LENS_K: f32 = 1.6; // Tahoe: a lente cresce ~60% enquanto arrasta
 const ROWS_Y_TAHOE: f32 = 84.0;
 // Sequoia: medidas da captura do menu Som do macOS Sequoia (círculo de 26 pt = 3,33 px/pt na captura): 300 de largura,
-// trilho de 21 de altura a 14 das bordas com o topo a 38, separador a 70, "Saída" com o centro a 86,5, a primeira linha
+// trilho de 21 de altura a 14 das bordas com o topo a 38, separador a 70, "Saída" (12 semibold) com o centro a 86,5, a primeira linha
 // com o centro 44 abaixo do separador e o separador seguinte 21,6 abaixo do centro da última linha
 fn seq_lay() -> bool {
     !liquid::on()
@@ -1082,9 +1082,11 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
     }
     st.hits.clear();
     let tx = 14.0;
-    let ty = if seq_lay() { 9.0 } else { 8.0 };
+    let ty = if seq_lay() { 9.7 } else { 8.0 };
     text(dc, &br, &tr("Som"), rf(tx, ty, mw_ - 14.0, ty + 24.0), &tf[0], p.text);
-    let hf = if seq_lay() { &tf[4] } else { &tf[1] };
+    let hf = &tf[1];
+    // Sequoia: os títulos das seções e as linhas com as cores dos menus do Wi-Fi e do Foco
+    let (cor_tit, cor_sep) = if seq_lay() { (col(p.text.r, p.text.g, p.text.b, p.text.a * 0.70), if dark { col(1.0, 1.0, 1.0, 0.19) } else { col(0.0, 0.0, 0.0, 0.125) }) } else { (p.text2, p.sep) };
     slider(dc, &br, &p, if st.mute { 0.0 } else { st.vol });
     let px = 1.0 / sc_menu();
     // Sequoia: os separadores vão de uma margem do texto à outra (14), como o controle, e ficam inteiros num pixel; o
@@ -1094,12 +1096,12 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
     let k = sc_menu();
     let sep = |y: f32, sx: f32| {
         let y = if seq_lay() { (y * k).round() / k } else { y };
-        br.SetColor(&p.sep);
+        br.SetColor(&cor_sep);
         dc.FillRectangle(&rf(sx, y, mw_ - sx, y + px), &br);
     };
     sep(sep1(), sx);
     let hc = sep1() + hdr_dy();
-    text(dc, &br, &tr("Saída"), rf(tx, hc - 10.0, mw_ - 14.0, hc + 10.0), hf, p.text2);
+    text(dc, &br, &tr("Saída"), rf(tx, hc - 10.0, mw_ - 14.0, hc + 10.0), hf, cor_tit);
     for (i, o) in st.outs.iter().enumerate() {
         let y = ROWS_Y() + ROW_H * i as f32;
         let cy = y + ROW_H / 2.0;
@@ -1121,7 +1123,7 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
         // Entrada (com Alt): o separador, o título e uma linha por microfone, como a "Saída"
         let y0 = ins_y();
         sep(y0, sx);
-        text(dc, &br, &tr("Entrada"), rf(tx, y0 + hdr_dy() - 10.0, mw_ - 14.0, y0 + hdr_dy() + 10.0), hf, p.text2);
+        text(dc, &br, &tr("Entrada"), rf(tx, y0 + hdr_dy() - 10.0, mw_ - 14.0, y0 + hdr_dy() + 10.0), hf, cor_tit);
         for (i, o) in st.ins.iter().enumerate() {
             let y = y0 + rows_dy() + ROW_H * i as f32;
             let cy = y + ROW_H / 2.0;
@@ -1146,7 +1148,7 @@ unsafe fn paint_menu_on(dc: &ID2D1DeviceContext, fade: f32) {
         // Apps: um controle de volume para cada app que está tocando som
         // Sequoia: o título e as linhas com o mesmo espaço depois do separador que "Saída" e "Entrada"
         let hc = s2 + if seq_lay() { hdr_dy() } else { 13.0 };
-        text(dc, &br, &tr("Apps"), rf(tx, hc - 10.0, mw_ - 14.0, hc + 10.0), hf, p.text2);
+        text(dc, &br, &tr("Apps"), rf(tx, hc - 10.0, mw_ - 14.0, hc + 10.0), hf, cor_tit);
         for (i, a) in st.apps.iter().enumerate() {
             let y = s2 + apps_dy() + APP_H * i as f32;
             let cy = y + APP_H / 2.0;
