@@ -128,6 +128,12 @@ pub unsafe fn draw(rt: &ID2D1RenderTarget, nome: &str, caixa: RectF, b: &ID2D1Br
 }
 /// a largura do símbolo desenhado com a altura `h` (a caixa justa, sem sobra dos lados); None sem o símbolo
 pub unsafe fn largura(f: &ID2D1Factory, nome: &str, h: f32) -> Option<f32> {
+    // a largura do que o draw desenha de fato: o glifo da SF Pro quando ela tem o símbolo, senão o desenho próprio.
+    // Antes era sempre a do desenho próprio, mais estreito que o glifo em alguns símbolos: na barra de menus o Wi-Fi
+    // da SF Pro (17,1 x 12,35 pt no Mac) cabia numa caixa estreita e saía com 13 x 11 pt
+    if let Some(p) = crate::sf_simbolos::proporcao(f, nome, crate::sf_simbolos::REGULAR) {
+        return Some(p * h);
+    }
     crate::simbolo_vetor::largura(f, nome, h)
 }
 /// como `draw`, com o contorno engrossado `peso` px (na tela) de cada lado: deixa um símbolo regular semibold

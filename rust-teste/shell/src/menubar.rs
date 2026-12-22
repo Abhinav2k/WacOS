@@ -62,12 +62,33 @@ const BAR_PT_SEQUOIA: f32 = 24.0;
 /// Sequoia: quanto o fundo de um título de menu aberto passa do item, de cada lado (print do Mac: 16 do texto, 11 de folga)
 const MENU_FUNDO_EXTRA: f32 = 5.0;
 /// Sequoia: altura da caixa dos símbolos da direita, medida num print do macOS Sequoia a 2x (Wi-Fi 17,1 x 12,35 pt,
-/// lupa 12,6 x 12,9 pt, Central de Controle 13,2 x 13,3 pt). O contorno de 1 px do desenho soma ~0,25 pt, já descontado
+/// lupa 12,6 x 12,9 pt, Central de Controle 13,2 x 13,3 pt). No desenho próprio o contorno de 1 px soma ~0,25 pt, já
+/// descontado; o glifo da SF Pro não tem esse contorno e fica com a medida do Mac
 const WIFI_PT_SEQUOIA: f32 = 12.1;
+const WIFI_PT_SF: f32 = 12.35;
 /// altura do ‹···› do Ethernet na barra do macOS 27 (mais baixo e mais largo que o Wi-Fi)
 const ETHERNET_PT: f32 = 9.5;
 const LUPA_PT_SEQUOIA: f32 = 12.7;
+const LUPA_PT_SF: f32 = 12.9;
 const CC_PT_SEQUOIA: f32 = 13.0;
+const CC_PT_SF: f32 = 13.3;
+/// a altura do símbolo na barra do Sequoia: `sf` quando sai o glifo da SF Pro, `desenho` no desenho próprio
+fn alt_seq(nome: &str, sf: f32, desenho: f32) -> f32 {
+    if unsafe { comum::sf_simbolos::proporcao(ui::d2d(), nome, comum::sf_simbolos::REGULAR) }.is_some() {
+        sf
+    } else {
+        desenho
+    }
+}
+fn wifi_pt() -> f32 {
+    alt_seq("wifi", WIFI_PT_SF, WIFI_PT_SEQUOIA)
+}
+fn lupa_pt() -> f32 {
+    alt_seq("magnifyingglass", LUPA_PT_SF, LUPA_PT_SEQUOIA)
+}
+fn cc_pt() -> f32 {
+    alt_seq("switch.2", CC_PT_SF, CC_PT_SEQUOIA)
+}
 /// Sequoia: como no Mac, cada item da direita ocupa a própria largura e fica a 20 pt do vizinho (print do macOS Sequoia
 /// a 2x: 19 a 20,5 pt entre os símbolos). O relógio continua com pad() de cada lado: 18 da Central, como no Mac
 const VAO_SEQUOIA: f32 = 20.0;
@@ -2190,8 +2211,8 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
         }
     }
     {
-        let bx = slot(larg_sym("switch.2", CC_PT_SEQUOIA, 18.0), Kind::Cc, 0, &mut r);
-        if !sym("switch.2", bx, if tema_seq() { CC_PT_SEQUOIA } else { 14.0 }) {
+        let bx = slot(larg_sym("switch.2", cc_pt(), 18.0), Kind::Cc, 0, &mut r);
+        if !sym("switch.2", bx, if tema_seq() { cc_pt() } else { 14.0 }) {
             draw_cc(rt, &br, (bx.left + bx.right) / 2.0, hh / 2.0);
         }
     }
@@ -2406,8 +2427,8 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 // rede padrão é a do cabo; até o macOS 26 (Sequoia, Tahoe...) a barra só mostra o Wi-Fi, no estado dele
                 let cabo = st.wired && liquid::golden();
                 let nome = if cabo { "ethernet" } else if st.wifi_radio { "wifi" } else { "wifi.slash" };
-                let h = if cabo { ETHERNET_PT } else if tema_seq() { WIFI_PT_SEQUOIA } else { 14.0 };
-                let bx = slot(if cabo { larg_cabo() } else { larg_sym(nome, WIFI_PT_SEQUOIA, 18.0) }, Kind::Net, 0, &mut r);
+                let h = if cabo { ETHERNET_PT } else if tema_seq() { wifi_pt() } else { 14.0 };
+                let bx = slot(if cabo { larg_cabo() } else { larg_sym(nome, wifi_pt(), 18.0) }, Kind::Net, 0, &mut r);
                 // o Wi-Fi do Mac (Ajuda do Mac, "Ícones do menu Wi-Fi"): arcos acesos conforme o sinal; ligado sem rede,
                 // os arcos vazios (todos apagados); riscado só com o Wi-Fi desligado
                 let apagadas: &[usize] = if nome != "wifi" {
@@ -2478,8 +2499,8 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 }
             }
             "barra_spotlight" => {
-                let bx = slot(larg_sym("magnifyingglass", LUPA_PT_SEQUOIA, 15.0), Kind::Spot, 0, &mut r);
-                if !sym("magnifyingglass", bx, if tema_seq() { LUPA_PT_SEQUOIA } else { 15.0 }) {
+                let bx = slot(larg_sym("magnifyingglass", lupa_pt(), 15.0), Kind::Spot, 0, &mut r);
+                if !sym("magnifyingglass", bx, if tema_seq() { lupa_pt() } else { 15.0 }) {
                     glyph(0xE721, bx);
                 }
             }
@@ -3076,10 +3097,10 @@ fn largura_item(chave: &str) -> f32 {
     let st = &s().st;
     let w = match chave {
         "barra_wifi" if st.wired && liquid::golden() => larg_cabo(),
-        "barra_wifi" => larg_sym(if st.wifi_radio { "wifi" } else { "wifi.slash" }, WIFI_PT_SEQUOIA, 18.0),
+        "barra_wifi" => larg_sym(if st.wifi_radio { "wifi" } else { "wifi.slash" }, wifi_pt(), 18.0),
         "barra_som" => largura_som(st.phones, st.muted),
         "barra_bateria" => s().tf.clone().map(|tf| largura_bateria(&tf)).unwrap_or(27.0),
-        "barra_spotlight" => larg_sym("magnifyingglass", LUPA_PT_SEQUOIA, 15.0),
+        "barra_spotlight" => larg_sym("magnifyingglass", lupa_pt(), 15.0),
         "barra_siri" => larg_sym("apple.intelligence", 14.5, 16.0),
         "barra_ia" => return IA_W.get().max(9.0 + 2.0 * pad_item()),
         "barra_foco" => larg_sym("moon.fill", 14.0, 15.0),
