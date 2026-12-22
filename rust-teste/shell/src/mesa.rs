@@ -1199,15 +1199,32 @@ mod icone_da_pasta_tests {
             let mut b = vec![0xFF, 0xFE];
             b.extend(t.encode_utf16().flat_map(u16::to_le_bytes));
             std::fs::write(dir.join("desktop.ini"), b).unwrap();
-            (icone_proprio(&p), icone_do_windows(&p))
+            (icone_proprio(&p), icone_do_windows(&p, "folder docs"))
         };
         let nome = grava("[.ShellClassInfo]\r\nLocalizedResourceName=@%SystemRoot%\\system32\\shell32.dll,-21770\r\n");
         let windows = grava("[.ShellClassInfo]\r\nIconResource=%SystemRoot%\\system32\\imageres.dll,-112\r\nIconFile=%SystemRoot%\\system32\\shell32.dll\r\nIconIndex=-235\r\n");
         let usuario = grava("[.ShellClassInfo]\r\nIconResource=C:\\Icones\\azul.ico,0\r\n");
+        let outro = grava("[.ShellClassInfo]\r\nIconFile=%SystemRoot%\\system32\\shell32.dll\r\nIconIndex=42\r\n");
         let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(outro, (true, false));
         assert_eq!(nome, (false, false));
         assert_eq!(windows, (true, true));
         assert_eq!(usuario, (true, false));
+    }
+
+    #[test]
+    fn folder_icon_must_match_the_resource() {
+        let padrao = |tipo, recurso| icone_padrao(tipo, recurso, r"C:\Windows");
+        let docs = r"%systemroot%\system32\imageres.dll,-112";
+        let fotos = r"%systemroot%\system32\imageres.dll,-113";
+        assert!(padrao("folder docs", docs));
+        assert!(padrao("folder docs", r"c:\windows\system32\shell32.dll,-235"));
+        assert!(!padrao("folder docs", fotos));
+        assert!(padrao("folder default", r"%systemroot%\system32\imageres.dll,-185"));
+        assert!(padrao("folder default", r"%systemroot%\system32\shell32.dll,-173"));
+        assert!(padrao("folder default", r"%systemroot%\system32\imageres.dll,-18"));
+        assert!(!padrao("folder default", r"%systemroot%\system32\imageres.dll,42"));
+        assert!(!padrao("folder docs", r"c:\icones\imageres.dll,-112"));
     }
 }
 
@@ -6022,9 +6039,32 @@ pub(crate) fn icone_proprio(pasta: &str) -> bool {
     !icones_do_ini(pasta).is_empty()
 }
 /// o ícone do desktop.ini é o que o próprio Windows põe nas pastas dele (Mesa, Documentos...): não foi escolha do usuário
-pub(crate) fn icone_do_windows(pasta: &str) -> bool {
+pub(crate) fn icone_do_windows(pasta: &str, tipo: &str) -> bool {
     let v = icones_do_ini(pasta);
-    !v.is_empty() && v.iter().all(|l| l.contains("\\imageres.dll") || l.contains("\\shell32.dll"))
+    let raiz = std::env::var("SystemRoot").unwrap_or_default();
+    !v.is_empty() && v.iter().all(|l| {
+        l.strip_prefix("iconresource=").or_else(|| l.strip_prefix("iconfile=")).is_some_and(|r| icone_padrao(tipo, r, &raiz))
+    })
+}
+fn icone_padrao(tipo: &str, recurso: &str, windows: &str) -> bool {
+    let Some((dll, indice)) = recurso.rsplit_once(',') else { return false };
+    let Some((raiz, nome)) = dll.trim().trim_matches('"').rsplit_once("\\system32\\") else { return false };
+    if !matches!(raiz, "%systemroot%" | "%windir%") && (raiz.is_empty() || !windows.eq_ignore_ascii_case(raiz)) {
+        return false;
+    }
+    // A mesma DLL também oferece ícones que o usuário pode escolher.
+    let pasta = match (nome, indice.trim()) {
+        ("imageres.dll", "-183") => "folder desktop",
+        ("imageres.dll", "-112") | ("shell32.dll", "-235") => "folder docs",
+        ("imageres.dll", "-184") => "folder downloads",
+        ("imageres.dll", "-108") | ("shell32.dll", "-237") => "folder music",
+        ("imageres.dll", "-113") | ("shell32.dll", "-236") => "folder pictures",
+        ("imageres.dll", "-189") | ("shell32.dll", "-238") => "folder videos",
+        // Favoritos, Buscas, Contatos, Links e Jogos Salvos
+        ("imageres.dll", "-18" | "-115" | "-181" | "-185" | "-186") | ("shell32.dll", "-173") => "folder default",
+        _ => return false,
+    };
+    tipo == "folder default" || tipo == pasta
 }
 /// as linhas do desktop.ini que trocam o ícone da pasta, em minúsculas
 fn icones_do_ini(pasta: &str) -> Vec<String> {
@@ -6035,5 +6075,20 @@ fn icones_do_ini(pasta: &str) -> Vec<String> {
     } else {
         String::from_utf8_lossy(&t).into_owned()
     };
-    s.lines().map(|l| l.trim().to_lowercase()).filter(|l| ["iconresource=", "iconfile=", "clsid="].iter().any(|k| l.starts_with(k) && l.len() > k.len())).collect()
+    let mut v = Vec::new();
+    let mut indice = None;
+    for l in s.lines().map(|l| l.trim().to_lowercase()) {
+        if let Some(i) = l.strip_prefix("iconindex=") {
+            indice = Some(i.to_string());
+        } else if ["iconresource=", "iconfile=", "clsid="].iter().any(|k| l.starts_with(k) && l.len() > k.len()) {
+            v.push(l);
+        }
+    }
+    if let Some(i) = indice {
+        for l in v.iter_mut().filter(|l| l.starts_with("iconfile=")) {
+            l.push(',');
+            l.push_str(&i);
+        }
+    }
+    v
 }

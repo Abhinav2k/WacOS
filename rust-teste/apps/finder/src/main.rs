@@ -1004,6 +1004,9 @@ fn handle_key(mut vk: u16, lparam: isize) -> bool {
         escolher::picker_accept(-1);
         return true;
     }
+    if v == VK_ESCAPE && quicklook::ql_close_shell() {
+        return true;
+    }
     if s().pick.on && !s().search_focus && v == VK_ESCAPE && !s().ql && !s().view_opts {
         escolher::picker_cancel();
         return true;

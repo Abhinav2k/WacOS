@@ -434,6 +434,16 @@ pub fn ql_close() {
 fn ql_shell_wnd() -> Option<HWND> {
     find_window("ShellQuickLook").filter(|h| unsafe { IsWindowVisible(*h).as_bool() })
 }
+fn ql_shell_pending() -> bool {
+    find_window("ShellMensagens").is_some_and(|h| unsafe { GetPropW(h, pc(&wz("WacOSQuickLookPendente"))).0 == s().hwnd.0 })
+}
+pub fn ql_close_shell() -> bool {
+    if s().ql_ext_path.is_empty() || (!ql_shell_pending() && ql_shell_wnd().is_none()) {
+        return false;
+    }
+    ql_send("");
+    true
+}
 fn ql_send(p: &str) -> bool {
     if crate::modo_foto() {
         return false;
@@ -455,12 +465,18 @@ pub fn ql_sync_shell() {
     if s().ql_ext_path.is_empty() {
         return;
     }
-    if ql_shell_wnd().is_none() {
+    let pending = ql_shell_pending();
+    if !pending && ql_shell_wnd().is_none() {
         s().ql_ext_path.clear();
         return;
     }
     let i = ql_item();
     if i < 0 || s().items[i as usize].path.eq_ignore_ascii_case(&s().ql_ext_path) {
+        return;
+    }
+    if pending {
+        // O Shell ainda está abrindo a prévia. Confira a seleção de novo no próximo quadro.
+        crate::set_timer(crate::T_QL, 30);
         return;
     }
     let p = s().items[i as usize].path.clone();
@@ -471,8 +487,7 @@ fn ql_needs_shell(e: &Entry) -> bool {
     !e.dir && ["pdf", "svg", "svgz", "doc", "docx", "docm", "dot", "dotx", "odt", "ppt", "pptx", "pptm", "pps", "ppsx", "odp", "xls", "xlsx", "xlsm", "ods", "vsd", "vsdx", "pub", "ttf", "otf", "ttc"].contains(&ext_of(e).as_str())
 }
 pub fn ql_toggle() {
-    if !s().ql_ext_path.is_empty() && ql_shell_wnd().is_some() {
-        ql_send("");
+    if ql_close_shell() {
         return;
     }
     if s().ql {

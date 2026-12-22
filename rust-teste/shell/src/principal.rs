@@ -2907,7 +2907,15 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             0x514C_4F4B => {
                 // 'QLOK': Quick Look pedido pelo Finder (vazio = fechar); responde já e abre logo depois
                 let p = copydata_text(cd, 8192).unwrap_or_default();
-                post(WM_APP + 77, 0, Box::into_raw(Box::new(p)) as isize);
+                let abrir = !p.is_empty();
+                let p = Box::into_raw(Box::new(p));
+                if PostMessageW(h, WM_APP + 77, w_, LPARAM(p as isize)).is_err() {
+                    drop(Box::from_raw(p));
+                    return LRESULT(0);
+                }
+                if abrir {
+                    let _ = SetPropW(h, w!("WacOSQuickLookPendente"), HANDLE(w_.0 as *mut _));
+                }
                 return LRESULT(1);
             }
             0x4952_4953 | 0x5452_4953 | 0x4152_4953 | 0x4C49_5242 => {
@@ -3004,6 +3012,11 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         } else {
             // o Finder fica com o foco: as setas dele trocam o arquivo e o espaço fecha (issue #174)
             quicklook::toggle_with(&p, false);
+        }
+        // só o último pedido da fila encerra a espera do Finder
+        let mut outro = MSG::default();
+        if !PeekMessageW(&mut outro, h, WM_APP + 77, WM_APP + 77, PM_NOREMOVE).as_bool() {
+            let _ = RemovePropW(h, w!("WacOSQuickLookPendente"));
         }
         return LRESULT(0);
     }

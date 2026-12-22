@@ -1531,7 +1531,7 @@ fn load_preview(path: &str, px: i32, icon: bool, dir: bool, photo: bool, screen:
         }
     }
     let pasta = if dir { crate::dock::folder_icon(path) } else { "" };
-    if dir && (!crate::mesa::icone_proprio(path) || pasta != "folder default" && crate::mesa::icone_do_windows(path)) {
+    if dir && (!crate::mesa::icone_proprio(path) || crate::mesa::icone_do_windows(path, pasta)) {
         // a pasta do Mac (pacote de ícones) em todos os temas, como na mesa; antes só no Golden Gate, e nos outros vinha a
         // pasta amarela do Windows. Mesa, Documentos etc. têm desktop.ini com o ícone do Windows: o desenho do pacote, como
         // no Dock (issue #174)
@@ -1928,7 +1928,9 @@ fn rotate_left() {
 }
 unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
     let st = s();
+    let sem_foco = || GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 != 0;
     match m {
+        WM_MOUSEACTIVATE if sem_foco() => LRESULT(MA_NOACTIVATE as isize),
         WM_QL_MEDIA => {
             let Some(mp) = st.mp.clone() else { return LRESULT(0) };
             if w_.0 == 1 && l.0 == 0 {
@@ -1987,6 +1989,20 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                     }
                 }
                 8 => keep_top(),
+                12 => {
+                    // sem o foco, a captura só vale com o mouse sobre a janela: acompanha o arraste e o soltar por aqui
+                    let botao = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+                    if (st.dragging || st.panning) && GetAsyncKeyState(botao.0 as i32) < 0 {
+                        SendMessageW(h, WM_MOUSEMOVE, WPARAM(0), LPARAM(0));
+                    } else {
+                        let _ = KillTimer(h, 12);
+                        st.dragging = false;
+                        st.panning = false;
+                        if GetCapture() == h {
+                            let _ = ReleaseCapture(); // trocar de arquivo no meio do arraste zera o estado, não a captura
+                        }
+                    }
+                }
                 _ => return DefWindowProcW(h, m, w_, l),
             }
             LRESULT(0)
@@ -2016,8 +2032,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             LRESULT(0)
         }
         WM_NCHITTEST => {
-            if liquid::golden() {
-                return LRESULT(HTCLIENT as isize); // arrasta à mão (WM_LBUTTONDOWN), pelo painel todo
+            if liquid::golden() || sem_foco() {
+                return LRESULT(HTCLIENT as isize); // arrasta à mão, sem ativar a janela
             }
             let mut p = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
             let _ = ScreenToClient(h, &mut p);
@@ -2074,15 +2090,17 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
                 st.pan_y0 = st.pan_y;
                 st.panning = true;
                 SetCapture(h);
+                SetTimer(h, 12, 15, None);
                 return LRESULT(0);
             }
-            // como no Mac: arrasta por qualquer ponto do painel que não seja botão
-            if liquid::golden() && !st.full && !any_hover() {
+            // Pelo título ou, no Golden Gate, pelo painel todo.
+            if (liquid::golden() || (sem_foco() && y < BAR)) && !st.full && !any_hover() {
                 let _ = GetCursorPos(&mut st.drag_from);
                 let r = win_rect(h);
                 st.drag_org = POINT { x: r.left, y: r.top };
                 st.dragging = true;
                 SetCapture(h);
+                SetTimer(h, 12, 15, None);
             }
             LRESULT(0)
         }
@@ -2343,6 +2361,14 @@ pub fn toggle_with(path: &str, activate: bool) {
     }
     if !ensure() {
         return;
+    }
+    // A mesma janela também abre pela Mesa e pelo Spotlight, com foco.
+    unsafe {
+        let ex = GetWindowLongW(st.wnd, GWL_EXSTYLE) as u32;
+        let novo = if activate { ex & !WS_EX_NOACTIVATE.0 } else { ex | WS_EX_NOACTIVATE.0 };
+        if novo != ex {
+            SetWindowLongW(st.wnd, GWL_EXSTYLE, novo as i32);
+        }
     }
     let opening = !is_open();
     if opening && st.glass && liquid::golden() {
