@@ -978,10 +978,12 @@ fn ler_uso(st: &mut Status, u: &mut Uso) {
 static AUDIO_STALE: AtomicBool = AtomicBool::new(false);
 static WIFI_STALE: AtomicBool = AtomicBool::new(false);
 /// o Wi-Fi que o usuário acabou de pedir: -1 nada; 0/1 desligar/ligar, com o Windows ainda trocando; 2/3 o mesmo, já
-/// trocado, à espera da próxima leitura. Enquanto vale, a barra mostra o pedido e não a leitura velha
+/// trocado, à espera de uma leitura que concorde. Enquanto vale, a barra mostra o pedido e não a leitura velha
 static WIFI_PEDIDO: AtomicI32 = AtomicI32::new(-1);
+static WIFI_PEDIDO_AT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// o usuário ligou/desligou o Wi-Fi: o ícone da barra muda na hora
 pub fn wifi_pedido(on: bool) {
+    WIFI_PEDIDO_AT.store(unsafe { GetTickCount() }, Ordering::SeqCst);
     WIFI_PEDIDO.store(on as i32, Ordering::SeqCst);
     if s().bar.0.is_null() {
         return;
@@ -991,9 +993,11 @@ pub fn wifi_pedido(on: bool) {
         render_all();
     }
 }
-/// o Windows terminou a troca (qualquer thread): lê de novo o estado de verdade
-pub fn wifi_pronto(on: bool) {
-    let _ = WIFI_PEDIDO.compare_exchange(on as i32, on as i32 + 2, Ordering::SeqCst, Ordering::SeqCst);
+/// o Windows terminou a troca pedida (qualquer thread) e o rádio ficou em `ficou`: lê de novo o estado de verdade
+pub fn wifi_pronto(on: bool, ficou: bool) {
+    if WIFI_PEDIDO.compare_exchange(on as i32, ficou as i32 + 2, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+        WIFI_PEDIDO_AT.store(unsafe { GetTickCount() }, Ordering::SeqCst);
+    }
     le_wifi();
 }
 /// acorda a thread que lê o estado da barra, com o Wi-Fi incluído (qualquer thread)
@@ -1193,8 +1197,12 @@ fn pede_status() {
                     *g = Some(st.clone());
                     m
                 };
-                // a leitura já é de depois da troca: o pedido acabou (se o usuário pediu outro no meio, ele fica)
-                let acabou = pedido >= 2 && WIFI_PEDIDO.compare_exchange(pedido, -1, Ordering::SeqCst, Ordering::SeqCst).is_ok();
+                // o pedido acaba quando a leitura concorda com ele (o serviço do Wi-Fi demora a contar a troca) ou passado o
+                // prazo: 8 s depois de pronto, 20 s se ninguém avisou que terminou. Se o usuário pediu outro no meio, ele fica
+                let idade = GetTickCount().wrapping_sub(WIFI_PEDIDO_AT.load(Ordering::SeqCst));
+                let concorda = st.wifi_radio == (pedido % 2 == 1);
+                let fim = if pedido >= 2 { concorda || idade > 8000 } else { pedido >= 0 && idade > 20000 };
+                let acabou = fim && WIFI_PEDIDO.compare_exchange(pedido, -1, Ordering::SeqCst, Ordering::SeqCst).is_ok();
                 if (mudou || acabou) && bar != 0 {
                     let _ = PostMessageW(HWND(bar as *mut c_void), WM_BARSTATUS, WPARAM(0), LPARAM(0));
                 }

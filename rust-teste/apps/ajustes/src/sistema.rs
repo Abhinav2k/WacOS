@@ -413,8 +413,20 @@ pub fn bt_toggle_audio(address: u64, connect: bool) {
         crate::rebuild();
     });
 }
+/// avisa o Shell, para o ícone do Wi-Fi na barra de menus mudar junto com o botão daqui (o Windows demora a contar)
+fn avisa_wifi(msg: u32, pronto: bool, on: bool, ficou: bool) {
+    if let Some(sh) = crate::paginas2::shell_msg_window() {
+        unsafe {
+            let _ = PostMessageW(sh, msg, WPARAM(pronto as usize), LPARAM(on as isize | (ficou as isize) << 1));
+        }
+    }
+}
 pub fn set_radio(which: usize, on: bool) {
     RSTATE[which].store(on as i32, Ordering::Relaxed);
+    let msg = comum::reg_msg("ShellWifiMudou");
+    if which == RADIO_WIFI {
+        avisa_wifi(msg, false, on, on);
+    }
     let gen = if which == RADIO_BT { BT_RADIO_GEN.fetch_add(1, Ordering::Relaxed) + 1 } else { 0 };
     std::thread::spawn(move || {
         let ci = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -430,6 +442,9 @@ pub fn set_radio(which: usize, on: bool) {
                 actual = s == wdr::RadioState::On;
                 RSTATE[which].store(actual as i32, Ordering::Relaxed);
             }
+        }
+        if which == RADIO_WIFI {
+            avisa_wifi(msg, true, on, actual);
         }
         if ci.is_ok() {
             unsafe { CoUninitialize() };

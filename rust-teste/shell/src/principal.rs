@@ -2805,6 +2805,16 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
     if atualizacao::handle(m) {
         return LRESULT(0);
     }
+    // o Wi-Fi ligado/desligado no Ajustes: wParam 0 = acabou de pedir, 1 = o Windows terminou; lParam bit 0 = o pedido,
+    // bit 1 = como o rádio ficou
+    if m == reg_msg("ShellWifiMudou") {
+        if w_.0 == 0 {
+            menubar::wifi_pedido(l.0 & 1 != 0);
+        } else {
+            menubar::wifi_pronto(l.0 & 1 != 0, l.0 & 2 != 0);
+        }
+        return LRESULT(0);
+    }
     if m == reg_msg("ShellReiniciarVidro") {
         backdrop::restart();
         return LRESULT(1);

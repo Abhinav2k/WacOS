@@ -1515,7 +1515,7 @@ fn set_radio(k: usize, on: bool) {
         }
         RADIO_BUSY[k].store(false, Ordering::SeqCst);
         if k == 0 {
-            menubar::wifi_pronto(on);
+            menubar::wifi_pronto(on, actual);
         }
         if ci.is_ok() {
             unsafe { CoUninitialize() };
