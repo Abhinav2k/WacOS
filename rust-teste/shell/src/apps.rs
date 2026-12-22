@@ -837,8 +837,19 @@ pub fn atalho_desinstalador(parsing: &str) -> bool {
     arq.contains("unins") || arq.contains("uninstall")
 }
 
+fn store_host_stem(exe: &str) -> Option<&str> {
+    let e = base_name(exe);
+    if e.eq_ignore_ascii_case("ApplicationFrameHost.exe") || e.eq_ignore_ascii_case("WWAHost.exe") {
+        Some(&e[..e.len() - 4])
+    } else {
+        None
+    }
+}
+fn icon_by_name_only(a: &App) -> bool {
+    app_da_web(&a.id, &a.exe) || store_host_stem(&a.exe).is_some()
+}
 fn exe_de_um_app(exe_lower: &str) -> bool {
-    !exe_lower.is_empty() && !exe_lower.contains("\\windowsapps\\") && !exe_lower.contains("applicationframehost.exe") && !is_shared_browser_exe(exe_lower)
+    !exe_lower.is_empty() && !exe_lower.contains("\\windowsapps\\") && !exe_lower.contains("applicationframehost.exe") && base_name(exe_lower) != "wwahost.exe" && !is_shared_browser_exe(exe_lower)
 }
 fn assinatura() -> String {
     let mut s_ = String::new();
@@ -1019,13 +1030,16 @@ pub fn refresh() -> bool {
                 shell::na_interface(Box::new(move || {
                     if let Some(a) = list().iter_mut().find(|a| a.id == id2 && a.name == provisorio) {
                         a.name = n;
-                        if a.pinned {
-                            save();
-                        }
-                        if app_da_web(&a.id, &a.exe) {
+                        let by_name = icon_by_name_only(a);
+                        if by_name {
                             // with the right name, the icon chosen by the user or the theme's one can be found
                             a.icon.clear();
                             a.mac = false;
+                        }
+                        if a.pinned {
+                            save();
+                        }
+                        if by_name {
                             crate::dock::apps_changed(&[id2.clone()]);
                         }
                         crate::dock::update();
@@ -1098,14 +1112,17 @@ fn custom_keys(name: &str, exe: &str) -> Vec<String> {
     }
     // os apps da Loja dividem a moldura (ApplicationFrameHost.exe) e os da web antigos o WWAHost.exe: com a chave do .exe,
     // trocar o ícone de um trocava o de todos (#910)
-    let store_host = e.eq_ignore_ascii_case("ApplicationFrameHost.exe") || e.eq_ignore_ascii_case("WWAHost.exe");
-    if !store_host && e.len() > 4 && e.to_lowercase().ends_with(".exe") && !e.contains(':') {
+    let store_host = store_host_stem(e);
+    if store_host.is_none() && e.len() > 4 && e.to_lowercase().ends_with(".exe") && !e.contains(':') {
         let e = icon_key(&e[..e.len() - 4]);
         if !e.is_empty() {
             k.push(e);
         }
     }
     let n = icon_key(name);
+    if store_host.is_some_and(|host| n.eq_ignore_ascii_case(host)) {
+        return k;
+    }
     if !n.is_empty() && (k.is_empty() || !n.eq_ignore_ascii_case(&k[0])) {
         k.push(n);
     }
@@ -1476,9 +1493,9 @@ pub fn reload_icons() {
     notificacoes::icons_changed();
 }
 fn pack_icon_for(a: &App) -> String {
-    // PWA: the theme icon (or the user's) only by its own name; by the .exe they all became Google Chrome
-    let web = app_da_web(&a.id, &a.exe);
-    if web && nome_provisorio(a) {
+    // Apps hospedados só usam o nome próprio para o ícone do tema ou do usuário.
+    let by_name = icon_by_name_only(a);
+    if by_name && nome_provisorio(a) {
         return String::new();
     }
     // ícone escolhido pelo usuário vem antes de tudo
@@ -1551,7 +1568,7 @@ fn pack_icon_for(a: &App) -> String {
     }
     // issue #84: navegadores feitos sobre o Chromium (Helium, Chromium, Ungoogled...) também se chamam chrome.exe e
     // ganhavam o ícone do Google Chrome. O chrome.exe só vale como Chrome dentro de uma pasta do Google.
-    if web || (norm(&exe_base) == "chrome" && !lower(&a.exe).contains("\\google\\")) {
+    if by_name || (norm(&exe_base) == "chrome" && !lower(&a.exe).contains("\\google\\")) {
         exe_base.clear();
     }
     // PR #277: os nossos apps (WacOS<App>.exe) têm o nome na língua do WacOS ("Danh bạ", "Lembretes"), que não é o nome
@@ -2912,6 +2929,12 @@ mod dock_match_tests {
     #[test]
     fn store_apps_do_not_share_the_frame_host_icon() {
         let host = r"c:\windows\system32\applicationframehost.exe";
+        let mut a = App { exe: host.into(), name: "ApplicationFrameHost".into(), ..Default::default() };
+        assert!(icon_by_name_only(&a) && nome_provisorio(&a));
+        assert!(custom_keys(&a.name, &a.exe).is_empty());
+        a.name = "Photos".into();
+        assert!(icon_by_name_only(&a) && !nome_provisorio(&a));
+        assert!(custom_keys("wwahost", r"C:\Windows\System32\WWAHost.exe").is_empty());
         assert_eq!(custom_keys("Photos", host), vec!["Photos"]);
         assert_eq!(custom_keys("Calculator", host), vec!["Calculator"]);
         assert_eq!(custom_keys("Netflix", r"C:\Windows\System32\WWAHost.exe"), vec!["Netflix"]);
@@ -2953,6 +2976,7 @@ mod dock_match_tests {
         assert!(!exe_de_um_app(r"c:\program files\google\chrome\application\chrome_proxy.exe"));
         assert!(!exe_de_um_app(r"c:\program files (x86)\microsoft\edge\application\msedge_proxy.exe"));
         assert!(!exe_de_um_app(r"c:\windows\system32\applicationframehost.exe"));
+        assert!(!exe_de_um_app(r"c:\windows\system32\wwahost.exe"));
     }
 
     #[test]
