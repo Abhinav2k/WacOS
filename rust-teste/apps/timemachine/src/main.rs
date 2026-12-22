@@ -13,6 +13,7 @@ use comum::windows::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOT
 use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::*;
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 #[derive(Clone, Copy, PartialEq)]
 enum H {
@@ -23,23 +24,33 @@ enum H {
     Options,
 }
 
+enum Edit {
+    Disk(String, bool),
+    Status(FH_BACKUP_STATUS),
+    Frequency(u64),
+    Retention(Option<u64>),
+}
+
+#[derive(Default)]
 struct Snapshot {
     has_config: bool,
     target: String,
     target_url: String,
     until: String,
     state: Option<u32>,
-    status: FH_BACKUP_STATUS,
-    freq: u64,
+    status: Option<FH_BACKUP_STATUS>,
+    freq: Option<u64>,
+    retention: Option<u64>,
+    age: Option<u64>,
+    msg: Option<&'static str>,
 }
 
 const WM_SNAPSHOT: u32 = WM_APP + 1;
-static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static SNAPSHOT: std::sync::Mutex<Option<(usize, Snapshot)>> = std::sync::Mutex::new(None);
 
 struct App {
-    generation: usize,
-    cfg: Option<IFhConfigMgr>,
+    pending: Option<Receiver<Option<Snapshot>>>,
+    saving: Option<Receiver<()>>,
+    available: Option<bool>,
     has_config: bool,
     target: String,
     target_url: String,
@@ -48,6 +59,8 @@ struct App {
     msg: String,
     status: FH_BACKUP_STATUS,
     freq: u64,
+    retention: u64,
+    age: u64,
     icon: Option<ID2D1Bitmap>,
     icon_tentou: bool,
     tf: Vec<IDWriteTextFormat>, // título, linha, rótulo, botão, pequeno
@@ -76,23 +89,13 @@ fn state_text(s: u32) -> String {
 }
 
 fn read_snapshot(cfg: &IFhConfigMgr) -> Snapshot {
-    let mut a = Snapshot {
-        has_config: false,
-        target: String::new(),
-        target_url: String::new(),
-        until: String::new(),
-        state: None,
-        status: FH_STATUS_DISABLED,
-        freq: 3600,
-    };
+    let mut a = Snapshot::default();
     unsafe {
         a.has_config = cfg.LoadConfiguration().is_ok();
         if !a.has_config {
             return a;
         }
-        if let Ok(s) = cfg.GetBackupStatus() {
-            a.status = s;
-        }
+        a.status = cfg.GetBackupStatus().ok();
         if let Ok(t) = cfg.GetDefaultTarget() {
             if let Ok(s) = t.GetStringProperty(FH_TARGET_NAME) {
                 a.target = s.to_string();
@@ -107,52 +110,91 @@ fn read_snapshot(cfg: &IFhConfigMgr) -> Snapshot {
             a.state = Some(st);
             a.until = until.to_string();
         }
-        if let Ok(f) = cfg.GetLocalPolicy(FH_FREQUENCY) {
-            if f != 0 {
-                a.freq = f;
-            }
-        }
+        a.freq = cfg.GetLocalPolicy(FH_FREQUENCY).ok();
+        a.retention = cfg.GetLocalPolicy(FH_RETENTION_TYPE).ok();
+        a.age = cfg.GetLocalPolicy(FH_RETENTION_AGE).ok();
     }
     a
 }
 
+fn settings(result: &Snapshot, status: FH_BACKUP_STATUS, freq: u64) -> (FH_BACKUP_STATUS, u64) {
+    (result.status.unwrap_or(status), result.freq.filter(|&f| f != 0).unwrap_or(freq))
+}
+
 fn apply_snapshot(result: Snapshot) {
     let a = a();
+    (a.status, a.freq) = settings(&result, a.status, a.freq);
+    a.retention = result.retention.unwrap_or(a.retention);
+    a.age = result.age.unwrap_or(a.age);
+    if let Some(msg) = result.msg {
+        a.msg = tr(msg);
+    }
     a.has_config = result.has_config;
     a.target = result.target;
     a.target_url = result.target_url;
     a.until = result.until;
     a.state = result.state.map(state_text).unwrap_or_default();
-    a.status = result.status;
-    a.freq = result.freq;
 }
 
-fn refresh() {
-    a().generation = a().generation.wrapping_add(1);
-    if let Some(cfg) = a().cfg.clone() {
-        apply_snapshot(read_snapshot(&cfg));
-    }
-}
-
-fn poll(h: HWND) {
-    use std::sync::atomic::Ordering;
-    if BUSY.swap(true, Ordering::AcqRel) {
+fn refresh(h: HWND, edit: Option<Edit>) {
+    if a().saving.is_some() || (edit.is_none() && a().pending.is_some()) {
         return;
     }
-    let generation = a().generation;
+    let editing = edit.is_some();
+    let (tx, rx) = channel();
+    let (done, saving) = channel::<()>();
     let hwnd = h.0 as isize;
     if std::thread::Builder::new().name("file-history-status".into()).spawn(move || unsafe {
+        let mut result = None;
         if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() {
             if let Ok(cfg) = CoCreateInstance::<_, IFhConfigMgr>(&FhConfigMgr, None, CLSCTX_INPROC_SERVER) {
-                *SNAPSHOT.lock().unwrap() = Some((generation, read_snapshot(&cfg)));
-                let _ = PostMessageW(HWND(hwnd as *mut _), WM_SNAPSHOT, WPARAM(0), LPARAM(0));
+                let disk = matches!(edit, Some(Edit::Disk(..)));
+                let error = edit.and_then(|e| save(&cfg, e));
+                drop(done); // Ao sair, esperar só a gravação, nunca a consulta ao disco.
+                let mut snapshot = read_snapshot(&cfg);
+                snapshot.msg = if !disk || error.is_some() {
+                    error
+                } else if snapshot.has_config && snapshot.status == Some(FH_STATUS_ENABLED) {
+                    Some("Disco escolhido. O primeiro backup começa em instantes.")
+                } else {
+                    Some(SAVE_ERROR)
+                };
+                result = Some(snapshot);
             }
             CoUninitialize();
         }
-        BUSY.store(false, Ordering::Release);
-    }).is_err() {
-        BUSY.store(false, Ordering::Release);
+        if tx.send(result).is_ok() {
+            let _ = PostMessageW(HWND(hwnd as *mut _), WM_SNAPSHOT, WPARAM(0), LPARAM(0));
+        }
+    }).is_ok() {
+        // A edição descarta o canal da consulta anterior, mesmo se a mensagem já foi postada.
+        a().pending = Some(rx);
+        a().saving = editing.then_some(saving);
+    } else if editing {
+        a().msg = tr(SAVE_ERROR);
+    } else if a().available.is_none() {
+        a().available = Some(false);
     }
+}
+
+fn receive_snapshot() {
+    let Some(rx) = &a().pending else { return };
+    let result = match rx.try_recv() {
+        Ok(result) => result,
+        Err(TryRecvError::Empty) => return,
+        Err(TryRecvError::Disconnected) => None,
+    };
+    a().pending = None;
+    let editing = a().saving.take().is_some();
+    if let Some(snapshot) = result {
+        a().available = Some(true);
+        apply_snapshot(snapshot);
+    } else if editing {
+        a().msg = tr(SAVE_ERROR);
+    } else if a().available.is_none() {
+        a().available = Some(false);
+    }
+    invalidate();
 }
 
 fn reload() {
@@ -199,8 +241,10 @@ fn paint() {
     let (x, w_) = (230.0, sz.width - 30.0);
     let tf = a.tf.clone();
     text("Time Machine", &tf[0], rf(x, 34.0, w_, 70.0), txt);
-    if a.cfg.is_none() {
-        text(&tr("O Histórico de Arquivos do Windows não está disponível neste computador."), &tf[1], rf(x, 80.0, w_, 110.0), gray);
+    if a.available != Some(true) {
+        if a.available == Some(false) {
+            text(&tr("O Histórico de Arquivos do Windows não está disponível neste computador."), &tf[1], rf(x, 80.0, w_, 110.0), gray);
+        }
         end_paint();
         return;
     }
@@ -305,46 +349,59 @@ fn choose_disk(scr: POINT) {
         if c <= 0 {
             return;
         }
-        let root = roots[c as usize - 1].clone();
-        let cfg = a().cfg.clone().unwrap();
-        if !a().has_config {
+        refresh(wnd(), Some(Edit::Disk(roots[c as usize - 1].clone(), a().has_config)));
+    }
+}
+
+const SAVE_ERROR: &str = "Não foi possível ativar ou salvar a configuração do backup.";
+
+fn save(cfg: &IFhConfigMgr, edit: Edit) -> Option<&'static str> {
+    unsafe {
+        if cfg.LoadConfiguration().is_err() {
+            if !matches!(edit, Edit::Disk(_, false)) {
+                return Some(SAVE_ERROR);
+            }
             if cfg.CreateDefaultConfiguration(true).is_err() {
-                a().msg = tr("Não foi possível criar a configuração do Histórico de Arquivos.");
-                return;
+                return Some("Não foi possível criar a configuração do Histórico de Arquivos.");
             }
-            a().has_config = true;
         }
-        let url = BSTR::from(root.as_str());
-        let vr = cfg.ValidateTarget(&url).unwrap_or(FH_INVALID_DRIVE_TYPE);
-        if vr != FH_VALID_TARGET && vr != FH_CURRENT_DEFAULT {
-            a().msg = if vr == FH_TARGET_PART_OF_LIBRARY { tr("Esse disco faz parte das pastas protegidas; escolha outro.") } else { tr("Esse disco não pode ser usado para backup.") };
-            return;
-        }
-        let rw = wz(&root);
-        let mut label = [0u16; 260];
-        let _ = GetVolumeInformationW(pc(&rw), Some(&mut label), None, None, None, None);
-        let lb = from_w(&label);
-        let name = BSTR::from(if lb.is_empty() { root.as_str() } else { lb.as_str() });
-        if cfg.ProvisionAndSetNewTarget(&url, &name).is_ok() {
-            let ativou = cfg.SetBackupStatus(FH_STATUS_ENABLED).is_ok();
-            let salvou = cfg.SaveConfiguration().is_ok();
-            reload();
-            refresh();
-            if ativou && salvou && a().status == FH_STATUS_ENABLED && a().has_config {
-                a().msg = tr("Disco escolhido. O primeiro backup começa em instantes.");
-            } else {
-                a().msg = tr("Não foi possível ativar ou salvar a configuração do backup.");
+        match edit {
+            Edit::Disk(root, _) => {
+                let url = BSTR::from(root.as_str());
+                let vr = cfg.ValidateTarget(&url).unwrap_or(FH_INVALID_DRIVE_TYPE);
+                if vr != FH_VALID_TARGET && vr != FH_CURRENT_DEFAULT {
+                    return Some(if vr == FH_TARGET_PART_OF_LIBRARY { "Esse disco faz parte das pastas protegidas; escolha outro." } else { "Esse disco não pode ser usado para backup." });
+                }
+                let rw = wz(&root);
+                let mut label = [0u16; 260];
+                let _ = GetVolumeInformationW(pc(&rw), Some(&mut label), None, None, None, None);
+                let lb = from_w(&label);
+                let name = BSTR::from(if lb.is_empty() { root.as_str() } else { lb.as_str() });
+                if cfg.ProvisionAndSetNewTarget(&url, &name).is_err() {
+                    return Some("Não foi possível usar esse disco.");
+                }
+                let ativou = cfg.SetBackupStatus(FH_STATUS_ENABLED).is_ok();
+                let salvou = cfg.SaveConfiguration().is_ok();
+                reload();
+                return if ativou && salvou { None } else { Some(SAVE_ERROR) };
             }
-        } else {
-            a().msg = tr("Não foi possível usar esse disco.");
+            Edit::Status(status) => { let _ = cfg.SetBackupStatus(status); }
+            Edit::Frequency(freq) => { let _ = cfg.SetLocalPolicy(FH_FREQUENCY, freq); }
+            Edit::Retention(None) => { let _ = cfg.SetLocalPolicy(FH_RETENTION_TYPE, FH_RETENTION_UNLIMITED.0 as u64); }
+            Edit::Retention(Some(age)) => {
+                let _ = cfg.SetLocalPolicy(FH_RETENTION_TYPE, FH_RETENTION_AGE_BASED.0 as u64);
+                let _ = cfg.SetLocalPolicy(FH_RETENTION_AGE, age);
+            }
         }
+        let _ = cfg.SaveConfiguration();
+        reload();
+        None
     }
 }
 
 fn options(scr: POINT) {
     unsafe {
         let a = a();
-        let cfg = a.cfg.clone().unwrap();
         let (Ok(m), Ok(fq), Ok(keep)) = (CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu()) else { return };
         let fv: [u64; 9] = [600, 900, 1200, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400];
         let fnm = ["10 minutos", "15 minutos", "20 minutos", "30 minutos", "1 hora", "3 horas", "6 horas", "12 horas", "Diariamente"];
@@ -352,8 +409,8 @@ fn options(scr: POINT) {
             let t = wz(&tr(fnm[i]));
             let _ = AppendMenuW(fq, MF_STRING | if a.freq == fv[i] { MF_CHECKED } else { MF_UNCHECKED }, 10 + i, pc(&t));
         }
-        let ret = cfg.GetLocalPolicy(FH_RETENTION_TYPE).unwrap_or(0);
-        let age = cfg.GetLocalPolicy(FH_RETENTION_AGE).unwrap_or(0);
+        let ret = a.retention;
+        let age = a.age;
         let unl = FH_RETENTION_UNLIMITED.0 as u64;
         let ab = FH_RETENTION_AGE_BASED.0 as u64;
         let add = |menu: HMENU, on: bool, id: usize, t: &str| {
@@ -370,19 +427,16 @@ fn options(scr: POINT) {
         let _ = AppendMenuW(m, MF_POPUP, keep.0 as usize, pc(&t2));
         let c = TrackPopupMenu(m, TPM_RETURNCMD, scr.x, scr.y, 0, wnd(), None).0;
         let _ = DestroyMenu(m);
-        if (10..19).contains(&c) {
-            let _ = cfg.SetLocalPolicy(FH_FREQUENCY, fv[c as usize - 10]);
+        let edit = if (10..19).contains(&c) {
+            Edit::Frequency(fv[c as usize - 10])
         } else if c == 30 {
-            let _ = cfg.SetLocalPolicy(FH_RETENTION_TYPE, unl);
+            Edit::Retention(None)
         } else if (31..=33).contains(&c) {
-            let _ = cfg.SetLocalPolicy(FH_RETENTION_TYPE, ab);
-            let _ = cfg.SetLocalPolicy(FH_RETENTION_AGE, if c == 31 { 30 } else if c == 32 { 365 } else { 730 });
-        }
-        if c != 0 {
-            let _ = cfg.SaveConfiguration();
-            reload();
-            refresh();
-        }
+            Edit::Retention(Some(if c == 31 { 30 } else if c == 32 { 365 } else { 730 }))
+        } else {
+            return;
+        };
+        refresh(wnd(), Some(edit));
     }
 }
 
@@ -404,19 +458,15 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             WM_TIMER => {
-                if !IsIconic(h).as_bool() {
-                    poll(h);
+                if a().pending.is_some() {
+                    receive_snapshot();
+                } else if !IsIconic(h).as_bool() {
+                    refresh(h, None);
                 }
                 return LRESULT(0);
             }
             WM_SNAPSHOT => {
-                let result = SNAPSHOT.lock().unwrap().take();
-                if let Some((generation, snapshot)) = result {
-                    if generation == a().generation {
-                        apply_snapshot(snapshot);
-                        invalidate();
-                    }
-                }
+                receive_snapshot();
                 return LRESULT(0);
             }
             WM_LBUTTONDOWN => {
@@ -429,16 +479,14 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     }
                     let mut scr = POINT { x: (r.left * s_).round() as i32, y: (r.bottom * s_).round() as i32 };
                     let _ = comum::windows::Win32::Graphics::Gdi::ClientToScreen(h, &mut scr);
+                    if a().saving.is_some() && matches!(kind, H::Toggle | H::Disk | H::Options) {
+                        return LRESULT(0);
+                    }
                     a().msg.clear();
-                    let cfg = a().cfg.clone();
                     match kind {
                         H::Toggle => {
-                            if let Some(cfg) = cfg {
-                                let _ = cfg.SetBackupStatus(if a().status == FH_STATUS_ENABLED { FH_STATUS_DISABLED } else { FH_STATUS_ENABLED });
-                                let _ = cfg.SaveConfiguration();
-                                reload();
-                                refresh();
-                            }
+                            let status = if a().status == FH_STATUS_ENABLED { FH_STATUS_DISABLED } else { FH_STATUS_ENABLED };
+                            refresh(h, Some(Edit::Status(status)));
                         }
                         H::Disk => choose_disk(scr),
                         H::Now => {
@@ -477,6 +525,7 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             WM_DESTROY => {
+                a().pending = None;
                 PostQuitMessage(0);
                 return LRESULT(0);
             }
@@ -490,10 +539,10 @@ fn main() {
     if !app2d::init() {
         std::process::exit(1);
     }
-    let cfg: Option<IFhConfigMgr> = unsafe { CoCreateInstance(&FhConfigMgr, None, CLSCTX_INPROC_SERVER).ok() };
     *A.get() = Some(App {
-        generation: 0,
-        cfg,
+        pending: None,
+        saving: None,
+        available: None,
         has_config: false,
         target: String::new(),
         target_url: String::new(),
@@ -502,12 +551,13 @@ fn main() {
         msg: String::new(),
         status: FH_STATUS_DISABLED,
         freq: 3600,
+        retention: 0,
+        age: 0,
         icon: None,
         icon_tentou: false,
         tf: Vec::new(),
         hits: Vec::new(),
     });
-    refresh();
     let disp = if has_font("SF Pro Display") { "SF Pro Display".to_string() } else { family() };
     a().tf = vec![
         fmt_full(26.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, false, Some(&disp)),
@@ -517,9 +567,30 @@ fn main() {
         fmt(12.0),
     ];
     let Some(h) = create_main("TimeMachineJanela", "Time Machine", proc_, 780, 470) else { std::process::exit(1) };
+    refresh(h, None);
     unsafe {
         SetTimer(h, 1, 10000, None);
     }
     show(h, SW_SHOWNORMAL);
-    std::process::exit(run());
+    let code = run();
+    if let Some(saving) = a().saving.take() {
+        let _ = saving.recv();
+    }
+    std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_snapshot_preserves_previous_settings() {
+        let mut result = Snapshot { has_config: true, ..Default::default() };
+        assert_eq!(settings(&result, FH_STATUS_ENABLED, 900), (FH_STATUS_ENABLED, 900));
+        result.freq = Some(600);
+        assert_eq!(settings(&result, FH_STATUS_ENABLED, 900), (FH_STATUS_ENABLED, 600));
+        result.status = Some(FH_STATUS_DISABLED);
+        result.freq = Some(0);
+        assert_eq!(settings(&result, FH_STATUS_ENABLED, 900), (FH_STATUS_DISABLED, 900));
+    }
 }
