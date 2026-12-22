@@ -630,7 +630,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         return LRESULT(1);
     }
-    if is(VK_ESCAPE) && down && ctrl && shift && !alt && MONITOR_PADRAO.load(Ordering::Relaxed) {
+    if is(VK_ESCAPE) && down && ctrl && shift && !alt && MONITOR_PADRAO.load(Ordering::Relaxed) && !crate::teclas::trocada("monitor") {
         post(WM_APP_MONITOR, 0, 0); // Ctrl+Shift+Esc: o nosso Monitor de Atividade (monitor_padrao=0: o do Windows)
         return LRESULT(1);
     }
@@ -638,7 +638,8 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_MONITOR, 1, 0); // Ctrl+Alt+Esc: Forçar Encerrar
         return LRESULT(1);
     }
-    if is(VK_SPACE) && st.win_down && (!st.win_combo || st.win_eaten) && sa == 0 {
+    // issue #1147: com outro atalho escolhido nos Ajustes (teclas::trocada), o padrão da ação passa para o Windows
+    if is(VK_SPACE) && st.win_down && (!st.win_combo || st.win_eaten) && sa == 0 && !crate::teclas::trocada("spotlight") {
         // Win+Espaço: o Spotlight (Cmd+Espaço no Mac)
         if down && !st.space_held {
             post(WM_APP_SPOTLIGHT, 0, 0);
@@ -647,7 +648,10 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         eat(st);
         return LRESULT(1);
     }
-    if is(VK_TAB) && st.win_down && (!st.win_combo || st.win_eaten) {
+    if is(VK_TAB) && st.win_down && down && crate::teclas::trocada("mission") {
+        VISAO_DO_WINDOWS_AT.store(GetTickCount().max(1), Ordering::Relaxed); // iniciar_evento deixa esta Visão de Tarefas aberta
+    }
+    if is(VK_TAB) && st.win_down && (!st.win_combo || st.win_eaten) && !crate::teclas::trocada("mission") {
         // Win+Tab: o Mission Control
         if down && !st.tab_held {
             post(WM_APP_MISSION, 0, 0);
@@ -663,7 +667,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         eat(st);
         return LRESULT(1);
     }
-    if st.win_down && down && !st.win_combo && vk == 'S' as u32 && !shift && !ctrl && !alt && SIRI_PRONTA.load(Ordering::Relaxed) {
+    if st.win_down && down && !st.win_combo && vk == 'S' as u32 && !shift && !ctrl && !alt && SIRI_PRONTA.load(Ordering::Relaxed) && !crate::teclas::trocada("siri") {
         eat(st);
         post(WM_APP_SIRI, 0, 0); // Win+S: a Siri
         return LRESULT(1);
@@ -692,7 +696,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         eat(st);
         return LRESULT(1);
     }
-    if st.win_down && down && !st.win_combo && vk == 'J' as u32 && !shift && !ctrl && !alt && crate::ilha::ia_on() {
+    if st.win_down && down && !st.win_combo && vk == 'J' as u32 && !shift && !ctrl && !alt && crate::ilha::ia_on() && !crate::teclas::trocada("ilha_ia") {
         eat(st);
         crate::ilha::assistente(); // Win+J: a IA da Ilha ouve (pedido de 01/12/2026, "estilo Jarvis"); de novo enquanto ouve, desiste
         return LRESULT(1);
@@ -706,12 +710,12 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         eat(st);
         return LRESULT(1);
     }
-    if st.win_down && down && !st.win_combo && vk == 'I' as u32 {
+    if st.win_down && down && !st.win_combo && vk == 'I' as u32 && !crate::teclas::trocada("ajustes") {
         eat(st);
         post(WM_APP_SETTINGS, 0, 0); // Win+I: o nosso Ajustes do Sistema
         return LRESULT(1);
     }
-    if st.win_down && down && (vk == 'A' as u32 || vk == 'N' as u32) && !shift && !ctrl && !alt {
+    if st.win_down && down && (vk == 'A' as u32 || vk == 'N' as u32) && !shift && !ctrl && !alt && !crate::teclas::trocada(if vk == 'A' as u32 { "central" } else { "notificacoes" }) {
         // issue #173: Win+A abre a nossa Central de Controle e Win+N a Central de Notificações (no lugar das
         // Configurações Rápidas e da central do Windows 11). A repetição da tecla segurada também é engolida: com o
         // "!win_combo" do C++ ela passava para o Windows e abria a central dele junto (teste ao vivo, 27/11/2026)
@@ -746,7 +750,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             return LRESULT(1);
         }
     }
-    if st.win_down && down && vk == 'Q' as u32 && ctrl && !alt {
+    if st.win_down && down && vk == 'Q' as u32 && ctrl && !alt && !crate::teclas::trocada("bloquear") {
         // Ctrl+Win+Q: bloquear (Control+Command+Q do Mac)
         if !st.win_combo {
             eat(st);
@@ -818,7 +822,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         return LRESULT(1);
     }
-    if st.win_down && down && shift && !alt && ['3' as u32, '4' as u32, '5' as u32, 'S' as u32].contains(&vk) && CAPTURA_EXE.load(Ordering::Relaxed) {
+    if st.win_down && down && shift && !alt && ['3' as u32, '4' as u32, '5' as u32, 'S' as u32].contains(&vk) && CAPTURA_EXE.load(Ordering::Relaxed) && !(vk == '5' as u32 && crate::teclas::trocada("captura")) {
         // Win+Shift+3/4/5 e Win+Shift+S: a nossa Captura de Tela; com Ctrl, só área de transferência
         if st.cap_key != vk {
             st.cap_key = vk;
@@ -833,14 +837,14 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_WINKEY, 'S' as usize, 0); // Win+Shift+S sem a nossa Captura e sem o Explorador
         return LRESULT(1);
     }
-    // Win+E (Finder) e Win+D (mostrar a mesa) são sempre nossos
-    if st.win_down && down && vk == 'E' as u32 && !shift && !ctrl && !alt {
+    // Win+E (Finder) e Win+D (mostrar a mesa) são nossos (menos com outro atalho escolhido)
+    if st.win_down && down && vk == 'E' as u32 && !shift && !ctrl && !alt && !crate::teclas::trocada("finder") {
         st.finder_held = true;
         eat(st);
         post(WM_APP_WINKEY, vk as usize, 0);
         return LRESULT(1);
     }
-    if st.win_down && down && !st.win_combo && vk == 'D' as u32 && !shift && !ctrl {
+    if st.win_down && down && !st.win_combo && vk == 'D' as u32 && !shift && !ctrl && !crate::teclas::trocada("mesa") {
         eat(st);
         post(WM_APP_WINKEY, vk as usize, 0);
         return LRESULT(1);
@@ -1003,6 +1007,12 @@ fn frente_elevada() -> core::result::Result<Option<String>, i32> {
 /// apertada que chega aqui sem ter passado pelo gancho = gancho fora; ele é posto de novo e o log diz o porquê.
 static WIN_SOZINHO: AtomicBool = AtomicBool::new(false);
 static ULTIMO_WIN: AtomicU32 = AtomicU32::new(0);
+/// issue #1147: quando o Win+Tab foi para o Windows (o Mission Control tem outro atalho); 0 = nunca
+static VISAO_DO_WINDOWS_AT: AtomicU32 = AtomicU32::new(0);
+/// a Visão de Tarefas que abre em `agora` veio desse Win+Tab (e não do gesto do touchpad)?
+fn visao_pedida(pedida_em: u32, agora: u32) -> bool {
+    pedida_em != 0 && agora.wrapping_sub(pedida_em) <= 1500
+}
 /// o Launchpad/Spotlight estava aberto quando o Win desceu: esse Win era para fechar, não para abrir de novo
 static PAINEL_NO_WIN: AtomicBool = AtomicBool::new(false);
 /// pedido de 02/12/2026 ("remova o atalho do próprio Windows para abrir o Iniciar"): com a tecla Windows do WacOS, o
@@ -1051,7 +1061,7 @@ unsafe extern "system" fn iniciar_evento(_: HWINEVENTHOOK, _ev: u32, h: HWND, ob
     // Visão de Tarefas do Windows (Win+Tab / gesto de 3 dedos para cima): XamlExplorerHostIslandWindow em tela inteira.
     // Fecha ela imediatamente e abre o Mission Control do WacOS (evita sobreposição e engasgo do fundo)
     // O Alt+Tab do Windows usa a mesma janela: com ele em uso (voltando para um jogo) não é a Visão de Tarefas
-    if shell::class_name(h) == "XamlExplorerHostIslandWindow" && !crate::jogo::na_frente() && !ALT_TAB_WIN.load(Ordering::Relaxed) {
+    if shell::class_name(h) == "XamlExplorerHostIslandWindow" && !crate::jogo::na_frente() && !ALT_TAB_WIN.load(Ordering::Relaxed) && !visao_pedida(VISAO_DO_WINDOWS_AT.load(Ordering::Relaxed), GetTickCount()) {
         let mut wr = RECT::default();
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         if GetWindowRect(h, &mut wr).is_ok()
@@ -3669,7 +3679,15 @@ pub fn rodar(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::key_thread_needed;
+    use super::{key_thread_needed, visao_pedida};
+
+    #[test]
+    fn win_tab_devolvido_ao_windows_deixa_a_visao_de_tarefas_aberta() {
+        assert!(!visao_pedida(0, 500)); // nunca pedida: o gesto continua abrindo o Mission Control
+        assert!(visao_pedida(10_000, 10_300));
+        assert!(!visao_pedida(10_000, 12_000));
+        assert!(visao_pedida(u32::MAX - 100, 200)); // o GetTickCount deu a volta
+    }
 
     #[test]
     fn only_single_display_fullscreen_games_defer_the_fallback_scan() {
