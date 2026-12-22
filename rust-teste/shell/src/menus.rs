@@ -1251,12 +1251,14 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
         let hi = shell::inst();
         let ex_back = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
         l.back = CreateWindowExW(ex_back | WS_EX_NOREDIRECTIONBITMAP, w!("ShellMenuMac"), w!(""), WS_POPUP, x, y, wpx, hpx, None, None, hi, None).unwrap_or_default();
+        let _ = comum::ctxmenu::mark_non_rude(l.back);
         l.glass = backdrop::attach(l.back);
         let corner: u32 = if l.glass { 1 } else { 2 };
         let dark = ui::dark();
         if !l.glass {
             let _ = DestroyWindow(l.back);
             l.back = CreateWindowExW(ex_back, w!("ShellMenuMac"), w!(""), WS_POPUP, x, y, wpx, hpx, None, None, hi, None).unwrap_or_default();
+        let _ = comum::ctxmenu::mark_non_rude(l.back);
             let _ = DwmSetWindowAttribute(l.back, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const _, 4);
             ui::acrylic(l.back, if dark { 0x6020_1E1E } else { 0x70F4_F4F4 });
         } else {
@@ -1272,6 +1274,7 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
             }
         }
         l.wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, w!("ShellMenuMac"), w!(""), WS_POPUP, x, y, wpx, hpx, None, None, hi, None).unwrap_or_default();
+        let _ = comum::ctxmenu::mark_non_rude(l.wnd);
         l.s.hwnd = l.wnd;
         let _ = DwmSetWindowAttribute(l.wnd, DWMWINDOWATTRIBUTE(33), &corner as *const _ as *const _, 4);
         let border: u32 = if l.glass {
@@ -1407,6 +1410,7 @@ unsafe extern "system" fn on_menu(_: HWINEVENTHOOK, ev: u32, h: HWND, _: i32, _:
             if pid == st.self_pid {
                 return;
             }
+            let _ = comum::ctxmenu::mark_non_rude(h);
             // tira o nativo da tela já, antes de perguntar qualquer coisa ao programa (o menu piscava no lugar dele)
             let mut nr = RECT::default();
             let _ = GetWindowRect(h, &mut nr);
@@ -1744,6 +1748,7 @@ pub fn vidro_msg(m: u32, w_: WPARAM, l: LPARAM) -> Option<LRESULT> {
             st.mv_reg = true;
         }
         v.back = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP, w!("ShellMenuVidro"), w!(""), WS_POPUP, r.left, r.top, v.w, v.h, None, None, hi, None).unwrap_or_default();
+        let _ = comum::ctxmenu::mark_non_rude(v.back);
         if v.back.0.is_null() || !backdrop::attach(v.back) {
             if !v.back.0.is_null() {
                 let _ = DestroyWindow(v.back);
@@ -1829,4 +1834,33 @@ pub fn foto(tela_w: f32, tela_h: f32) {
         }
         ui::gpu_end(&mut l.s);
     }
+}
+
+#[cfg(test)]
+mod wallpaper_popup_tests {
+    use super::*;
+    #[test]
+    fn non_rude_marker_preserves_popup_geometry_and_style() {
+        unsafe {
+            assert!(!comum::ctxmenu::mark_non_rude(HWND::default()));
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                w!("STATIC"), w!("Menu marker test"), WS_POPUP,
+                -1200, -1200, 120, 80, None, None, None, None).unwrap();
+            let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            let mut before = RECT::default();
+            GetWindowRect(h, &mut before).unwrap();
+            let marked = comum::ctxmenu::mark_non_rude(h);
+            let prop = GetPropW(h, w!("NonRudeHWND")).0 as usize;
+            let style_after = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            let mut after = RECT::default();
+            GetWindowRect(h, &mut after).unwrap();
+            let _ = DestroyWindow(h);
+            assert!(marked);
+            assert_eq!(prop, 1);
+            assert_eq!(style, style_after);
+            assert_eq!((before.left, before.top, before.right, before.bottom),
+                (after.left, after.top, after.right, after.bottom));
+        }
+    }
+
 }

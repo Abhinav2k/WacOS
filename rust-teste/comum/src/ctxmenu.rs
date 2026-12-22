@@ -38,6 +38,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::*;
 
+/// Marks a transient popup as exempt from rude-window detection.
+pub fn mark_non_rude(hwnd: HWND) -> bool {
+    if hwnd.0.is_null() {
+        return false;
+    }
+    unsafe { SetPropW(hwnd, w!("NonRudeHWND"), HANDLE(1 as *mut _)).is_ok() }
+}
+
 // ---------------------------------------------------------------------------- interface (context_menu.h)
 
 #[derive(Clone, Default, Debug)]
@@ -1603,6 +1611,7 @@ fn open_level(items: *mut Vec<MItem>, anchor: POINT, parent_win: Option<RECT>, i
         let hi: HINSTANCE = GetModuleHandleW(None).map(|m| m.into()).unwrap_or_default();
         let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | if l.comp { WS_EX_NOREDIRECTIONBITMAP } else { WINDOW_EX_STYLE(0) };
         l.hwnd = CreateWindowExW(ex, if l.comp { w!("MenuTahoePopup") } else { w!("MenuTestePopup") }, w!(""), WS_POPUP, x - m, top - m, w_ + 2 * m, h + 2 * m, s.owner, None, hi, None).unwrap_or_default();
+        let _ = mark_non_rude(l.hwnd);
         if l.comp && !setup_comp(&mut l) {
             // não deu: janela do jeito antigo
             let _ = DestroyWindow(l.hwnd);
@@ -1613,6 +1622,7 @@ fn open_level(items: *mut Vec<MItem>, anchor: POINT, parent_win: Option<RECT>, i
             l.content_s = None;
             l.shadow_s = None;
             l.hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("MenuTestePopup"), w!(""), WS_POPUP, x, top, w_, h, s.owner, None, hi, None).unwrap_or_default();
+        let _ = mark_non_rude(l.hwnd);
         }
         if !l.comp {
             apply_effects(l.hwnd, s.dark); // antes de mostrar: depois deixava o menu em branco às vezes
