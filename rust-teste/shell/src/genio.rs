@@ -35,6 +35,7 @@ const MAX_STRIPS: i32 = 120; // uma faixa a cada ~5 px de janela: a curva do fun
 pub(crate) const DURATION: f32 = 0.52; // s, ritmo equilibrado do efeito Gênio no macOS
 const WM_GN_FRAME: u32 = WM_APP + 90;
 const WM_GN_MEDIA: u32 = WM_APP + 91;
+const WM_GN_PASSO: u32 = WM_APP + 92; // o passo do fim que o timer não trouxe a tempo
 const MAX_LEVELS: usize = 6;
 const T_BACK: usize = 1;
 const T_END: usize = 2;
@@ -110,6 +111,8 @@ struct Comp {
     ok: bool,
     tried: bool,
     active: bool,
+    /// o próximo passo do fim (T_END, T_SETTLE ou T_FADE; 0 = nenhum) e a hora dele em ms
+    prox: (usize, f64),
     strips: Vec<Strip>,
     gen: u32,
     /// placa de vídeo integrada/fraca (pouca memória própria): menos faixas (issue #150)
@@ -484,8 +487,57 @@ fn finish_comp() {
         let _ = ShowWindow(c().wnd, SW_HIDE);
     }
     c().active = false;
+    c().prox = (0, 0.0);
     s().running = false;
     end_common();
+}
+/// marca o próximo passo do fim: pelo timer ou, com a fila cheia, pelo quadro do Dock (vigia)
+fn agenda(id: usize, ms: u32) {
+    let cm = c();
+    cm.prox = (id, anim::now() + ms as f64);
+    unsafe {
+        SetTimer(cm.wnd, id, ms, None);
+    }
+}
+/// issue #1097: o WM_TIMER só sai com a fila vazia, e os quadros do Dock não a deixam esvaziar. A folga deixa o timer
+/// chegar primeiro quando ele consegue
+const FOLGA_MS: f64 = 30.0;
+fn vencido(prox: (usize, f64), agora: f64) -> Option<usize> {
+    (prox.0 != 0 && agora >= prox.1 + FOLGA_MS).then_some(prox.0)
+}
+fn passo(id: usize) {
+    let cm = c();
+    if cm.prox.0 != id {
+        return; // já feito pelo outro caminho
+    }
+    cm.prox = (0, 0.0);
+    unsafe {
+        let _ = KillTimer(cm.wnd, id);
+    }
+    match id {
+        T_END => {
+            if s().a.restore {
+                // o último quadro fica enquanto a janela redesenha
+                real_back();
+                if c().prox.0 != 0 || !c().active {
+                    return; // real_back despacha mensagens: outra janela já começou a animação dela
+                }
+                unsafe {
+                    let _ = SetWindowPos(cm.wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+                agenda(T_SETTLE, 320);
+            } else {
+                finish_comp();
+            }
+        }
+        T_SETTLE => {
+            if !fade_out() {
+                finish_comp();
+            }
+        }
+        T_FADE => finish_comp(),
+        _ => {}
+    }
 }
 /// fim do restaurar: a última imagem some aos poucos por cima da janela de verdade (que já redesenhou por baixo), em vez
 /// de sair de uma vez; assim o contorno e o que mudou na janela aparecem num esmaecer (issue #155). false: sai já
@@ -503,8 +555,8 @@ fn fade_out() -> bool {
         if fx.SetOpacity(&an).is_err() || dev.Commit().is_err() {
             return false;
         }
-        SetTimer(cm.wnd, T_FADE, ms.round() as u32 + 20, None);
     }
+    agenda(T_FADE, ms.round() as u32 + 20);
     true
 }
 /// diagnóstico (arquivo bin\genio-diag presente): grava a imagem que vai para a placa, para ver os cantos
@@ -1360,9 +1412,7 @@ fn comp_start(h: HWND) -> bool {
         hide_cap(); // o compositor já está na tela: a foto parada sai
     }
     // restaurar: a janela de verdade só volta no fim, por baixo do último quadro (nada cobre o resto da tela)
-    unsafe {
-        SetTimer(c().wnd, T_END, (d * 1000.0).round() as u32 + 20, None);
-    }
+    agenda(T_END, (d * 1000.0).round() as u32 + 20);
     log!("gênio (compositor): {total} faixas em {} níveis, foto {sw}x{sh} em {t_snap:.1} ms, faixas até {t_strips:.1} ms, preparo {:.1} ms; o resto é com o DWM", c().levels, anim::now() - t0);
     dock::update();
     true
@@ -1394,25 +1444,14 @@ unsafe extern "system" fn comp_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> L
                 let _ = SetWindowPos(cm.wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 dock::raise();
             }
-            T_END => {
-                let _ = KillTimer(h, T_END);
-                if s().a.restore {
-                    // o último quadro fica enquanto a janela redesenha
-                    real_back();
-                    let _ = SetWindowPos(cm.wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                    SetTimer(h, T_SETTLE, 320, None);
-                } else {
-                    finish_comp();
-                }
-            }
-            T_SETTLE => {
-                let _ = KillTimer(h, T_SETTLE);
-                if !fade_out() {
-                    finish_comp();
-                }
-            }
-            T_FADE => finish_comp(),
-            _ => {}
+            id => passo(id),
+        }
+        return LRESULT(0);
+    }
+    if m == WM_GN_PASSO && h == cm.wnd {
+        // confere de novo: o timer ou outra animação podem ter chegado antes
+        if let Some(id) = vencido(cm.prox, anim::now()) {
+            passo(id);
         }
         return LRESULT(0);
     }
@@ -2163,6 +2202,12 @@ pub fn vigia() {
     if !compositor_running() {
         return;
     }
+    if vencido(c().prox, anim::now()).is_some() {
+        // fora do quadro: de dentro dele só o Dock deste monitor se atualizaria no fim
+        unsafe {
+            let _ = PostMessageW(c().wnd, WM_GN_PASSO, WPARAM(0), LPARAM(0));
+        }
+    }
     let st = s();
     let limite = (st.a.dur as f64) * 1000.0 + 20.0 + 320.0 + (FADE_MS * anim::velocidade()) as f64 + 1500.0;
     let passou = anim::now() - st.a.t0;
@@ -2244,4 +2289,15 @@ pub fn restore_auto(h: HWND) -> bool {
         return restore(h, from);
     }
     false
+}
+#[cfg(test)]
+mod testes_fim {
+    use super::*;
+    #[test]
+    fn passo_atrasado_sai_pelo_quadro_do_dock() {
+        assert_eq!(vencido((0, 0.0), 9999.0), None); // nada marcado
+        assert_eq!(vencido((T_END, 1000.0), 1000.0), None); // ainda na folga: é a vez do timer
+        assert_eq!(vencido((T_END, 1000.0), 1000.0 + FOLGA_MS), Some(T_END));
+        assert_eq!(vencido((T_SETTLE, 1000.0), 5000.0), Some(T_SETTLE));
+    }
 }
