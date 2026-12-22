@@ -115,6 +115,10 @@ fn cria() -> bool {
 
 /// o Dock: o ponteiro está sobre um app com estas janelas (vazio = não está sobre um app aberto)
 pub fn quer(wins: Vec<(HWND, String)>, anchor: POINT, pos: i32, sc: f32) {
+    if comum::ctxmenu::is_open() {
+        esconde_ja();
+        return;
+    }
     let st = s();
     let agora = agora_ms();
     st.fechadas.retain(|f| agora.saturating_sub(f.1) < 2000);
@@ -223,7 +227,7 @@ fn aplica_alfa() {
     }
 }
 /// clique no Dock, arrasto, menu: fecha já, sem fade
-fn esconde_ja() {
+pub fn esconde_ja() {
     let st = s();
     st.quer.clear();
     if st.wnd.0.is_null() {
@@ -301,6 +305,10 @@ fn posiciona(so_mover: bool) {
     }
 }
 fn mostra() {
+    if comum::ctxmenu::is_open() {
+        esconde_ja();
+        return;
+    }
     let st = s();
     if st.quer.is_empty() {
         return;

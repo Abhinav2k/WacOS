@@ -186,8 +186,12 @@ pub fn fixar_pastas(paths: &[String]) -> usize {
 /// prévia das janelas (issue #467): o app sob o ponteiro, ou nenhum
 fn atualiza_previa(hv: i32) {
     let st = d();
-    if hv < 0 || st.dragging || st.press >= 0 || !crate::previa::ligado() {
-        crate::previa::solta();
+    if hv < 0 || st.dragging || st.press >= 0 || ctxmenu::is_open() || !crate::previa::ligado() {
+        if ctxmenu::is_open() {
+            crate::previa::esconde_ja();
+        } else {
+            crate::previa::solta();
+        }
         return;
     }
     let Some(&it) = st.items.get(hv as usize) else {
@@ -4441,8 +4445,12 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             paint();
             return LRESULT(0);
         }
+        WM_RBUTTONDOWN => {
+            crate::previa::esconde_ja();
+            return LRESULT(0);
+        }
         WM_RBUTTONUP => {
-            crate::previa::esconde();
+            crate::previa::esconde_ja();
             let lp = local_of(l);
             let i = hit_test(lp.x, lp.y);
             st.hover = -1;
@@ -4577,7 +4585,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             if st.items.iter().any(|it| it.kind == Kind::MinWin && it.leaving && slot_factor(it) <= 0.001) {
                 build_items();
             }
-            if st.hover >= 0 && !st.dragging && st.press < 0 && crate::previa::ligado() {
+            if st.hover >= 0 && !st.dragging && st.press < 0 && !ctxmenu::is_open() && crate::previa::ligado() {
                 atualiza_previa(st.hover); // a prévia acompanha o ícone enquanto a ampliação o move
             }
             crate::neve::dock_passo(dt, st.bg.bottom + 8.0); // os flocos que caem da ponta do Dock
