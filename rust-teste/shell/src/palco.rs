@@ -1492,8 +1492,9 @@ enum StripZTarget {
 }
 
 /// Dada a pilha Z de topo para baixo `(hwnd, is_strip, is_sequoia_mesa, is_explorer_desk, visible, covers_work)`,
-/// escolhe onde posicionar a faixa logo acima da janela da área de trabalho.
-fn pick_strip_z_target(wins: &[(isize, bool, bool, bool, bool, bool)]) -> StripZTarget {
+/// escolhe onde posicionar a faixa logo acima da janela da área de trabalho e dos widgets que ficam nela (issue #1164:
+/// colada na mesa, a faixa ficava por baixo deles).
+fn pick_strip_z_target(wins: &[(isize, bool, bool, bool, bool, bool)], widget: impl Fn(isize) -> bool) -> StripZTarget {
     let desk_idx = wins
         .iter()
         .position(|&(_, _, seq, _, vis, cov)| vis && seq && cov)
@@ -1502,10 +1503,20 @@ fn pick_strip_z_target(wins: &[(isize, bool, bool, bool, bool, bool)]) -> StripZ
     let Some(di) = desk_idx else {
         return StripZTarget::Bottom;
     };
-    if di > 0 && wins[di - 1].1 {
+    // do alto dos widgets; entre eles e a mesa principal pode haver a mesa de outro monitor
+    let mut topo = di;
+    for i in (0..di).rev() {
+        let (h, faixa, seq, exp, ..) = wins[i];
+        if widget(h) || (faixa && i + 1 == topo) {
+            topo = i;
+        } else if !(faixa || seq || exp) {
+            break;
+        }
+    }
+    if topo < di && wins[topo].1 {
         return StripZTarget::AlreadyPlaced;
     }
-    if let Some(prev) = (0..di).rev().find(|&i| !wins[i].1) {
+    if let Some(prev) = (0..topo).rev().find(|&i| !wins[i].1) {
         StripZTarget::After(wins[prev].0)
     } else {
         StripZTarget::TopOfNormal
@@ -1550,7 +1561,7 @@ fn place_strip() {
         let _ = GetWindowRect(st.strip, &mut cur);
         let mesmo_ret = cur.left == x_pos && cur.top == wa.top && cur.right - cur.left == w_ && cur.bottom - cur.top == wa.bottom - wa.top;
         let is_topmost = (GetWindowLongW(st.strip, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0) != 0;
-        let target = pick_strip_z_target(&wins);
+        let target = pick_strip_z_target(&wins, |h| crate::widgets::is_ours(hw(h)));
         if mesmo_ret && !is_topmost && target == StripZTarget::AlreadyPlaced && IsWindowVisible(st.strip).as_bool() {
             return;
         }
@@ -2403,7 +2414,7 @@ mod palco_tests {
             (4, false, false, true, true, true),
             (5, false, false, true, true, true),
         ];
-        assert_eq!(pick_strip_z_target(&wins), StripZTarget::After(2));
+        assert_eq!(pick_strip_z_target(&wins, |_| false), StripZTarget::After(2));
 
         // Strip already right above SequoiaMesa -> AlreadyPlaced
         let placed = vec![
@@ -2412,7 +2423,7 @@ mod palco_tests {
             (3, false, true, false, true, true),
             (4, false, false, true, true, true),
         ];
-        assert_eq!(pick_strip_z_target(&placed), StripZTarget::AlreadyPlaced);
+        assert_eq!(pick_strip_z_target(&placed, |_| false), StripZTarget::AlreadyPlaced);
 
         // Hidden/tiny WorkerW helper above apps + real SequoiaMesa below apps -> still targets After(App)
         let helper_worker = vec![
@@ -2421,7 +2432,7 @@ mod palco_tests {
             (1, false, false, false, true, true),
             (3, false, true, false, true, true),
         ];
-        assert_eq!(pick_strip_z_target(&helper_worker), StripZTarget::After(1));
+        assert_eq!(pick_strip_z_target(&helper_worker, |_| false), StripZTarget::After(1));
 
         // Explorer-only mode (no SequoiaMesa)
         let explorer_only = vec![
@@ -2429,7 +2440,7 @@ mod palco_tests {
             (4, false, false, true, true, true),
             (5, false, false, true, true, true),
         ];
-        assert_eq!(pick_strip_z_target(&explorer_only), StripZTarget::After(1));
+        assert_eq!(pick_strip_z_target(&explorer_only, |_| false), StripZTarget::After(1));
 
         // No app windows above SequoiaMesa -> TopOfNormal
         let no_apps = vec![
@@ -2441,7 +2452,27 @@ mod palco_tests {
             (3, false, true, false, true, true),
             (99, true, false, false, true, false),
         ];
-        assert_eq!(pick_strip_z_target(&mesa_on_top), StripZTarget::TopOfNormal);
+        assert_eq!(pick_strip_z_target(&mesa_on_top, |_| false), StripZTarget::TopOfNormal);
+    }
+
+    #[test]
+    fn strip_stays_above_desktop_widgets() {
+        let app = (1, false, false, false, true, true);
+        let (w1, w2) = ((21, false, false, false, false, false), (22, false, false, false, false, false));
+        let faixa = (99, true, false, false, false, false);
+        let mesa = (3, false, true, false, true, true);
+        let widget = |h: isize| h == 21 || h == 22;
+        // colada na mesa, por baixo dos widgets: sobe para logo abaixo do app
+        assert_eq!(pick_strip_z_target(&[app, w1, w2, faixa, mesa], widget), StripZTarget::After(1));
+        assert_eq!(pick_strip_z_target(&[app, w1, faixa, w2, mesa], widget), StripZTarget::After(1));
+        // já por cima dos widgets
+        assert_eq!(pick_strip_z_target(&[app, faixa, w1, w2, mesa], widget), StripZTarget::AlreadyPlaced);
+        // a mesa de outro monitor entre os widgets e a principal
+        let mesa2 = (4, false, true, false, true, false);
+        assert_eq!(pick_strip_z_target(&[app, w1, mesa2, faixa, mesa], widget), StripZTarget::After(1));
+        assert_eq!(pick_strip_z_target(&[app, faixa, w1, mesa2, mesa], widget), StripZTarget::AlreadyPlaced);
+        // sem app aberto
+        assert_eq!(pick_strip_z_target(&[w1, w2, faixa, mesa], widget), StripZTarget::TopOfNormal);
     }
 
     #[test]

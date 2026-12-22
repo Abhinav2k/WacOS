@@ -1950,7 +1950,7 @@ fn desktop_top() -> HWND {
     }
     HWND::default()
 }
-fn is_ours(h: HWND) -> bool {
+pub(crate) fn is_ours(h: HWND) -> bool {
     let st = s();
     !h.0.is_null() && (h == st.ghost || st.w.iter().any(|w| w.wnd == h || w.back == h))
 }
