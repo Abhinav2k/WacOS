@@ -4362,12 +4362,34 @@ fn apps_menu(h: HWND, l: LPARAM) {
         _ => {}
     }
 }
-fn win_v() {
-    let mut inp = [INPUT::default(); 4];
-    for (i, x) in inp.iter_mut().enumerate() {
-        x.r#type = INPUT_KEYBOARD;
-        x.Anonymous.ki = KEYBDINPUT { wVk: if i == 0 || i == 3 { VK_LWIN } else { VIRTUAL_KEY('V' as u16) }, dwFlags: if i >= 2 { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() };
+/// as teclas do Win+V do Windows, (tecla, solta). O Ctrl que ainda estiver apertado (Ctrl+4 no Spotlight) é solto antes:
+/// com ele, o que chegava era Ctrl+Win+V, o painel de saída de som do Windows (issue #1051)
+fn teclas_win_v(ctrl_esq: bool, ctrl_dir: bool) -> Vec<(VIRTUAL_KEY, bool)> {
+    let v = VIRTUAL_KEY('V' as u16);
+    let mut t = Vec::with_capacity(6);
+    if ctrl_esq {
+        t.push((VK_LCONTROL, true));
     }
+    if ctrl_dir {
+        t.push((VK_RCONTROL, true));
+    }
+    t.extend([(VK_LWIN, false), (v, false), (v, true), (VK_LWIN, true)]);
+    t
+}
+/// a Área de Transferência: o nosso histórico direto; com ele desligado, o Win+V do Windows
+fn win_v() {
+    if crate::copiados::ligado() {
+        crate::copiados::pedir();
+        return;
+    }
+    let apertada = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0 as i32) } < 0;
+    let inp: Vec<INPUT> = teclas_win_v(apertada(VK_LCONTROL), apertada(VK_RCONTROL))
+        .into_iter()
+        .map(|(vk, solta)| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: if solta { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } },
+        })
+        .collect();
     unsafe {
         SendInput(&inp, std::mem::size_of::<INPUT>() as i32);
     }
@@ -5636,6 +5658,21 @@ mod qol_tests {
         assert!(a == b);
         let c = BackdropKey { h: 340f32.to_bits(), ..a };
         assert!(a != c);
+    }
+}
+
+#[cfg(test)]
+mod testes_win_v {
+    use super::*;
+
+    #[test]
+    fn solta_o_ctrl_apertado_antes_do_win_v() {
+        let v = VIRTUAL_KEY('V' as u16);
+        let base = [(VK_LWIN, false), (v, false), (v, true), (VK_LWIN, true)];
+        assert_eq!(teclas_win_v(false, false), base);
+        let com_ctrl = teclas_win_v(true, true);
+        assert_eq!(com_ctrl[..2], [(VK_LCONTROL, true), (VK_RCONTROL, true)]);
+        assert_eq!(com_ctrl[2..], base);
     }
 }
 
