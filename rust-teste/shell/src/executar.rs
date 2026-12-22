@@ -40,10 +40,12 @@ const WM_EX_FRAME: u32 = WM_APP + 81;
 const WM_EX_SUGS: u32 = WM_APP + 82;
 const WM_EX_VIVA: u32 = WM_APP + 83;
 const WM_EX_PROCURADO: u32 = WM_APP + 84;
+const WM_EX_MOSTRAR: u32 = WM_APP + 85;
 const T_CARET: usize = 1;
 const T_ESPERA: usize = 2;
 const T_FORA: usize = 3;
 const T_SUGS: usize = 4;
+const T_MOSTRAR: usize = 5;
 /// ids da janela Executar do Windows (shell32, RunFileDlg)
 const ID_COMBO: i32 = 12298;
 const ID_PROCURAR: i32 = 12288;
@@ -95,6 +97,8 @@ struct S {
     open_at: f64,
     caret_on: bool,
     visivel: bool,
+    /// esperando o vidro chegar ao compositor para mostrar a janela
+    mostrar_pendente: bool,
     /// texto mandado para a original; espera ela fechar (rodou) ou voltar a responder (o Windows mostrou um erro)
     esperando: bool,
     enviado_em: f64,
@@ -900,6 +904,31 @@ fn show() {
         st.press = -1;
         st.caret_on = true;
         paint();
+        // mostra só depois que o vidro chegou ao compositor: antes, o primeiro quadro saía sem o fundo (o texto solto
+        // sobre a tela) e o vidro aparecia logo depois
+        if st.glass {
+            st.mostrar_pendente = true;
+            backdrop::after_commit(st.wnd, WM_EX_MOSTRAR);
+            SetTimer(st.wnd, T_MOSTRAR, 50, None);
+        } else {
+            mostrar_agora();
+        }
+    }
+}
+/// a janela aparece de fato (o vidro já está pronto), com a animação de entrada a partir de agora
+fn mostrar_agora() {
+    let st = g();
+    if !st.mostrar_pendente && st.glass {
+        return;
+    }
+    st.mostrar_pendente = false;
+    unsafe {
+        let _ = KillTimer(st.wnd, T_MOSTRAR);
+        if !st.visivel {
+            return;
+        }
+        st.open_at = anim::now();
+        paint();
         let _ = ShowWindow(st.wnd, SW_SHOW);
         ui::frame_clock(st.wnd, WM_EX_FRAME, true);
         frente();
@@ -1313,6 +1342,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             }
             LRESULT(0)
         }
+        WM_EX_MOSTRAR => {
+            mostrar_agora();
+            return LRESULT(0);
+        }
         WM_EX_FRAME => {
             ui::frame_ack(h, WM_EX_FRAME);
             if st.visivel {
@@ -1325,6 +1358,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         }
         WM_TIMER => {
             match w_.0 {
+                T_MOSTRAR => {
+                    mostrar_agora(); // o aviso do compositor não veio em 50 ms: mostra assim mesmo
+                }
                 T_CARET => {
                     st.caret_on = !st.caret_on;
                     if st.visivel {

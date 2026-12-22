@@ -41,6 +41,10 @@ const T_POLL: usize = 1;
 const T_CARET: usize = 2;
 
 const BLUE: Cor = Cor { r: 0.04, g: 0.52, b: 1.0, a: 1.0 };
+/// o azul do Wi-Fi, ou a cor de destaque escolhida nos Ajustes (como nos menus de Som e Bateria)
+fn azul() -> Cor {
+    crate::ui::destaque_ou(BLUE)
+}
 const RED: Cor = Cor { r: 1.0, g: 0.27, b: 0.23, a: 1.0 };
 
 #[derive(Clone, PartialEq)]
@@ -885,10 +889,10 @@ unsafe fn draw_toggle(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, s_: Re
     let p = pos.clamp(0.0, 1.0);
     let off_c = if dark { col(1.0, 1.0, 1.0, 0.22) } else { col(0.0, 0.0, 0.0, 0.16) };
     let bg = col(
-        off_c.r + (BLUE.r - off_c.r) * p,
-        off_c.g + (BLUE.g - off_c.g) * p,
-        off_c.b + (BLUE.b - off_c.b) * p,
-        off_c.a + (BLUE.a - off_c.a) * p,
+        off_c.r + (azul().r - off_c.r) * p,
+        off_c.g + (azul().g - off_c.g) * p,
+        off_c.b + (azul().b - off_c.b) * p,
+        off_c.a + (azul().a - off_c.a) * p,
     );
     br.SetColor(&bg);
     let rad = (s_.bottom - s_.top) / 2.0;
@@ -911,10 +915,10 @@ unsafe fn draw_toggle_sequoia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush
     let tr_ = rf(s_.right - tw, cy - th / 2.0, s_.right, cy + th / 2.0);
     let off_c = if dark { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.09) };
     br.SetColor(&col(
-        off_c.r + (BLUE.r - off_c.r) * p,
-        off_c.g + (BLUE.g - off_c.g) * p,
-        off_c.b + (BLUE.b - off_c.b) * p,
-        off_c.a + (BLUE.a - off_c.a) * p,
+        off_c.r + (azul().r - off_c.r) * p,
+        off_c.g + (azul().g - off_c.g) * p,
+        off_c.b + (azul().b - off_c.b) * p,
+        off_c.a + (azul().a - off_c.a) * p,
     ));
     dc.FillRoundedRectangle(&rr(tr_, th / 2.0, th / 2.0), br);
     if !dark && p < 0.5 {
@@ -991,7 +995,7 @@ unsafe fn sq_linha(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, 
     // os símbolos são os mesmos de antes (o do Wi-Fi no círculo, o sinal e o cadeado à direita): só a grade mudou
     let _ = dark;
     let cx = SQ_M + 11.0;
-    br.SetColor(&if ativa { BLUE } else { p.circle });
+    br.SetColor(&if ativa { azul() } else { p.circle });
     dc.FillEllipse(&ell(pt(cx, cy), 11.5, 11.5), br);
     let tinta = if ativa { col(1.0, 1.0, 1.0, 1.0) } else { p.circle_glyph };
     let (nome, fb) = match icone {
@@ -1018,7 +1022,7 @@ unsafe fn sq_linha(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal, 
     }
     if let Some(d) = direita {
         let tf_r = ui::format(11.5, DWRITE_FONT_WEIGHT_MEDIUM, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
-        text(dc, br, d, rf(dir - 78.0, y, dir - 2.0, y + SQ_ROW), &tf_r, if sobre { BLUE } else { p.text2 });
+        text(dc, br, d, rf(dir - 78.0, y, dir - 2.0, y + SQ_ROW), &tf_r, if sobre { azul() } else { p.text2 });
         dir -= 78.0;
     }
     text(dc, br, label, rf(SQ_M + 34.0, y, dir - 4.0, y + SQ_ROW), &tfs()[2], p.text);
@@ -1206,7 +1210,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
         let fr = rf(PAD, 62.0, mw - PAD, 92.0);
         br.SetColor(&p.field_bg);
         dc.FillRoundedRectangle(&rr(fr, 7.0, 7.0), &br);
-        br.SetColor(&col(BLUE.r, BLUE.g, BLUE.b, 0.72));
+        br.SetColor(&col(azul().r, azul().g, azul().b, 0.72));
         dc.DrawRoundedRectangle(&rr(fr, 7.0, 7.0), &br, 1.4, None);
 
         let eye_r = rf(fr.right - 28.0, fr.top + 2.0, fr.right - 4.0, fr.bottom - 2.0);
@@ -1221,7 +1225,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
             shown.text = vec!['•' as u16; st.pw_field.text.len()];
         }
         let caret_on = (unsafe { GetTickCount() }.wrapping_sub(st.caret_at) / 530) % 2 == 0;
-        let sel_br = dc.CreateSolidColorBrush(&col(BLUE.r, BLUE.g, BLUE.b, 0.35), None).ok();
+        let sel_br = dc.CreateSolidColorBrush(&col(azul().r, azul().g, azul().b, 0.35), None).ok();
         let cur_br = dc.CreateSolidColorBrush(&p.text, None).ok();
         if let (Some(sb), Some(cb)) = (sel_br, cur_br) {
             br.SetColor(&p.text);
@@ -1247,7 +1251,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
         text(dc, &br, &tr("Cancelar"), canc_r, &tf_c, p.text);
 
         let can_join = !st.pw_field.is_empty() && st.connecting_ssid.is_none();
-        br.SetColor(&if can_join { BLUE } else { col(BLUE.r, BLUE.g, BLUE.b, 0.45) });
+        br.SetColor(&if can_join { azul() } else { col(azul().r, azul().g, azul().b, 0.45) });
         dc.FillRoundedRectangle(&rr(join_r, 6.0, 6.0), &br);
         let jlbl = if st.connecting_ssid.is_some() { tr("Conectando…") } else { tr("Conectar") };
         text(dc, &br, &jlbl, join_r, &tf_c, col(1.0, 1.0, 1.0, 1.0));
@@ -1266,7 +1270,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
         if let Some(err) = &st.err_msg {
             text(dc, &br, err, row, &tf[2], RED);
         } else {
-            text(dc, &br, &tr("Abrir página de login da rede"), row, &tf[2], BLUE);
+            text(dc, &br, &tr("Abrir página de login da rede"), row, &tf[2], azul());
             st.hits.push((HitId::Portal, row));
         }
     }
@@ -1301,7 +1305,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
     if st.scan.wired && !st.scan.iface_connected {
         let er = rf(5.0, y + 3.0, mw - 5.0, y + ROW_H);
         let cy = (er.top + er.bottom) / 2.0;
-        br.SetColor(&BLUE);
+        br.SetColor(&azul());
         dc.FillEllipse(&ell(pt(PAD + 11.0, cy), 11.0, 11.0), &br);
         central::sym(dc, &br, "cable.connector", 0xE839, rf(PAD + 4.5, cy - 6.5, PAD + 17.5, cy + 6.5), col(1.0, 1.0, 1.0, 1.0));
         text(dc, &br, &tr("Ethernet — Conectado"), rf(PAD + 28.0, er.top, mw - PAD, er.bottom), &tf[2], p.text);
@@ -1331,7 +1335,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
         }
         let cy = yy + ROW_H / 2.0;
         let cc = pt(PAD + 11.0, cy);
-        br.SetColor(&if active { BLUE } else { p.circle });
+        br.SetColor(&if active { azul() } else { p.circle });
         dc.FillEllipse(&ell(cc, 11.5, 11.5), br);
         central::sym(dc, br, "wifi", 0xE701, rf(cc.x - 6.5, cy - 6.5, cc.x + 6.5, cy + 6.5), if active { col(1.0, 1.0, 1.0, 1.0) } else { p.circle_glyph });
 
@@ -1346,7 +1350,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, fade: f32) {
         }
         if let Some(rl) = right_lbl {
             let tf_r = ui::format(11.5, DWRITE_FONT_WEIGHT_MEDIUM, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
-            text(dc, br, rl, rf(text_r - 78.0, yy, text_r - 2.0, yy + ROW_H), &tf_r, if hovered { BLUE } else { p.text2 });
+            text(dc, br, rl, rf(text_r - 78.0, yy, text_r - 2.0, yy + ROW_H), &tf_r, if hovered { azul() } else { p.text2 });
             text_r -= 78.0;
         }
         text(dc, br, label, rf(PAD + 28.0, yy, text_r, yy + ROW_H), &tf[2], p.text);
