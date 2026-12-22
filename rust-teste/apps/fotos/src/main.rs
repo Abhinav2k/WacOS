@@ -2,7 +2,7 @@
 //! miniaturas lidas em duas threads, favoritos, busca e o editor (ajustes, filtros, girar, recortar, salvar cópia).
 #![windows_subsystem = "windows"]
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -26,6 +26,8 @@ use comum::*;
 
 const WM_SCAN: u32 = WM_APP + 3;
 const WM_THUMB: u32 = WM_APP + 4;
+const T_THUMB: usize = 0xF071;
+const THUMB_LIMIT: usize = 900;
 const HEADH: f32 = 40.0;
 const NAMES: [&str; 5] = ["Biblioteca", "Favoritos", "Recentes", "Capturas de Tela", "Vídeos"];
 const FILTERS: [&str; 8] = ["Original", "Vívido", "Dramático", "Quente", "Frio", "Mono", "Prata", "Noir"];
@@ -40,13 +42,34 @@ struct ItemF {
 struct ThumbData {
     path: String,
     img: Option<(u32, u32, Vec<u8>)>,
+    icon: bool, // só o ícone genérico: o arquivo pode estar sendo copiado
+}
+impl Thumb {
+    /// 5 s, 10 s, 20 s... e desiste: um formato sem miniatura não pode acordar o app para sempre
+    fn retry(&mut self, now: u64) {
+        self.retry_after = if self.tries < 6 { now + (5000 << self.tries) } else { u64::MAX };
+        self.tries += 1;
+    }
+}
+#[test]
+fn thumb_retries_back_off_and_stop() {
+    let mut t = Thumb::default();
+    let waits: Vec<u64> = (0..6).map(|_| { t.retry(100); t.retry_after - 100 }).collect();
+    assert_eq!(waits, [5000, 10000, 20000, 40000, 80000, 160000]);
+    t.retry(100);
+    assert_eq!(t.retry_after, u64::MAX);
+}
+#[derive(Default)]
+struct ThumbQueue {
+    paths: VecDeque<String>,
+    pending: HashSet<String>, // na fila ou com uma das threads, mesmo após sair do cache
 }
 #[derive(Default)]
 struct Thumb {
     bmp: Option<ID2D1Bitmap>,
     px: Option<(u32, u32, Vec<u8>)>, // chegou da thread; vira bitmap no próximo desenho
-    asked: bool,
-    retry_after: u64,
+    retry_after: u64, // 0: não há o que tentar de novo
+    tries: u32,
     used: u64,
 }
 #[derive(Clone, Copy)]
@@ -93,7 +116,7 @@ struct App {
     shown: Vec<usize>,
     scanning: bool,
     thumbs: HashMap<String, Thumb>,
-    queue: Option<Arc<(Mutex<VecDeque<String>>, Condvar)>>,
+    queue: Option<Arc<(Mutex<ThumbQueue>, Condvar)>>,
     px: i32,
     search: String,
     show_mode: i32,
@@ -224,7 +247,7 @@ unsafe fn quadro_video_(p: &str, px: i32) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 // ---- miniaturas: duas threads pegam o pedido mais novo da fila
-fn thumb_worker(q: Arc<(Mutex<VecDeque<String>>, Condvar)>, h: usize, px: i32) {
+fn thumb_worker(q: Arc<(Mutex<ThumbQueue>, Condvar)>, h: usize, px: i32) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
@@ -232,18 +255,22 @@ fn thumb_worker(q: Arc<(Mutex<VecDeque<String>>, Condvar)>, h: usize, px: i32) {
         let p = {
             let (m, cv) = &*q;
             let mut g = m.lock().unwrap();
-            while g.is_empty() {
+            while g.paths.is_empty() {
                 g = cv.wait(g).unwrap();
             }
-            g.pop_back().unwrap()
+            g.paths.pop_back().unwrap()
         };
+        let mut icon = false;
         let mut img = if is_vid(&ext(&p)) {
             // vídeo sem miniatura do Shell: tenta um quadro pelo Media Foundation antes de cair no ícone
             shell_thumbnail(&p, px, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY)
                 .or_else(|| quadro_video(&p, px))
                 .or_else(|| shell_thumbnail(&p, px, SIIGBF_RESIZETOFIT))
         } else {
-            shell_thumbnail(&p, px, SIIGBF_RESIZETOFIT)
+            shell_thumbnail(&p, px, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY).or_else(|| {
+                icon = true;
+                shell_thumbnail(&p, px, SIIGBF_RESIZETOFIT)
+            })
         };
         if let Some((_, _, d)) = &mut img {
             if !d.iter().skip(3).step_by(4).any(|&a| a != 0) {
@@ -252,19 +279,89 @@ fn thumb_worker(q: Arc<(Mutex<VecDeque<String>>, Condvar)>, h: usize, px: i32) {
                 }
             }
         }
-        let ptr = Box::into_raw(Box::new(ThumbData { path: p, img }));
+        let ptr = Box::into_raw(Box::new(ThumbData { path: p, img, icon }));
         unsafe {
             if PostMessageW(HWND(h as *mut c_void), WM_THUMB, WPARAM(0), LPARAM(ptr as isize)).is_err() {
-                drop(Box::from_raw(ptr));
+                let d = Box::from_raw(ptr);
+                q.0.lock().unwrap().pending.remove(&d.path);
             }
         }
     }
 }
 fn ask_thumb(p: &str) {
     if let Some(q) = &a().queue {
-        q.0.lock().unwrap().push_back(p.to_string());
+        let mut g = q.0.lock().unwrap();
+        if g.pending.contains(p) { return }
+        g.pending.insert(p.to_string());
+        g.paths.push_back(p.to_string());
+        drop(g);
         q.1.notify_one();
     }
+}
+
+fn trim_thumbs(a: &mut App, now: u64) {
+    if a.thumbs.len() <= THUMB_LIMIT {
+        return;
+    }
+    let mut ages: Vec<_> = a.thumbs.values().map(|t| t.used).collect();
+    let cutoff = *ages.select_nth_unstable_by(THUMB_LIMIT - 1, |a, b| b.cmp(a)).1;
+    let mut ties = THUMB_LIMIT - ages.iter().filter(|&&used| used > cutoff).count();
+    a.thumbs.retain(|_, t| {
+        if now.saturating_sub(t.used) > 20000 || t.used < cutoff {
+            return false;
+        }
+        // o que está na tela fica, mesmo acima do limite: senão a miniatura sai e volta sem parar
+        if t.used == cutoff && t.used != now {
+            if ties == 0 { return false }
+            ties -= 1;
+        }
+        true
+    });
+    if let Some(q) = &a.queue {
+        // Só cancela o que ainda está na fila. O restante termina em WM_THUMB.
+        let mut g = q.0.lock().unwrap();
+        let ThumbQueue { paths, pending } = &mut *g;
+        paths.retain(|p| {
+            if a.thumbs.contains_key(p) { return true }
+            pending.remove(p);
+            false
+        });
+    }
+}
+
+#[test]
+fn trim_thumbs_limits_ties_and_cancels_only_queued_requests() {
+    let mut a = App::default();
+    for i in 0..THUMB_LIMIT {
+        a.thumbs.insert(i.to_string(), Thumb { used: 10, ..Default::default() });
+    }
+    a.thumbs.insert("new".into(), Thumb { used: 11, ..Default::default() });
+    let mut queue = ThumbQueue::default();
+    for p in ["queued", "working"] {
+        a.thumbs.insert(p.into(), Thumb::default());
+        queue.pending.insert(p.into());
+    }
+    queue.paths.push_back("queued".into());
+    let q = Arc::new((Mutex::new(queue), Condvar::new()));
+    a.queue = Some(q.clone());
+    trim_thumbs(&mut a, 11);
+    assert_eq!(a.thumbs.len(), THUMB_LIMIT);
+    assert!(a.thumbs.contains_key("new"));
+    let g = q.0.lock().unwrap();
+    assert!(g.paths.is_empty());
+    assert!(!g.pending.contains("queued"));
+    assert!(g.pending.contains("working"));
+}
+#[test]
+fn trim_thumbs_keeps_everything_on_screen() {
+    let mut a = App::default();
+    a.thumbs.insert("old".into(), Thumb { used: 10, ..Default::default() });
+    for i in 0..THUMB_LIMIT + 100 {
+        a.thumbs.insert(i.to_string(), Thumb { used: 11, ..Default::default() });
+    }
+    trim_thumbs(&mut a, 11);
+    assert_eq!(a.thumbs.len(), THUMB_LIMIT + 100);
+    assert!(!a.thumbs.contains_key("old"));
 }
 
 // ---- varredura (numa thread; o resultado volta pela mensagem)
@@ -444,20 +541,17 @@ fn draw_cell(r: RectF, idx: usize, golden: bool, dark: bool, now: u64) -> RectF 
     let video = a().all[a().shown[idx]].video;
     let t = a().thumbs.entry(path.clone()).or_default();
     t.used = now;
-    if t.bmp.is_none() {
-        if let Some((tw, th, px)) = t.px.take() {
-            t.bmp = unsafe { bitmap_bgra(app2d::rt(), tw, th, &px) };
-            if t.bmp.is_none() {
-                t.asked = false;
-                t.retry_after = now + 5000;
-            }
+    // também troca o ícone genérico pela miniatura que chegou depois
+    if let Some((tw, th, px)) = t.px.take() {
+        match unsafe { bitmap_bgra(app2d::rt(), tw, th, &px) } {
+            Some(b) => t.bmp = Some(b),
+            None => t.retry(now),
         }
     }
-    if t.bmp.is_none() && !t.asked && now >= t.retry_after {
-        t.asked = true;
+    let bmp = t.bmp.clone();
+    if (bmp.is_none() || t.retry_after != 0) && now >= t.retry_after {
         ask_thumb(&path);
     }
-    let bmp = t.bmp.clone();
     let mut ir = r;
     unsafe {
         let rtt = app2d::rt();
@@ -515,7 +609,7 @@ fn recuo_dir() -> f32 {
     }
 }
 
-fn paint_golden(sz: D2D_SIZE_F, dark: bool) {
+fn paint_golden(sz: D2D_SIZE_F, dark: bool, now: u64) {
     a().gh.clear();
     let text_c = if dark { rgb(245, 245, 247, 1.0) } else { rgb(29, 29, 31, 1.0) };
     let gray = if dark { rgb(152, 152, 157, 1.0) } else { rgb(134, 134, 139, 1.0) };
@@ -528,7 +622,6 @@ fn paint_golden(sz: D2D_SIZE_F, dark: bool) {
         a().scroll = a().scroll.clamp(0.0, (a().total - (sz.height - tb)).max(0.0)); // (a mola com elástico cuida enquanto anda)
     }
     push_clip(rf(x0, tb, sz.width, sz.height));
-    let now = unsafe { GetTickCount64() };
     let mut last_bottom = tb;
     for c in a().cells.clone() {
         let r = rf(c.r.left, c.r.top - a().scroll, c.r.right, c.r.bottom - a().scroll);
@@ -690,11 +783,23 @@ fn paint() {
         end_paint();
         return;
     }
+    let now = unsafe { GetTickCount64() };
     if bar() > 0.0 {
-        paint_golden(sz, dark);
-        end_paint();
-        return;
+        paint_golden(sz, dark, now);
+    } else {
+        paint_classic(sz, dark, now);
     }
+    end_paint();
+    trim_thumbs(a(), now);
+    let next = a().thumbs.values().filter(|t| t.used == now && t.retry_after > now && t.retry_after != u64::MAX).map(|t| t.retry_after).min();
+    if let Some(deadline) = next {
+        unsafe {
+            SetTimer(wnd(), T_THUMB, deadline.saturating_sub(GetTickCount64()) as u32, None);
+        }
+    }
+}
+
+fn paint_classic(sz: D2D_SIZE_F, dark: bool, now: u64) {
     let text_c = if dark { rgb(245, 245, 247, 1.0) } else { rgb(29, 29, 31, 1.0) };
     let gray = if dark { rgb(152, 152, 157, 1.0) } else { rgb(134, 134, 139, 1.0) };
     clear(if dark { rgb(30, 30, 30, 1.0) } else { rgb(255, 255, 255, 1.0) });
@@ -704,7 +809,6 @@ fn paint() {
         a().scroll = a().scroll.clamp(0.0, (a().total - (sz.height - tb)).max(0.0)); // (a mola com elástico cuida enquanto anda)
     }
     push_clip(rf(sb, tb, sz.width, sz.height));
-    let now = unsafe { GetTickCount64() };
     for c in a().cells.clone() {
         let r = rf(c.r.left, c.r.top - a().scroll, c.r.right, c.r.bottom - a().scroll);
         if r.bottom < tb - 200.0 || r.top > sz.height + 200.0 {
@@ -739,12 +843,6 @@ fn paint() {
         }
         glyph(icons[i], rf(r.left + 6.0, r.top, r.left + 30.0, r.bottom), rgb(10, 132, 255, 1.0));
         text(&tr(NAMES[i]), tf("side"), rf(r.left + 36.0, r.top, r.right, r.bottom), text_c);
-    }
-    end_paint();
-    if a().thumbs.len() > 900 {
-        let mut ages: Vec<_> = a().thumbs.values().map(|t| t.used).collect();
-        let cutoff = *ages.select_nth_unstable_by(899, |a, b| b.cmp(a)).1;
-        a().thumbs.retain(|_, t| t.used >= cutoff && now.saturating_sub(t.used) <= 20000);
     }
 }
 
@@ -1288,14 +1386,24 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             }
             WM_THUMB => {
                 let d = *Box::from_raw(l.0 as *mut ThumbData);
+                if let Some(q) = &a().queue {
+                    q.0.lock().unwrap().pending.remove(&d.path);
+                }
                 if let Some(t) = a().thumbs.get_mut(&d.path) {
-                    if d.img.is_none() {
-                        t.asked = false;
-                        t.retry_after = GetTickCount64() + 5000;
+                    if d.img.is_none() || d.icon {
+                        t.retry(GetTickCount64());
+                    } else {
+                        t.retry_after = 0;
                     }
-                    t.px = d.img;
+                    if d.img.is_some() {
+                        t.px = d.img;
+                    }
                     invalidate();
                 }
+            }
+            WM_TIMER if w_.0 == T_THUMB => {
+                let _ = KillTimer(h, T_THUMB);
+                invalidate();
             }
             WM_MOUSEWHEEL => {
                 let d = wheel_delta(w_) / 120.0;
@@ -1416,7 +1524,10 @@ extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     invalidate();
                 }
             }
-            WM_DESTROY => PostQuitMessage(0),
+            WM_DESTROY => {
+                let _ = KillTimer(h, T_THUMB);
+                PostQuitMessage(0);
+            }
             _ => return DefWindowProcW(h, m, w_, l),
         }
         LRESULT(0)
@@ -1462,7 +1573,7 @@ fn main() {
         a().cell = 176.0;
     }
     a().px = (256.0 * sc()).round() as i32;
-    let q = Arc::new((Mutex::new(VecDeque::new()), Condvar::new()));
+    let q = Arc::new((Mutex::new(ThumbQueue::default()), Condvar::new()));
     a().queue = Some(q.clone());
     for _ in 0..2 {
         let (q, hh, px) = (q.clone(), h.0 as usize, a().px);
