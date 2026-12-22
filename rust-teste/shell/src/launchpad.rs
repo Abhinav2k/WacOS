@@ -1297,6 +1297,41 @@ fn hit_painel(g: &Geo, p: Ponto) -> i32 {
 }
 const REORDER_DWELL_MS: f64 = 140.0;
 const MERGE_DWELL_MS: f64 = 180.0;
+/// issue #1146: uma pasta espera mais que um app antes de abrir espaço; com 140 ms ela saía de baixo do ponteiro que
+/// ainda ia para o centro dela, e soltar ali trocava a ordem em vez de guardar o app na pasta
+const REORDER_PASTA_MS: f64 = 450.0;
+/// quanto o ponteiro fica no lugar novo antes de os ícones abrirem espaço
+fn espera_reordenar(pode_fundir: bool, sobre_pasta: bool) -> f64 {
+    match (pode_fundir, sobre_pasta) {
+        (true, true) => REORDER_PASTA_MS,
+        (true, false) => REORDER_DWELL_MS,
+        (false, _) => 70.0,
+    }
+}
+/// a distância do centro (em ícones) que conta como "em cima" para fundir: a pasta vale no ícone inteiro
+fn raio_fusao(pasta: bool, atual: bool) -> f32 {
+    match (pasta, atual) {
+        (true, true) => 0.56,
+        (true, false) => 0.52,
+        (false, true) => 0.45,
+        (false, false) => 0.42,
+    }
+}
+#[cfg(test)]
+mod testes_fusao {
+    use super::*;
+
+    #[test]
+    fn a_pasta_espera_mais_que_a_fusao_e_o_app_nao_muda() {
+        assert!(espera_reordenar(true, true) > MERGE_DWELL_MS);
+        assert_eq!(espera_reordenar(true, false), REORDER_DWELL_MS);
+        // arrastando uma pasta não há fusão: abre espaço depressa, como antes
+        assert_eq!(espera_reordenar(false, true), 70.0);
+        // a pasta vale no ícone inteiro (meio ícone do centro) e o alvo atual é um pouco mais largo
+        assert!(raio_fusao(true, false) >= 0.5 && raio_fusao(true, true) > raio_fusao(true, false));
+        assert_eq!((raio_fusao(false, false), raio_fusao(false, true)), (0.42, 0.45));
+    }
+}
 
 #[derive(Clone, Copy)]
 enum DragMode {
@@ -1367,7 +1402,7 @@ fn hit_merge_visual(g: &Geo, p: Ponto, src_slot: usize, hole: usize, atual: Opti
             continue;
         }
         let c = cell_center(g, vslot % PER_PAGE);
-        let raio = g.icon * if atual == Some(vi) { 0.45 } else { 0.42 };
+        let raio = g.icon * raio_fusao(e_pasta(vi).is_some(), atual == Some(vi));
         let (dx, dy) = ((p.x - c.x).abs(), (p.y - c.y).abs());
         if dx < raio && dy < raio {
             let d2 = dx * dx + dy * dy;
@@ -1418,7 +1453,8 @@ fn atualizar_arraste(g: &Geo, now: f64) {
         }
     }
     let novo_hole = slot_sob_ponteiro(g, a.p);
-    let dwell = if pode_fundir { REORDER_DWELL_MS } else { 70.0 };
+    let sobre_pasta = st.view.iter().enumerate().any(|(i, &vi)| i != a.src_slot && slot_visual(i, a.src_slot, a.hole) == novo_hole && e_pasta(vi).is_some());
+    let dwell = espera_reordenar(pode_fundir, sobre_pasta);
     if novo_hole != a.hole {
         match a.mode {
             DragMode::PendingReorder { hole, since } if hole == novo_hole => {
