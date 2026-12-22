@@ -1006,8 +1006,8 @@ fn paint() {
 fn abertura(_ms: f64) -> anim::Panel {
     anim::Panel { fade: 1.0, scale: 1.0, done: true }
 }
-/// opacidade da janela da sombra, acompanhando a do cartão
-fn sombra_alfa(h: HWND, a: f32) {
+/// opacidade da janela da sombra, acompanhando a do cartão (a Executar do Mac também usa)
+pub fn sombra_alfa(h: HWND, a: f32) {
     if h.0.is_null() {
         return;
     }
@@ -1031,7 +1031,7 @@ pub fn sombra(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k:
     sombra_com(slot, abaixo, x, y, w_, h, k, radius, 1.0);
 }
 #[allow(clippy::too_many_arguments)]
-fn sombra_com(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k: f32, radius: f32, alfa: f32) {
+pub fn sombra_com(slot: &mut HWND, abaixo: HWND, x: i32, y: i32, w_: i32, h: i32, k: f32, radius: f32, alfa: f32) {
     unsafe {
         if slot.0.is_null() {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(def_proc), hInstance: shell::inst(), lpszClassName: w!("ShellAlertaSombra"), ..Default::default() });

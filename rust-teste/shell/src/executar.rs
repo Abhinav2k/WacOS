@@ -790,11 +790,23 @@ fn paint() {
     if st.glass {
         backdrop::set_pieces(st.back, wpx as f32, hpx as f32, &[backdrop::Piece { r: rf(0.0, 0.0, wpx as f32, hpx as f32), radius: r_ * k, piso: tn.a, ..Default::default() }], tn, frost);
     }
+    movimento();
+}
+/// um quadro da animação de entrada: só a escala e a opacidade do painel, do vidro e da sombra. O desenho não muda
+/// durante a entrada; antes cada quadro redesenhava o painel inteiro (3 a 5 ms, quase o quadro todo a 240 Hz) e a
+/// abertura engasgava
+fn movimento() {
+    let st = g();
+    let k = sc();
+    let (wpx, hpx) = ((W * k).round() as f32, (painel_h() * k).round() as f32);
     let mo = anim::panel_in(anim::now() - st.open_at);
-    ui::gpu_motion(&st.s, mo.scale, wpx as f32 / 2.0, hpx as f32 / 2.0, mo.fade);
+    ui::gpu_motion(&st.s, mo.scale, wpx / 2.0, hpx / 2.0, mo.fade);
     if st.glass {
-        backdrop::fade(st.back, mo.fade, mo.scale, wpx as f32 / 2.0, hpx as f32 / 2.0);
+        backdrop::fade(st.back, mo.fade, mo.scale, wpx / 2.0, hpx / 2.0);
     }
+    // a sombra aparece junto com o painel: antes ela vinha inteira já no Win+R, sozinha (um contorno escuro com o meio
+    // vazio) enquanto o vidro ainda esperava o compositor, e só depois o painel surgia
+    alertas::sombra_alfa(st.shadow, if st.mostrar_pendente { 0.0 } else { mo.fade });
 }
 /// a altura muda com a lista: o painel cresce para baixo, com o topo no lugar
 fn redimensiona() {
@@ -896,18 +908,19 @@ fn show() {
         let y = mi.rcWork.top + ((mi.rcWork.bottom - mi.rcWork.top) as f32 * 0.22) as i32;
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
         let _ = SetWindowPos(st.back, st.wnd, x, y, wpx, hpx, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        alertas::sombra(&mut st.shadow, st.back, x, y, wpx, hpx, k, raio());
+        // a sombra entra invisível: o paint() a acende junto com o painel
+        alertas::sombra_com(&mut st.shadow, st.back, x, y, wpx, hpx, k, raio(), 0.0);
         st.visivel = true;
         st.fechando_em = 0.0;
         st.open_at = anim::now();
         st.hover = -1;
         st.press = -1;
         st.caret_on = true;
+        st.mostrar_pendente = st.glass;
         paint();
         // mostra só depois que o vidro chegou ao compositor: antes, o primeiro quadro saía sem o fundo (o texto solto
         // sobre a tela) e o vidro aparecia logo depois
         if st.glass {
-            st.mostrar_pendente = true;
             backdrop::after_commit(st.wnd, WM_EX_MOSTRAR);
             SetTimer(st.wnd, T_MOSTRAR, 50, None);
         } else {
@@ -978,6 +991,12 @@ fn esconde() {
 fn some_ja() {
     let st = g();
     st.fechando_em = 0.0;
+    // escondido já transparente (como nos alertas): senão, na próxima abertura, o último quadro aparecia inteiro por um
+    // instante antes do esmaecimento começar do zero
+    ui::gpu_motion(&st.s, 1.0, 0.0, 0.0, 0.0);
+    if st.glass {
+        backdrop::fade(st.back, 0.0, 1.0, 0.0, 0.0);
+    }
     unsafe {
         let _ = ShowWindow(st.wnd, SW_HIDE);
         let _ = ShowWindow(st.back, SW_HIDE);
@@ -1349,7 +1368,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         WM_EX_FRAME => {
             ui::frame_ack(h, WM_EX_FRAME);
             if st.visivel {
-                paint();
+                movimento();
             }
             if !st.visivel || anim::panel_in(anim::now() - st.open_at).done {
                 ui::frame_clock(h, WM_EX_FRAME, false);
