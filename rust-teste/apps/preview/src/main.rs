@@ -264,7 +264,10 @@ fn decode_stream(wic: &IWICImagingFactory, st: &IStream) -> Option<(u32, u32, Ve
         cv.Initialize(&fr, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
         let (mut w_, mut h) = (0, 0);
         cv.GetSize(&mut w_, &mut h).ok()?;
-        let mut px = vec![0u8; w_ as usize * h as usize * 4];
+        let bytes = (w_ as usize).checked_mul(h as usize)?.checked_mul(4)?;
+        let mut px = Vec::new();
+        px.try_reserve_exact(bytes).ok()?; // imagem maior que a memória: não abre, em vez de derrubar o app
+        px.resize(bytes, 0u8);
         cv.CopyPixels(std::ptr::null(), w_ * 4, &mut px).ok()?;
         Some((w_, h, px))
     }
@@ -276,19 +279,26 @@ struct Gif {
     w: u32,
     h: u32,
     decoder: IWICBitmapDecoder,
+    // InitializeFromMemory usa estes bytes até a liberação do decoder.
+    _data: Vec<u8>,
     canvas: Vec<u8>,
     next: u32,
     count: u32,
 }
 // WIC decoder and its stream stay on the UI apartment.
 static GIF: Global<Option<Gif>> = Global::new(None);
+fn gif_len(bytes: u64) -> Option<usize> {
+    (bytes > 0 && bytes <= 64 * 1024 * 1024).then_some(bytes as usize)
+}
 fn gif_bytes(w: u32, h: u32) -> Option<usize> {
-    let bytes = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
-    (bytes > 0 && bytes <= 64 * 1024 * 1024).then_some(bytes)
+    gif_len((w as u64 * h as u64).checked_mul(4)?)
 }
 
 #[test]
 fn gif_frame_budget() {
+    assert_eq!(gif_len(0), None);
+    assert_eq!(gif_len(64 * 1024 * 1024 + 1), None);
+    assert_eq!(gif_bytes(4096, 4096), Some(64 * 1024 * 1024));
     assert_eq!(gif_bytes(1920, 1080), Some(8294400));
     assert_eq!(gif_bytes(u32::MAX, u32::MAX), None);
     assert_eq!(gif_bytes(8192, 8192), None);
@@ -305,9 +315,22 @@ fn meta_u32(q: &IWICMetadataQueryReader, k: &str) -> Option<u32> {
         unsafe { (r.Anonymous.Anonymous.vt == 17).then(|| r.Anonymous.Anonymous.Anonymous.bVal as u32) }
     })
 }
-fn decode_gif(wic: &IWICImagingFactory, st: &IStream) -> Option<Gif> {
+fn decode_gif(wic: &IWICImagingFactory, path: &str) -> Option<Gif> {
+    use std::io::Read;
+    // Sem manter o arquivo aberto durante a animação.
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = gif_len(file.metadata().ok()?.len())?;
+    let mut data = Vec::new();
+    data.try_reserve_exact(len).ok()?;
+    data.resize(len, 0);
+    file.read_exact(&mut data).ok()?;
+    if file.read(&mut [0]).ok()? != 0 {
+        return None;
+    }
     unsafe {
-        let dec = wic.CreateDecoderFromStream(st, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
+        let st = wic.CreateStream().ok()?;
+        st.InitializeFromMemory(&data).ok()?;
+        let dec = wic.CreateDecoderFromStream(&st, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
         let n = dec.GetFrameCount().ok()?;
         if n < 2 {
             return None;
@@ -318,7 +341,8 @@ fn decode_gif(wic: &IWICImagingFactory, st: &IStream) -> Option<Gif> {
             let fr = dec.GetFrame(0).ok()?;
             fr.GetSize(&mut w_, &mut h).ok()?;
         }
-        Some(Gif { w: w_, h, decoder: dec, canvas: vec![0; gif_bytes(w_, h)?], next: 0, count: n })
+        let canvas = vec![0; gif_bytes(w_, h)?];
+        Some(Gif { w: w_, h, decoder: dec, _data: data, canvas, next: 0, count: n })
     }
 }
 
@@ -388,6 +412,17 @@ fn gif_para() {
         let _ = KillTimer(a().hwnd, T_GIF);
     }
 }
+fn gif_delay(ms: u32, elapsed_ms: u128) -> u32 {
+    (ms.max(20) as u128).saturating_sub(elapsed_ms).max(1) as u32
+}
+
+#[test]
+fn gif_decode_time_counts_towards_delay() {
+    assert_eq!(gif_delay(100, 30), 70);
+    assert_eq!(gif_delay(20, 30), 1);
+    assert_eq!(gif_delay(10, 0), 20);
+}
+
 /// o próximo quadro do GIF (parado com anotações ou girado: a imagem editável é o primeiro quadro)
 fn gif_tick() {
     let a = a();
@@ -399,13 +434,14 @@ fn gif_tick() {
     }
     let Some(rt) = a.rt.clone() else { return };
     let Some(gf) = GIF.get().as_mut() else { return };
+    let started = std::time::Instant::now();
     let Some((px, ms)) = next_gif_frame(&a.wic, gf) else {
         gif_para();
         return;
     };
     a.pages[0].bmp = make_bitmap(&rt, gf.w, gf.h, &px);
     unsafe {
-        SetTimer(a.hwnd, T_GIF, ms.max(20), None);
+        SetTimer(a.hwnd, T_GIF, gif_delay(ms, started.elapsed().as_millis()), None);
     }
     invalidate();
 }
@@ -553,8 +589,7 @@ fn open(path: &str) {
                 a.img_w = w_;
                 a.img_h = h;
                 if ext_of(path) == "gif" {
-                    // from memory: the decoder lives as long as the animation and must not hold the file open
-                    if let Some(mut g) = std::fs::read(path).ok().and_then(|b| unsafe { SHCreateMemStream(Some(&b)) }).and_then(|st| decode_gif(&a.wic, &st)) {
+                    if let Some(mut g) = decode_gif(&a.wic, path) {
                         if let Some((frame, ms)) = next_gif_frame(&a.wic, &mut g).filter(|_| g.w == w_ && g.h == h) {
                             // o primeiro quadro montado (com a posição certa) vale também para a imagem editável
                             a.img_px = frame;
