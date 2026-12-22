@@ -8,7 +8,7 @@
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
 
 use comum::app2d::{self, d2d, dw, message_box, salvar_png, screen_to_client, wheel_delta};
 use comum::windows::core::*;
@@ -424,6 +424,7 @@ struct App {
     shell_name: String,
     run: String,
     pc: HPCON,
+    closing: Option<std::thread::JoinHandle<()>>,
     input: Option<SyncSender<PendingInput>>,
     output: Option<OutputPump>,
     proc_: Option<std::sync::Arc<ChildHandle>>,
@@ -452,27 +453,39 @@ struct OutputPump {
     chunk: Vec<u8>,
     offset: usize,
     timed: bool,
+    eof: bool,
 }
 impl OutputPump {
     fn new(rx: Receiver<Vec<u8>>) -> Self {
-        Self { rx, chunk: Vec::new(), offset: 0, timed: false }
+        Self { rx, chunk: Vec::new(), offset: 0, timed: false, eof: false }
+    }
+
+    fn ready(&mut self) -> bool {
+        if self.offset < self.chunk.len() { return true; }
+        match self.rx.try_recv() {
+            Ok(next) => {
+                self.chunk = next;
+                self.offset = 0;
+                true
+            }
+            Err(err) => {
+                self.eof = err == TryRecvError::Disconnected;
+                false
+            }
+        }
     }
 
     // Always make progress. Leave the unread suffix intact across UI turns.
     fn drain(&mut self, mut consume: impl FnMut(&[u8]), expired: impl Fn() -> bool) -> bool {
         let mut processed = 0;
-        loop {
-            if self.offset == self.chunk.len() {
-                let Ok(next) = self.rx.try_recv() else { return false };
-                self.chunk = next;
-                self.offset = 0;
-            }
+        while self.ready() {
             let end = (self.offset + OUTPUT_SLICE).min(self.chunk.len());
             consume(&self.chunk[self.offset..end]);
             processed += end - self.offset;
             self.offset = end;
             if processed >= OUTPUT_CHUNK * 4 || expired() { return true; }
         }
+        false
     }
 }
 
@@ -896,6 +909,32 @@ mod stability_tests {
     }
 
     #[test]
+    fn exit_waits_for_the_last_output_slice() {
+        let (tx, rx) = sync_channel(2);
+        let mut pump = OutputPump::new(rx);
+        assert!(!pump.ready() && !pump.eof);
+        tx.send(vec![1; OUTPUT_SLICE + 1]).unwrap();
+        tx.send(vec![2]).unwrap();
+        drop(tx);
+        assert!(pump.drain(|_| {}, || true));
+        assert!(!pump.eof);
+        let mut tail = Vec::new();
+        assert!(!pump.drain(|s| tail.extend_from_slice(s), || false));
+        assert_eq!(tail, [1, 2]);
+        assert!(pump.eof);
+    }
+
+    #[test]
+    fn paste_limit_counts_normalized_utf8_and_brackets() {
+        let text = w("é\r\n\n");
+        assert_eq!(paste_text(&text, true, 16).as_deref(), Some("\x1b[200~é\r\r\x1b[201~"));
+        assert!(paste_text(&text, true, 15).is_none());
+        assert_eq!(paste_text(&w("\r\n"), false, 1).as_deref(), Some("\r"));
+        assert!(paste_text(&w("abc"), false, 2).is_none());
+        assert!(paste_text(&[0xd800], false, 2).is_none());
+    }
+
+    #[test]
     fn restored_cursor_remains_inside_resized_buffer() {
         let mut screen = Screen::default();
         screen.init(80, 24);
@@ -948,6 +987,25 @@ mod stability_tests {
     }
 
     #[test]
+    fn reply_survives_a_full_budget_and_a_full_channel() {
+        let _guard = INPUT_TEST.lock().unwrap();
+        let (tx, rx) = sync_channel(1);
+        let mut reply = String::from("\x1b[1;1R");
+        let paste = PendingInput::reserve(&vec![0; INPUT_LIMIT]).unwrap();
+        flush_reply(Some(&tx), &mut reply);
+        assert!(!reply.is_empty());
+        drop(paste);
+        assert!(enqueue_input(&tx, b"x"));
+        flush_reply(Some(&tx), &mut reply);
+        assert!(!reply.is_empty());
+        drop(rx.try_recv().unwrap());
+        flush_reply(Some(&tx), &mut reply);
+        assert!(reply.is_empty());
+        assert_eq!(rx.try_recv().unwrap().0.as_slice(), b"\x1b[1;1R");
+        assert_eq!(QUEUED.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
     fn input_budget_is_released_after_rejection_and_disconnect() {
         let _guard = INPUT_TEST.lock().unwrap();
         let (tx, rx) = sync_channel(1);
@@ -981,9 +1039,20 @@ fn enqueue_input(tx: &SyncSender<PendingInput>, bytes: &[u8]) -> bool {
     bytes.is_empty() || PendingInput::reserve(bytes).is_some_and(|input| tx.try_send(input).is_ok())
 }
 
+fn flush_reply(tx: Option<&SyncSender<PendingInput>>, reply: &mut String) {
+    if reply.is_empty() { return; }
+    if let Some(tx) = tx {
+        let Some(input) = PendingInput::reserve(reply.as_bytes()) else { return };
+        if let Err(TrySendError::Full(_)) = tx.try_send(input) { return; }
+    }
+    reply.clear();
+}
+
 fn send(s: &[u8]) {
-    if let Some(tx) = &a().input {
-        if !enqueue_input(tx, s) {
+    let app = a();
+    if let Some(tx) = &app.input {
+        flush_reply(Some(tx), &mut app.reply);
+        if !app.reply.is_empty() || !enqueue_input(tx, s) {
             // The shell stopped accepting input. Never block the window procedure on its pipe.
             unsafe { let _ = FlashWindow(a().hwnd, true); }
         }
@@ -1100,6 +1169,8 @@ fn start_shell(start_dir: &str, cols: i32, rows: i32) -> bool {
                 }
             }
             let _ = CloseHandle(h);
+            drop(tx);
+            let _ = notify_terminal(WM_TERM_OUTPUT);
         });
         std::thread::spawn(move || {
             WaitForSingleObject(HANDLE(child.0 as *mut c_void), INFINITE);
@@ -1628,20 +1699,54 @@ fn copy_selection() {
         clipboard_set_text(a().hwnd, &t);
     }
 }
+fn paste_text(text: &[u16], bracketed: bool, limit: usize) -> Option<String> {
+    let (open, close) = if bracketed { ("\x1b[200~", "\x1b[201~") } else { ("", "") };
+    if text.is_empty() { return Some(String::new()); }
+    let max = limit.checked_sub(close.len())?;
+    let mut out = String::with_capacity(text.len().min(limit));
+    out.push_str(open);
+    let mut cr = false;
+    for ch in char::decode_utf16(text.iter().copied()) {
+        let ch = ch.unwrap_or(char::REPLACEMENT_CHARACTER);
+        if ch != '\n' || !cr {
+            if out.len() + ch.len_utf8() > max { return None; }
+            out.push(if ch == '\n' { '\r' } else { ch });
+        }
+        cr = ch == '\r';
+    }
+    out.push_str(close);
+    Some(out)
+}
+
 fn paste() {
-    let Some(t) = clipboard_get_text(a().hwnd) else { return };
-    if t.is_empty() {
-        return;
+    use comum::windows::Win32::System::DataExchange::*;
+    use comum::windows::Win32::System::Memory::*;
+    let hwnd = a().hwnd;
+    let text = unsafe {
+        if OpenClipboard(hwnd).is_err() { return; }
+        let result = (|| {
+            let h = HGLOBAL(GetClipboardData(13 /* CF_UNICODETEXT */).ok()?.0);
+            let limit = INPUT_LIMIT - QUEUED.load(Ordering::Relaxed);
+            // Só o par CRLF pode ocupar duas unidades UTF-16 por byte de saída.
+            let max = (GlobalSize(h) / 2).min(limit * 2 + 1);
+            let p = GlobalLock(h) as *const u16;
+            if p.is_null() { return None; }
+            let mut n = 0;
+            while n < max && *p.add(n) != 0 { n += 1; }
+            let text = if n == max { None } else {
+                paste_text(std::slice::from_raw_parts(p, n), a().scr.bracketed_paste, limit)
+            };
+            let _ = GlobalUnlock(h);
+            Some(text)
+        })();
+        let _ = CloseClipboard();
+        result
+    };
+    match text {
+        Some(Some(s)) if !s.is_empty() => send(s.as_bytes()),
+        Some(None) => unsafe { let _ = FlashWindow(hwnd, true); },
+        _ => return,
     }
-    // \r\n -> \r (Enter), como num teclado
-    let mut u = t.replace("\r\n", "\r").replace('\n', "\r").into_bytes();
-    if a().scr.bracketed_paste {
-        let mut v = b"\x1b[200~".to_vec();
-        v.extend(u);
-        v.extend(b"\x1b[201~");
-        u = v;
-    }
-    send(&u);
     a().view = 0;
 }
 fn new_window(cmd: bool) {
@@ -1950,42 +2055,51 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 sombra_update();
                 return DefWindowProcW(h, m, w_, l); // WM_SIZE e WM_MOVE
             }
-            WM_TERM_OUTPUT | WM_TIMER if m == WM_TERM_OUTPUT || w_.0 == OUTPUT_TIMER => {
+            WM_TERM_OUTPUT | WM_TERM_EXIT | WM_TIMER if m != WM_TIMER || w_.0 == OUTPUT_TIMER => {
                 let Some(mut pump) = a().output.take() else { return LRESULT(0) };
+                if m == WM_TERM_EXIT && a().proc_.take().is_some() {
+                    a().input.take();
+                    a().reply.clear();
+                    // Close can wait for the reader. Keep draining until it reports EOF.
+                    let pc = a().pc.0;
+                    if let Ok(closing) = std::thread::Builder::new().spawn(move || ClosePseudoConsole(HPCON(pc))) {
+                        a().pc = HPCON::default();
+                        a().closing = Some(closing);
+                    }
+                }
                 if pump.timed != (m == WM_TIMER) {
                     a().output = Some(pump);
                     return LRESULT(0);
                 }
-                if !pump.timed && pump.offset == pump.chunk.len() {
-                    // Earlier UI turns may already have consumed this notification's data.
-                    let Ok(next) = pump.rx.try_recv() else {
-                        a().output = Some(pump);
-                        return LRESULT(0);
-                    };
-                    pump.chunk = next;
-                    pump.offset = 0;
-                }
-                let before = a().scr.cwd.clone();
+                let consume = pump.ready();
+                let waiting = a().reply.len();
+                let before = consume.then(|| a().scr.cwd.clone());
                 let hb = a().scr.history.len();
                 let start = std::time::Instant::now();
-                let more = pump.drain(feed, || start.elapsed() >= std::time::Duration::from_millis(3));
-                if more && !pump.timed {
+                let more = consume && pump.drain(feed, || start.elapsed() >= std::time::Duration::from_millis(3));
+                let app = a();
+                // Bound deferred replies, but keep draining: a shell blocked on output never reads its input.
+                if waiting >= OUTPUT_CHUNK * 4 { app.reply.truncate(waiting); }
+                flush_reply(app.input.as_ref(), &mut app.reply);
+                let retry = more || !app.reply.is_empty() || pump.ready();
+                // If spawning failed, main closes ConPTY after we drain the queue.
+                if !retry && app.proc_.is_none() && (pump.eof || app.closing.is_none()) {
+                    let _ = DestroyWindow(h);
+                    return LRESULT(0);
+                }
+                if retry && !pump.timed {
                     // WM_TIMER yields to keyboard and paint even when the pipe is saturated.
                     pump.timed = SetTimer(h, OUTPUT_TIMER, 10, None) != 0;
-                    if !pump.timed {
-                        // Each subsequent chunk has its own wakeup. Finish just this one.
-                        feed(&pump.chunk[pump.offset..]);
-                        pump.offset = pump.chunk.len();
+                    // A deferred reply alone waits for the next output or key: reposting for it would spin.
+                    if !pump.timed && (more || pump.ready()) {
+                        let _ = PostMessageW(h, WM_TERM_OUTPUT, WPARAM(0), LPARAM(0));
                     }
-                } else if !more && pump.timed {
+                } else if !retry && pump.timed {
                     let _ = KillTimer(h, OUTPUT_TIMER);
                     pump.timed = false;
                 }
                 a().output = Some(pump);
-                if !a().reply.is_empty() {
-                    let r = std::mem::take(&mut a().reply);
-                    send(r.as_bytes());
-                }
+                let Some(before) = before else { return LRESULT(0) };
                 if a().view > 0 {
                     // olhando o histórico: fica parado
                     a().view = hist_count().min(a().view + (a().scr.history.len() as i32 - hb as i32));
@@ -1994,9 +2108,6 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                     set_title();
                 }
                 invalidate();
-            }
-            WM_TERM_EXIT => {
-                let _ = DestroyWindow(h); // como no Mac: fecha se o shell saiu bem
             }
             WM_FOTO_CMD => {
                 feed(FOTO_SESSAO.as_bytes());
@@ -2212,11 +2323,6 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 if let Some(child) = a().proc_.take() {
                     let _ = TerminateProcess(HANDLE(child.0 as *mut c_void), 0);
                 }
-                if !a().pc.is_invalid() {
-                    let pc = std::mem::take(&mut a().pc).0;
-                    // Closing a pseudoconsole can wait on its output pipe.
-                    let _ = std::thread::Builder::new().spawn(move || ClosePseudoConsole(HPCON(pc)));
-                }
                 PostQuitMessage(0);
             }
             _ => return DefWindowProcW(h, m, w_, l),
@@ -2357,6 +2463,7 @@ fn main() {
         shell_name: "powershell".into(),
         run,
         pc: HPCON::default(),
+        closing: None,
         input: None,
         output: None,
         proc_: None,
@@ -2435,6 +2542,13 @@ fn main() {
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
+        }
+        // On manual close the reader can now leave even if its queue was full.
+        if !a().pc.is_invalid() {
+            ClosePseudoConsole(std::mem::take(&mut a().pc));
+        }
+        if let Some(closing) = a().closing.take() {
+            let _ = closing.join();
         }
     }
 }
