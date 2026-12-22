@@ -1003,17 +1003,20 @@ pub fn refresh() -> bool {
     };
     for a in list().iter_mut() {
         let new_windows = found.get(&a.id).map(Vec::as_slice).unwrap_or_default();
+        let mut reler = false;
         if !a.icon.is_empty()
             && !a.mac
             && (is_iphone_mirror(&a.exe, &a.wins) != is_iphone_mirror(&a.exe, new_windows)
                 || new_windows.iter().any(|w| !a.wins.iter().any(|v| v.hwnd == w.hwnd)))
         {
-            a.icon.clear();
-            if !dirty_icons.contains(&a.id) {
-                dirty_icons.push(a.id.clone());
-            }
+            reler = true;
         }
         a.wins = new_windows.to_vec();
+        if reler {
+            // a janela nova pode trazer outro ícone: lê de novo, com o atual na tela até o novo chegar
+            let px = a.iw.max(a.ih).max(32).next_power_of_two().min(512) as i32;
+            ler_icone(a, px, format!("{}|{px}", a.id), true);
+        }
         if !a.wins.is_empty() {
             a.launched_at = 0.0;
             a.recent = false;
@@ -1642,9 +1645,10 @@ pub(crate) fn launcher_icon_path(name: &str, legacy_exe: &str, icon_exe: &str) -
     pack_icon_by_name(name, legacy_exe)
 }
 /// os ícones sendo lidos numa thread e os que já foram tentados (por id|px): sem achar nada, não tenta de novo a
-/// cada quadro até os ícones serem recarregados
+/// cada quadro até os ícones serem recarregados. O bool diz se o ícone foi achado: a marca de um que foi achado só vale
+/// enquanto o app ainda tem o ícone. Se ele foi limpo depois, precisa ser lido de novo (senão o lugar no Dock fica vazio)
 static ICONES_LENDO: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-static ICONES_TENTADOS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static ICONES_TENTADOS: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
 /// O ícone do app com pelo menos `px`. A leitura (PNG do pacote, recurso do .exe por LoadLibraryEx/SHDefExtractIcon,
 /// IShellItemImageFactory, a propriedade da janela) roda numa thread: com o disco do app ocupado ela levava segundos e
 /// segurava a thread da interface (18/12: 2 s numa abertura, com uma cópia grande no F:). Enquanto isso fica o ícone
@@ -1678,9 +1682,14 @@ pub fn ensure_icon(a: &mut App, px: i32) {
         return;
     }
     let chave = format!("{}|{px}", a.id);
-    if ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).contains(&chave) {
+    if ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(k, achou)| *k == chave && !(*achou && a.icon.is_empty())) {
         return;
     }
+    ler_icone(a, px, chave, false);
+}
+/// Lê o ícone numa thread. Com `trocar`, o novo substitui o atual mesmo sem ser maior (uma janela nova pode trazer outro
+/// ícone); até ele chegar, o atual continua na tela
+fn ler_icone(a: &App, px: i32, chave: String, trocar: bool) {
     {
         let mut l = ICONES_LENDO.lock().unwrap_or_else(|e| e.into_inner());
         if l.contains(&chave) {
@@ -1689,6 +1698,10 @@ pub fn ensure_icon(a: &mut App, px: i32) {
         l.push(chave.clone());
     }
     let mut copia = a.clone();
+    if trocar {
+        copia.icon.clear();
+        copia.mac = false;
+    }
     std::thread::spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -1696,7 +1709,11 @@ pub fn ensure_icon(a: &mut App, px: i32) {
         ensure_icon_agora(&mut copia, px);
         shell::na_interface(Box::new(move || {
             ICONES_LENDO.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| *k != chave);
-            ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner()).push(chave);
+            if !trocar || !copia.icon.is_empty() {
+                let mut t = ICONES_TENTADOS.lock().unwrap_or_else(|e| e.into_inner());
+                t.retain(|(k, _)| *k != chave);
+                t.push((chave, !copia.icon.is_empty()));
+            }
             if copia.icon.is_empty() {
                 // a thread não achou: tenta uma vez aqui, como antes (alguns ícones só saem na thread da interface:
                 // a propriedade da janela, o ícone do app da Store)
@@ -1714,7 +1731,10 @@ pub fn ensure_icon(a: &mut App, px: i32) {
             }
             let mut mudou = false;
             for x in list().iter_mut().filter(|x| x.id == copia.id) {
-                if x.icon.is_empty() || copia.mac || copia.iw.max(copia.ih) > x.iw.max(x.ih) {
+                if trocar && x.icon == copia.icon {
+                    continue;
+                }
+                if trocar || x.icon.is_empty() || copia.mac || copia.iw.max(copia.ih) > x.iw.max(x.ih) {
                     (x.iw, x.ih, x.icon, x.mac) = (copia.iw, copia.ih, copia.icon.clone(), copia.mac);
                     mudou = true;
                 }
