@@ -987,6 +987,7 @@ struct Level {
     root: Option<ContainerVisual>,
     content_s: Option<CompositionDrawingSurface>,
     shadow_s: Option<CompositionDrawingSurface>,
+    shadow_v: Option<SpriteVisual>,
     back_v: Option<SpriteVisual>,
     /// o Shell pôs o Liquid Glass do Dock atrás deste menu (menu_vidro=1): sem desfoque próprio
     ext: bool,
@@ -998,8 +999,12 @@ struct Level {
     surgir: crate::liquido::Surgir,
     rel: crate::liquido::Relogio,
     origem: RectF,
+    /// a opacidade da sombra com o menu crescendo (só sobe: a mola passa do ponto e volta)
+    sombra: f32,
 }
 const T_LIQ: usize = 0x4C51;
+/// o canto do menu com o vidro líquido do Shell (pt), o mesmo que o Shell dá ao vidro (menus::mv_liq_quadro)
+const RAIO_LIQ: f32 = 22.0;
 /// Discord (Azeil, build-66): um menu mais alto que a tela era cortado embaixo e os últimos itens ficavam fora de
 /// alcance. Agora ele rola: roda do mouse, setas do teclado e o ponteiro parado na borda de cima/de baixo
 fn rolar(l: &mut Level, d: f32) -> bool {
@@ -1186,7 +1191,9 @@ fn draw_shadow(l: &Level) {
         let mut off = POINT::default();
         let Ok(dc) = si.BeginDraw::<ID2D1DeviceContext>(None, &mut off) else { return };
         let (sc, m) = (l.scale, l.margin as f32);
-        let r = card_r() * sc;
+        // no canto do vidro que está atrás: com o card_r (menor), a sombra saía mais quadrada que o vidro de 22 pt e
+        // sobrava um contorno escuro em volta dos cantos do menu
+        let r = if l.liq { RAIO_LIQ } else { card_r() } * sc;
         dc.SetTransform(&mat::trans(off.x as f32, off.y as f32));
         dc.PushAxisAlignedClip(&rf(0.0, 0.0, l.mw + 2.0 * m, l.mh + 2.0 * m), D2D1_ANTIALIAS_MODE_ALIASED);
         dc.Clear(Some(&col(0.0, 0.0, 0.0, 0.0)));
@@ -1263,6 +1270,24 @@ fn draw_shadow(l: &Level) {
         let _ = si.EndDraw();
     }
 }
+/// A sombra do menu que cresce ("Animações líquidas") entra só quando ele está chegando ao tamanho final. Ela é do tamanho
+/// final desde o começo: aparecia inteira, vazia, antes do vidro crescer. Não segue a forma quadro a quadro porque o
+/// vidro é do Shell, outro processo, e anda uns quadros à frente: a sombra atrasada aparecia por dentro do vidro
+fn sombra_do_quadro(l: &mut Level, q: &crate::liquido::QuadroSurgir) {
+    use crate::liquido::smoothstep;
+    let a = if q.movendo {
+        let cresceu = ((q.shape.right - q.shape.left) / l.mw.max(1.0)).min((q.shape.bottom - q.shape.top) / l.mh.max(1.0));
+        smoothstep(0.88, 1.0, cresceu) * smoothstep(0.5, 1.0, q.t)
+    } else {
+        1.0
+    };
+    if a > l.sombra {
+        l.sombra = a;
+        if let Some(v) = &l.shadow_v {
+            let _ = v.SetOpacity(a);
+        }
+    }
+}
 fn setup_comp(l: &mut Level) -> bool {
     let Some(c) = COMP.get().as_ref() else { return false };
     let r = (|| -> Result<()> {
@@ -1307,6 +1332,7 @@ fn setup_comp(l: &mut Level) -> bool {
         l.root = Some(root);
         l.content_s = Some(content_s);
         l.back_v = Some(back);
+        l.shadow_v = Some(shadow_v);
         Ok(())
     })();
     r.is_ok()
@@ -1612,6 +1638,7 @@ fn open_level(items: *mut Vec<MItem>, anchor: POINT, parent_win: Option<RECT>, i
             l.root = None;
             l.content_s = None;
             l.shadow_s = None;
+            l.shadow_v = None;
             l.hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("MenuTestePopup"), w!(""), WS_POPUP, x, top, w_, h, s.owner, None, hi, None).unwrap_or_default();
         }
         if !l.comp {
@@ -1629,6 +1656,10 @@ fn open_level(items: *mut Vec<MItem>, anchor: POINT, parent_win: Option<RECT>, i
                 let (cx, cy) = ((c.x as f32 - ox).clamp(d, (l.mw - d).max(d)), (c.y as f32 - oy).clamp(d, (l.mh - d).max(d)));
                 l.origem = rf(cx - d, cy - d, cx + d, cy + d);
                 l.liq = true;
+                draw_shadow(&l); // de novo, com o canto do vidro
+                if let Some(v) = &l.shadow_v {
+                    let _ = v.SetOpacity(0.0); // entra no fim do crescimento (sombra_do_quadro)
+                }
                 SetTimer(l.hwnd, T_LIQ, crate::liquido::QUADRO_MS, None);
             }
             if let Some(b) = &l.back_v {
@@ -1667,6 +1698,7 @@ fn free_level(l: &mut Level) {
         l.root = None;
         l.content_s = None;
         l.shadow_s = None;
+        l.shadow_v = None;
         l.back_v = None;
         if IsWindow(l.hwnd).as_bool() {
             let _ = DestroyWindow(l.hwnd);
@@ -2206,7 +2238,8 @@ fn draw_level(li: usize) {
         }
         let quadro = if l.liq && csi.is_some() {
             let dt = l.rel.dt();
-            let q = l.surgir.passo(true, l.origem, rf(0.0, 0.0, l.mw, l.mh), 22.0 * l.scale, dt);
+            let q = l.surgir.passo(true, l.origem, rf(0.0, 0.0, l.mw, l.mh), RAIO_LIQ * l.scale, dt);
+            sombra_do_quadro(l, &q);
             if !q.movendo {
                 l.liq_parou();
             }
