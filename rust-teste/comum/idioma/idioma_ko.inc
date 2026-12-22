@@ -1439,3 +1439,7 @@
 { L"Onde usar", L"사용 위치" },
 { L"Como no macOS", L"macOS처럼" },
 { L"Em tudo", L"모든 곳" },
+// tr_pick: a palavra em português tem outro sentido aqui (Início de evento, não a pasta Inicial; Definir a chave da API; Nada = gesto desligado)
+{ L"Início|Start", L"시작" },
+{ L"Definir…|Set Key…", L"키 설정…" },
+{ L"Nada|Off", L"끌" },

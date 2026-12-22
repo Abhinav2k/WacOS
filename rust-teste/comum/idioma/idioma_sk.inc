@@ -3221,3 +3221,7 @@
 { L"Onde usar", L"Kde použiť" },
 { L"Como no macOS", L"Ako v macOS" },
 { L"Em tudo", L"Všade" },
+// tr_pick: a palavra em português tem outro sentido aqui (Início de evento, não a pasta Inicial; Definir a chave da API; Nada = gesto desligado)
+{ L"Início|Start", L"Začiatok" },
+{ L"Definir…|Set Key…", L"Nastaviť kľúč…" },
+{ L"Nada|Off", L"Vypnuté" },

@@ -1580,3 +1580,7 @@
 { L"Onde usar", L"使用位置" },
 { L"Como no macOS", L"与 macOS 相同" },
 { L"Em tudo", L"全部" },
+// tr_pick: a palavra em português tem outro sentido aqui (Início de evento, não a pasta Inicial; Definir a chave da API; Nada = gesto desligado)
+{ L"Início|Start", L"开始" },
+{ L"Definir…|Set Key…", L"设置密钥…" },
+{ L"Nada|Off", L"关闭" },

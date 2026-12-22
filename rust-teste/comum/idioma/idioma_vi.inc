@@ -1380,3 +1380,7 @@
 { L"Onde usar", L"Dùng ở đâu" },
 { L"Como no macOS", L"Như macOS" },
 { L"Em tudo", L"Mọi nơi" },
+// tr_pick: a palavra em português tem outro sentido aqui (Início de evento, não a pasta Inicial; Definir a chave da API; Nada = gesto desligado)
+{ L"Início|Start", L"Bắt đầu" },
+{ L"Definir…|Set Key…", L"Đặt khóa…" },
+{ L"Nada|Off", L"Tắt" },
