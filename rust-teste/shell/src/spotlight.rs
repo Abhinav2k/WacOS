@@ -661,7 +661,7 @@ fn skip(n: &str, parsing: &str) -> bool {
         return true;
     }
     // desinstalador se reconhece pelo alvo do atalho: pelo nome, "Revo Uninstaller" (o app) sumia da busca
-    (l.contains("uninstall") || l.contains("desinstalar")) && apps::atalho_desinstalador(parsing)
+    apps::atalho_desinstalador(n, parsing)
 }
 // ---- o que o usuário mais usa (spotlight-uso.txt + UserAssist)
 #[derive(Clone, Default)]

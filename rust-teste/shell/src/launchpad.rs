@@ -415,7 +415,7 @@ fn skip(n: &str, parsing: &str) -> bool {
         return true;
     }
     // desinstalador se reconhece pelo alvo do atalho: pelo nome, "Revo Uninstaller" (o app) sumia da grade
-    (l.contains("uninstall") || l.contains("desinstalar")) && apps::atalho_desinstalador(parsing)
+    apps::atalho_desinstalador(n, parsing)
 }
 /// thread de fundo: lista os apps e já carrega os ícones
 fn loader() {

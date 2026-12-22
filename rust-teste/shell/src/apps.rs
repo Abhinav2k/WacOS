@@ -871,10 +871,29 @@ pub(super) fn same_app_exe(pinned_lower: &str, win_lower: &str) -> bool {
     false
 }
 /// issue #49: um .exe que é um app só (não navegador Chromium, não app da Loja nem o hospedeiro UWP)
-/// o atalho é mesmo de um desinstalador? Pelo alvo, não pelo nome: "Revo Uninstaller" é o app, não o desinstalador.
+/// "desinstalar" nos idiomas do WacOS: os instaladores dão o nome do atalho no idioma do Windows ("卸载微信"), e só com o
+/// inglês e o português os desinstaladores dos apps chineses apareciam no Spotlight e no Launchpad
+const DESINSTALAR: &[&str] = &[
+    "uninst", "desinstal", "deinstall", "disinstalla", "désinstall", "odinstal", "odinštal", "kaldır", "gỡ cài đặt", "удалить", "удаление",
+    "إلغاء التثبيت", "إلغاء تثبيت", "アンインストール", "제거", "卸载", "卸載", "解除安裝", "移除",
+];
+fn nome_de_desinstalador(nome: &str) -> bool {
+    let l = nome.to_lowercase();
+    DESINSTALAR.iter().any(|p| l.contains(p))
+}
+/// o .exe (só o nome, em minúsculas) de um atalho com nome de desinstalador desinstala mesmo alguma coisa? O que tem o
+/// nome do próprio app é o app ("HiBit Uninstaller" -> hibituninstaller.exe); "Uninstall Go" chama o msiexec
+fn alvo_desinstala(nome: &str, arq: &str) -> bool {
+    let base = arq.strip_suffix(".exe").unwrap_or(arq);
+    if arq == "msiexec.exe" || base.starts_with("unins") {
+        return true;
+    }
+    base.contains("unins") && norm(nome) != norm(base)
+}
+/// o atalho é mesmo de um desinstalador? Pelo nome e pelo alvo: "Revo Uninstaller" é o app, não o desinstalador.
 /// Chamado nas threads de leitura de apps, com COM inicializado.
-pub fn atalho_desinstalador(parsing: &str) -> bool {
-    if parsing.is_empty() || parsing.contains('!') {
+pub fn atalho_desinstalador(nome: &str, parsing: &str) -> bool {
+    if !nome_de_desinstalador(nome) || parsing.is_empty() || parsing.contains('!') {
         return false;
     }
     let full = wz(&format!("shell:AppsFolder\\{parsing}"));
@@ -887,7 +906,38 @@ pub fn atalho_desinstalador(parsing: &str) -> bool {
     };
     let alvo = expand_known_folder(&target).to_ascii_lowercase();
     let arq = alvo.rsplit(['\\', '/']).next().unwrap_or(&alvo);
-    arq.contains("unins") || arq.contains("uninstall")
+    alvo_desinstala(nome, arq)
+}
+#[cfg(test)]
+mod desinstalador_tests {
+    use super::*;
+
+    fn some(nome: &str, arq: &str) -> bool {
+        nome_de_desinstalador(nome) && alvo_desinstala(nome, arq)
+    }
+    #[test]
+    fn desinstaladores_somem_em_qualquer_idioma() {
+        for (nome, arq) in [
+            ("卸载微信", "uninstall.exe"),
+            ("卸载微信输入法", "uninstall.exe"),
+            ("卸载哔哩哔哩直播姬", "unins000.exe"),
+            ("卸载HiBit Uninstaller", "unins000.exe"),
+            ("解除安裝 LINE", "uninst.exe"),
+            ("Uninstall Go", "msiexec.exe"),
+            ("Uninstall Foo", "foouninstaller.exe"),
+            ("Désinstaller VLC", "uninstall.exe"),
+            ("Foo を アンインストール", "unins000.exe"),
+            ("Удалить Foo", "unins000.exe"),
+        ] {
+            assert!(some(nome, arq), "{nome}");
+        }
+    }
+    #[test]
+    fn os_apps_ficam() {
+        for (nome, arq) in [("HiBit Uninstaller", "hibituninstaller.exe"), ("Revo Uninstaller", "revounin.exe"), ("微信", "weixin.exe"), ("Go", "msiexec.exe"), ("卸载大师", "xiezai.exe")] {
+            assert!(!some(nome, arq), "{nome}");
+        }
+    }
 }
 
 fn exe_de_um_app(exe_lower: &str) -> bool {
