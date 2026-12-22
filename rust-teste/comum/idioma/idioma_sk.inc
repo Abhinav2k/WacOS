@@ -3221,3 +3221,5 @@
 { L"Onde usar", L"Kde použiť" },
 { L"Como no macOS", L"Ako v macOS" },
 { L"Em tudo", L"Všade" },
+// Tempo de Tela: o título do .txt exportado (comum/src/tempodetela.rs)
+{ L"Tempo de Tela", L"Čas pred obrazovkou" },

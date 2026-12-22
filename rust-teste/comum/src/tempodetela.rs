@@ -254,15 +254,21 @@ pub fn exportar(destino: &std::path::Path) -> std::io::Result<()> {
             Some((d, m))
         })
         .collect();
-    exportar_dias(&dados, destino)
+    exportar_dias(&cabecalho(), &dados, destino)
 }
 
-fn exportar_dias(dias: &[(String, HashMap<String, u64>)], destino: &std::path::Path) -> std::io::Result<()> {
-    std::fs::write(destino, exportar_linhas(dias))
+/// o título e os nomes das colunas do .txt exportado, no idioma da interface (antes saíam sempre em português)
+fn cabecalho() -> String {
+    use crate::idioma::tr;
+    format!("WacOS - {}\r\n{}\t{}\t{}\r\n", tr("Tempo de Tela"), tr("Data"), tr("Aplicativo"), tr("Segundos"))
 }
 
-fn exportar_linhas(dias: &[(String, HashMap<String, u64>)]) -> String {
-    let mut out = String::from("WacOS - Tempo de Tela\r\ndata\tapp\tsegundos\r\n");
+fn exportar_dias(cabecalho: &str, dias: &[(String, HashMap<String, u64>)], destino: &std::path::Path) -> std::io::Result<()> {
+    std::fs::write(destino, exportar_linhas(cabecalho, dias))
+}
+
+fn exportar_linhas(cabecalho: &str, dias: &[(String, HashMap<String, u64>)]) -> String {
+    let mut out = cabecalho.to_string();
     for (d, m) in dias {
         let mut v: Vec<_> = m.iter().collect();
         v.sort_by(|a, b| b.1.cmp(a.1));
@@ -381,15 +387,28 @@ mod tests {
             ("2026-12-15".to_string(), HashMap::from([("A.exe".to_string(), 30)])),
         ];
         let destino = std::env::temp_dir().join(format!("wacos-tempo-teste-{}.txt", std::process::id()));
-        exportar_dias(&dias, &destino).unwrap();
+        // cabeçalho fixo: o de verdade depende do idioma, que outros testes trocam ao mesmo tempo
+        let cab = "WacOS - Tempo de Tela\r\nData\tAplicativo\tSegundos\r\n";
+        exportar_dias(cab, &dias, &destino).unwrap();
         let s = std::fs::read_to_string(&destino).unwrap();
         let _ = std::fs::remove_file(&destino);
-        assert!(s.starts_with("WacOS - Tempo de Tela\r\ndata\tapp\tsegundos\r\n"));
+        assert!(s.starts_with(cab));
         assert!(s.contains("2026-12-14\tA.exe\t90\r\n"));
         assert!(s.contains("2026-12-14\tB.exe\t10\r\n"));
         assert!(s.contains("2026-12-15\tA.exe\t30\r\n"));
         // dentro do dia, do maior para o menor
         assert!(s.find("A.exe\t90").unwrap() < s.find("B.exe\t10").unwrap());
+    }
+
+    #[test]
+    fn cabecalho_tem_titulo_e_tres_colunas() {
+        // vale em qualquer idioma: uma linha de título e uma com 3 colunas separadas por TAB
+        let c = cabecalho();
+        let linhas: Vec<&str> = c.split("\r\n").collect();
+        assert_eq!(linhas.len(), 3, "{c:?}");
+        assert!(linhas[0].starts_with("WacOS - ") && linhas[0].len() > "WacOS - ".len());
+        assert_eq!(linhas[1].split('\t').filter(|s| !s.is_empty()).count(), 3, "{c:?}");
+        assert_eq!(linhas[2], "");
     }
 
     #[test]
