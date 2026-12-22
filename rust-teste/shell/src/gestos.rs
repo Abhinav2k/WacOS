@@ -581,6 +581,8 @@ const RIDI_DEVICEINFO: u32 = 0x2000_000b;
 const RIM_TYPEHID: u32 = 2;
 const RIDEV_REMOVE: u32 = 0x1;
 const RIDEV_INPUTSINK: u32 = 0x100;
+const RIDEV_DEVNOTIFY: u32 = 0x2000;
+const GIDC_REMOVAL: usize = 2;
 const HIDP_INPUT: i32 = 0;
 const HIDP_OK: i32 = 0x0011_0000;
 const HEADER: usize = 24; // RAWINPUTHEADER em 64 bits
@@ -648,7 +650,7 @@ pub fn pausar(on: bool) {
 }
 
 /// há um touchpad de precisão no PC? (sem ele, o ajuste não faz nada nem mexe no registro)
-fn tem_touchpad() -> bool {
+fn tem_touchpad(mut aceita: impl FnMut(HANDLE) -> bool) -> bool {
     unsafe {
         let mut n = 0u32;
         let cb = std::mem::size_of::<RawInputDeviceList>() as u32;
@@ -671,7 +673,7 @@ fn tem_touchpad() -> bool {
             }
             let pagina = (info[5] & 0xFFFF) as u16;
             let uso = (info[5] >> 16) as u16;
-            pagina == PAG_DIGITALIZADOR && uso == USO_TOUCHPAD
+            pagina == PAG_DIGITALIZADOR && uso == USO_TOUCHPAD && aceita(d.device)
         })
     }
 }
@@ -706,15 +708,27 @@ fn arquivo_antes() -> std::path::PathBuf {
 fn arquivo_antes_4() -> std::path::PathBuf {
     comum::data_path("gesto-quatro-dedos-antes.txt")
 }
+fn parse_ptp(antes: &str) -> std::result::Result<Option<u32>, std::num::ParseIntError> {
+    match antes.trim() {
+        "ausente" => Ok(None),
+        value => value.parse().map(Some),
+    }
+}
 fn desliga_ptp(valor: PCWSTR, f: std::path::PathBuf, label: &str) {
     let Ok(current) = le_ptp_val(valor) else { return };
-    if !f.exists() {
-        let antes = current.map(|v| v.to_string()).unwrap_or_else(|| "ausente".into());
-        if std::fs::write(&f, &antes).is_err() {
-            log!("gestos: não deu para guardar {label}; o gesto do Windows fica como está");
-            return;
+    match std::fs::read_to_string(&f) {
+        Ok(antes) if parse_ptp(&antes).is_ok() => {}
+        // cópia inválida com o gesto já desligado: o valor de antes se perdeu
+        Ok(_) if current == Some(0) => return,
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound && (e.kind() != std::io::ErrorKind::InvalidData || current == Some(0)) => return,
+        _ => {
+            let antes = current.map(|v| v.to_string()).unwrap_or_else(|| "ausente".into());
+            if std::fs::write(&f, &antes).is_err() {
+                log!("gestos: não deu para guardar {label}; o gesto do Windows fica como está");
+                return;
+            }
+            log!("gestos: {label} do Windows guardado ({antes})");
         }
-        log!("gestos: {label} do Windows guardado ({antes})");
     }
     if current != Some(0) {
         grava_ptp_val(valor, Some(0));
@@ -723,13 +737,7 @@ fn desliga_ptp(valor: PCWSTR, f: std::path::PathBuf, label: &str) {
 fn devolve_ptp(valor: PCWSTR, f: std::path::PathBuf, label: &str) {
     let Ok(antes) = std::fs::read_to_string(&f) else { return };
     let antes = antes.trim();
-    let original = match antes {
-        "ausente" => None,
-        value => match value.parse() {
-            Ok(n) => Some(n),
-            Err(_) => return,
-        },
-    };
+    let Ok(original) = parse_ptp(antes) else { return };
     if !grava_ptp_val(valor, original) {
         return; // preserve the original for retry on shutdown or next launch
     }
@@ -803,13 +811,12 @@ fn ensure_input_thread(need: bool) {
                 if wnd.0.is_null() {
                     break;
                 }
-                let d = RawInputDevice { usage_page: PAG_DIGITALIZADOR, usage: USO_TOUCHPAD, flags: RIDEV_INPUTSINK, target: wnd };
+                let d = RawInputDevice { usage_page: PAG_DIGITALIZADOR, usage: USO_TOUCHPAD, flags: RIDEV_INPUTSINK | RIDEV_DEVNOTIFY, target: wnd };
                 if !RegisterRawInputDevices(&d, 1, std::mem::size_of::<RawInputDevice>() as u32).as_bool() {
                     log!("gestos: RegisterRawInputDevices falhou");
                     let _ = DestroyWindow(wnd);
                     break;
                 }
-                update_native_gestures(None, Some(true));
                 INP.with(|cell| {
                     let mut st = cell.borrow_mut();
                     st.wnd = wnd;
@@ -823,6 +830,9 @@ fn ensure_input_thread(need: bool) {
                     st.horiz_3.reset();
                     st.horiz_4.reset();
                     st.pinch.reset();
+                    // Valida o HID antes do primeiro gesto.
+                    tem_touchpad(|h| ensure_dev(&mut st, h));
+                    st.devs.retain(|_, d| d.is_some()); // a falha pode ser passageira: tenta de novo no primeiro toque
                 });
                 while WANT_ACTIVE.load(Ordering::Acquire) && GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     let _ = TranslateMessage(&msg);
@@ -878,7 +888,7 @@ pub fn sync() {
     CFG_SLIDE.store(quer_slide, Ordering::Release);
     CFG_SPACE_ANIMS.store(ws_anims, Ordering::Release);
     // A pinça sozinha não desliga os deslizes nativos do Windows.
-    let quer = (want_input || quer_pinca) && tem_touchpad();
+    let quer = (want_input || quer_pinca) && tem_touchpad(|_| true);
     update_native_gestures(Some((quer && need_3_ptp_suppress, quer && need_4_ptp_suppress)), None);
     ensure_input_thread(quer);
     let was = LAST_ON.swap(quer, Ordering::AcqRel);
@@ -945,7 +955,11 @@ fn ensure_dev(st: &mut InputState, h: HANDLE) -> bool {
                 }
             }
             log!("gestos: touchpad com {} dedos no relatório (cc={:?}, conf={}, btn={:?})", dedos.len(), cc_link, has_confidence, button_link);
-            (!dedos.is_empty()).then_some(Dev { pp, dedos, cc_link, has_confidence, button_link })
+            if dedos.is_empty() {
+                return None;
+            }
+            update_native_gestures(None, Some(true));
+            Some(Dev { pp, dedos, cc_link, has_confidence, button_link })
         })
         .is_some()
 }
@@ -1655,12 +1669,19 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
         return LRESULT(0);
     }
     if m == WM_INPUT_DEVICE_CHANGE {
-        INP.with(|cell| {
+        let serve = INP.with(|cell| {
             let mut st = cell.borrow_mut();
             st.devs.clear();
             st.pinch.reset();
             st.expose.finish(true);
+            // revalida já: esperar o próximo toque deixaria o Windows pegar o começo do gesto
+            let serve = tem_touchpad(|d| !(w_.0 == GIDC_REMOVAL && d.0 as isize == l.0) && ensure_dev(&mut st, d));
+            st.devs.retain(|_, d| d.is_some());
+            serve
         });
+        if !serve {
+            update_native_gestures(None, Some(false));
+        }
     }
     DefWindowProcW(h, m, w_, l)
 }
@@ -1668,6 +1689,16 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
 #[cfg(test)]
 mod gestos_tests {
     use super::*;
+
+    #[test]
+    fn ptp_backup_requires_a_dword_or_absent_marker() {
+        assert_eq!(parse_ptp("ausente\r\n").unwrap(), None);
+        assert_eq!(parse_ptp("0").unwrap(), Some(0));
+        assert_eq!(parse_ptp("4294967295").unwrap(), Some(u32::MAX));
+        for invalid in ["", "  ", "aus", "-1", "4294967296"] {
+            assert!(parse_ptp(invalid).is_err());
+        }
+    }
 
     #[test]
     fn rubber_band_monotonic_and_bounded() {

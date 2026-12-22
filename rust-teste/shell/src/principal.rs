@@ -3360,6 +3360,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             if w_.0 != 0 {
                 log!("fim da sessão do Windows");
                 SESSION_ENDING.store(true, Ordering::Relaxed);
+                gestos::sair();
                 restore();
             }
             return LRESULT(0);
