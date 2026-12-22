@@ -201,6 +201,11 @@ unsafe fn trata(menu: &IUIAutomationElement) {
     if fw.eq_ignore_ascii_case("Win32") || fw.eq_ignore_ascii_case("Chrome") || fw.eq_ignore_ascii_case("Gecko") {
         return;
     }
+    // WinForms (ContextMenuStrip): ler o submenu e tirar o popup da tela fecha o menu do app, e o do Mac fechava junto,
+    // ~200 ms depois de abrir. Este módulo é para WinUI/XAML; o menu do WinForms fica como está
+    if fw.eq_ignore_ascii_case("WinForm") {
+        return;
+    }
     if de_fora(&semwin::exe_do_pid(pid)) {
         return;
     }
