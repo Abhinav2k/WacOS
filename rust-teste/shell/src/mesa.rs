@@ -46,6 +46,13 @@ use crate::quicklook;
 use crate::{apps, dock, liquid, log, menubar, shell, ui};
 
 const DESK_CLASS: PCWSTR = w!("SequoiaMesa");
+// The desktop can receive keyboard focus without being a full-screen application.
+// Windows otherwise classifies this monitor-sized WS_POPUP as a rude window,
+// causing wallpaper players to pause when an icon is selected or dragged.
+const PROP_NON_RUDE: PCWSTR = w!("NonRudeHWND");
+fn mark_desktop_window(h: HWND) -> Result<()> {
+    unsafe { SetPropW(h, PROP_NON_RUDE, HANDLE(1 as *mut _)) }
+}
 const CTL_CLASS: PCWSTR = w!("SequoiaMesaControle");
 const WM_MS_ICONS: u32 = WM_APP + 90;
 const WM_MS_CHANGED: u32 = WM_APP + 91;
@@ -4643,6 +4650,9 @@ fn create_desk() {
             // issue #282: sem título, a mesa não aparece na lista "Janela" do compartilhar tela dos navegadores (o WebRTC pula
             // janelas sem título); ninguém a procura pelo título (FindWindow só pela classe)
             m.h = CreateWindowExW(WS_EX_TOOLWINDOW, DESK_CLASS, w!(""), WS_POPUP | WS_CLIPCHILDREN, r.left, r.top, ww, hh, None, None, st.hi, None).unwrap_or_default();
+            if let Err(e) = mark_desktop_window(m.h) {
+                log!("mesa: não marcou a janela como desktop ({e})");
+            }
             m.wall_dc = CreateCompatibleDC(screen);
             m.buf_dc = CreateCompatibleDC(screen);
             let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: ww, biHeight: -hh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
@@ -6132,4 +6142,19 @@ pub(crate) fn icone_proprio(pasta: &str) -> bool {
         let l = l.trim().to_lowercase();
         ["iconresource=", "iconfile=", "clsid="].iter().any(|k| l.starts_with(k) && l.len() > k.len())
     })
+}
+
+#[cfg(test)]
+mod desktop_wallpaper_tests {
+    use super::*;
+    #[test]
+    fn desktop_is_marked_non_rude_without_disabling_keyboard_activation() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!(""), WS_POPUP, 0, 0, 100, 100, None, None, None, None).unwrap();
+            mark_desktop_window(h).unwrap();
+            assert_eq!(GetPropW(h, PROP_NON_RUDE).0 as usize, 1);
+            assert_eq!(GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0, 0);
+            DestroyWindow(h).unwrap();
+        }
+    }
 }
