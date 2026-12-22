@@ -1210,7 +1210,10 @@ pub fn show(path: &str, anchor: HWND, family: &str, dark: bool, admin: bool, px:
         let mut count = 0;
         let mut w2 = FindWindowExW(None, None, w!("ArquivosInfo"), PCWSTR::null()).unwrap_or_default();
         while !w2.0.is_null() {
-            if let Some(o) = info_of(w2) {
+            // o Shell abre cada janela num processo próprio: o ponteiro de outro processo não vale aqui
+            let mut pid = 0;
+            GetWindowThreadProcessId(w2, Some(&mut pid));
+            if let Some(o) = (pid == GetCurrentProcessId()).then(|| info_of(w2)).flatten() {
                 if o.path.eq_ignore_ascii_case(path) {
                     let _ = ShowWindow(w2, SW_RESTORE);
                     let _ = SetForegroundWindow(w2);

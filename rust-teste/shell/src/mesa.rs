@@ -2974,6 +2974,31 @@ fn sel_paths(anchor: i32) -> (Vec<String>, String) {
     }
     (r, parent(&st.items[anchor].path))
 }
+/// a Mesa junta duas pastas (a da pessoa e a Pública): o Windows só aceita itens de uma por vez
+fn por_pasta(paths: Vec<String>) -> Vec<(String, Vec<String>)> {
+    let mut r: Vec<(String, Vec<String>)> = Vec::new();
+    for p in paths {
+        let f = parent(&p);
+        match r.iter_mut().find(|(g, _)| lower(g) == lower(&f)) {
+            Some((_, v)) => v.push(p),
+            None => r.push((f, vec![p])),
+        }
+    }
+    r
+}
+/// Obter Informações de tudo que está selecionado
+fn propriedades_selecao(h: HWND) {
+    let st = s();
+    let (discos, itens): (Vec<usize>, Vec<usize>) = selected().into_iter().partition(|&i| st.items[i].disco > 0);
+    let discos: Vec<String> = discos.into_iter().map(|i| st.items[i].path.clone()).collect();
+    let itens = por_pasta(itens.into_iter().map(|i| st.items[i].path.clone()).collect());
+    for d in discos {
+        disco_verbo(h, &d, "properties");
+    }
+    for (f, ps) in itens {
+        invoke_verb(h, &f, &ps, "properties");
+    }
+}
 /// um objeto do shell (IDataObject, IDropTarget, IContextMenu) para arquivos de uma mesma pasta
 fn ui_object<T: Interface>(owner: HWND, paths: &[String]) -> Option<T> {
     if paths.is_empty() {
@@ -4281,15 +4306,11 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
                         }
                         new_folder(cl);
                     }
-                    ('I', true) if !sel.is_empty() && st.items[sel[0]].disco > 0 => disco_verbo(h, &st.items[sel[0]].path.clone(), "properties"),
                     ('E', true) if !sel.is_empty() && st.items[sel[0]].disco >= 2 => {
                         let it = st.items[sel[0]].clone();
                         ejetar(h, &it); // Cmd+E do Mac
                     }
-                    ('I', true) if !sel.is_empty() => {
-                        let (ps, f) = sel_paths(-1);
-                        invoke_verb(h, &f, &ps, "properties");
-                    }
+                    ('I', true) if !sel.is_empty() => propriedades_selecao(h),
                     _ => {}
                 },
             }
@@ -4299,14 +4320,7 @@ unsafe extern "system" fn desk_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> L
             // Alt+Enter: as Propriedades da seleção, como o Cmd+I (chega como SYSKEY por causa do Alt; o SYSCHAR que vem
             // depois é engolido, senão o Windows apitava)
             if m == WM_SYSKEYDOWN {
-                let st = s();
-                let sel = selected();
-                if st.items[sel[0]].disco > 0 {
-                    disco_verbo(h, &st.items[sel[0]].path.clone(), "properties");
-                } else {
-                    let (ps, f) = sel_paths(-1);
-                    invoke_verb(h, &f, &ps, "properties");
-                }
+                propriedades_selecao(h);
             }
             return LRESULT(0);
         }

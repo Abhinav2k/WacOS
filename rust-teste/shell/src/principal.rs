@@ -3530,6 +3530,7 @@ pub fn rodar(args: &[String]) -> i32 {
         }
         notificacoes::create(hi);
         ilha::create(hi);
+        comum::ctxmenu::propriedades_com(crate::propriedades::direto); // "Propriedades" nos menus da Mesa, do Launchpad e do Spotlight
         crate::copiados::create(hi);
         if !so_dock {
             notarapida::create(hi);

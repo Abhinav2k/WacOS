@@ -216,8 +216,23 @@ pub fn direto(caminho: &str) -> bool {
     let finder = format!("{}\\{}", shell::dir(), nomes::EXE_FINDER);
     let existe = |p: &str| std::path::Path::new(p).exists();
     let Some(c) = caminho_direto(caminho, existe).filter(|_| existe(&finder)) else { return false };
-    shell::abrir(Some("open"), &finder, &format!("--info-arquivo \"{c}\""), "", SW_SHOWNORMAL);
-    true
+    if shell::foto() {
+        return true;
+    }
+    // direto (e não shell::abrir, que só anota a falha): se o Finder não abre, a folha do Windows aparece
+    use std::os::windows::process::CommandExt;
+    match std::process::Command::new(&finder).raw_arg(format!("--info-arquivo \"{c}\"")).spawn() {
+        Ok(p) => {
+            unsafe {
+                let _ = AllowSetForegroundWindow(p.id());
+            }
+            true
+        }
+        Err(e) => {
+            log!("propriedades: o Finder não abriu ({e}); fica a do Windows");
+            false
+        }
+    }
 }
 fn pegar(h: HWND) {
     {

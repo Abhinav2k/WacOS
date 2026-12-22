@@ -164,6 +164,7 @@ static PLAIN: Global<bool> = Global::new(false);
 static ABOVE_NEXT: Global<bool> = Global::new(false);
 static ABOVE: Global<bool> = Global::new(false);
 static EXTRA_NEXT: Global<Vec<Item>> = Global::new(Vec::new());
+static PROPRIEDADES: Global<Option<fn(&str) -> bool>> = Global::new(None);
 static OPEN_TICK: Global<u32> = Global::new(0);
 static OPEN_PT: Global<POINT> = Global::new(POINT { x: 0, y: 0 });
 
@@ -221,6 +222,29 @@ pub fn above_next() {
 }
 /// o próximo `show` ganha estes itens do app logo após o primeiro grupo; escolhido um deles, `show` devolve
 /// chosen = true e extra = id, sem executar nada
+/// Quem mostra as Propriedades de um item só no lugar do Windows (issue #151). `f` devolve false para ficar com a dele.
+pub fn propriedades_com(f: fn(&str) -> bool) {
+    *PROPRIEDADES.get() = Some(f);
+}
+/// o item único que o comando "properties" pede: o do menu ou, no fundo, a própria pasta
+fn alvo_propriedades<'a>(verb: &str, folder: &'a str, paths: &'a [String]) -> Option<&'a str> {
+    if !verb.eq_ignore_ascii_case("properties") {
+        return None;
+    }
+    match paths {
+        [] => Some(folder),
+        [um] => Some(um),
+        _ => None,
+    }
+}
+#[test]
+fn propriedades_de_um_item_so() {
+    let (a, b) = ("C:\\d\\a".to_string(), "C:\\d\\b".to_string());
+    assert_eq!(alvo_propriedades("properties", "C:\\d", &[a.clone()]), Some("C:\\d\\a"));
+    assert_eq!(alvo_propriedades("Properties", "C:\\d", &[]), Some("C:\\d"));
+    assert_eq!(alvo_propriedades("properties", "C:\\d", &[a.clone(), b]), None);
+    assert_eq!(alvo_propriedades("copy", "C:\\d", &[a]), None);
+}
 pub fn extra_next(items: Vec<Item>) {
     *EXTRA_NEXT.get() = items;
 }
@@ -2737,6 +2761,8 @@ pub fn show(owner: HWND, p: POINT, folder: &str, paths: &[String], full: bool) -
             res.verb = verb_of(&sm.cm, r.cmd);
             if res.verb == "rename" && !bg {
                 res.rename = true;
+            } else if alvo_propriedades(&res.verb, folder, paths).zip(*PROPRIEDADES.get()).is_some_and(|(p, f)| f(p)) {
+                res.hr = 0;
             } else {
                 res.hr = unsafe { invoke_cmd(owner, &sm.cm, r.cmd, p, folder) }.0;
             }
