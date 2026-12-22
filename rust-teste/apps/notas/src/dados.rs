@@ -107,7 +107,8 @@ impl Note {
         tr("Nenhum texto adicional")
     }
     pub fn empty(&self) -> bool {
-        self.paras.iter().all(|p| first_non_space(&p.text).is_none())
+        // um anexo não tem texto, mas é conteúdo
+        self.paras.iter().all(|p| p.kind != K_FILE && first_non_space(&p.text).is_none())
     }
     pub fn plain_text(&self) -> String {
         self.paras.iter().map(|p| String::from_utf16_lossy(&p.text)).collect::<Vec<_>>().join("\r\n")
@@ -127,10 +128,11 @@ pub struct Store {
     pub folders: Vec<NFolder>,
     pub dir: String,
     pub dir_override: String,
+    pub folders_dirty: bool, // pastas.txt ainda não gravou a última mudança
 }
 static ST: Global<Option<Store>> = Global::new(None);
 pub fn store() -> &'static mut Store {
-    ST.get().get_or_insert_with(|| Store { notes: Vec::new(), folders: Vec::new(), dir: String::new(), dir_override: String::new() })
+    ST.get().get_or_insert_with(|| Store { notes: Vec::new(), folders: Vec::new(), dir: String::new(), dir_override: String::new(), folders_dirty: false })
 }
 
 pub fn now() -> u64 {
@@ -265,6 +267,28 @@ fn failed_write_does_not_replace_note() {
     std::fs::remove_dir(dir).unwrap();
 }
 
+#[test]
+fn attachment_only_note_is_not_empty() {
+    let mut n = Note { paras: vec![Para { style: S_TITLE, ..Default::default() }], ..Default::default() };
+    assert!(n.empty());
+    n.paras.push(Para { kind: K_FILE, src: "a.pdf".into(), ..Para::body() });
+    assert!(!n.empty());
+}
+#[test]
+fn unsaved_folders_and_notes_block_close() {
+    let mut st = Store { notes: vec![Box::default(), Box::default()], folders: vec![], dir: String::new(), dir_override: String::new(), folders_dirty: false };
+    let blank = &*st.notes[0] as *const Note;
+    assert!(!has_unsaved(&st, std::ptr::null()));
+    st.notes[0].dirty = true;
+    assert!(has_unsaved(&st, std::ptr::null()));
+    assert!(!has_unsaved(&st, blank));
+    st.notes[1].dirty = true;
+    assert!(has_unsaved(&st, blank));
+    st.notes[1].dirty = false;
+    st.folders_dirty = true;
+    assert!(has_unsaved(&st, blank));
+}
+
 fn mtime(path: &str) -> u64 {
     use std::os::windows::fs::MetadataExt;
     std::fs::metadata(path).map(|m| m.last_write_time()).unwrap_or(0)
@@ -366,7 +390,7 @@ fn activation_preserves_notes_on_scan_failure_and_merges_large_folders() {
     let root = std::env::temp_dir().join(format!("wacos-notes-{}-{}", std::process::id(), now()));
     std::fs::create_dir(&root).unwrap();
     let dir = root.to_str().unwrap();
-    let mut st = Store { notes: vec![], folders: vec![], dir: String::new(), dir_override: String::new() };
+    let mut st = Store { notes: vec![], folders: vec![], dir: String::new(), dir_override: String::new(), folders_dirty: false };
     for i in 0..5000 {
         std::fs::write(root.join(format!("{i}.nota")), "pasta=notas\n---\n").unwrap();
     }
@@ -427,13 +451,23 @@ pub fn save_all_dirty() {
     for n in store().notes.iter_mut() {
         save_note(n);
     }
+    if store().folders_dirty {
+        save_folders();
+    }
+}
+/// ainda há algo só na memória? `skip` é a nota vazia que o fechamento vai apagar
+pub fn unsaved(skip: *const Note) -> bool {
+    has_unsaved(store(), skip)
+}
+fn has_unsaved(st: &Store, skip: *const Note) -> bool {
+    st.folders_dirty || st.notes.iter().any(|n| n.dirty && !std::ptr::eq(&**n, skip))
 }
 pub fn delete_note_file(n: &Note) {
     let _ = std::fs::remove_file(note_path(n));
 }
 pub fn save_folders() {
     let s: String = store().folders.iter().map(|f| format!("{}\t{}\t{}\t{}\n", f.id, f.name, f.sort, if f.group { "1" } else { "0" })).collect();
-    write_file(&format!("{}\\pastas.txt", data_dir()), &s);
+    store().folders_dirty = !write_file(&format!("{}\\pastas.txt", data_dir()), &s);
 }
 pub fn find_folder(id: &str) -> Option<&'static mut NFolder> {
     store().folders.iter_mut().find(|f| f.id == id)

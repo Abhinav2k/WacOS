@@ -3370,18 +3370,17 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 if a().focus == Focus::Rename {
                     commit_rename();
                 }
-                if let Some(n) = note(a().sel) {
-                    if n.empty() {
-                        let p = a().sel;
-                        a().sel = std::ptr::null_mut();
-                        editor::set_note(std::ptr::null_mut());
-                        remove_note(p);
-                    }
-                }
+                let blank = note(a().sel).filter(|n| n.empty()).map_or(std::ptr::null_mut(), |n| n as *mut Note);
                 save_all_dirty();
-                if store().notes.iter().any(|n| n.dirty) {
+                if unsaved(blank) {
                     app2d::message_box(&tr("Não foi possível salvar o documento."), &tr("Notas"), MB_OK | MB_ICONERROR);
                     return LRESULT(0);
+                }
+                // só agora a janela fecha mesmo: apagar antes deixava a lista com uma nota já liberada
+                if !blank.is_null() {
+                    a().sel = std::ptr::null_mut();
+                    editor::set_note(std::ptr::null_mut());
+                    remove_note(blank);
                 }
                 save_state();
                 let _ = DestroyWindow(h);
