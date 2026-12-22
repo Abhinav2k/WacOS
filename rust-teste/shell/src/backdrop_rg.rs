@@ -2673,7 +2673,7 @@ pub mod rg {
 
     /// liga o vidro real numa peça (ou volta ao fosco): a superfície do tamanho da janela vira o fundo
     /// o centro da janela está no monitor da montagem? (o vidro real só monta o fundo do monitor principal)
-    fn no_monitor(h: HWND) -> bool {
+    pub(super) fn no_monitor(h: HWND) -> bool {
         let w = win_rect(h);
         let m = rg().mon;
         let (cx, cy) = ((w.left + w.right) / 2, (w.top + w.bottom) / 2);

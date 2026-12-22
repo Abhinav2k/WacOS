@@ -375,9 +375,10 @@ fn c() -> &'static mut C {
 fn tahoe() -> bool {
     liquid::on()
 }
-/// a Central desenhada pelo shader do rust-glass ("Animações líquidas" com o vidro real)
+/// a Central desenhada pelo shader do rust-glass ("Animações líquidas" com o vidro real). Num monitor sem o vidro real
+/// o shader não desenha nada e os controles deslizantes ficavam sem o trilho (issue #1098): lá vale o desenho comum
 fn liq_on() -> bool {
-    comum::liquido::ligado() && !liquid::leopard() && backdrop::real() && c().foto.is_none() && !comum::liquido_gpu::falhou()
+    comum::liquido::ligado() && !liquid::leopard() && backdrop::real_em(c().wnd) && c().foto.is_none() && !comum::liquido_gpu::falhou()
 }
 fn sc() -> f32 {
     if c().foto.is_some() {

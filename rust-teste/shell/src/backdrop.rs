@@ -117,6 +117,10 @@ pub fn liquid() -> bool {
 pub fn real() -> bool {
     STYLE.get().real && rg::active()
 }
+/// vidro real ativo no monitor desta janela? Fora do monitor da montagem a peça fica no fosco (issue #538)
+pub fn real_em(h: HWND) -> bool {
+    real() && rg::no_monitor(h)
+}
 // ---------------------------------------------------------------------------
 // efeitos do D2D descritos para a Composição (o que o Win2D faria)
 /// desvio-padrão do desfoque (DIP): atrás do vidro o fundo vira mancha
