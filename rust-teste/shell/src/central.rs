@@ -1494,6 +1494,9 @@ fn set_radio(k: usize, on: bool) {
     }
     let w = c().wnd.0 as isize;
     RADIO_BUSY[k].store(true, Ordering::SeqCst);
+    if k == 0 {
+        menubar::wifi_pedido(on);
+    }
     std::thread::spawn(move || {
         let ci = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if RADIOS.lock().unwrap()[k].is_none() {
@@ -1511,6 +1514,9 @@ fn set_radio(k: usize, on: bool) {
             }
         }
         RADIO_BUSY[k].store(false, Ordering::SeqCst);
+        if k == 0 {
+            menubar::wifi_pronto(on);
+        }
         if ci.is_ok() {
             unsafe { CoUninitialize() };
         }

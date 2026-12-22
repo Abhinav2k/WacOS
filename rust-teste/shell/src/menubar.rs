@@ -977,6 +977,59 @@ fn ler_uso(st: &mut Status, u: &mut Uso) {
 }
 static AUDIO_STALE: AtomicBool = AtomicBool::new(false);
 static WIFI_STALE: AtomicBool = AtomicBool::new(false);
+/// o Wi-Fi que o usuário acabou de pedir: -1 nada; 0/1 desligar/ligar, com o Windows ainda trocando; 2/3 o mesmo, já
+/// trocado, à espera da próxima leitura. Enquanto vale, a barra mostra o pedido e não a leitura velha
+static WIFI_PEDIDO: AtomicI32 = AtomicI32::new(-1);
+/// o usuário ligou/desligou o Wi-Fi: o ícone da barra muda na hora
+pub fn wifi_pedido(on: bool) {
+    WIFI_PEDIDO.store(on as i32, Ordering::SeqCst);
+    if s().bar.0.is_null() {
+        return;
+    }
+    pega_status();
+    if s().open < 0 {
+        render_all();
+    }
+}
+/// o Windows terminou a troca (qualquer thread): lê de novo o estado de verdade
+pub fn wifi_pronto(on: bool) {
+    let _ = WIFI_PEDIDO.compare_exchange(on as i32, on as i32 + 2, Ordering::SeqCst, Ordering::SeqCst);
+    le_wifi();
+}
+/// acorda a thread que lê o estado da barra, com o Wi-Fi incluído (qualquer thread)
+fn le_wifi() {
+    WIFI_STALE.store(true, Ordering::SeqCst);
+    let ev = PEDIDO.load(Ordering::Relaxed);
+    if ev != 0 {
+        unsafe {
+            let _ = SetEvent(HANDLE(ev as *mut c_void));
+        }
+    }
+}
+/// o Windows avisa quando o Wi-Fi liga, desliga, conecta ou cai (também pelos Ajustes do Windows ou pelo teclado): sem
+/// isso o ícone só mudava na leitura de 5 em 5 segundos
+unsafe extern "system" fn wifi_aviso(d: *mut L2_NOTIFICATION_DATA, _: *mut c_void) {
+    let Some(d) = d.as_ref() else { return };
+    // ACM: conectou, falhou, placa entrou/saiu, desconectou; MSM: conectou, o rádio mudou, desconectou
+    let interessa = match d.NotificationSource {
+        WLAN_NOTIFICATION_SOURCE_ACM => matches!(d.NotificationCode, 10 | 11 | 13 | 14 | 21),
+        WLAN_NOTIFICATION_SOURCE_MSM => matches!(d.NotificationCode, 4 | 7 | 10),
+        _ => false,
+    };
+    if interessa {
+        le_wifi();
+    }
+}
+/// pede os avisos do Wi-Fi; a ligação com o serviço fica aberta enquanto o Shell viver
+unsafe fn ouve_wifi() {
+    let (mut ver, mut h) = (0u32, HANDLE::default());
+    if WlanOpenHandle(2, None, &mut ver, &mut h) != 0 {
+        return;
+    }
+    if WlanRegisterNotification(h, WLAN_NOTIFICATION_SOURCE_ACM | WLAN_NOTIFICATION_SOURCE_MSM, true, Some(wifi_aviso), None, None, None) != 0 {
+        WlanCloseHandle(h, None);
+    }
+}
 struct Leitor {
     wifi_at: u32,
     audio_at: u32,
@@ -1127,7 +1180,12 @@ fn pede_status() {
             let mut l = Leitor { wifi_at: 0, audio_at: 0, bt_at: 0, vol: None, uso: Uso::default() };
             let mut st = Status { cpu: -1, gpu: -1, ram: -1, disk: -1, net_down: -1.0, net_up: -1.0, ..Default::default() };
             let ev = HANDLE(PEDIDO.load(Ordering::Relaxed) as *mut c_void);
+            ouve_wifi();
             while WaitForSingleObject(ev, INFINITE) == WAIT_OBJECT_0 {
+                let pedido = WIFI_PEDIDO.load(Ordering::SeqCst);
+                if pedido >= 2 {
+                    WIFI_STALE.store(true, Ordering::SeqCst);
+                }
                 ler_status(&mut st, &mut l);
                 let mudou = {
                     let mut g = ST_LIDO.lock().unwrap();
@@ -1135,7 +1193,9 @@ fn pede_status() {
                     *g = Some(st.clone());
                     m
                 };
-                if mudou && bar != 0 {
+                // a leitura já é de depois da troca: o pedido acabou (se o usuário pediu outro no meio, ele fica)
+                let acabou = pedido >= 2 && WIFI_PEDIDO.compare_exchange(pedido, -1, Ordering::SeqCst, Ordering::SeqCst).is_ok();
+                if (mudou || acabou) && bar != 0 {
                     let _ = PostMessageW(HWND(bar as *mut c_void), WM_BARSTATUS, WPARAM(0), LPARAM(0));
                 }
             }
@@ -1151,6 +1211,16 @@ fn pede_status() {
 fn pega_status() {
     if let Some(st) = ST_LIDO.lock().unwrap().clone() {
         s().st = st;
+    }
+    let pedido = WIFI_PEDIDO.load(Ordering::SeqCst);
+    if pedido >= 0 {
+        let st = &mut s().st;
+        st.wifi_radio = pedido % 2 == 1;
+        if !st.wifi_radio {
+            st.wifi_on = false;
+            st.wifi_sinal = 0;
+            st.ssid.clear();
+        }
     }
     // fonte de entrada (teclado) do app da frente
     unsafe {
