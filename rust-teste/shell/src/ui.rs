@@ -1446,18 +1446,27 @@ pub fn destaque_ou(padrao: Cor) -> Cor {
         padrao
     }
 }
-/// icon_style e icon_style_key memorizados por (geração dos ajustes, modo escuro): eram 2 a 4 leituras de ajuste e um
-/// format! por ícone por quadro no Dock, no Launchpad e no Spotlight
-fn estilo_memo() -> (String, String) {
-    // o Liquid Glass vem do estilo do backdrop (relido depois do ajuste): entra na chave também
-    static M: Mutex<Option<(u64, bool, bool, String, String)>> = Mutex::new(None);
-    let (g, d, lq) = (shell::geracao(), dark(), crate::liquid::on());
-    if let Some(m) = M.lock().unwrap().as_ref().filter(|m| m.0 == g && m.1 == d && m.2 == lq) {
-        return (m.3.clone(), m.4.clone());
+#[derive(Clone, Copy)]
+pub struct IconTheme {
+    pub dark: bool,
+    pub gpu: bool,
+    pub tint: u32,
+}
+/// Estilo, chave e cores lidos juntos na interface, antes de enfileirar os ícones da grade.
+pub fn estilo_memo() -> (String, String, IconTheme) {
+    // O tema do backdrop pode mudar depois da leitura dos ajustes.
+    static M: Mutex<Option<((u64, bool, bool, bool, bool), (String, String, IconTheme))>> = Mutex::new(None);
+    let (d, lq, gg, gpu) = (dark(), crate::liquid::on(), crate::liquid::golden(), crate::backdrop::vidro_gpu());
+    let id = (shell::geracao(), d, lq, gg, gpu);
+    if let Some((_, m)) = M.lock().unwrap().as_ref().filter(|m| m.0 == id) {
+        return m.clone();
     }
-    let (st, k) = (icon_style_calc(), icon_style_key_calc());
-    *M.lock().unwrap() = Some((g, d, lq, st.clone(), k.clone()));
-    (st, k)
+    let st = icon_style_calc();
+    let destaque = if st == "padrao" { String::new() } else { shell::setting("destaque", "azul") };
+    let (k, tema) = icon_style_key_calc(&st, &destaque, d, gg, gpu);
+    let m = (st, k, tema);
+    *M.lock().unwrap() = Some((id, m.clone()));
+    m
 }
 pub fn icon_style_key() -> String {
     estilo_memo().1
@@ -1465,15 +1474,26 @@ pub fn icon_style_key() -> String {
 pub fn icon_style() -> String {
     estilo_memo().0
 }
-/// estilo + cor de destaque (para os caches: trocar a cor refaz os ícones Tingidos)
-fn icon_style_key_calc() -> String {
-    let st = icon_style_calc();
+fn icon_style_key_calc(st: &str, destaque: &str, dark: bool, golden: bool, gpu: bool) -> (String, IconTheme) {
+    let mut tema = IconTheme { dark, gpu, tint: 0 };
     if st == "padrao" {
-        st
-    } else {
-        // "/g": com o vidro pela GPU o corpo do ícone de vidro fica quase transparente (a lente do shader faz o vidro)
-        format!("{st}/{}{}{}", shell::setting("destaque", "azul"), if dark() { "/e" } else { "/c" }, if crate::backdrop::vidro_gpu() { "/g" } else { "" })
+        return (st.into(), tema);
     }
+    if st == "tingido" {
+        let azul = if golden { comum::system_color_27(0x0A84FF, dark) } else { 0 };
+        tema.tint = if destaque == "azul" { azul } else { comum::accent_rgb(destaque, dark, golden).unwrap_or(azul) };
+    }
+    // "/g": a lente do shader faz o vidro. "/gg": outra paleta no Golden Gate.
+    let k = format!("{st}/{destaque}{}{}{}", if dark { "/e" } else { "/c" }, if gpu { "/g" } else { "" }, if golden { "/gg" } else { "" });
+    (k, tema)
+}
+#[test]
+fn chave_e_cor_do_icone_tingido_acompanham_o_tema() {
+    let (tahoe, t) = icon_style_key_calc("tingido", "amarelo", false, false, true);
+    let (golden, g) = icon_style_key_calc("tingido", "amarelo", false, true, true);
+    assert_ne!(tahoe, golden);
+    assert_eq!((t.tint, g.tint), (0xFCB827, 0xFFC726));
+    assert_eq!(icon_style_key_calc("tingido", "multicor", true, true, false).1.tint, 0x0091FF);
 }
 /// padrao | escuro | transparente | tingido (só com o Liquid Glass)
 fn icon_style_calc() -> String {
@@ -1492,7 +1512,7 @@ fn lr(v: f32) -> u8 {
 }
 /// Transparente e Tingido: o ícone vira uma peça de Liquid Glass (corpo translúcido, desenho branco gravado, brilho
 /// especular na borda). Tudo nos pixels (BGRA pré-multiplicado).
-fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb: f32, dark: bool) {
+fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb: f32, tema: IconTheme) {
     let (w_, h_) = (w as usize, h as usize);
     let n = w_ * h_;
     // 1) cor de fundo do ícone: a média numa faixa a ~14 % da borda do desenho
@@ -1547,7 +1567,7 @@ fn glass_icon(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb:
     let placa = placa_propria(w_, h_, px, &dist, (br_, bg_, bb_));
     let (fr, fg, fb) = placa.as_ref().map(|p| p.cor).unwrap_or((br_, bg_, bb_));
     let fundo_l = 0.2126 * fr + 0.7152 * fg + 0.0722 * fb;
-    glass_icon_pintar(w, h, px, tinted, tr, tg, tb, dark, &dist, s, cx, cy, (fr, fg, fb), fundo_l, if placa.is_some() { 0.0 } else { espalho }, placa.as_ref());
+    glass_icon_pintar(w, h, px, tinted, tr, tg, tb, tema, &dist, s, cx, cy, (fr, fg, fb), fundo_l, if placa.is_some() { 0.0 } else { espalho }, placa.as_ref());
 }
 /// a placa própria achada num ícone: a máscara (cheia, com os furos do desenho), a distância até a borda dela e a cor
 struct Placa {
@@ -1800,12 +1820,13 @@ fn distancia_borda(w_: usize, h_: usize, dentro: &[bool]) -> Vec<f32> {
 }
 /// o resto do glass_icon: corpo de vidro, desenho e fio de luz, com a cor de fundo (a da placa, se o ícone tem uma)
 #[allow(clippy::too_many_arguments)]
-fn glass_icon_pintar(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb: f32, dark: bool, dist: &[f32], s: f32, cx: f32, cy: f32, fundo: (f32, f32, f32), bg_l: f32, espalho: f32, placa: Option<&Placa>) {
+fn glass_icon_pintar(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f32, tb: f32, tema: IconTheme, dist: &[f32], s: f32, cx: f32, cy: f32, fundo: (f32, f32, f32), bg_l: f32, espalho: f32, placa: Option<&Placa>) {
     let (w_, n) = (w as usize, w as usize * h as usize);
     let (br_, bg_, bb_) = fundo;
     // vidro pela GPU: o shader desenha a lente atrás do ícone; o corpo daqui vira só um véu e o desenho fica branco
     // translúcido, como o Clear do macOS 26 (com o corpo cheio os ícones ficavam escuros e pesados)
-    let lente = crate::backdrop::vidro_gpu() && !tinted;
+    let dark = tema.dark;
+    let lente = tema.gpu && !tinted;
     let body_a = if lente {
         if dark {
             0.05
@@ -2010,29 +2031,21 @@ fn glass_icon_pintar(w: u32, h: u32, px: &mut [u8], tinted: bool, tr: f32, tg: f
 }
 /// Escuro: o fundo claro do ícone vira grafite; Transparente e Tingido: o ícone vira vidro (glass_icon)
 pub fn style_icon(w: u32, h: u32, px: &mut [u8], style: &str) {
-    style_icon_com(w, h, px, style, dark());
+    style_icon_com(w, h, px, style, estilo_memo().2);
 }
-/// o mesmo, com o claro/escuro já lido (a grade de Apps chama de uma thread)
-pub fn style_icon_com(w: u32, h: u32, px: &mut [u8], style: &str, dk: bool) {
+/// A grade de Apps usa o tema capturado na interface.
+pub fn style_icon_com(w: u32, h: u32, px: &mut [u8], style: &str, tema: IconTheme) {
     if style == "padrao" || style.is_empty() || px.len() < (w * h * 4) as usize {
         return;
     }
-    let gg = crate::liquid::golden();
-    let base_blue = if gg { comum::system_color_27(0x0A84FF, dk) } else { 0x0A84FF };
-    let mut c = if gg { base_blue } else { 0 };
-    let d = shell::setting("destaque", "azul");
-    if d != "azul" && d != "multicor" {
-        if let Some(ac) = comum::accent_rgb(&d, dk, gg) {
-            c = ac;
-        }
-    }
+    let (dk, c) = (tema.dark, tema.tint);
     let (tr, tg, tb) = if c != 0 {
         (((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0)
     } else {
         (0.04f32, 0.52f32, 1.0f32) // azul do Mac
     };
     if style == "transparente" || style == "tingido" {
-        glass_icon(w, h, px, style == "tingido", tr, tg, tb, dk);
+        glass_icon(w, h, px, style == "tingido", tr, tg, tb, tema);
         return;
     }
     // Escuro: só ícone de fundo claro tem o fundo trocado

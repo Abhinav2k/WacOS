@@ -2602,7 +2602,8 @@ fn ajustes_mudaram() {
         }
         dock::icons_changed();
         seletor::icons_changed();
-        log!("tema mudou: ícones do Dock e do seletor recarregados");
+        spotlight::icons_changed();
+        log!("tema mudou: ícones do Dock, do seletor e do Spotlight recarregados");
     }
     if theme_now() != u.theme {
         // as janelas com a barra do Mac (WacOSWindow.dll) redesenham já

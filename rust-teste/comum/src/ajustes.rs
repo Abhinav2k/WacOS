@@ -378,18 +378,32 @@ pub fn ler_padrao() -> BTreeMap<String, String> {
 }
 /// Ajustes > Aparência > Cor de destaque em RGB; None no azul e no multicor (cada lugar fica com o próprio azul).
 /// Lida do arquivo no máximo a cada 2 s: os menus pedem a cor a cada quadro
-pub fn destaque_rgb() -> Option<(f32, f32, f32)> {
-    const CORES: [(&str, u32); 8] = [("roxo", 0x953D96), ("rosa", 0xF74F9E), ("vermelho", 0xE0383E), ("laranja", 0xF7821B), ("amarelo", 0xFCB827), ("verde", 0x62BA46), ("grafite", 0x8C8C8C), ("lavanda", 0x98A8D9)];
-    static C: std::sync::Mutex<Option<(std::time::Instant, Option<(f32, f32, f32)>)>> = std::sync::Mutex::new(None);
-    if let Some((t, v)) = *C.lock().unwrap() {
+pub fn destaque_rgb(dark: bool, golden: bool) -> Option<(f32, f32, f32)> {
+    static C: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);
+    if let Some((t, d)) = C.lock().unwrap().as_ref() {
         if t.elapsed().as_secs() < 2 {
-            return v;
+            return destaque_menu(d, dark, golden);
         }
     }
     let d = setting("destaque", "azul");
-    let v = CORES.iter().find(|(n, _)| *n == d).map(|(_, c)| (((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0));
-    *C.lock().unwrap() = Some((std::time::Instant::now(), v));
+    let v = destaque_menu(&d, dark, golden);
+    *C.lock().unwrap() = Some((std::time::Instant::now(), d));
     v
+}
+fn destaque_menu(nome: &str, dark: bool, golden: bool) -> Option<(f32, f32, f32)> {
+    if nome == "azul" || nome == "multicor" {
+        return None;
+    }
+    let c = crate::accent_rgb(nome, dark, golden)?;
+    Some((((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0))
+}
+#[test]
+fn destaque_menu_acompanha_o_tema() {
+    assert_eq!(destaque_menu("azul", false, true), None);
+    assert_eq!(destaque_menu("multicor", true, true), None);
+    assert_eq!(destaque_menu("amarelo", false, false), Some((252.0 / 255.0, 184.0 / 255.0, 39.0 / 255.0)));
+    assert_eq!(destaque_menu("amarelo", false, true), Some((1.0, 199.0 / 255.0, 38.0 / 255.0)));
+    assert_eq!(destaque_menu("amarelo", true, true), Some((1.0, 198.0 / 255.0, 0.0)));
 }
 /// shell::Setting(chave, padrão) lendo o arquivo na hora
 pub fn setting(chave: &str, padrao: &str) -> String {

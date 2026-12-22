@@ -1595,7 +1595,11 @@ fn colors() -> Pal {
         p.group = if dark { col(1.0, 1.0, 1.0, 0.088) } else { col(0.0, 0.0, 0.0, 0.031) };
         p.divider = if dark { col(0.0, 0.0, 0.0, 0.5) } else { col(0.0, 0.0, 0.0, 0.06) };
         if a().win_active {
-            p.side_sel = if dark && personal_layout() && setting("destaque", "azul") == "azul" {
+            let destaque = setting("destaque", "azul");
+            if destaque == "amarelo" {
+                p.side_sel_text = col(0.0, 0.0, 0.0, 0.847);
+            }
+            p.side_sel = if dark && personal_layout() && destaque == "azul" {
                 gg_rgb(0x3478F6)
             } else {
                 accent()

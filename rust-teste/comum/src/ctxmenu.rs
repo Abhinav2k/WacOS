@@ -1933,6 +1933,23 @@ fn brush(rt: &ID2D1RenderTarget, c: Cor) -> Option<ID2D1SolidColorBrush> {
     unsafe { rt.CreateSolidColorBrush(&c, None).ok() }
 }
 /// o conteúdo do menu (fundo, borda do vidro, itens) num alvo qualquer: a janela, a superfície da composição ou a foto
+/// O amarelo do Golden Gate é claro demais para o texto branco: preto, como na barra lateral dos Ajustes
+fn texto_no_destaque(destaque: Option<(f32, f32, f32)>, golden: bool) -> D2D1_COLOR_F {
+    let claro = destaque.is_some_and(|(r, g, b)| 0.299 * r + 0.587 * g + 0.114 * b > 0.72);
+    if golden && claro { col(0.0, 0.0, 0.0, 0.847) } else { col(1.0, 1.0, 1.0, 1.0) }
+}
+#[test]
+fn so_o_amarelo_do_golden_gate_leva_texto_preto() {
+    let cor = |n: &str, dark| crate::accent_rgb(n, dark, true).map(|c| (((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0));
+    for dark in [false, true] {
+        assert_eq!(texto_no_destaque(cor("amarelo", dark), true).r, 0.0);
+        for n in ["roxo", "rosa", "vermelho", "laranja", "verde", "grafite"] {
+            assert_eq!(texto_no_destaque(cor(n, dark), true).r, 1.0, "{n}");
+        }
+    }
+    assert_eq!(texto_no_destaque(None, true).r, 1.0);
+    assert_eq!(texto_no_destaque(cor("amarelo", false), false).r, 1.0);
+}
 unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, clear: bool) {
     let sc = l.scale;
     let mut bg = if dk { col(0.17, 0.17, 0.18, 0.80) } else { col(0.965, 0.965, 0.965, 0.80) };
@@ -1962,6 +1979,8 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
     let dkt = dk && !leo && !s1;
     let sc_dim = brush(rt, if dkt { col(1.0, 1.0, 1.0, 0.40) } else { col(0.0, 0.0, 0.0, 0.40) });
     let Some(sc_dim) = sc_dim else { return };
+    let destaque = crate::ajustes::destaque_rgb(dkt, golden());
+    let Some(sobre) = brush(rt, texto_no_destaque(destaque, golden())) else { return };
     let (Some(text), Some(dim), Some(sep), Some(hdr), Some(accent), Some(white)) = (
         brush(rt, if dkt { col(1.0, 1.0, 1.0, 0.92) } else { col(0.0, 0.0, 0.0, if leo || s1 { 1.0 } else { 0.88 }) }),
         brush(rt, if dkt { col(1.0, 1.0, 1.0, 0.30) } else { col(0.0, 0.0, 0.0, if s1 { 0.5 } else { 0.30 }) }),
@@ -1970,7 +1989,7 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
         // Sequoia: o azul do destaque com a vibração do menu por baixo (no print, o #007AFF sai 81,147,244 sobre o
         // fundo claro: ~72% de opacidade); nos outros temas, a cor cheia. A cor de destaque escolhida nos Ajustes vale
         // antes de tudo
-        brush(rt, crate::ajustes::destaque_rgb().map(|(r, g, b)| col(r, g, b, 1.0)).unwrap_or(if sequoia() { if dkt { col(0.0, 0.478, 1.0, 0.72) } else { AZUL_SEQUOIA } } else { col(0.0, 0.39, 0.88, 1.0) })),
+        brush(rt, destaque.map(|(r, g, b)| col(r, g, b, 1.0)).unwrap_or(if sequoia() { if dkt { col(0.0, 0.478, 1.0, 0.72) } else { AZUL_SEQUOIA } } else { col(0.0, 0.39, 0.88, 1.0) })),
         brush(rt, col(1.0, 1.0, 1.0, 1.0)),
     ) else {
         return;
@@ -2073,7 +2092,7 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
         let fg = if m.disabled {
             &dim
         } else if hot {
-            &white
+            &sobre
         } else {
             &text
         };
@@ -2085,7 +2104,7 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
                 let sdir = if sequoia() { 16.0 * sc } else { l.text_r };
                 let sr = rf(ww - sdir - sw, r.top, ww - sdir + 2.0 * sc, r.bottom);
                 let cor = if hot && !m.disabled {
-                    &white
+                    &sobre
                 } else if s1 && !m.disabled {
                     &text // System 1: o atalho preto como o resto
                 } else if sequoia() && !m.disabled {
