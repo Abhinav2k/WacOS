@@ -49,6 +49,12 @@ pub fn run_verb(verb: &str) {
     if crate::modo_foto() {
         return;
     }
+    if verb == "windows.modernshare" {
+        if comum::compartilhar::mostrar(s().hwnd, &paths).is_err() {
+            flash(&tr("Não foi possível concluir a ação"));
+        }
+        return;
+    }
     let hr = shellmenu::invoke_verb(s().hwnd, &folder, &paths, verb);
     if hr.is_err() {
         flash(&tr("Não foi possível concluir a ação"));

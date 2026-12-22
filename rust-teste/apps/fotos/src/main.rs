@@ -1197,7 +1197,12 @@ fn click_golden(h: HWND, m: u32, x: f32, y: f32) -> bool {
             3 => zoom(1.0 / 1.2),
             4 => zoom(1.2),
             5 => toggle_fav(),
-            6 => verb("windows.modernshare"),
+            6 => {
+                let p = sel_path();
+                if !p.is_empty() {
+                    let _ = comum::compartilhar::mostrar(wnd(), &[p]);
+                }
+            }
             7 => verb("properties"),
             8 => edit_open(&sel_path()),
             10 => {
