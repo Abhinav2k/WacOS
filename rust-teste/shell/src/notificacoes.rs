@@ -1149,7 +1149,7 @@ unsafe fn text(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, s: &str, tf: 
         }
     }
     br.SetColor(&c);
-    dc.DrawText(&w_, tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    dc.DrawText(&w_, tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
 }
 const LEAD: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT_LEADING;
 const CENTER: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT_CENTER;
@@ -1629,7 +1629,7 @@ unsafe fn draw_card(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal,
         text(dc, br, &nt.title, &tt, rf(tx0, top0, r.right - PAD_R, top0 + TITLE_H), col(0.0, 0.0, 0.0, 0.92), LEAD, false);
         if let (Some(l), _) = body(nt) {
             br.SetColor(&col(0.0, 0.0, 0.0, 0.78));
-            dc.DrawTextLayout(pt(tx0, top0 + TITLE_H), &l, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            dc.DrawTextLayout(pt(tx0, top0 + TITLE_H), &l, br, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
         }
         return;
     }
@@ -1670,7 +1670,7 @@ unsafe fn draw_card(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, p: &Pal,
     text(dc, br, &nt.title, &tt, rf(tx, row_top, time_left - 6.0, row_top + TITLE_H), p.text, LEAD, false);
     if let (Some(l), _) = body(nt) {
         br.SetColor(&p.text);
-        dc.DrawTextLayout(pt(tx, row_top + TITLE_H), &l, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        dc.DrawTextLayout(pt(tx, row_top + TITLE_H), &l, br, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     }
 }
 /// campo de resposta do banner: fundo, contorno (azul quando digitando), texto/dica e botão Responder
