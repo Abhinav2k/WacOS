@@ -287,12 +287,18 @@ pub fn brilho_aviso(pct: i32) {
 }
 /// a janela do aviso (recebe WM_VOL_FORA); lida pela thread do áudio
 static VOL_AVISO: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+/// já há um "volume mudado fora" na fila: o volume mudando rápido (a roda do teclado, um app subindo aos poucos) manda
+/// dezenas de avisos por segundo, e cada um relia a saída de som na thread da interface; o aviso de volume engasgava.
+/// Agora fica um só na fila, que lê o valor mais novo
+static VOL_FORA_NA_FILA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn posta_vol_fora(w: usize) {
     let h = VOL_AVISO.load(std::sync::atomic::Ordering::Relaxed);
-    if h != 0 {
-        unsafe {
-            let _ = PostMessageW(HWND(h as *mut _), WM_VOL_FORA, WPARAM(w), LPARAM(0));
-        }
+    if h == 0 || (w == 0 && VOL_FORA_NA_FILA.swap(true, std::sync::atomic::Ordering::AcqRel)) {
+        return;
+    }
+    let postou = unsafe { PostMessageW(HWND(h as *mut _), WM_VOL_FORA, WPARAM(w), LPARAM(0)) }.is_ok();
+    if w == 0 && !postou {
+        VOL_FORA_NA_FILA.store(false, std::sync::atomic::Ordering::Release);
     }
 }
 // No Windows 11 o aviso XAML pode aparecer em EVENT_OBJECT_SHOW sem
@@ -1824,6 +1830,9 @@ unsafe extern "system" fn hud_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         }
         WM_VOL_FORA => {
             // issue #172: volume mudado fora do Shell (fone, teclado externo)
+            if w_.0 == 0 {
+                VOL_FORA_NA_FILA.store(false, std::sync::atomic::Ordering::Release);
+            }
             if w_.0 == 1 {
                 registra_volume();
                 read(false);
