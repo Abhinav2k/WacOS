@@ -768,6 +768,8 @@ struct PendingBring {
 }
 struct S {
     strip: HWND,
+    /// a dona invisível do menu da faixa: a faixa nunca vira a janela da frente (WS_EX_NOACTIVATE)
+    menu_owner: HWND,
     s: ui::GpuSurface,
     hook_frente: HWINEVENTHOOK,
     hook_obj: HWINEVENTHOOK,
@@ -815,6 +817,7 @@ static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
     SS.get().get_or_insert_with(|| S {
         strip: HWND::default(),
+        menu_owner: HWND::default(),
         s: ui::GpuSurface::default(),
         hook_frente: HWINEVENTHOOK::default(),
         hook_obj: HWINEVENTHOOK::default(),
@@ -1822,7 +1825,35 @@ fn strip_zone_covered() -> bool {
     false
 }
 
-fn open_tile_context_menu(h: HWND, screen: POINT, tile_idx: usize) {
+unsafe extern "system" fn proc_dono(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
+    DefWindowProcW(h, m, w_, l)
+}
+/// mostra o menu da faixa. O menu fecha quando a dona não é a janela da frente, e a faixa nunca é: com ela de dona o
+/// menu fechava assim que abria (issue #1095). Como no Dock e nos widgets, uma dona invisível vem à frente enquanto o
+/// menu está aberto; depois a janela que estava na frente volta. Devolve o item e essa janela
+fn mostra_menu(screen: POINT, items: &[MItem]) -> (i32, HWND) {
+    let dono = s().menu_owner;
+    unsafe {
+        let fg = GetForegroundWindow();
+        let ft = if fg.0.is_null() { 0 } else { GetWindowThreadProcessId(fg, None) };
+        let me = GetCurrentThreadId();
+        let att = ft != 0 && ft != me && AttachThreadInput(me, ft, true).as_bool();
+        let _ = ShowWindow(dono, SW_SHOWNA);
+        let _ = SetForegroundWindow(dono);
+        if att {
+            let _ = AttachThreadInput(me, ft, false);
+        }
+        let id = ctxmenu::show_items(dono, screen, items);
+        // um clique noutra janela já trouxe ela à frente: só devolve o foco se ele ainda está com a dona
+        if GetForegroundWindow() == dono && !fg.0.is_null() {
+            let _ = SetForegroundWindow(fg);
+        }
+        let _ = ShowWindow(dono, SW_HIDE);
+        (id, fg)
+    }
+}
+
+fn open_tile_context_menu(screen: POINT, tile_idx: usize) {
     let st = s();
     let Some(g) = st.grupos.get(st.tiles[tile_idx].grupo).cloned() else { return };
     let can_split_group = g.len() > 1;
@@ -1841,7 +1872,8 @@ fn open_tile_context_menu(h: HWND, screen: POINT, tile_idx: usize) {
         MItem::new(tr_pick("Mostrar Uma Janela por Vez", "Show Windows One at a Time"), 5).checked(one_win),
     ];
 
-    match ctxmenu::show_items(h, screen, &items) {
+    let (id, frente) = mostra_menu(screen, &items);
+    match id {
         1 => {
             let mut prox = s().palco.clone();
             for a in g {
@@ -1858,7 +1890,7 @@ fn open_tile_context_menu(h: HWND, screen: POINT, tile_idx: usize) {
             }
         }
         3 => {
-            let keep = dono_raiz(unsafe { GetForegroundWindow() });
+            let keep = dono_raiz(frente);
             let keep_key = acha_jan(keep).map(|j| j.key).unwrap_or_default();
             let (mut palco, mut grupos) = (s().palco.clone(), s().grupos.clone());
             if split_stage_list(&mut palco, &mut grupos, &keep_key) {
@@ -2135,7 +2167,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESU
             if let Some(i) = hit_tile(x, y) {
                 let mut sp = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
                 let _ = ClientToScreen(h, &mut sp);
-                open_tile_context_menu(h, sp, i);
+                open_tile_context_menu(sp, i);
             }
             LRESULT(0)
         }
@@ -2161,6 +2193,13 @@ fn turn_on() {
     }
     st.s.hwnd = st.strip;
     apps::ours().push(st.strip);
+    unsafe {
+        let hi = shell::inst();
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc_dono), hInstance: hi, lpszClassName: w!("ShellOrganizadorDono"), ..Default::default() });
+        st.menu_owner = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, w!("ShellOrganizadorDono"), w!(""), WS_POPUP, -32000, -32000, 1, 1, None, None, hi, None).unwrap_or_default();
+        let _ = SetLayeredWindowAttributes(st.menu_owner, COLORREF(0), 0, LWA_ALPHA);
+    }
+    apps::ours().push(st.menu_owner);
     st.on = true;
     st.palco.clear();
     st.grupos.clear();
@@ -2235,6 +2274,14 @@ fn turn_off() {
             let _ = DestroyWindow(sp);
         }
         st.strip = HWND::default();
+    }
+    if !st.menu_owner.0.is_null() {
+        let dono = st.menu_owner;
+        apps::ours().retain(|&h| h != dono);
+        unsafe {
+            let _ = DestroyWindow(dono);
+        }
+        st.menu_owner = HWND::default();
     }
     let n = st.vagas.len();
     traz_todas();
