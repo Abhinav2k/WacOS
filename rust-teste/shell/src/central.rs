@@ -3421,9 +3421,10 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                 dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
             }
         }
-        hit(btn, rf(cc.x - 22.0, cc.y - 22.0, cc.x + 22.0, cc.y + 22.0), -1);
-        if txt != btn {
-            hit(txt, rf(cc.x + 24.0, r.top, r.right, r.bottom), -1);
+        let (area_btn, area_txt) = areas_capsula(r, cc, txt != btn);
+        hit(btn, area_btn, -1);
+        if let Some(a) = area_txt {
+            hit(txt, a, -1);
         }
     };
     let circle_c = |r: RectF, id: HitId, sy: &str, fb: u16, on: bool, on_color: Cor, arg: i32, pieces: &mut Vec<backdrop::Piece>| {
@@ -5649,6 +5650,34 @@ pub fn fantasma_esconde() {
         unsafe {
             let _ = ShowWindow(h, SW_HIDE);
         }
+    }
+}
+/// as áreas de clique de uma cápsula da Central: o círculo e, à direita, o texto. Quando os dois fazem a mesma coisa
+/// (AirDrop), a cápsula inteira é uma área só
+fn areas_capsula(r: RectF, cc: Ponto, separadas: bool) -> (RectF, Option<RectF>) {
+    let circulo = rf(cc.x - 22.0, cc.y - 22.0, cc.x + 22.0, cc.y + 22.0);
+    if separadas {
+        (circulo, Some(rf(cc.x + 24.0, r.top, r.right, r.bottom)))
+    } else {
+        (r, None)
+    }
+}
+#[cfg(test)]
+mod testes_capsula {
+    use super::*;
+    #[test]
+    fn capsula_de_uma_acao_so_aceita_o_clique_no_texto() {
+        let (r, cc) = (rf(0.0, 0.0, 140.0, 64.0), pt(32.0, 32.0));
+        let (a, b) = areas_capsula(r, cc, false);
+        assert!(inside(&a, pt(110.0, 32.0)) && inside(&a, cc) && b.is_none());
+    }
+    #[test]
+    fn capsula_de_duas_acoes_separa_o_circulo_do_texto() {
+        let (r, cc) = (rf(0.0, 0.0, 140.0, 64.0), pt(32.0, 32.0));
+        let (a, b) = areas_capsula(r, cc, true);
+        let b = b.unwrap();
+        assert!(inside(&a, cc) && !inside(&a, pt(110.0, 32.0)));
+        assert!(inside(&b, pt(110.0, 32.0)) && !inside(&b, cc));
     }
 }
 #[cfg(test)]
