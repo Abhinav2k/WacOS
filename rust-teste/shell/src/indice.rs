@@ -270,6 +270,10 @@ fn valid_nodes(ix: &Index) -> bool {
         let parent = if n.parent == ROOT {
             0
         } else if let Some(&len) = lengths.get(n.parent as usize) {
+            let p = &ix.nodes[n.parent as usize];
+            if n.len != 0 && (p.len == 0 || p.dir == 0) {
+                return false;
+            }
             len as usize + 1
         } else {
             return false;
@@ -508,34 +512,39 @@ fn arm(w_: &mut Watch) -> bool {
         ReadDirectoryChangesW(w_.dir, w_.buf.as_mut_ptr() as *mut _, w_.buf.len() as u32, w_.recursive, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME, None, Some(&mut *w_.ov), None).is_ok()
     }
 }
-fn make_watches() -> (Vec<Watch>, bool) {
+fn make_watches(ws: &mut Vec<Watch>) -> (bool, bool) {
     let mut retry = false;
-    let mut ws: Vec<Watch> = Vec::new();
-    let mut add = |ws: &mut Vec<Watch>, path: String, root: &str, profile: bool, rec: bool| {
-        if ws.len() >= 64 {
-            return; // MAXIMUM_WAIT_OBJECTS
+    let mut added = false;
+    let mut add = |path: String, root: &str, profile: bool, rec: bool| {
+        if ws.len() >= 64 || ws.iter().any(|w_| w_.base == path) {
+            return true; // MAXIMUM_WAIT_OBJECTS ou já vigiada
         }
         unsafe {
-            let Ok(d) = CreateFileW(pc(&wz(&path)), FILE_LIST_DIRECTORY.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, None) else { return };
+            let Ok(d) = CreateFileW(pc(&wz(&path)), FILE_LIST_DIRECTORY.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, None) else { return false };
             let Ok(ev) = CreateEventW(None, true, false, None) else {
                 let _ = CloseHandle(d);
-                return;
+                return false;
             };
             let mut w_ = Watch { dir: d, ev, ov: Box::default(), base: path, root: root.to_string(), profile, recursive: rec, buf: vec![0u8; 64 * 1024] };
             if !arm(&mut w_) {
-                retry = true;
                 let _ = CloseHandle(w_.dir);
                 let _ = CloseHandle(w_.ev);
-                return;
+                return false;
             }
             ws.push(w_);
+            added = true;
+            true
         }
     };
     for (root, profile) in roots() {
-        add(&mut ws, format!("{root}\\"), &root, profile, false); // a própria raiz, sem subpastas
-        let Ok(rd) = std::fs::read_dir(format!("{root}\\")) else { continue };
-        for e in rd.flatten() {
-            let Ok(md) = e.metadata() else { continue };
+        retry |= !add(format!("{root}\\"), &root, profile, false); // a própria raiz, sem subpastas
+        let Ok(rd) = std::fs::read_dir(format!("{root}\\")) else {
+            retry = true;
+            continue;
+        };
+        for e in rd {
+            let Ok(e) = e else { retry = true; continue };
+            let Ok(md) = e.metadata() else { retry = true; continue };
             use std::os::windows::fs::MetadataExt;
             let a = md.file_attributes();
             if a & FILE_ATTRIBUTE_DIRECTORY.0 == 0 || a & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_SYSTEM.0) != 0 {
@@ -545,10 +554,10 @@ fn make_watches() -> (Vec<Watch>, bool) {
             if skip_dir(&n, true, profile) {
                 continue;
             }
-            add(&mut ws, format!("{root}\\{n}"), &root, profile, true);
+            retry |= !add(format!("{root}\\{n}"), &root, profile, true);
         }
     }
-    (ws, retry)
+    (added, retry)
 }
 fn free_watches(ws: &mut Vec<Watch>) {
     for w_ in ws.drain(..) {
@@ -578,8 +587,9 @@ fn le_vivo() -> Option<(u64, u64)> {
     Some((u64::from_le_bytes(b[0..8].try_into().ok()?), u64::from_le_bytes(b[8..16].try_into().ok()?)))
 }
 fn watcher() {
-    let (mut ws, mut retry_watches) = make_watches();
     let mut drives = unsafe { GetLogicalDrives() };
+    let mut ws = Vec::new();
+    let (_, mut retry_watches) = make_watches(&mut ws);
     let (mut last_change, mut last_build, mut last_save) = (0u32, unsafe { GetTickCount() }, unsafe { GetTickCount() });
     let mut pending: BTreeSet<String> = BTreeSet::new(); // pastas que mudaram (caminho completo)
     let (mut full, mut unsaved) = (false, false);
@@ -647,13 +657,11 @@ fn watcher() {
         let (now, d) = unsafe { (GetTickCount(), GetLogicalDrives()) };
         let drives_changed = d != drives;
         last_check = now;
-        if drives_changed || (retry_watches && now.wrapping_sub(last_retry) >= 30_000) {
-            let before = ws.len();
-            free_watches(&mut ws);
-            (ws, retry_watches) = make_watches();
+        if !drives_changed && retry_watches && now.wrapping_sub(last_retry) >= 30_000 {
+            let (added, retry) = make_watches(&mut ws);
+            retry_watches = retry;
             last_retry = now;
-            // A folder that can never be watched must not rebuild the index on every retry.
-            full |= drives_changed || ws.len() > before;
+            full |= added;
         }
         let calm = now.wrapping_sub(last_change) > 3000 || now.wrapping_sub(last_batch) >= 30_000;
         // modo jogo: as pastas ficam anotadas em `pending` e entram quando o jogo fechar
@@ -678,6 +686,9 @@ fn watcher() {
             if !ok {
                 if drives_changed {
                     std::thread::sleep(std::time::Duration::from_secs(3)); // o disco recém-ligado ainda está montando
+                    free_watches(&mut ws);
+                    (_, retry_watches) = make_watches(&mut ws);
+                    last_retry = unsafe { GetTickCount() };
                 }
                 rebuild();
                 last_build = unsafe { GetTickCount() };
@@ -1033,6 +1044,23 @@ mod index_tests {
         assert!(!valid_nodes(&ix));
         ix.nodes[0].parent = 1;
         assert!(!valid_nodes(&ix));
+    }
+
+    #[test]
+    fn live_nodes_require_live_directory_parents() {
+        let mut ix = Index {
+            nodes: vec![Node { parent: ROOT, len: 1, dir: 1, ..Default::default() }, Node { parent: 0, name: 1, len: 1, ..Default::default() }],
+            names: vec![65, 66],
+        };
+        assert!(valid_nodes(&ix));
+        ix.nodes[0].dir = 0;
+        assert!(!valid_nodes(&ix));
+        ix.nodes[0].dir = 1;
+        ix.nodes[0].len = 0;
+        assert!(!valid_nodes(&ix));
+        ix.nodes[0].dir = 0;
+        ix.nodes[1].len = 0;
+        assert!(valid_nodes(&ix));
     }
 
     #[test]
