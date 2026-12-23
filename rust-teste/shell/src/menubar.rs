@@ -3261,6 +3261,10 @@ fn click(p: Ponto, right: bool) {
 }
 const TM_REABRE: usize = 0x5EAB;
 static REABRE: AtomicI32 = AtomicI32::new(0);
+/// os ícones da bandeja estão guardados sem a setinha e há algum para listar
+fn guardados_na_central() -> bool {
+    shell::setting("barra_icones_todos", "0") != "1" && shell::setting("barra_seta", "0") != "1" && tray::icons().iter().any(|t| !t.hidden && !t.icon.0.is_null() && !tray::is_privacy(t))
+}
 fn clique(p: Ponto, right: bool) {
     let achado = bs().hits.iter().position(|h| p.x >= h.r.left && p.x < h.r.right);
     // PR #552 (Enesuygurs): clicar na barra fecha os painéis abertos pelos outros botões (Som, Central de Controle,
@@ -3304,7 +3308,17 @@ fn clique(p: Ponto, right: bool) {
         let _ = GetWindowRect(cur(), &mut wr);
     }
     let spt = POINT { x: wr.left + ((h.r.left + h.r.right) / 2.0 * sc).round() as i32, y: wr.bottom };
-    match h.kind {
+    // "Guardados (botão direito na Central de Controle)", em Ajustes > Ícones de apps: aqui a lista só abre por este
+    // clique. Nas outras duas opções o botão direito abre a própria Central, como no macOS
+    let kind = if h.kind == Kind::Cc && right && guardados_na_central() {
+        if central::is_open() {
+            central::toggle();
+        }
+        Kind::More
+    } else {
+        h.kind
+    };
+    match kind {
         Kind::Logo => {
             let id = show_at(hit, &logo_menu());
             if (4000..4010).contains(&id) {
@@ -3359,7 +3373,7 @@ fn clique(p: Ponto, right: bool) {
         Kind::Tray => tray::click(h.index as usize, if right { WM_RBUTTONUP } else { WM_LBUTTONUP }, spt),
         Kind::More => {
             // lista dos ícones guardados: abrir, menu do app, mostrar na barra. O botão direito da Central de Controle
-            // abria esta lista; no macOS ele abre a própria Central, como o esquerdo
+            // só chega aqui com os ícones guardados (guardados_na_central); no macOS ele abre a própria Central
             let icons = tray::icons();
             let mut items = Vec::new();
             // PR #517 (Enesuygurs): os ícones já desenhados na barra vão para um submenu "Barra de Menus", para não
