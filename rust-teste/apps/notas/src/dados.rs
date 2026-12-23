@@ -107,7 +107,8 @@ impl Note {
         tr("Nenhum texto adicional")
     }
     pub fn empty(&self) -> bool {
-        self.paras.iter().all(|p| first_non_space(&p.text).is_none())
+        // um desenho, uma imagem ou uma tabela também são conteúdo: sem isto a nota só com eles era apagada de vez
+        self.paras.iter().all(|p| p.kind == K_TEXT && first_non_space(&p.text).is_none())
     }
     pub fn plain_text(&self) -> String {
         self.paras.iter().map(|p| String::from_utf16_lossy(&p.text)).collect::<Vec<_>>().join("\r\n")
@@ -327,6 +328,24 @@ pub fn sync(keep: *const Note) -> bool {
     let antes = st.notes.len();
     st.notes.retain(|n| &**n as *const Note == keep || n.dirty || n.disk_time == 0 || files.iter().any(|f| f.1 == n.id));
     changed || st.notes.len() != antes
+}
+/// a nota aberta foi gravada por outra janela (Nota Rápida e Notas são processos separados): pega o que está no disco
+pub fn recarrega(n: &mut Note) -> bool {
+    let p = note_path(n);
+    if n.dirty || n.disk_time == 0 || mtime(&p) <= n.disk_time {
+        return false;
+    }
+    let Some(d) = read_note(&p, &n.id) else { return false };
+    n.disk_time = d.disk_time;
+    n.paras = d.paras;
+    n.folder = d.folder;
+    n.prev_folder = d.prev_folder;
+    n.modified = d.modified;
+    n.deleted = d.deleted;
+    n.pinned = d.pinned;
+    n.undo.clear();
+    n.redo.clear();
+    true
 }
 pub fn attach_dir() -> String {
     let d = format!("{}\\anexos", data_dir());
@@ -802,6 +821,14 @@ mod testes {
         assert_eq!(m[1].result, "3.000");
         assert_eq!(m[2].result, "20");
         assert_eq!(m[3].result, "3,5");
+    }
+    #[test]
+    fn nota_so_com_anexo_nao_e_vazia() {
+        let nota = |paras| Note { paras, ..Default::default() };
+        assert!(nota(vec![linha(""), linha("  ")]).empty());
+        assert!(!nota(vec![linha(""), Para { kind: K_FILE, ..linha("") }]).empty());
+        assert!(!nota(vec![Para { kind: K_ROW, ..linha("") }]).empty());
+        assert!(!nota(vec![linha("a")]).empty());
     }
     #[test]
     fn serializa() {
