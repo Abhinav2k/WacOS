@@ -2707,16 +2707,34 @@ pub fn quit(a: &mut App) {
                 break;
             }
         }
-        for (_, h) in procs {
+        for (p, h) in procs {
             unsafe {
                 let h = HANDLE(h as *mut c_void);
-                if sem_janela == 5 && WaitForSingleObject(h, 0) == WAIT_TIMEOUT {
+                if sem_janela == 5 && !em_segundo_plano(p) && WaitForSingleObject(h, 0) == WAIT_TIMEOUT {
                     let _ = TerminateProcess(h, 0);
                 }
                 let _ = CloseHandle(h);
             }
         }
     });
+}
+/// um app nosso que fechou a janela mas ainda trabalha e pediu para ficar (o Relógio com um timer contando)
+fn em_segundo_plano(pid: u32) -> bool {
+    unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
+        let f = &mut *(l.0 as *mut (u32, bool));
+        let mut p = 0;
+        GetWindowThreadProcessId(h, Some(&mut p));
+        if p == f.0 && !GetPropW(h, w!("WacOSSegundoPlano")).0.is_null() {
+            f.1 = true;
+            return FALSE;
+        }
+        TRUE
+    }
+    let mut f = (pid, false);
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut f as *mut _ as isize));
+    }
+    f.1
 }
 fn tem_janela_visivel(pid: u32) -> bool {
     unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
