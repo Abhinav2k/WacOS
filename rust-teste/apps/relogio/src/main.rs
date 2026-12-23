@@ -467,7 +467,7 @@ fn timer_quick_menu(r: RectF) {
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         append_menu(menu, MF_GRAYED, 0, &tr_pick("Duração", "Duration"));
         for (i, minutes) in timer::PRESET_MINUTES.into_iter().enumerate() {
-            let label = if minutes == 60 { "1 h".into() } else { format!("{minutes} min") };
+            let label = if minutes == 60 { tr("{h} h").replace("{h}", "1") } else { tr("{m} min").replace("{m}", &minutes.to_string()) };
             append_menu(menu, MF_STRING, 10 + i, &label);
         }
         if !recent.is_empty() {

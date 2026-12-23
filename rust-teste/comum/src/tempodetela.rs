@@ -94,14 +94,17 @@ pub fn ler_dia(d: &str) -> HashMap<String, u64> {
 
 /// "1 h 05", "12 min", "40 s"
 pub fn dur(seg: u64) -> String {
+    dur_em(seg, crate::idioma::tr)
+}
+fn dur_em(seg: u64, tr: impl Fn(&str) -> String) -> String {
     let h = seg / 3600;
     let m = (seg % 3600) / 60;
     if h > 0 {
-        format!("{h} h {m:02}")
+        tr("{h} h {mm}").replace("{h}", &h.to_string()).replace("{mm}", &format!("{m:02}"))
     } else if m > 0 {
-        format!("{m} min")
+        tr("{m} min").replace("{m}", &m.to_string())
     } else {
-        format!("{seg} s")
+        tr("{s} s").replace("{s}", &seg.to_string())
     }
 }
 
@@ -394,14 +397,14 @@ mod tests {
 
     #[test]
     fn dur_em_h_min_s() {
-        assert_eq!(dur(0), "0 s");
-        assert_eq!(dur(40), "40 s");
-        assert_eq!(dur(59), "59 s");
-        assert_eq!(dur(60), "1 min");
-        assert_eq!(dur(125), "2 min");
-        assert_eq!(dur(3599), "59 min");
-        assert_eq!(dur(3600), "1 h 00");
-        assert_eq!(dur(3600 + 5 * 60), "1 h 05");
-        assert_eq!(dur(2 * 3600 + 59 * 60), "2 h 59");
+        assert_eq!(dur_em(0, str::to_string), "0 s");
+        assert_eq!(dur_em(40, str::to_string), "40 s");
+        assert_eq!(dur_em(59, str::to_string), "59 s");
+        assert_eq!(dur_em(60, str::to_string), "1 min");
+        assert_eq!(dur_em(125, str::to_string), "2 min");
+        assert_eq!(dur_em(3599, str::to_string), "59 min");
+        assert_eq!(dur_em(3600, str::to_string), "1 h 00");
+        assert_eq!(dur_em(3600 + 5 * 60, str::to_string), "1 h 05");
+        assert_eq!(dur_em(2 * 3600 + 59 * 60, str::to_string), "2 h 59");
     }
 }
