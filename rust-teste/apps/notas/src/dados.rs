@@ -35,7 +35,6 @@ pub const K_FILE: u8 = 2;
 /// texto em UTF-16 (o editor anda por unidades, como o C++)
 pub type WStr = Vec<u16>;
 
-#[cfg_attr(test, derive(Debug))]
 #[derive(Clone, Default, PartialEq)]
 #[cfg_attr(test, derive(Debug))]
 pub struct Para {
@@ -471,7 +470,7 @@ fn is_id_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 /// número em pt-BR ou en: "1.500", "1500,5", "1,800" (milhar), "2.5"
-fn parse_number(s: &[char], i: &mut usize) -> f64 {
+fn parse_number(s: &[char], i: &mut usize, virgula: bool) -> f64 {
     let mut raw = String::new();
     while *i < s.len() && (s[*i].is_ascii_digit() || ((s[*i] == '.' || s[*i] == ',') && *i + 1 < s.len() && s[*i + 1].is_ascii_digit())) {
         raw.push(s[*i]);
@@ -485,7 +484,8 @@ fn parse_number(s: &[char], i: &mut usize) -> f64 {
             c.and_then(|c| {
                 let cnt = raw.matches(c).count();
                 let last = raw.rfind(c).unwrap();
-                let tres = raw.len() - last - 1 == 3 && last <= 3;
+                // "0,125" nunca é milhar, nem o separador decimal do idioma: "1,125" em turco é 1,125
+                let tres = raw.len() - last - 1 == 3 && last <= 3 && &raw[..last] != "0" && (c == ',') != virgula;
                 let milhar = cnt > 1 || tres;
                 (!milhar).then_some(c)
             })
@@ -514,7 +514,7 @@ fn lex(s: &[char], start: usize, end: usize) -> Vec<Tok> {
             continue;
         }
         if c.is_ascii_digit() {
-            let mut v = parse_number(s, &mut i);
+            let mut v = parse_number(s, &mut i, idioma::decimal_comma());
             if i < end && s[i] == '%' {
                 v /= 100.0;
                 i += 1;
@@ -783,6 +783,17 @@ mod testes {
     use super::*;
     fn linha(s: &str) -> Para {
         Para { text: s.encode_utf16().collect(), at: vec![0; s.encode_utf16().count()], ..Para::body() }
+    }
+    #[test]
+    fn tres_casas_decimais() {
+        let n = |t: &str, virgula| parse_number(&t.chars().collect::<Vec<_>>(), &mut 0, virgula);
+        assert_eq!(n("0,125", true), 0.125);
+        assert_eq!(n("0.125", true), 0.125);
+        assert_eq!(n("1,125", true), 1.125);
+        assert_eq!(n("1.500", true), 1500.0);
+        assert_eq!(n("1,500", false), 1500.0);
+        assert_eq!(n("1.500.000", true), 1500000.0);
+        assert_eq!(n("1.234,567", true), 1234.567);
     }
     #[test]
     fn matematica() {

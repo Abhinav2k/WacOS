@@ -825,6 +825,10 @@ fn localsend() -> Option<String> {
 /// notificação, os apps sabem que é para não incomodar) e o ToastEnabled, que os banners do WacOS e a Central leem.
 /// Só o registro não bastava: o Windows não percebe a mudança dele até reiniciar, e o som das notificações continuava
 fn aplica_foco(on: bool) {
+    // quem liga ou desliga por qualquer caminho cancela o "Por 1 hora" anterior; o menu do Foco grava a hora nova depois
+    if !shell::foto() && shell::setting("foco_ate", "0") != "0" {
+        shell::set_setting("foco_ate", "0");
+    }
     reg_set_dw(PUSH, "ToastEnabled", if on { 0 } else { 1 });
     if !shell::foto() {
         assistente_de_foco(on);

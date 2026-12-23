@@ -1326,20 +1326,18 @@ pub fn set_app_setting(key: &str, v: &str) {
                 return;
             }
         }
+        // com a trava dos ajustes e sem gravar se a leitura falhar: antes, um erro ao ler deixava o arquivo só com esta chave
         let path = data_path("ajustes.txt");
-        let want = format!("{key}=");
-        let mut lines = read_lines(&path);
-        let mut done = false;
-        for l in lines.iter_mut() {
-            if l.starts_with(&want) {
-                *l = kv.clone();
-                done = true;
+        for _ in 0..3 {
+            if crate::ajustes::atualizar(&path, |m| {
+                m.insert(key.to_string(), v.to_string());
+            })
+            .is_ok()
+            {
+                break;
             }
+            std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        if !done {
-            lines.push(kv);
-        }
-        write_lines(&path, &lines);
         if let Some(sh) = sh {
             let _ = PostMessageW(sh, reg_msg("ShellAjustesMudaram"), WPARAM(0), LPARAM(0));
         }

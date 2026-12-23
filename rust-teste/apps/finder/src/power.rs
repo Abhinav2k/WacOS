@@ -555,6 +555,9 @@ pub fn palette_open(on: bool) {
 }
 
 pub fn bulk_rename_open() {
+    if s().tag_view == VIEW_TRASH {
+        return; // os arquivos internos da Lixeira não mudam de nome (ver start_rename)
+    }
     let paths = selected_paths();
     if paths.len() < 2 {
         flash(&tr("Selecione 2 ou mais itens para renomear em lote"));

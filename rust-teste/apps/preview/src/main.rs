@@ -562,6 +562,21 @@ fn open(path: &str) {
 fn load_list(file: &str) {
     a().list = app2d::read_lines(std::path::Path::new(file)).into_iter().map(|l| l.trim_start_matches('\u{FEFF}').to_string()).filter(|l| !l.is_empty() && (is_image(l) || is_pdf(l))).collect();
 }
+/// a marcação ou o corte ainda não exportados: pergunta antes de trocar de arquivo ou fechar. false = ficar neste
+fn pode_largar() -> bool {
+    commit_text();
+    if !a().dirty {
+        return true;
+    }
+    match message_box(&tr("Exportar a marcação antes de fechar?"), &tr("Pré-Visualização"), MB_YESNOCANCEL | MB_ICONWARNING) {
+        IDCANCEL => false,
+        IDYES => {
+            export();
+            !a().dirty
+        }
+        _ => true,
+    }
+}
 fn neighbor(dir: i32) {
     if a().pdf || a().path.is_empty() {
         return;
@@ -572,7 +587,9 @@ fn neighbor(dir: i32) {
             let n = a().list.len() as i32;
             if n > 1 {
                 let p = a().list[((i as i32 + dir + n) % n) as usize].clone();
-                open(&p);
+                if pode_largar() {
+                    open(&p);
+                }
                 return;
             }
         }
@@ -590,7 +607,9 @@ fn neighbor(dir: i32) {
     }
     let n = files.len() as i32;
     let p = files[((i as i32 + dir + n) % n) as usize].clone();
-    open(&p);
+    if pode_largar() {
+        open(&p);
+    }
 }
 
 // ---- geometria
@@ -746,9 +765,10 @@ fn drop_res() {
         create_res();
         let (z, f, ro, sx, sy) = (a().zoom, a().fit, a().rot, a().sx, a().sy);
         let p = a().path.clone();
-        let anns = std::mem::take(&mut a().anns);
+        let (anns, dirty) = (std::mem::take(&mut a().anns), a().dirty);
         open(&p);
         let a = a();
+        a.dirty = dirty;
         (a.zoom, a.fit, a.rot, a.sx, a.sy, a.anns) = (z, f, ro, sx, sy, anns);
     }
 }
@@ -1644,6 +1664,9 @@ fn open_dialog() {
     let f = tr("Imagens e PDF");
     let t = tr("Todos");
     if let Some(p) = pick_file(false, &[(&f, "*.pdf;*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.tif;*.tiff;*.webp;*.heic;*.ico"), (&t, "*.*")], None, None) {
+        if !pode_largar() {
+            return;
+        }
         open(&p);
     }
 }
@@ -2230,23 +2253,14 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
                 let hd = HDROP(w_.0 as *mut c_void);
                 let mut b = [0u16; 520];
                 let n = DragQueryFileW(hd, 0, Some(&mut b));
-                if n > 0 {
+                if n > 0 && pode_largar() {
                     open(&from_w(&b[..n as usize]));
                 }
                 DragFinish(hd);
             }
             WM_CLOSE => {
-                if a().dirty && !a().anns.is_empty() {
-                    let r = message_box(&tr("Exportar a marcação antes de fechar?"), &tr("Pré-Visualização"), MB_YESNOCANCEL | MB_ICONWARNING);
-                    if r == IDCANCEL {
-                        return LRESULT(0);
-                    }
-                    if r == IDYES {
-                        export();
-                        if a().dirty {
-                            return LRESULT(0);
-                        }
-                    }
+                if !pode_largar() {
+                    return LRESULT(0);
                 }
                 let _ = DestroyWindow(h);
             }

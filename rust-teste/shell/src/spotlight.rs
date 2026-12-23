@@ -614,7 +614,7 @@ fn metricas() {
 }
 // ---- texto
 /// sem acentos, para "configuracoes" achar "Configurações"
-fn fold(t: &str) -> String {
+pub fn fold(t: &str) -> String {
     smart::fold(t)
 }
 /// 0 = não casa. Começo do nome > começo de uma palavra > CamelCase > acrônimo > múltiplos termos > subcadeia > erro de 1 letra

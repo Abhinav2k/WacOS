@@ -3240,8 +3240,10 @@ fn checar_avisos() {
             DATA_REV.fetch_add(1, Ordering::Relaxed);
         }
         wnd_post(WM_NC_DATA, 0);
+        let alarme = alarme_do_relogio(&nt);
         banner_show_note(nt);
-        if !crate::central::foco_ligado() && !crate::principal::nao_incomodar(Default::default()) {
+        // o alarme toca sempre: calado, ele ainda era dado como tocado e o de uma vez só se desligava
+        if alarme || (!crate::central::foco_ligado() && !crate::principal::nao_incomodar(Default::default())) {
             shell::sound("notificacao");
         }
     }
@@ -3250,10 +3252,13 @@ fn local_tm(secs: i64) -> SYSTEMTIME {
     // segundos Unix → FILETIME (100 ns desde 1601) → hora local
     ft_to_st((secs + 11_644_473_600) * 10_000_000)
 }
+fn alarme_do_relogio(nt: &Note) -> bool {
+    nt.id >= AVISO_ID && nt.aumid.ends_with(nomes::EXE_CLOCK)
+}
 fn banner_show_note(nt: Note) {
     let st = n();
-    // Foco / Não Perturbe ou jogo/vídeo em tela cheia: sem banner (a notificação fica na Central)
-    if crate::central::foco_ligado() || crate::principal::nao_incomodar(Default::default()) {
+    // Foco / Não Perturbe ou jogo/vídeo em tela cheia: sem banner (a notificação fica na Central); o alarme passa pelo Foco
+    if (crate::central::foco_ligado() && !alarme_do_relogio(&nt)) || crate::principal::nao_incomodar(Default::default()) {
         log!("notificação: banner calado (foco ou tela cheia)");
         return;
     }

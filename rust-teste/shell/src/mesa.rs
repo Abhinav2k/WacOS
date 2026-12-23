@@ -155,6 +155,8 @@ struct S {
     edit: HWND,
     edit_old: isize,
     edit_idx: i32,
+    /// a chave do item em edição: a mesa pode ser relida (e reordenada) enquanto se digita
+    edit_key: String,
     edit_font: HFONT,
     edit_ending: bool,
     shn_id: u32,
@@ -234,6 +236,7 @@ fn s() -> &'static mut S {
         edit: HWND::default(),
         edit_old: 0,
         edit_idx: -1,
+        edit_key: String::new(),
         edit_font: HFONT::default(),
         edit_ending: false,
         shn_id: 0,
@@ -1852,6 +1855,43 @@ fn arrange_stacks() {
         }
     }
 }
+/// "Limpar", como no Mac: cada ícone vai para a casa livre mais perto de onde está; quem ordena é o "Ordenar Por"
+fn limpar() {
+    let st = s();
+    if st.stacks {
+        return arrange_stacks();
+    }
+    read_blocked();
+    let (cc, rr) = (cols(), rows());
+    let mut livres: Vec<(i32, i32)> = (0..cc).flat_map(|c| (0..rr).map(move |r| (c, r))).filter(|&(c, r)| !blocked(c, r)).collect();
+    // quem já está certinho na casa fica com ela; os soltos à mão se acomodam em volta
+    let mut ordem: Vec<usize> = (0..st.items.len()).collect();
+    ordem.sort_by_key(|&i| st.items[i].ox != 0.0 || st.items[i].oy != 0.0);
+    for i in ordem {
+        let it = &mut st.items[i];
+        (it.ox, it.oy) = (0.0, 0.0);
+        if let Some(k) = casa_mais_perto(&livres, (it.col, it.row)) {
+            (it.col, it.row) = livres.swap_remove(k);
+        }
+        st.pos.insert(it.key.clone(), (it.col, it.row));
+        st.off.remove(&it.key);
+    }
+    save_positions();
+}
+fn casa_mais_perto(livres: &[(i32, i32)], de: (i32, i32)) -> Option<usize> {
+    (0..livres.len()).min_by_key(|&k| ((livres[k].0 - de.0).pow(2) + (livres[k].1 - de.1).pow(2), livres[k]))
+}
+#[cfg(test)]
+mod testes_limpar {
+    use super::casa_mais_perto;
+    #[test]
+    fn limpar_fica_na_casa_ou_na_vizinha_livre() {
+        let l = [(0, 0), (0, 1), (3, 2), (5, 5)];
+        assert_eq!(casa_mais_perto(&l, (3, 2)), Some(2));
+        assert_eq!(casa_mais_perto(&l, (0, 2)), Some(1));
+        assert_eq!(casa_mais_perto(&[], (0, 0)), None);
+    }
+}
 fn arrange(forget_saved: bool) {
     let st = s();
     if st.stacks {
@@ -2254,6 +2294,9 @@ fn reload() {
     old.clear();
     st.stacks = shell::setting("mesa_pilhas", "0") == "1";
     build_stacks();
+    if !st.edit.0.is_null() {
+        st.edit_idx = st.items.iter().position(|i| i.key == st.edit_key).map_or(-1, |i| i as i32);
+    }
     arrange(false);
     queue_icons();
     redraw();
@@ -3340,7 +3383,8 @@ fn end_edit(commit: bool) {
         from_w(&b)
     };
     let e = std::mem::take(&mut st.edit);
-    let idx = st.edit_idx;
+    // pela chave, nunca pela posição: um arquivo novo na mesa muda a ordem e o nome ia para outro item
+    let idx = st.items.iter().position(|i| i.key == st.edit_key).map_or(-1, |i| i as i32);
     st.edit_idx = -1;
     unsafe {
         let _ = DestroyWindow(e);
@@ -3491,6 +3535,7 @@ fn begin_edit_at(idx: i32) {
             return;
         }
         st.edit_idx = idx;
+        st.edit_key = it.key.clone();
         SendMessageW(st.edit, WM_SETFONT, WPARAM(st.edit_font.0 as usize), LPARAM(1));
         // do tamanho do nome (ajusta_campo), não da célula inteira; no máximo a largura da célula com folga
         *CAMPO.lock().unwrap() = (x + ww / 2, lb.top as i32 - (1.0 * k) as i32, ww + (24.0 * k) as i32);
@@ -3953,7 +3998,7 @@ fn background_menu(h: HWND, screen: POINT) {
             redraw();
         }
         5 => {
-            arrange(true);
+            limpar();
             redraw();
         }
         6..=9 => {

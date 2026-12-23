@@ -68,8 +68,8 @@ fn agora_ft() -> u64 {
 fn fold_table() -> &'static [u16] {
     static T: OnceLock<Vec<u16>> = OnceLock::new();
     T.get_or_init(|| {
-        let from: Vec<char> = "áàâãäéèêëíìîïóòôõöúùûüçñ".chars().collect();
-        let to: Vec<char> = "aaaaaeeeeiiiiooooouuuucn".chars().collect();
+        let from: Vec<char> = "áàâãäéèêëíìîïóòôõöúùûüçñşğı".chars().collect();
+        let to: Vec<char> = "aaaaaeeeeiiiiooooouuuucnsgi".chars().collect();
         (0..=0xFFFFu32)
             .map(|i| {
                 let Some(c) = char::from_u32(i) else { return i as u16 };

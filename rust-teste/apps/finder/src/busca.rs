@@ -435,6 +435,7 @@ fn apply_batch(gen: i32, batch: SearchBatch) {
                 s().items = merge_sorted_entries(std::mem::take(&mut s().items), added, group_by());
                 s().rows_dirty = true;
                 crate::vistas::clear_child();
+                crate::vistas::rename_segue();
                 let (focus, anchor) = restore_focus_anchor(&s().items, prev_focus.as_deref(), prev_anchor.as_deref());
                 s().focus = focus;
                 s().anchor = anchor;

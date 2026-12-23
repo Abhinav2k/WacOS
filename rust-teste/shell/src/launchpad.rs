@@ -1437,12 +1437,12 @@ fn atualizar_arraste(g: &Geo, now: f64) {
 }
 fn filter() {
     let st = s();
-    let q = st.query.to_lowercase();
+    let q = crate::spotlight::fold(&st.query); // sem acentos e com o "İ" do turco, como no Spotlight
     let cats = liquid::on() && st.cat > 0;
     let base: Vec<usize> = (0..st.all.len())
         .filter(|&i| {
             let a = &st.all[i];
-            !(cats && category_of(&a.name) != st.cat) && !escondido(&a.name, &a.parsing) && (q.is_empty() || a.name.to_lowercase().contains(&q))
+            !(cats && category_of(&a.name) != st.cat) && !escondido(&a.name, &a.parsing) && (q.is_empty() || crate::spotlight::fold(&a.name).contains(&q))
         })
         .collect();
     let d = dados();
