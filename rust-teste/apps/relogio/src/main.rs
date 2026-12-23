@@ -567,9 +567,9 @@ fn diff_texto(t: &SYSTEMTIME, here: &SYSTEMTIME) -> (String, String) {
     let off = if dh == 0 {
         String::new()
     } else if dh % 2 != 0 {
-        format!(", {:+} h 30", dh / 2)
+        format!(", {}", comum::tempodetela::horas_min(format!("{:+}", dh / 2), 30))
     } else {
-        format!(", {:+} h", dh / 2)
+        format!(", {}", comum::tempodetela::horas(format!("{:+}", dh / 2)))
     };
     (day, off)
 }

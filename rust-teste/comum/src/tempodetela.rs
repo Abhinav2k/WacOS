@@ -108,6 +108,19 @@ fn dur_em(seg: u64, tr: impl Fn(&str) -> String) -> String {
     }
 }
 
+/// "5 min", no idioma do sistema
+pub fn minutos(m: impl std::fmt::Display) -> String {
+    crate::idioma::tr("{m} min").replace("{m}", &m.to_string())
+}
+/// "3 h", no idioma do sistema
+pub fn horas(h: impl std::fmt::Display) -> String {
+    crate::idioma::tr("{h} h").replace("{h}", &h.to_string())
+}
+/// "3 h 5 min", no idioma do sistema
+pub fn horas_min(h: impl std::fmt::Display, m: impl std::fmt::Display) -> String {
+    crate::idioma::tr("{h} h {m} min").replace("{h}", &h.to_string()).replace("{m}", &m.to_string())
+}
+
 /// o Tempo de Tela está ligado? (Ajustes > Tempo de Uso; desligado, o Shell não conta)
 pub fn ativo() -> bool {
     crate::ajustes::setting("tempo_de_tela", "1") != "0"

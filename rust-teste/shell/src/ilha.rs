@@ -4556,7 +4556,7 @@ unsafe fn draw_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: Rect
                 0.0
             };
             chip(dc, br, rr_, chip_r(ch), lv);
-            text(dc, br, &format!("{m} min"), &f.chip, rr_, WHITE);
+            text(dc, br, &comum::tempodetela::minutos(m), &f.chip, rr_, WHITE);
             add_hit(HitId::Preset, rr_, *m);
         }
         return;
@@ -4582,7 +4582,7 @@ unsafe fn draw_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: Rect
     let rm = rf(x + 72.0, by - 13.0, x + 122.0, by + 13.0);
     let r1 = rf(x + 128.0, by - 13.0, x + 180.0, by + 13.0);
     chip(dc, br, rm, chip_r(26.0), if hover(HitId::TMinus, 0) { 1.0 } else { 0.0 });
-    text(dc, br, "−1 min", &f.chip, rm, if left > 61000.0 { WHITE } else { GRAY });
+    text(dc, br, &format!("−{}", comum::tempodetela::minutos(1)), &f.chip, rm, if left > 61000.0 { WHITE } else { GRAY });
     add_hit(HitId::TMinus, rm, 0);
     chip(dc, br, rp, 14.0, if hover(HitId::TPause, 0) { 1.0 } else { 0.0 });
     if st.t_paused {
@@ -4594,7 +4594,7 @@ unsafe fn draw_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: Rect
     br.SetColor(&tinta(&WHITE)); // parar: o quadradinho
     dc.FillRoundedRectangle(&comum::rr(around((rs.left + rs.right) / 2.0, (rs.top + rs.bottom) / 2.0, 8.0, 8.0), 1.5, 1.5), br);
     chip(dc, br, r1, chip_r(26.0), if hover(HitId::TPlus, 0) { 1.0 } else { 0.0 });
-    text(dc, br, "+1 min", &f.chip, r1, WHITE);
+    text(dc, br, &format!("+{}", comum::tempodetela::minutos(1)), &f.chip, r1, WHITE);
     add_hit(HitId::TPause, rp, 0);
     add_hit(HitId::TStop, rs, 0);
     add_hit(HitId::TPlus, r1, 0);
@@ -7081,7 +7081,7 @@ unsafe fn draw_painel_pc(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca:
         );
     }
     let up = GetTickCount64() / 60000;
-    linha("hourglass", "Ligado há", -1.0, format!("{} h {} min", up / 60, up % 60), ORANGE);
+    linha("hourglass", "Ligado há", -1.0, comum::tempodetela::horas_min(up / 60, up % 60), ORANGE);
 }
 /// o campo do visual do mascote que a grade do Personalizar mostra (0 personagem, 1 olhos, 2 acessório)
 fn campo_masc(q: u8) -> &'static mut usize {
@@ -7497,7 +7497,7 @@ unsafe fn draw_inicio_grande(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush,
         let falta = match (hora.get(0..2).and_then(|x| x.parse::<i32>().ok()), hora.get(3..5).and_then(|x| x.parse::<i32>().ok())) {
             (Some(hh), Some(mi)) if hora.len() == 5 => {
                 let m = hh * 60 + mi - (hoje.wHour as i32 * 60 + hoje.wMinute as i32);
-                if m <= 0 { String::new() } else if m < 60 { format!(" · {} {m} min", tr("em")) } else { format!(" · {} {} h", tr("em"), (m + 30) / 60) }
+                if m <= 0 { String::new() } else if m < 60 { format!(" · {} {}", tr("em"), comum::tempodetela::minutos(m)) } else { format!(" · {} {}", tr("em"), comum::tempodetela::horas((m + 30) / 60)) }
             }
             _ => String::new(),
         };
@@ -7838,7 +7838,7 @@ unsafe fn draw_medio_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b
             let rr_ = rf(x, y, x + cw, y + ch);
             let lv = if hover(HitId::Preset, *m) { if st.press_hit == HitId::Preset { 2.0 } else { 1.0 } } else { 0.0 };
             chip(dc, br, rr_, 12.0, lv);
-            text(dc, br, &format!("{m} min"), &f.chip, rr_, WHITE);
+            text(dc, br, &comum::tempodetela::minutos(m), &f.chip, rr_, WHITE);
             add_hit(HitId::Preset, rr_, *m);
         }
         return;
@@ -7872,9 +7872,9 @@ unsafe fn draw_medio_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b
     br.SetColor(&tinta(&WHITE));
     dc.FillRoundedRectangle(&comum::rr(around((rs.left + rs.right) / 2.0, by, 9.0, 9.0), 1.8, 1.8), br);
     chip(dc, br, rm, 15.0, if hover(HitId::TMinus, 0) { 1.0 } else { 0.0 });
-    text(dc, br, "−1 min", &f.chip, rm, if left > 61000.0 { WHITE } else { GRAY });
+    text(dc, br, &format!("−{}", comum::tempodetela::minutos(1)), &f.chip, rm, if left > 61000.0 { WHITE } else { GRAY });
     chip(dc, br, r1, 15.0, if hover(HitId::TPlus, 0) { 1.0 } else { 0.0 });
-    text(dc, br, "+1 min", &f.chip, r1, WHITE);
+    text(dc, br, &format!("+{}", comum::tempodetela::minutos(1)), &f.chip, r1, WHITE);
     add_hit(HitId::TPause, rp, 0);
     add_hit(HitId::TStop, rs, 0);
     add_hit(HitId::TMinus, rm, 0);

@@ -990,13 +990,13 @@ pub(crate) fn dur_txt(secs: u32) -> String {
     let (h, m, s_) = (secs / 3600, secs / 60 % 60, secs % 60);
     let mut v = Vec::new();
     if h > 0 {
-        v.push(format!("{h} h"));
+        v.push(comum::tempodetela::horas(h));
     }
     if m > 0 {
-        v.push(format!("{m} min"));
+        v.push(comum::tempodetela::minutos(m));
     }
     if s_ > 0 || v.is_empty() {
-        v.push(format!("{s_} s"));
+        v.push(tr("{s} s").replace("{s}", &s_.to_string()));
     }
     v.join(" ")
 }
@@ -1194,11 +1194,11 @@ unsafe fn px_timer(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
     botao_redondo(dc, br, pt(bx + 82.0, by), 32.0, fp, &tr(if pausado { "Retomar" } else { "Pausar" }), tp, HitId::TPause);
     let r1 = rf(bx - 30.0, by + 48.0, bx + 30.0, by + 74.0);
     chip(dc, br, r1, 13.0, hq(HitId::TPlus, 0));
-    text(dc, br, "+1 min", &f.chip, r1, WHITE);
+    text(dc, br, &format!("+{}", comum::tempodetela::minutos(1)), &f.chip, r1, WHITE);
     add_hit(HitId::TPlus, r1, 0);
     let r2 = rf(bx + 52.0, by + 48.0, bx + 112.0, by + 74.0);
     chip(dc, br, r2, 13.0, hq(HitId::TMinus, 0));
-    text(dc, br, "−1 min", &f.chip, r2, if left > 61000.0 { WHITE } else { GRAY });
+    text(dc, br, &format!("−{}", comum::tempodetela::minutos(1)), &f.chip, r2, if left > 61000.0 { WHITE } else { GRAY });
     add_hit(HitId::TMinus, r2, 0);
 }
 /// a roda: clique numa linha acima/abaixo anda até ela
@@ -1632,12 +1632,12 @@ unsafe fn px_pc(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF) {
         let _ = GetSystemPowerStatus(&mut ps);
         let carregando = ps.ACLineStatus == 1;
         let pct = ps.BatteryLifePercent as u32;
-        let resta = if !carregando && ps.BatteryLifeTime != u32::MAX { format!(" · {} h {} min", ps.BatteryLifeTime / 3600, ps.BatteryLifeTime / 60 % 60) } else if carregando { format!(" · {}", tr("carregando")) } else { String::new() };
+        let resta = if !carregando && ps.BatteryLifeTime != u32::MAX { format!(" · {}", comum::tempodetela::horas_min(ps.BatteryLifeTime / 3600, ps.BatteryLifeTime / 60 % 60)) } else if carregando { format!(" · {}", tr("carregando")) } else { String::new() };
         let simb = if carregando { "battery.100percent.bolt" } else if pct > 85 { "battery.100percent" } else if pct > 60 { "battery.75percent" } else if pct > 35 { "battery.50percent" } else if pct > 10 { "battery.25percent" } else { "battery.0percent" };
         linha(&mut x, simb, if pct < 20 && !carregando { RED } else { GREEN }, format!("{} {pct}%{resta}", tr("Bateria")));
     }
     let up = GetTickCount64() / 60000;
-    linha(&mut x, "hourglass", ORANGE, format!("{} {} h {} min", tr("Ligado há"), up / 60, up % 60));
+    linha(&mut x, "hourglass", ORANGE, format!("{} {}", tr("Ligado há"), comum::tempodetela::horas_min(up / 60, up % 60)));
     let mut ms = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     if GlobalMemoryStatusEx(&mut ms).is_ok() {
         let usado = (ms.ullTotalPhys - ms.ullAvailPhys) as f64 / 1073741824.0;
@@ -1873,7 +1873,7 @@ unsafe fn px_inicio(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rect
         let falta = match (hora.get(0..2).and_then(|x| x.parse::<i32>().ok()), hora.get(3..5).and_then(|x| x.parse::<i32>().ok())) {
             (Some(hh), Some(mi)) if hora.len() == 5 => {
                 let m = hh * 60 + mi - (hoje.wHour as i32 * 60 + hoje.wMinute as i32);
-                if m <= 0 { String::new() } else if m < 60 { format!(" · {} {m} min", tr("em")) } else { format!(" · {} {} h", tr("em"), (m + 30) / 60) }
+                if m <= 0 { String::new() } else if m < 60 { format!(" · {} {}", tr("em"), comum::tempodetela::minutos(m)) } else { format!(" · {} {}", tr("em"), comum::tempodetela::horas((m + 30) / 60)) }
             }
             _ => String::new(),
         };
