@@ -539,8 +539,6 @@ pub fn interfaces() -> Vec<NetIf> {
 }
 
 // ================= Energia
-const SUB_VIDEO: GUID = GUID::from_u128(0x7516b95f_f776_4464_8c53_06167f40cc99);
-const VIDEO_OFF: GUID = GUID::from_u128(0x3c0bc021_c8a8_4e07_a973_6b14cbcb2b7e);
 const SUB_SLEEP: GUID = GUID::from_u128(0x238c9fa8_0aad_41ed_83f4_97be242c8f20);
 const SLEEP_IDLE: GUID = GUID::from_u128(0x29f6c1db_86da_48c5_9fdb_f2b67b1f44da);
 const MODE_SAVER: GUID = GUID::from_u128(0x961cc777_2547_4f9d_8174_7d86181b8a7a);
@@ -628,12 +626,6 @@ pub fn set_power_mode(m: i32) {
             });
         }
     }
-}
-pub fn display_off_minutes() -> i32 {
-    read_power(&SUB_VIDEO, &VIDEO_OFF)
-}
-pub fn set_display_off_minutes(m: i32) {
-    write_power(&SUB_VIDEO, &VIDEO_OFF, m)
 }
 pub fn sleep_minutes() -> i32 {
     read_power(&SUB_SLEEP, &SLEEP_IDLE)

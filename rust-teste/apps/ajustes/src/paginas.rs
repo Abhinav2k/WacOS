@@ -603,7 +603,6 @@ pub fn energia() -> Page {
     let mut p = Page::default();
     if let Some((pct, charging)) = sys::has_battery() {
         p.groups.push(g0(vec![value_s("Nível da Bateria", &cf!(tr("%d%%%ls"), pct, if charging { tr(" (carregando)") } else { String::new() }))]));
-        p.groups.push(g0(vec![crate::paginas2::estilo_bateria()]));
         p.groups.push(g(vec![
             nivel_bateria("Bateria fraca", "bateria_aviso1", [0, 50, 40, 30, 20, 10]),
             nivel_bateria("Segundo aviso", "bateria_aviso2", [0, 25, 20, 15, 10, 5]),
@@ -612,7 +611,6 @@ pub fn energia() -> Page {
     }
     p.groups.push(g0(vec![popup("Modo de Energia", &["Economia de Energia", "Equilibrado", "Melhor Desempenho"], sys::power_mode, sys::set_power_mode)]));
     p.groups.push(g0(vec![
-        popup_v("Desligar a tela quando inativo", minute_labels("Após "), || minute_index(sys::display_off_minutes()), |i| sys::set_display_off_minutes(MINUTES[i as usize])),
         popup_v("Repousar quando inativo", minute_labels("Após "), || minute_index(sys::sleep_minutes()), |i| sys::set_sleep_minutes(MINUTES[i as usize])),
     ]));
     // App Nap do Mac (shell\memoria.cpp): o Shell põe no modo eficiência do Windows quem está fora de vista
