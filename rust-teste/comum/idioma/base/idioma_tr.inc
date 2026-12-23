@@ -281,7 +281,7 @@
 { L"Energia", L"Enerji" },
 { L"Geral", L"Genel" },
 { L"Acessibilidade", L"Erişilebilirlik" },
-{ L"Aparência", L"Görünüm" },
+{ L"Aparência", L"Görünüş" },
 { L"Apple Intelligence e Siri", L"Apple Intelligence ve Siri" },
 { L"Central de Controle", L"Denetim Merkezi" },
 { L"Mesa e Dock", L"Masaüstü ve Dock" },
