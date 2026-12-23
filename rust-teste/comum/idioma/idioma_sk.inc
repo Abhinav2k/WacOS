@@ -299,6 +299,8 @@
 { L"Imagem de Fundo", L"Tapeta" },
 { L"Notificações", L"Hlásenia" },
 { L"Tempo de Uso", L"Čas pred obrazovkou" },
+// Tempo de Tela: o título do .txt exportado (comum/src/tempodetela.rs)
+{ L"Tempo de Tela", L"Čas pred obrazovkou" },
 { L"Tela Bloqueada", L"Uzamknutá obrazovka" },
 { L"Privacidade e Segurança", L"Súkromie a bezpečnosť" },
 { L"Touch ID e Senha", L"Touch ID a heslo" },
@@ -3221,5 +3223,3 @@
 { L"Onde usar", L"Kde použiť" },
 { L"Como no macOS", L"Ako v macOS" },
 { L"Em tudo", L"Všade" },
-// Tempo de Tela: o título do .txt exportado (comum/src/tempodetela.rs)
-{ L"Tempo de Tela", L"Čas pred obrazovkou" },
