@@ -177,6 +177,11 @@ struct St {
     st: Status,
     closed_hit: i32,
     closed_hit_at: u32,
+    /// a barra (de qual monitor) do menu que acabou de fechar
+    closed_bar: HWND,
+    /// o painel aberto pelo clique numa barra, e qual barra; e o último a fechar, com a hora
+    painel: Option<(Kind, HWND)>,
+    painel_antes: Option<(Kind, HWND, u32)>,
     trocando: bool,
     top: (f32, f32, f32),
     icon_cache: Vec<(isize, u32, Vec<u8>)>,
@@ -220,6 +225,9 @@ fn s() -> &'static mut St {
         st: Status::default(),
         closed_hit: -1,
         closed_hit_at: 0,
+        closed_bar: HWND::default(),
+        painel: None,
+        painel_antes: None,
         trocando: false,
         top: (0.5, 0.5, 0.5),
         icon_cache: Vec::new(),
@@ -1982,6 +1990,8 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
             || (k == Kind::Batt && crate::bateria_barra::is_open())
             || (k == Kind::Foco && crate::foco_barra::is_open())
             || (k == Kind::Net && crate::wifi_barra::is_open());
+        // com uma barra em cada monitor, só acende o item da barra em que o painel foi aberto
+        let lit = lit && s().painel.is_none_or(|(pk, pb)| pk != k || pb == bar);
         if lit || (bs().hits.len() as i32 - 1 == s().open && bar == s().open_bar) {
             // Sequoia: o fundo do nome do app e dos títulos de menu vai 16 além do texto (o item tem 11), como no Mac
             let mais = if !liquid::on() && !leo && matches!(k, Kind::App | Kind::Menu) { MENU_FUNDO_EXTRA } else { 0.0 };
@@ -3173,6 +3183,7 @@ fn show_at(hit: i32, items: &[Item]) -> i32 {
     ABRIU_MENU.store(true, Ordering::SeqCst);
     let id = ctxmenu::show_items(s().owner, p, items);
     s().closed_hit = hit;
+    s().closed_bar = cur();
     s().closed_hit_at = unsafe { GetTickCount() };
     s().open = -1;
     render();
@@ -3204,7 +3215,50 @@ fn fim_da_troca() {
         devolve_frente();
     }
 }
+fn painel_aberto(k: Kind) -> bool {
+    match k {
+        Kind::Sound => som::is_open(),
+        Kind::Cc => central::is_open(),
+        Kind::Clock => notificacoes::is_open(),
+        Kind::Ia => crate::ia_painel::is_open(),
+        Kind::Batt => crate::bateria_barra::is_open(),
+        Kind::Clima => crate::clima_barra::is_open(),
+        Kind::Foco => crate::foco_barra::is_open(),
+        Kind::Net => crate::wifi_barra::is_open(),
+        _ => false,
+    }
+}
+/// o painel fechou: guarda de qual barra ele era, para o clique que o fechou
+fn confere_painel() {
+    if let Some((k, b)) = s().painel {
+        if !painel_aberto(k) {
+            s().painel = None;
+            s().painel_antes = Some((k, b, unsafe { GetTickCount() }));
+        }
+    }
+}
+/// o clique na barra. Com o painel aberto na barra do outro monitor, o mesmo item aqui só o fechava: ele reabre nesta
 fn click(p: Ponto, right: bool) {
+    let bar = cur();
+    let tipo = bs().hits.iter().find(|h| p.x >= h.r.left && p.x < h.r.right).map(|h| h.kind);
+    confere_painel();
+    let antes = s().painel.or_else(|| s().painel_antes.filter(|a| unsafe { GetTickCount() }.wrapping_sub(a.2) < 500).map(|a| (a.0, a.1)));
+    clique(p, right);
+    confere_painel();
+    let Some(k) = tipo else { return };
+    if painel_aberto(k) {
+        s().painel = Some((k, bar));
+        render_all();
+    } else if !right && antes.is_some_and(|(pk, pb)| pk == k && pb != bar) {
+        s().painel_antes = None;
+        // os painéis não reabrem nos primeiros 300 ms depois de fechar
+        unsafe { SetTimer(bar, TM_REABRE, 340, None) };
+        REABRE.store(((p.x * ui::scale(bar)).round() as i32).max(0), Ordering::Relaxed);
+    }
+}
+const TM_REABRE: usize = 0x5EAB;
+static REABRE: AtomicI32 = AtomicI32::new(0);
+fn clique(p: Ponto, right: bool) {
     let achado = bs().hits.iter().position(|h| p.x >= h.r.left && p.x < h.r.right);
     // PR #552 (Enesuygurs): clicar na barra fecha os painéis abertos pelos outros botões (Som, Central de Controle,
     // Notificações): a barra não ativa, então eles não percebiam o clique. O botão do próprio painel continua alternando
@@ -3235,7 +3289,7 @@ fn click(p: Ponto, right: bool) {
     }
     let Some(hit) = achado else { return };
     let hit = hit as i32;
-    if !right && hit == s().closed_hit && unsafe { GetTickCount() }.wrapping_sub(s().closed_hit_at) < 400 {
+    if !right && hit == s().closed_hit && s().closed_bar == cur() && unsafe { GetTickCount() }.wrapping_sub(s().closed_hit_at) < 400 {
         s().closed_hit = -1; // clique no mesmo título: só fechou
         return;
     }
@@ -4008,11 +4062,16 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 fim_da_troca();
                 return LRESULT(0);
             }
+            // a resposta chega fora do clique: sem dizer a barra, o menu abria na do monitor principal
+            let keep = s().cur;
+            s().cur = h;
             if r.hit < 0 || r.hit as usize >= bs().hits.len() || bs().hits[r.hit as usize].kind != Kind::Menu {
+                s().cur = keep;
                 fim_da_troca();
                 return LRESULT(0); // a barra mudou durante a leitura
             }
             let id = show_at(r.hit, &r.items);
+            s().cur = keep;
             if id != 0 {
                 manda_comando(target, id);
             }
@@ -4020,6 +4079,11 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_TIMER => {
+            if w_.0 == TM_REABRE {
+                let _ = KillTimer(h, TM_REABRE);
+                let _ = PostMessageW(h, WM_LBUTTONDOWN, WPARAM(1), makelparam(REABRE.load(Ordering::Relaxed), (4.0 * ui::scale(h)) as i32));
+                return LRESULT(0);
+            }
             if w_.0 == TM_LETRA {
                 if TM_LETRA_ARMADO.load(Ordering::Relaxed) && IsWindowVisible(h).as_bool() {
                     let letra = ilha::letra_texto();

@@ -1196,7 +1196,7 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
                 // o pai está fora da tela: o nativo vem para perto do nosso
                 let mut pr = RECT::default();
                 let _ = GetWindowRect(p.wnd, &mut pr);
-                let _ = SetWindowPos(native, HWND_TOPMOST, pr.right - 4, pr.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+                let _ = SetWindowPos(native, HWND_TOPMOST, ao_lado(&pr, native), pr.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
             } else {
                 let _ = SetWindowPos(native, None, nr.left, nr.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
@@ -1211,7 +1211,11 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
             let top = if p.hover >= 0 { p.items[p.hover as usize].r.top - p.scroll } else { 0.0 };
             anchor = POINT { x: pr.right - (4.0 * p.scale) as i32, y: pr.top + ((top - PADY) * p.scale) as i32 };
         }
-        let mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+        // o submenu fica no monitor do pai, mesmo com o pai encostado na divisa
+        let mon = match st.levels.last() {
+            Some(p) => MonitorFromWindow(p.wnd, MONITOR_DEFAULTTONEAREST),
+            None => MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST),
+        };
         let (mut dx, mut dy) = (96u32, 96u32);
         let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
         l.scale = dx as f32 / 96.0;
@@ -1231,7 +1235,7 @@ fn open_level(native: HWND, menu: HMENU, nr: RECT) {
                 Some(p) => {
                     let mut pr = RECT::default();
                     let _ = GetWindowRect(p.wnd, &mut pr);
-                    x = pr.left - wpx + (4.0 * l.scale) as i32;
+                    x = (pr.left - wpx + (4.0 * l.scale) as i32).max(mi.rcWork.left);
                 }
             }
         }
@@ -1429,7 +1433,7 @@ unsafe extern "system" fn on_menu(_: HWINEVENTHOOK, ev: u32, h: HWND, _: i32, _:
                 if let Some(p) = st.levels.last() {
                     let mut pr = RECT::default();
                     let _ = GetWindowRect(p.wnd, &mut pr);
-                    let _ = SetWindowPos(h, HWND_TOPMOST, pr.right - 4, pr.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+                    let _ = SetWindowPos(h, HWND_TOPMOST, ao_lado(&pr, h), pr.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
                 } else if moved {
                     let _ = SetWindowPos(h, None, nr.left, nr.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
                 }
@@ -1683,6 +1687,19 @@ unsafe extern "system" fn mv_liq_tick(_: HWND, _: u32, _: usize, _: u32) {
     if !algum && st.mv_liq_timer != 0 {
         let _ = KillTimer(None, st.mv_liq_timer);
         st.mv_liq_timer = 0;
+    }
+}
+/// onde pôr o submenu nativo `h` ao lado do nosso menu `pai`: à direita ou, sem espaço no monitor do pai, à esquerda
+unsafe fn ao_lado(pai: &RECT, h: HWND) -> i32 {
+    let mut r = RECT::default();
+    let _ = GetWindowRect(h, &mut r);
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let _ = GetMonitorInfoW(MonitorFromRect(pai, MONITOR_DEFAULTTONEAREST), &mut mi);
+    let w = r.right - r.left;
+    if pai.right - 4 + w <= mi.rcWork.right {
+        pai.right - 4
+    } else {
+        (pai.left - w + 4).max(mi.rcWork.left)
     }
 }
 /// o pedido "WacOSMenuVidro" de um menu de contexto nosso; None: não é essa mensagem

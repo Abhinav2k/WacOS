@@ -324,6 +324,9 @@ fn worker() {
     let mut first = true;
     // notificações já lidas, por id: só as novas são lidas (ler o XML de todas a cada segundo era o grosso do gasto)
     let mut parsed: HashMap<u32, Note> = HashMap::new();
+    // a última lista lida com sucesso: vale enquanto o Windows não responde. Com a lista vazia no lugar dela, a Central se
+    // esvaziava e, na leitura seguinte, todas as notificações antigas apareciam de novo como novas
+    let mut ultima: (i32, Vec<Note>) = (0, Vec::new());
     let mut proxima_leitura = Instant::now();
     loop {
         // Vários eventos de toast podem acordar o worker antes do temporizador. Agrupa as leituras
@@ -338,6 +341,7 @@ fn worker() {
             d.avisos.retain(|a| !all_rm.contains(&a.id));
             all_rm
         };
+        ultima.1.retain(|n| !rm.contains(&n.id)); // as que a pessoa limpou não voltam
         if let Some(l) = &l {
             for id in rm {
                 if id < AVISO_ID {
@@ -346,6 +350,7 @@ fn worker() {
             }
         }
         let mut access = 0;
+        let mut leu = l.is_none();
         let mut notes: Vec<Note> = Vec::new();
         let mut logos: HashMap<String, LogoPx> = HashMap::new();
         if let Some(l) = &l {
@@ -354,11 +359,13 @@ fn worker() {
                     st = l.RequestAccessAsync().and_then(|o| o.get()).unwrap_or(st);
                 }
                 access = (st == UserNotificationListenerAccessStatus::Allowed) as i32;
+                leu = access == 0;
             }
         }
         if access == 1 {
             if let Some(l) = &l {
                 if let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|o| o.get()) {
+                    leu = true;
                     let mut still = HashMap::new();
                     for n in list {
                         let nid = n.Id().unwrap_or(0);
@@ -390,6 +397,13 @@ fn worker() {
                     parsed = still;
                 }
             }
+        }
+        if leu {
+            ultima = (access, notes.clone());
+        } else {
+            (access, notes) = ultima.clone();
+        }
+        if leu && access == 1 {
             let mut fresh_notes: Vec<(i64, u32)> = notes.iter().filter(|n| !first && !seen.contains(&n.id)).map(|n| (n.time, n.id)).collect();
             fresh_notes.sort_by_key(|&(t, _)| t);
             seen = notes.iter().map(|n| n.id).collect();

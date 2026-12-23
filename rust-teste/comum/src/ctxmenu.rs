@@ -1509,7 +1509,8 @@ fn open_level(items: *mut Vec<MItem>, anchor: POINT, parent_win: Option<RECT>, i
     let Some(s) = ses() else { return };
     let mut l = Level { items, hover: -1, open_child: -1, dot_hover: -1, ..Default::default() };
     unsafe {
-        let mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+        // submenu: o monitor do pai; a borda direita dele, encostada na divisa, já é o primeiro pixel do outro monitor
+        let mon = MonitorFromPoint(POINT { x: anchor.x - parent_win.is_some() as i32, y: anchor.y }, MONITOR_DEFAULTTONEAREST);
         let (mut dx, mut dy) = (96u32, 96u32);
         let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
         let sc = dx as f32 / 96.0;
